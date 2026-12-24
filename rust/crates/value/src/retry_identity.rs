@@ -22,8 +22,10 @@ pub const INVALID_RETRY_IDENTITY: Code = Code::new("rtdb/invalid-retry-identity"
 pub const RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
 #[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ledger;
 mod receipt;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot;
 pub use slot::same_slot;
 pub use ledger::{

@@ -6,9 +6,14 @@ rust-version.workspace = true
 license = "MPL-2.0 AND LicenseRef-FSL-1.1-Apache-2.0"
 publish = false
 
+[package.metadata.verus]
+verify = true
+
 [features]
 default = []
 arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:base64", "dep:half"]
+# Cargo Verus checks this crate with its real dependencies. No other build turns it on.
+verus = ["dep:vstd"]
 
 [dependencies]
 arrow-array = { workspace = true, optional = true }
@@ -28,6 +33,7 @@ serde_json.workspace = true
 sha2.workspace = true
 unicode-normalization.workspace = true
 uuid.workspace = true
+vstd = { workspace = true, optional = true }
 
 [dev-dependencies]
 bincode.workspace = true

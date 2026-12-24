@@ -47,7 +47,7 @@ PARTIAL = {"unwrap", "expect", "unwrap_err", "expect_err", "swap", "remove", "in
            "copy_from_slice", "swap_remove", "index", "index_mut", "unwrap_unchecked"}
 # How the runners of RTDB and Logkeeper find the function of a line: its contract and its signature
 # must each begin one.
-CONTRACT_LINE = re.compile(r"\s*#\[(?:cfg_attr\(verus_keep_ghost, )?verus_spec\(")
+CONTRACT_LINE = re.compile(r"\s*#\[(?:cfg_attr\((?:verus_keep_ghost|all\(verus_keep_ghost, .*?\)), )?verus_spec\(")
 SIGNATURE_LINE = re.compile(r"\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?fn \w+\s*[<(]")
 ARITHMETIC = {"+", "-", "*", "/", "%", "+=", "-=", "*=", "/=", "%="}
 STOPS = {";", ",", ":", "=>", "=", "||", "&&", "if", "while", "return", "let", "else", "match", "in", "|", "{", "}"}

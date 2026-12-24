@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{arithmetic::power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_pos, pow2}, prelude::*};
 
 use super::magnitude::{highest, magnitude, rounded};
@@ -14,16 +14,16 @@ use super::nearest::INFINITE;
 use super::ratio::rounded_ratio;
 use super::state::{ExactSum, LinearSum};
 use super::wide::{of, of_limbs};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::{
     nearest::rounds,
     state::{a_state_holds_its_totals, a_sum_holds_its_totals, place_is_a_power, signed, Tally, LIMBS, UNIT},
 };
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::limbs::{low_is_below_its_place, place};
 use crate::sum_total::integer_total;
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 const SIGN: u64 = 0x8000_0000_0000_0000;
 const QUIET_NAN: u64 = 0x7ff8_0000_0000_0000;
 
@@ -36,7 +36,7 @@ pub(super) enum Chosen {
     Exact(ExactSum),
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The sum of every contributor in units.
@@ -65,7 +65,7 @@ pub open spec fn answered(tally: Tally, sum: int, count: int, out: u64) -> bool 
 }
 
 /// The bits with the sign.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires bits <= INFINITE,
     ensures out == if negative { bits + 0x8000_0000_0000_0000 } else { bits as int },
 ))]
@@ -73,14 +73,14 @@ pub(super) fn with_sign(negative: bool, bits: u64) -> u64 { if negative { bits +
 
 impl ExactSum {
     /// The answer that a NaN or an infinity decides.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures forall|tally: Tally| #[trigger] self.stands(tally) && tally.fits() ==> match out {
             Some(bits) => tally.nan > 0 || tally.up > 0 || tally.down > 0,
             None => tally.nan <= 0 && tally.up <= 0 && tally.down <= 0,
         } && (out matches Some(bits) ==> forall|sum: int, count: int| #[trigger] answered(tally, sum, count, bits)),
     ))]
     pub(super) fn special(&self) -> Option<u64> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|tally: Tally| #[trigger] self.stands(tally) && tally.fits() implies
                 self.nan == tally.nan && self.positive_infinity == tally.up && self.negative_infinity == tally.down by {
@@ -94,7 +94,7 @@ impl ExactSum {
     }
 
     /// The bits of the canonical double for the current multiset.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures forall|tally: Tally| #[trigger] self.stands(tally) && tally.fits() && spans(tally.sum)
             ==> answered(tally, tally.sum, 1, out),
     ))]
@@ -102,7 +102,7 @@ impl ExactSum {
         if let Some(bits) = self.special() { return bits; }
         let (negative, size) = magnitude(self.limbs);
         let near = rounded(&size);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|tally: Tally| #[trigger] self.stands(tally) && tally.fits() && spans(tally.sum)
                 implies signed(self.limbs@) == tally.sum by { super::state::the_limbs_hold_the_sum(*self, tally); }
@@ -111,7 +111,7 @@ impl ExactSum {
     }
 
     /// The bits of the sum divided by a positive count.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires count > 0,
         ensures forall|tally: Tally| #[trigger] self.stands(tally) && tally.fits() && spans(tally.sum)
             ==> answered(tally, tally.sum, count as int, out),
@@ -119,7 +119,7 @@ impl ExactSum {
     pub(super) fn quotient(&self, count: u128) -> u64 {
         if let Some(bits) = self.special() { return bits; }
         let (negative, size) = magnitude(self.limbs);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             lemma2_to64(); lemma2_to64_rest();
             low_is_below_its_place(size@, LIMBS as nat);
@@ -130,7 +130,7 @@ impl ExactSum {
         let near = match highest(&size) {
             None => 0,
             Some(high) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     lemma_pow2_pos(high as nat);
                     let whole = super::magnitude::value(size);
@@ -146,7 +146,7 @@ impl ExactSum {
 impl LinearSum {
     /// The part that answers: nothing without a net contributor, the exact integer where no double remains, and the exact
     /// sum of both kinds otherwise.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures forall|tally: Tally| #[trigger] self.stands(tally) && legal(tally) ==> match out {
             Chosen::Empty => tally.contributors == 0,
             Chosen::Integer(sum) => tally.contributors != 0 && tally.floats == 0 && sum == tally.integer,
@@ -155,7 +155,7 @@ impl LinearSum {
         },
     ))]
     pub(super) fn chosen(&self) -> Chosen {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|tally: Tally| #[trigger] self.stands(tally) && legal(tally) implies
                 self.contributors == tally.contributors && self.floats == tally.floats && self.integer == tally.integer
@@ -181,7 +181,7 @@ impl LinearSum {
     }
 
     /// The bits of the exact mean. `None` without a net contributor.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures forall|tally: Tally| #[trigger] self.stands(tally) && legal(tally) ==> match out {
             None => tally.contributors <= 0,
             Some(bits) => answered(tally, total(tally), tally.contributors, bits),
@@ -189,7 +189,7 @@ impl LinearSum {
     ))]
     pub(super) fn mean_bits(&self) -> Option<u64> {
         if self.contributors <= 0 {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|tally: Tally| #[trigger] self.stands(tally) && legal(tally) implies tally.contributors <= 0 by {
                     a_state_holds_its_totals(*self, tally);
@@ -198,7 +198,7 @@ impl LinearSum {
             return None;
         }
         let count = self.contributors as u128;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|tally: Tally| #[trigger] self.stands(tally) && legal(tally) implies tally.contributors == count by {
                 a_state_holds_its_totals(*self, tally);
@@ -208,7 +208,7 @@ impl LinearSum {
             Chosen::Empty => None,
             Chosen::Exact(sum) => {
                 let bits = sum.quotient(count);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert forall|tally: Tally| #[trigger] self.stands(tally) && legal(tally)
                         implies answered(tally, total(tally), tally.contributors, bits) by {
@@ -222,7 +222,7 @@ impl LinearSum {
             Chosen::Integer(sum) => {
                 if sum == 0 { return Some(0); }
                 let size = if sum < 0 { -(sum + 1) as u128 + 1 } else { sum as u128 };
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     lemma2_to64(); lemma2_to64_rest();
                     vstd::arithmetic::power2::lemma_pow2_adds(64, 64);
@@ -230,7 +230,7 @@ impl LinearSum {
                     lemma_pow2_pos(1074);
                 }
                 let near = rounded_ratio(&of(size), &of(count), 1074);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert forall|tally: Tally| #[trigger] self.stands(tally) && legal(tally)
                         implies answered(tally, total(tally), tally.contributors, if sum < 0 { (near + 0x8000_0000_0000_0000) as u64 } else { near }) by {

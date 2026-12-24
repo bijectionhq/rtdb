@@ -20,7 +20,8 @@ pub open spec fn terminated(tag: Seq<u8>) -> bool {
 } // verus!
 
 /// `tag`, checked where it is declared: a constant whose tag does not end in its only NUL byte does not compile.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 #[allow(clippy::indexing_slicing, reason = "The tag is not empty, so both indexes are in it.")]
 pub const fn named(tag: &'static [u8]) -> &'static [u8] {
     assert!(!tag.is_empty(), "a format tag has a name");

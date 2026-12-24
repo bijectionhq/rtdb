@@ -14,9 +14,10 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Place {
-    #[cfg_attr(not(verus_keep_ghost), default)]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Home,
     At([u8; 4]),
 }

@@ -7,9 +7,12 @@ use std::fmt;
 /// Ordinal of the sole owner on the aligned Home log.
 pub const HOME_OWNER: u32 = 0;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_line;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod line;
 pub use cut::{Cut, DatabaseId, TimedCut};
 pub use line::{Lsn, Version, WriterEpoch};

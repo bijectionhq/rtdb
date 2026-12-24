@@ -18,8 +18,9 @@
 use vstd::prelude::*;
 
 /// A test that turns a truth into a known one: `IS TRUE`, `IS FALSE`, `IS UNKNOWN` and `IS NOT UNKNOWN`.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Definite {
     IsTrue,
     IsFalse,
@@ -28,15 +29,17 @@ pub enum Definite {
 }
 
 /// Where the left operand of a comparison lies against the right one: `std::cmp::Ordering`, in a type Verus reads.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Order {
     Less,
     Equal,
     Greater,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl From<std::cmp::Ordering> for Order {
     fn from(order: std::cmp::Ordering) -> Self {
         match order {
@@ -47,7 +50,8 @@ impl From<std::cmp::Ordering> for Order {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl From<Order> for std::cmp::Ordering {
     fn from(order: Order) -> Self {
         match order {
@@ -59,8 +63,9 @@ impl From<Order> for std::cmp::Ordering {
 }
 
 /// A comparison operator: `=`, `<>`, `<`, `<=`, `>` and `>=`.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Relation {
     Eq,
     NotEq,
@@ -72,8 +77,9 @@ pub enum Relation {
 
 /// How two keys compare when either is absent, at every depth inside a list or struct. Present keys compare by SQL
 /// equality in both.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum NullEquality {
     /// SQL equality, unknown beside a NULL: join keys.
     Unknown,
@@ -287,7 +293,8 @@ pub fn tested(truth: Option<bool>, test: Definite) -> bool {
 /// to the whole conjunction `conjAll` by `conjUntilFalse_conjAll`, since false absorbs every later truth). Each step is
 /// the verified `and`. An element is `None` when the caller cannot decide it; the fold then answers `None` if it reaches
 /// that element, and the caller decides the whole another way. Nested list and float vector equality fold through it.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 pub fn conjoin(members: impl IntoIterator<Item = Option<Option<bool>>>) -> Option<Option<bool>> {
     let mut all = Some(true);
     for member in members {

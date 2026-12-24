@@ -18,8 +18,9 @@ use crate::truth::{Order, holds};
 use vstd::prelude::*;
 
 /// One end of a range, against the entries of the bound.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RangeCut {
     /// The comparison does not limit this end.
     Nowhere,

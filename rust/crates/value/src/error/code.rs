@@ -11,7 +11,8 @@ use crate::error::Kind;
 /// An owner-declared error code bound to its `Kind` at declaration time.
 /// A decoded anomaly's `Code` is its kind's own, [`Kind::code`]. A Busy refusal may also carry
 /// the producer's name for display and forwarding through another protocol.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Code {
     pub name: &'static str,
     pub kind: Kind,

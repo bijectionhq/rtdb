@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// One entry of an expectation: the epoch of a whole domain (no bucket) or of one bucket of a partitioned domain.
 /// Without an epoch the entry observes the domain and checks nothing: a domain not declared there observes no epoch.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct DomainExpectation {
     pub domain: DomainName,
     pub bucket: Option<DomainBucket>,
@@ -20,7 +21,8 @@ pub struct DomainExpectation {
 
 /// A caller's expectation of the structural epochs a read or a fresh write decision is judged under: each epoch it
 /// names must equal the epoch in force, and each domain it names an epoch of must be declared there.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct EpochExpectation {
     pub catalog: Option<u64>,
     pub erasure: Option<u64>,
@@ -28,7 +30,8 @@ pub struct EpochExpectation {
 }
 
 /// The epochs a checked expectation observed: the intrinsic epochs, and one per domain entry in its order.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ObservedEpochs {
     pub catalog: u64,
     /// `None` on a database with ancestors, whose erasure epoch an ancestor's mask can change without a local commit.
@@ -38,7 +41,8 @@ pub struct ObservedEpochs {
 }
 
 /// The epochs of an expectation that differed: the intrinsic flags and the indexes of its differing domain entries.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct EpochChange {
     pub catalog: bool,
     pub erasure: bool,

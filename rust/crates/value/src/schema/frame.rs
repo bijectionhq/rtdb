@@ -6,12 +6,14 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, Hash, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Hash, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct SchemaId(pub [u8; 32]);
 
 /// One family name, exact schema identity and payload. The schema type
 /// selects the encoder or decoder at the call site.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Framed {
     family: String,
     schema: SchemaId,

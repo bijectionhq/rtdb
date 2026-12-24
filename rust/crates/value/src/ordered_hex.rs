@@ -1,6 +1,7 @@
 use crate::error::{Anomaly, Result};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod fixed;
 
 pub fn lex_hex(value: u64) -> String {

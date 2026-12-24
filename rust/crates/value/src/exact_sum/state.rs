@@ -24,7 +24,8 @@ pub const UNIT: u32 = 1074;
 
 /// The exact real sum of a signed multiset of doubles, in units of 2^-1074, beside the counts of those that are no
 /// number.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ExactSum {
     pub(super) limbs: [u64; LIMBS],
     pub(super) nan: i128,
@@ -42,7 +43,8 @@ pub struct ExactSum {
 /// `RelationalMaintenance.int64_sum_exact`). Signed intermediate differences
 /// are therefore never refused. The floating part is an [`ExactSum`],
 /// allocated on the first floating contributor.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct LinearSum {
     pub(super) contributors: i128,
     pub(super) floats: i128,

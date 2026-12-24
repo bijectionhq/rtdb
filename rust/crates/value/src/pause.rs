@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pause_step;
 
 /// The pause after `previous`: `first`, then twice the last one, up to `longest`.

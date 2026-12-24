@@ -1,0 +1,87 @@
+"""Fault injection for in_place.py. It starts no Cargo and no Verus."""
+
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import in_place  # noqa: E402
+
+CRATE = "rust/crates/small"
+FILE = f"{CRATE}/src/rule.rs"
+SOURCE = """
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (n < 8)))]
+pub fn small(n: u8) -> bool {
+    n < 8
+}
+
+pub fn other() {}
+"""
+
+
+def report(*names, success=True):
+    functions = [{"function": name, "mode:": "exec", "success": True} for name in names]
+    return in_place.json.dumps({
+        "times-ms": {"smt": {"smt-run-module-times": [{"function-breakdown": functions}]}},
+        "verification-results": {"success": success, "errors": 0 if success else 1},
+    }, indent=2) + "\n"
+
+
+class InPlace(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        (self.root / CRATE / "src").mkdir(parents=True)
+        (self.root / "rust-toolchain.toml").write_text(f'[toolchain]\nchannel = "{in_place.RUST}"\n')
+        (self.root / CRATE / "Cargo.toml").write_text(
+            '[package]\nname = "rtdb-small"\n[package.metadata.verus]\nverify = true\n')
+        (self.root / FILE).write_text(SOURCE)
+        self.entry = {"required": {"rtdb_small::rule::small": FILE}, "controls": {
+            "wider": {"function": "rtdb_small::rule::small", "file": FILE, "find": "n < 8\n", "replace": "n < 9\n"}}}
+
+    def prove(self, output, status=0):
+        with patch.object(in_place, "execute", return_value=(status, output)):
+            in_place.prove(self.root, CRATE, self.entry)
+
+    def test_a_named_function_that_the_run_verified_passes(self):
+        self.prove("Compiling\n" + report("rtdb_small::rule::small"))
+
+    def test_a_contract_that_verus_skips_fails_the_run(self):
+        # Marked `verifier::external`, `small` keeps its contract. Verus exits with 0 and names only the others.
+        with self.assertRaisesRegex(SystemExit, "rtdb_small::rule::small"):
+            self.prove(report("rtdb_small::rule::other"))
+
+    def test_a_run_without_a_report_fails(self):
+        with self.assertRaisesRegex(SystemExit, "no report"):
+            self.prove("Finished\n")
+
+    def test_a_refused_crate_fails_though_the_function_is_named(self):
+        with self.assertRaisesRegex(SystemExit, "refused"):
+            self.prove(report("rtdb_small::rule::small", success=False), status=1)
+
+    def test_the_source_check_accepts_the_fixture(self):
+        self.assertEqual(in_place.problems(self.root, CRATE, self.entry), [])
+
+    def test_a_missing_function_and_another_rust_release_are_found(self):
+        self.entry["required"]["rtdb_small::rule::gone"] = FILE
+        (self.root / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.0.0"\n')
+        found = "\n".join(in_place.problems(self.root, CRATE, self.entry))
+        self.assertIn("rtdb_small::rule::gone is not in", found)
+        self.assertIn("Rust 1.0.0", found)
+
+    def failure(self, category, line):
+        return (f"error: {category}\n  --> {FILE}:{line}:5\n   |\n{line} |     n < 9\n   |     ^^^^^ at the end of the function body\n\n"
+                + report(success=False))
+
+    def test_only_a_broken_postcondition_of_the_named_function_counts(self):
+        name = "rtdb_small::rule::small"
+        self.assertTrue(in_place.judged(self.failure("postcondition not satisfied", 4), self.root, name, FILE))
+        self.assertFalse(in_place.judged(self.failure("precondition not satisfied", 4), self.root, name, FILE))
+        self.assertFalse(in_place.judged(self.failure("postcondition not satisfied", 7), self.root, name, FILE))
+
+
+if __name__ == "__main__":
+    unittest.main()

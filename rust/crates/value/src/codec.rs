@@ -19,7 +19,8 @@ use crate::{big_endian, framing::Framing, record_field};
 
 /// Why bytes are not a record. It names no byte of a field.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ImageError {
     /// The bytes end inside a field.
     Truncated,

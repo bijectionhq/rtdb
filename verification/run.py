@@ -83,13 +83,15 @@ def run_case_with_timeout(command, directory, evidence, case, env, timeout):
 
 def rust_function_at(source, line):
     signature = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:const\s+|proof\s+)?fn (\w+)\s*[<(]")
+    # The gate can name the build too, as in `cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(..))`.
+    contract = re.compile(r"#\[(?:cfg_attr\((?:verus_keep_ghost|all\(verus_keep_ghost, .*?\)), )?verus_spec\(")
     local_header = re.compile(r"^(?:(?:'\w+:\s*)?(?:for|loop|while)\b|(?:move\s+)?\|)")
     function = None
     contract_indent = None
     for index, text in enumerate(source.read_text().splitlines(), 1):
         stripped = text.lstrip()
         indent = len(text) - len(stripped)
-        if stripped.startswith(("#[verus_spec(", "#[cfg_attr(verus_keep_ghost, verus_spec(")):
+        if contract.match(stripped):
             contract_indent = indent
         match = signature.match(stripped)
         if match:

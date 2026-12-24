@@ -3,6 +3,7 @@ use crate::instant_text::Instant;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
 pub use key::{TransactionKey, TxId, same_tx_basis};
 

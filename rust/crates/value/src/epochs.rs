@@ -9,11 +9,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod advance_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod compare_step;
 #[allow(clippy::indexing_slicing, reason = "A `DomainBucket` is below `DOMAIN_BUCKETS` however it is made.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod domain_epoch;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod expected;
 pub use advance_step::{DomainAdvance, Entry};
 use advance_step::{domain_advance, moves_catalog, moves_erasure, next_epoch};

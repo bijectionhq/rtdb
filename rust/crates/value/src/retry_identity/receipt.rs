@@ -9,14 +9,14 @@
 use crate::{hash::Digest, hashing::Hashing};
 use super::ledger::{Invalid, RetryIdentity};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::hashing::sha256;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::ledger::{nonzero, opens_prefix};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The hashed input. A principal has 32 bytes, so where it ends is known.
@@ -33,7 +33,7 @@ pub open spec fn lead(key: Seq<u8>) -> Seq<u8> {
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires key.valid(),
     ensures
         out is Ok <==> nonzero(sha256(receipt_layout(domain@, principal@, key.wire()))),
@@ -45,7 +45,7 @@ pub(super) fn derived(key: &RetryIdentity, domain: &[u8], principal: &Digest) ->
     input.part(principal);
     input.part(&[0u8]);
     input.part(key.as_bytes());
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(input@ =~= receipt_layout(domain@, principal@, key.wire()));
         if let RetryIdentity::Bounded(_) = *key { opens_prefix(key.wire()); }

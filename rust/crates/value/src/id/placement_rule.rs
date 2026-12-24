@@ -17,14 +17,16 @@ pub const ID_COLUMN: &str = "_id";
 
 /// Why a table can't declare a class.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ClassFault {
     NamelessGroup,
     NoColumn,
     InternalColumn,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl ClassFault {
     pub(super) fn text(self) -> &'static str {
         match self {

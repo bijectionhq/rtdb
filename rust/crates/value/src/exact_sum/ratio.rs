@@ -4,16 +4,16 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{arithmetic::power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, lemma_pow2_unfold, pow2}, prelude::*};
 
 use super::{nearest::nearest, wide::{at_least, bits, divided, shifted, Wide}};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::{nearest::{normal, rounds, steps, Rest}, wide::number};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::float_bits::{scale, scale_pow2};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// `a - b`, or zero.
@@ -138,7 +138,7 @@ proof fn kept_bits(n: int, d: int, kept: int, rest: Rest, place: nat, high: nat)
 }
 
 /// `numerator * 2^up / denominator` units rounded once to binary64 with ties to even.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires 0 < number(*numerator) < pow2(2240), number(*denominator) > 0, up <= 1074,
     ensures out <= super::nearest::INFINITE, rounds((number(*numerator) * pow2(up as nat)) as int, number(*denominator) as int, out),
 ))]
@@ -146,12 +146,12 @@ pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u6
     let (n_bits, d_bits) = (bits(numerator), bits(denominator));
     let (less, over) = (if d_bits > n_bits { d_bits - n_bits } else { 0 }, if n_bits > d_bits { n_bits - d_bits } else { 0 });
     let reaches = at_least(&shifted(numerator, less), &shifted(denominator, over));
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! {
         let ghost n = number(*numerator) as int;
         let ghost d = number(*denominator) as int;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         ratio_lies(n, d, n_bits as nat, d_bits as nat);
         if n_bits > 2240 {
@@ -162,7 +162,7 @@ pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u6
     let top = n_bits + up as u64 + if reaches { 1 } else { 0 };
     let high = if top > d_bits { top - d_bits } else { 0 };
     let place = if high > 53 { high - 53 } else { 0 };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         units_lie(n, d, n_bits as nat, d_bits as nat, up as nat, reaches, high as nat);
         lemma2_to64(); lemma2_to64_rest();
@@ -179,7 +179,7 @@ pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u6
     }
     let (kept, rest) = if place <= up as u64 {
         let left = up as u64 - place;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             lemma_pow2_adds(left as nat, place as nat);
             assert(left as nat + place as nat == up as nat);
@@ -191,14 +191,14 @@ pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u6
                 requires pow2(up as nat) == pow2(left as nat) * pow2(place as nat);
         }
         let (kept, rest) = divided(&shifted(numerator, left), denominator);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             scaled_steps(n * pow2(left as nat), d, kept as int, rest, pow2(place as nat) as int, n * pow2(up as nat), d, place as nat);
         }
         (kept, rest)
     } else {
         let down = place - up as u64;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             lemma_pow2_pos(down as nat);
             lemma_pow2_adds(down as nat, up as nat);
@@ -211,13 +211,13 @@ pub(super) fn rounded_ratio(numerator: &Wide, denominator: &Wide, up: u32) -> u6
                 requires scale(place as nat) == pow2(down as nat) * pow2(up as nat);
         }
         let (kept, rest) = divided(numerator, &shifted(denominator, down));
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             scaled_steps(n, d * pow2(down as nat), kept as int, rest, pow2(up as nat) as int, n * pow2(up as nat), d, place as nat);
         }
         (kept, rest)
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(n * pow2(up as nat) >= 0) by (nonlinear_arith) requires n > 0, pow2(up as nat) > 0;
         kept_bits(n * pow2(up as nat), d, kept as int, rest, place as nat, high as nat);

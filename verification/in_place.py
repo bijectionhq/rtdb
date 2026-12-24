@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Check whole crates with Cargo Verus, against their real dependencies.
+
+A mounted area compiles single files beside stand-ins. This runner compiles the crate that ships. `in_place.json` holds
+for each such crate:
+
+    features   the cargo features it is checked with, beside `verus`
+    required   the functions that must be verified: name in Verus's report -> source file
+    controls   edits of a required function's body or contract that must break the postcondition of a named function
+
+An exit code of 0 does not show that a contract was checked: Verus passes silently over one inside an item marked
+`verifier::external`, and Cargo prints nothing for a crate that it does not build again. So a run passes only when the
+report of that run names every required function as verified. `require_verified_functions` in `run.py` is that check.
+
+    in_place.py CRATE                    compare the registry with the source; runs no tool
+    in_place.py CRATE --names            compile under the ghost cfg and prove nothing. A failure leaves the rest unchecked
+    in_place.py CRATE --verify           prove the crate, then require each named function
+    in_place.py CRATE --controls [NAME]  prove the crate, then run its controls
+
+A crate comes after the crates below it: only their exported contracts reach it. A control proves the module of the
+function that must fail and no other. So it does not show what else its edit breaks.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mutants  # noqa: E402
+from run import require_verified_functions, rust_function_at  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+REGISTRY = ROOT / "verification/in_place.json"
+RUST = "1.100.0"  # the release that this Verus is built with
+TARGET = "target/in-place"
+
+
+def manifest(root: Path, crate: str) -> dict:
+    return tomllib.loads((root / crate / "Cargo.toml").read_text())
+
+
+def problems(root: Path, crate: str, entry: dict) -> list[str]:
+    """What the source already contradicts, before any tool runs."""
+    found = []
+    package = manifest(root, crate)["package"]
+    if package.get("metadata", {}).get("verus", {}).get("verify") is not True:
+        found.append(f"{crate} does not opt into Cargo Verus")
+    channel = tomllib.loads((root / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
+    if channel != RUST:
+        found.append(f"production builds with Rust {channel}, Verus with {RUST}")
+    if not entry.get("required"):
+        found.append(f"{crate} requires no function")
+    library = package["name"].replace("-", "_")
+    functions = {}
+    for name, file in entry.get("required", {}).items():
+        path = root / file
+        if not name.startswith(f"{library}::") or not file.startswith(f"{crate}/src/"):
+            found.append(f"{name} is not of {crate}")
+        elif not path.is_file():
+            found.append(f"{name}: {file} is missing")
+        else:
+            if file not in functions:
+                functions[file] = set(re.findall(r"\bfn\s+(\w+)", path.read_text()))
+            if name.rpartition("::")[2] not in functions[file]:
+                found.append(f"{name} is not in {file}")
+    for name, control in entry.get("controls", {}).items():
+        if control["function"] not in entry.get("required", {}):
+            found.append(f"control {name}: {control['function']} is not required")
+        path = root / control["file"]
+        if not control["file"].startswith(f"{crate}/src/") or not path.is_file():
+            found.append(f"control {name}: {control['file']} is not a source of {crate}")
+        elif path.read_text().count(control["find"]) != 1 or control["find"] == control["replace"]:
+            found.append(f"control {name}: its edit must change exactly one place")
+    return found
+
+
+def command(root: Path, crate: str, entry: dict, *arguments: str) -> list[str]:
+    name = manifest(root, crate)["package"]["name"]
+    features = ",".join(f"{name}/{feature}" for feature in ["verus", *entry.get("features", [])])
+    # `focus` proves this crate alone. Of the crates below it, it takes the exported contracts.
+    return ["cargo", f"+{RUST}", "verus", "focus", "--locked", "--check-toolchain", "--package", name,
+            "--features", features, "--target-dir", TARGET, "--", *arguments]
+
+
+def execute(root: Path, crate: str, entry: dict, *arguments: str) -> tuple[int, str]:
+    """Cargo repeats no report of a crate that it holds built, so the crate itself is always built again."""
+    name = manifest(root, crate)["package"]["name"]
+    subprocess.run(["cargo", f"+{RUST}", "clean", "--locked", "--package", name, "--target-dir", TARGET],
+                   cwd=root, check=True, capture_output=True)
+    result = subprocess.run(command(root, crate, entry, *arguments), cwd=root, text=True, check=False,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return result.returncode, result.stdout
+
+
+def report_of(output: str) -> dict | None:
+    decoder = json.JSONDecoder()
+    at = output.find("\n{\n")
+    while at >= 0:
+        try:
+            document, _ = decoder.raw_decode(output, at + 1)
+        except ValueError:
+            document = None
+        if isinstance(document, dict) and "verification-results" in document:
+            return document
+        at = output.find("\n{\n", at + 1)
+    return None
+
+
+def prove(root: Path, crate: str, entry: dict) -> None:
+    status, output = execute(root, crate, entry, "--output-json", "--time-expanded", "--multiple-errors", "5")
+    print(output, end="")
+    report = report_of("\n" + output)
+    if report is None:
+        raise SystemExit(f"{crate}: the run left no report, so nothing is verified")
+    if status or not report["verification-results"].get("success"):
+        raise SystemExit(f"{crate}: Verus refused the crate")
+    try:
+        require_verified_functions(report, entry["required"], crate)
+    except ValueError as missing:
+        raise SystemExit(str(missing)) from None
+    print(f"{crate}: {len(entry['required'])} required functions verified")
+
+
+def judged(output: str, root: Path, function: str, file: str) -> bool:
+    """Whether the postcondition of `function` in `file` failed. No other error counts."""
+    answer = mutants.answered(output, root)
+    return any(category == "postcondition not satisfied" and where == file
+               and rust_function_at(root / where, line) == function.rpartition("::")[2]
+               for where, line, category, _ in answer.failures or [])
+
+
+def control(root: Path, crate: str, entry: dict, name: str) -> bool:
+    edit = entry["controls"][name]
+    file = entry["required"][edit["function"]]
+    # `rtdb_value::calendar::age::Age::of` stands in the module `calendar::age`.
+    module = file.removeprefix(f"{crate}/src/").removesuffix(".rs").removesuffix("/mod").replace("/", "::")
+    path = root / edit["file"]
+    original = path.read_text()
+    path.write_text(original.replace(edit["find"], edit["replace"], 1))
+    try:
+        _, output = execute(root, crate, entry, "--output-json", "--multiple-errors", "5", "--verify-only-module", module)
+        refused = judged(output, root, edit["function"], file)
+    finally:
+        path.write_text(original)
+    print(f"control {name}: " + (f"broke {edit['function']}, as it must" if refused else "NOT refused as declared"))
+    if not refused:
+        print(output, end="")
+    return refused
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("crate")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--names", action="store_true")
+    mode.add_argument("--verify", action="store_true")
+    mode.add_argument("--controls", nargs="*", metavar="NAME")
+    args = parser.parse_args()
+    crates = json.loads(REGISTRY.read_text())["crates"]
+    if args.crate not in crates:
+        parser.error(f"{args.crate} is not registered")
+    entry = crates[args.crate]
+    if found := problems(ROOT, args.crate, entry):
+        raise SystemExit("\n".join(found))
+    if args.names:
+        status, output = execute(ROOT, args.crate, entry, "--no-verify")
+        print(output, end="")
+        print("names: " + ("accepted, nothing proved" if status == 0 else "REFUSED; what Verus did not reach is unchecked"))
+        return status
+    if args.verify:
+        prove(ROOT, args.crate, entry)
+        return 0
+    if args.controls is None:
+        print(f"{args.crate}: {len(entry['required'])} required functions, {len(entry.get('controls', {}))} controls")
+        return 0
+    selected = args.controls or list(entry.get("controls", {}))
+    if unknown := set(selected) - entry.get("controls", {}).keys():
+        parser.error(f"unknown controls: {sorted(unknown)}")
+    if not selected:
+        raise SystemExit(f"{args.crate} registers no controls")
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True):
+        raise SystemExit("commit the source before its controls run")
+    with tempfile.TemporaryDirectory(prefix="rtdb-in-place-") as scratch:
+        tree = Path(scratch) / "source"
+        subprocess.run(["git", "worktree", "add", "--detach", str(tree), "HEAD"], cwd=ROOT, check=True)
+        try:
+            prove(tree, args.crate, entry)
+            results = [control(tree, args.crate, entry, name) for name in selected]
+        finally:
+            shutil.rmtree(tree / "target", ignore_errors=True)
+            subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=ROOT, check=True)
+    return 0 if all(results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

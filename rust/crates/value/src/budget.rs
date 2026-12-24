@@ -30,15 +30,15 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub use logkeeper_law::{BoundedVec, Budget, ByteBudget, Fuel, budget_admits, count_admits, count_admits_one, slot_admits};
 
 // Foreign contract logkeeper-count-admits-one. Only the standalone proof
 // harness needs the model. Cargo always calls the pinned Logkeeper rule.
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 // lean-link: pin_charge = Logkeeper.Budget.slots
 pub open spec fn count_admits_one_spec(held: usize, limit: usize) -> bool {

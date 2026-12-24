@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{calendar::{CivilDate, clock_fraction, two_digits}, zone::FixedOffset};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod instant;
 pub use instant::Instant;
 

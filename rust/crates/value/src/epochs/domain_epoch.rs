@@ -12,7 +12,8 @@ use crate::domain::{DomainBucket, DomainShape};
 use vstd::prelude::*;
 
 /// The epochs of one domain.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DomainEpoch {
     Whole(u64),
     /// One epoch for each of [`crate::domain::DOMAIN_BUCKETS`] buckets.

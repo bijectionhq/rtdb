@@ -9,8 +9,9 @@ use crate::timestamp::Timestamp;
 
 /// Seconds since the Unix epoch and the nanoseconds within that second.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(try_from = "super::InstantParts", into = "super::InstantParts"))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "super::InstantParts", into = "super::InstantParts"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Instant { pub(super) seconds: i64, pub(super) nanos: u32 }
 
 #[cfg(verus_keep_ghost)]

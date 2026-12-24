@@ -6,22 +6,23 @@
 
 use std::cmp::Ordering;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::error::{Anomaly, Result};
 #[cfg(verus_keep_ghost)]
 use crate::lex;
 use crate::lex_native;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub const MAX_KEY_RANGE_BYTES: usize = 64;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(try_from = "KeyRangeFields", into = "KeyRangeFields"))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "KeyRangeFields", into = "KeyRangeFields"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct KeyRange {
     start: Vec<u8>,
     end: Option<Vec<u8>>,
@@ -102,15 +103,18 @@ impl KeyRange {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external_derive)]
 struct KeyRangeFields {
     start: Vec<u8>,
     end: Option<Vec<u8>>,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl KeyRange {
     pub fn new(start: Vec<u8>, end: Option<Vec<u8>>) -> Result<Self> {
         if start.len() > MAX_KEY_RANGE_BYTES
@@ -151,7 +155,8 @@ impl KeyRange {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Ord for KeyRange {
     fn cmp(&self, other: &Self) -> Ordering {
         self.start.cmp(&other.start).then_with(|| match (&self.end, &other.end) {
@@ -163,14 +168,16 @@ impl Ord for KeyRange {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl PartialOrd for KeyRange {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl TryFrom<KeyRangeFields> for KeyRange {
     type Error = Anomaly;
 
@@ -179,7 +186,8 @@ impl TryFrom<KeyRangeFields> for KeyRange {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl From<KeyRange> for KeyRangeFields {
     fn from(range: KeyRange) -> Self {
         Self { start: range.start, end: range.end }

@@ -6,6 +6,7 @@ use crate::error::{Anomaly, ForbiddenKind, Kind};
 #[cfg(feature = "arrow")]
 use crate::value::Value;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod clearance;
 use clearance::{Basis, cleared};
 

@@ -40,20 +40,29 @@ impl FieldValue<'_> {
 }
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod comparison;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod field;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ordered;
 mod ranges;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod span;
 pub use bound::successor;
 pub use comparison::{Comparison, compared_range};
 pub use cut::{RangeCut, lower_cut, upper_cut};
 pub use field::{Scalar, append_scalar, ordered_instant, signed_order, split_instant};
+#[cfg(verus_keep_ghost)]
+pub use field::signed_spec;
 pub use order::compare_scalars;
 pub use ordered::{ordered_bytes, ordered_place};
 pub use ranges::KeyRanges;

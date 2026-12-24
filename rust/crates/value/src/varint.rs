@@ -9,7 +9,8 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Issue {
     Truncated,
     Overflow,
@@ -493,7 +494,8 @@ pub fn consume_u128(cursor: &mut &[u8]) -> Result<u128, Issue> {
 }
 
 /// Why bytes are not a canonical number, for a decoder's refusal.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Issue {
     pub const fn reason(self) -> &'static str {
         match self {
@@ -506,13 +508,15 @@ impl Issue {
 
 /// [`consume`] for a decoder: a field that is not a canonical number is refused through `refuse` with its reason.
 /// Every catalog codec reads its counts and lengths through this one reader.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 pub fn read<E>(cursor: &mut &[u8], refuse: impl FnOnce(&'static str) -> E) -> Result<u64, E> {
     consume(cursor).map_err(|why| refuse(why.reason()))
 }
 
 /// [`read`] at 128 bits.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 pub fn read_u128<E>(cursor: &mut &[u8], refuse: impl FnOnce(&'static str) -> E) -> Result<u128, E> {
     consume_u128(cursor).map_err(|why| refuse(why.reason()))
 }

@@ -12,25 +12,34 @@ impl Iid {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod entity;
 pub use entity::{EntityId, Keyword, TypedRange};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod handle;
 pub use handle::Handle;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod iid;
 pub use iid::Iid;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod place;
 pub use place::Place;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement_class;
 pub use placement_class::PlacementClass;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement_rule;
 pub use placement_rule::KEY_PLACE_COLUMN;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placing;
 pub use placing::{Addressed, Keyed, Locality, PlacedBy, addressed, keyed, locality};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod table;
 pub use table::{TableRef, matches_legal_hold_table, survives_restore};
 

@@ -1,7 +1,9 @@
 use std::fmt;
 use crate::error::{Anomaly, Result};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod age;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod civil_date;
 pub use civil_date::{CivilDate, MAX_CALENDAR_YEAR, MAX_EPOCH_DAY, MIN_CALENDAR_YEAR, MIN_EPOCH_DAY};
 

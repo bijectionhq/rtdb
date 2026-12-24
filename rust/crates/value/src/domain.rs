@@ -9,6 +9,7 @@
 //! alone. Buckets are hashed, so two keys may share one: a collision only invalidates more, never less.
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod declared;
 pub use declared::{DOMAIN_BUCKETS, DomainBucket, DomainDecl, DomainName, DomainShape, MAX_DOMAIN_NAME, MAX_PARTITION_COLUMNS, PartitionValue};
 

@@ -47,6 +47,7 @@ pub fn unit_id_too_short() -> Anomaly {
         "An erasure unit id must contain at least eight bytes")
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod generation;
 pub use generation::GenerationUnit;
 
@@ -94,6 +95,7 @@ pub const RECEIPT_DEPENDENCY: &[u8] = b"rtdb.receipt-dependency.v1\0";
 /// an erase of such an entry would redact the receipts of other callers, later ones included.
 pub fn names_receipt_dependency(unit: &[u8]) -> bool { unit.starts_with(RECEIPT_DEPENDENCY) }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 pub use stored::UnitDigest;
 

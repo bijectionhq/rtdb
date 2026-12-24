@@ -14,7 +14,7 @@ use vstd::prelude::*;
 
 /// What one entry of a committed record does to its table.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 // lean-link: epoch_step
 pub enum Entry {
     /// Defines or drops the table.
@@ -35,7 +35,8 @@ pub enum Entry {
 
 /// How one change advances one domain: a whole domain by one, or the named buckets of a partitioned one.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DomainAdvance {
     Whole,
     /// Bit i advances bucket i; [`DomainAdvance::EVERY_BUCKET`] advances them all.

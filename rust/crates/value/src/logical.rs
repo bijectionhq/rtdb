@@ -2,7 +2,9 @@ use crate::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use crate::ordered::{StructFields, OrderedSet};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decimal_join;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod time_unit;
 
 pub use time_unit::TimeUnit;

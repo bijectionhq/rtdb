@@ -14,7 +14,8 @@ use crate::outcome::OutcomeEffect;
 
 /// What stopped a call.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Stop {
     /// The time of its statement ran out (`statement_timeout`).
     StatementTime,
@@ -28,7 +29,7 @@ pub enum Stop {
 
 /// How far the write of a call has come.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 // lean-link: write_told
 pub enum WriteState {
     /// The call writes nothing.
@@ -44,7 +45,8 @@ pub enum WriteState {
 
 /// Why a stopped call ended, as its client reads it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum StopReason {
     StatementTimeout,
     DeadlineExceeded,
@@ -53,7 +55,8 @@ pub enum StopReason {
 
 /// What a stopped call is told.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Ending {
     pub reason: StopReason,
     pub effect: OutcomeEffect,
@@ -61,7 +64,8 @@ pub struct Ending {
 
 /// When a call ends if nothing else ends it: which limit, and how long after its arrival.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Limit {
     pub stop: Stop,
     pub after_ns: u64,

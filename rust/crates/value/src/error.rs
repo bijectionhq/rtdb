@@ -3,14 +3,18 @@ use serde_json::Value;
 use std::{collections::BTreeMap, fmt, time::Duration};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod code;
 pub use code::Code;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod diagnostics;
 pub use diagnostics::Diagnostics;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kind;
 mod facts;
 mod pool_need;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reading;
 use facts::ROOT_VERSION;
 pub use facts::{CurrentLineage, HeldScope, HeldSuspension, MovedHead, UndoneBy};

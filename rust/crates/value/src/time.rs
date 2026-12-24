@@ -1,13 +1,19 @@
 use crate::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, coord::Version};
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod event_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod event_position;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod log_cutoff;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod origin_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod position_bytes;
 
 pub use event_order::NewestEvent;

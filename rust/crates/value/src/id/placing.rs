@@ -12,7 +12,7 @@ use vstd::prelude::*;
 
 /// What a table's placement class takes a row's place from.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 // lean-link: row_placing
 pub enum PlacedBy {
     /// Nothing: the row keeps its iid at `Home`.
@@ -24,7 +24,7 @@ pub enum PlacedBy {
 }
 
 /// The value that places a row.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 // lean-link: row_placing
 pub enum Locality<I> {
     Home,
@@ -35,7 +35,7 @@ pub enum Locality<I> {
 
 /// What a write of a row notes for the decision.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 // lean-link: row_placing
 pub enum Keyed {
     /// Nothing: a home row's iid follows from its `_id`.
@@ -47,7 +47,7 @@ pub enum Keyed {
 }
 
 /// Where a delete or an erase addresses its row.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 // lean-link: row_placing
 pub enum Addressed<I> {
     /// By its `_id`, from which its iid follows.

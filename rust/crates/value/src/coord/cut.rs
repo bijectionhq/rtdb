@@ -7,8 +7,9 @@ use vstd::prelude::*;
 
 /// The identity of a database on the history line.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(transparent))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(transparent))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct DatabaseId(pub [u8; 16]);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -30,12 +31,13 @@ impl DatabaseId {
 /// of cuts from two databases does not compile; [`Cut::order`] answers `None` across databases (Bijection Phase 2E
 /// wave-4 #1).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(rename = "Basis"))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename = "Basis"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Cut {
-    #[cfg_attr(not(verus_keep_ghost), serde(rename = "database_id"))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename = "database_id"))]
     pub database: DatabaseId,
-    #[cfg_attr(not(verus_keep_ghost), serde(rename = "position"))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename = "position"))]
     pub version: Version,
 }
 
@@ -80,7 +82,8 @@ impl Cut {
 
 /// An applied transaction cut: the position a request reads or writes at, and its system time.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TimedCut {
     pub basis: Cut,
     pub system_time: Timestamp,

@@ -21,7 +21,8 @@ const DAYS_BEFORE_EPOCH: i64 = 365_243_219_468;
 /// An ISO proleptic Gregorian date in Java's inclusive year range −999,999,999 through +999,999,999.
 /// Arrow storage narrowing belongs to the caller and is not performed by this value.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct CivilDate { epoch_day: i64 }
 
 #[cfg(verus_keep_ghost)]
@@ -275,7 +276,8 @@ fn date_of(day: i64) -> (i32, u32, u32) {
     (year as i32, month as u32, of_month as u32)
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl CivilDate {
     pub const MIN: Self = Self { epoch_day: MIN_EPOCH_DAY };
     pub const MAX: Self = Self { epoch_day: MAX_EPOCH_DAY };
