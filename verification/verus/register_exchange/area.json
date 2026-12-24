@@ -1,0 +1,194 @@
+{
+  "summary": "One record of the store is changed by one exchange. A write goes out only over the reading that the caller's step judged and with the value that it gave, a refusal of the step writes nothing, a write without an answer is told neither as written nor as not written and is not offered again, and a write that did not land is judged again over a new reading, within its budget. Premise: RegisterStore::exchange sends each proposal over Proposal::over, and tells a landing as the store or Logkeeper's settlement law does.",
+  "caller_sources": [
+    "rust/crates/store/src/register.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::exchange::judge": "rust/crates/store/src/register/exchange.rs",
+    "proof::exchange::Proposal::over": "rust/crates/store/src/register/exchange.rs",
+    "proof::exchange::Proposal::next": "rust/crates/store/src/register/exchange.rs",
+    "proof::exchange::Proposal::answered": "rust/crates/store/src/register/exchange.rs",
+    "proof::exchange::Rounds::begin": "rust/crates/store/src/register/exchange.rs",
+    "proof::exchange::Rounds::next": "rust/crates/store/src/register/exchange.rs",
+    "proof::exchange::Ruling::cloned": "rust/crates/store/src/register/exchange.rs",
+    "proof::laws::a_write_goes_only_over_the_reading_that_was_judged": "verification/verus/register_exchange/laws.rs",
+    "proof::laws::what_the_step_refused_is_never_written": "verification/verus/register_exchange/laws.rs",
+    "proof::laws::a_write_without_an_answer_stays_unsettled": "verification/verus/register_exchange/laws.rs",
+    "proof::laws::a_retry_judges_the_new_reading": "verification/verus/register_exchange/laws.rs",
+    "proof::laws::a_retry_spends_an_attempt": "verification/verus/register_exchange/laws.rs",
+    "proof::exchange::Ruling::map": "rust/crates/store/src/register/exchange.rs"
+  },
+  "controls": {
+    "a_write_forgets_its_reading": {
+      "defect": "A write that was judged over a record goes out as a create.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "Judged::Write(Proposal { over: held, next })",
+          "replace": "Judged::Write(Proposal { over: None, next })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_of_a_write_leaves_out_its_reading": {
+      "defect": "The contract lets a value go out over another reading than the one judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "            &&& proposal.judged_over() == held\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_exchange/laws.rs",
+          "function": "a_retry_judges_the_new_reading",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/register_exchange/laws.rs",
+          "function": "a_write_goes_only_over_the_reading_that_was_judged",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_refusal_is_told_as_a_record_that_stays": {
+      "defect": "The caller of a step that refused hears that its record stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "Ruling::Refuse(refusal) => Judged::Refused(refusal),\n        Ruling::Write(next)",
+          "replace": "Ruling::Refuse(_) => Judged::Kept(held),\n        Ruling::Write(next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_lets_a_refused_value_go_out": {
+      "defect": "The contract lets a value go out that the step never gave.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "            &&& rules(step, held, Ruling::<T, R>::Write(proposal.proposed()))\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_exchange/laws.rs",
+          "function": "a_retry_judges_the_new_reading",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/register_exchange/laws.rs",
+          "function": "a_write_goes_only_over_the_reading_that_was_judged",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/register_exchange/laws.rs",
+          "function": "what_the_step_refused_is_never_written",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_missing_answer_is_told_as_not_written": {
+      "defect": "A write without an answer is told as one that did not land.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "Landing::Unknown => After::Unsettled,",
+          "replace": "Landing::Unknown => After::Contended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_answer_is_tried_again": {
+      "defect": "A write without an answer is judged and offered once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "Landing::Unknown => After::Unsettled,",
+          "replace": "Landing::Unknown => After::JudgeAgain { pause_micros: 100 },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_of_a_missing_answer_is_left_out": {
+      "defect": "The contract says nothing of a write without an answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "            Landing::Unknown => out is Unsettled,\n",
+          "replace": "            Landing::Unknown => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_exchange/laws.rs",
+          "function": "a_write_without_an_answer_stays_unsettled",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_budget_allows_one_offer_too_many": {
+      "defect": "A budget of one offers twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "if left <= 1 { return None; }",
+          "replace": "if left < 1 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_of_a_retry_leaves_out_the_budget": {
+      "defect": "The contract does not say that a retry spends an attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "        out is JudgeAgain ==> final(rounds).remaining() == spent(old(rounds).remaining()),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_exchange/laws.rs",
+          "function": "a_retry_spends_an_attempt",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
