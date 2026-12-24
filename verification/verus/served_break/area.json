@@ -1,0 +1,180 @@
+{
+  "summary": "Whether the served log works, and what its settlements still wait for. A break begins with an open or an append, keeps its number through every refusal and ends only with a success (Breaks, only_a_success_ends_a_break). One pass walks back a bounded number of segments and the next goes on there (walks_on). An ended node has settled its claims only when none is open, and waits only if every open one is on a segment that a head still names (open).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/served.rs",
+    "rust/crates/log/src/ended_node.rs"
+  ],
+  "required_functions": {
+    "proof::breaks::Breaks::new": "rust/crates/log/src/served/breaks.rs",
+    "proof::breaks::Breaks::begin": "rust/crates/log/src/served/breaks.rs",
+    "proof::breaks::Breaks::succeeded": "rust/crates/log/src/served/breaks.rs",
+    "proof::breaks::Breaks::refused": "rust/crates/log/src/served/breaks.rs",
+    "proof::breaks::Breaks::now": "rust/crates/log/src/served/breaks.rs",
+    "proof::breaks::Breaks::works": "rust/crates/log/src/served/breaks.rs",
+    "proof::settle_step::walks_on": "rust/crates/log/src/served/settle_step.rs",
+    "proof::settle_step::open": "rust/crates/log/src/served/settle_step.rs",
+    "proof::laws::only_a_success_ends_a_break": "verification/verus/served_break/laws.rs"
+  },
+  "controls": {
+    "a_new_log_has_worked": {
+      "defect": "A log that was never opened counts as working.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "find": "Self { begun: 0, now: None, worked: false }",
+          "replace": "Self { begun: 0, now: None, worked: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "function": "Breaks::new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_try_is_a_new_break": {
+      "defect": "Every try after a refusal counts as a new break.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "find": "        if self.now.is_some() { return self; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "function": "Breaks::begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_success_leaves_the_break": {
+      "defect": "The break stands after a success.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "find": "Self { begun: self.begun, now: None, worked: true }",
+          "replace": "Self { begun: self.begun, now: self.now, worked: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "function": "Breaks::succeeded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_is_forgotten": {
+      "defect": "The code of the refusal is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "find": "Some(Break { number: standing.number, code: Some(code) })",
+          "replace": "Some(Break { number: standing.number, code: None })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "function": "Breaks::refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_break_is_told": {
+      "defect": "A break is never shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "find": "-> Option<Break<C>> { self.now }\n\n    /// Whether the log took",
+          "replace": "-> Option<Break<C>> { None }\n\n    /// Whether the log took"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "function": "Breaks::now",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_log_works": {
+      "defect": "A log that refused still counts as working.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "find": "Some(standing) => standing.code.is_none(),",
+          "replace": "Some(standing) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/breaks.rs",
+          "function": "Breaks::works",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pass_walks_one_too_far": {
+      "defect": "A pass reads one segment more than its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/settle_step.rs",
+          "find": "if limit > 0 && steps < limit - 1 {",
+          "replace": "if limit > 0 && steps < limit {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/settle_step.rs",
+          "function": "walks_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_waiting_claim_makes_all_wait": {
+      "defect": "One claim that waits hides one that nobody can decide.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/served/settle_step.rs",
+          "find": "} else if unended >= open {",
+          "replace": "} else if unended > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/served/settle_step.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_success_is_not_needed": {
+      "defect": "The next break is counted without a success between.",
+      "mutate": [
+        {
+          "file": "verification/verus/served_break/laws.rs",
+          "find": "let next = log.succeeded().begin();",
+          "replace": "let next = log.begin();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/served_break/laws.rs",
+          "function": "only_a_success_ends_a_break",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

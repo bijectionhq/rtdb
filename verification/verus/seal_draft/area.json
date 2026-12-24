@@ -1,0 +1,126 @@
+{
+  "summary": "What a record that is written once may become, and how long a prepared seal is kept. The first writer of a prepared seal, of a control and of the keepers of a segment wins, and the same write again changes nothing (once, the_first_record_stays). Prepared seals are let go only below the head that stands, and none is made over a head that was sealed since (retires, may_prepare, no_draft_returns_below_the_line). A control is read from the annex itself only where the head names no record (control).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/scoped_head/annex_records.rs",
+    "rust/crates/log/src/scoped_head/installed_keepers.rs"
+  ],
+  "required_functions": {
+    "proof::draft_step::once": "rust/crates/log/src/scoped_head/draft_step.rs",
+    "proof::draft_step::retires": "rust/crates/log/src/scoped_head/draft_step.rs",
+    "proof::draft_step::may_prepare": "rust/crates/log/src/scoped_head/draft_step.rs",
+    "proof::draft_step::control": "rust/crates/log/src/scoped_head/draft_step.rs",
+    "proof::laws::the_first_record_stays": "verification/verus/seal_draft/laws.rs",
+    "proof::laws::no_draft_returns_below_the_line": "verification/verus/seal_draft/laws.rs"
+  },
+  "controls": {
+    "another_record_counts_as_the_same": {
+      "defect": "Other bytes under the key count as the same write.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "find": "Some(false) => Once::Conflict,\n    }",
+          "replace": "Some(false) => Once::Again,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "function": "once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_line_falls": {
+      "defect": "Prepared seals under a retired head are allowed again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "find": "if keep_from <= kept_from { None } else { Some(keep_from) }",
+          "replace": "if keep_from == kept_from { None } else { Some(keep_from) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "function": "retires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_over_a_sealed_head": {
+      "defect": "A seal over a head that was sealed since is prepared.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "find": "-> bool { predecessor >= kept_from }",
+          "replace": "-> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "function": "may_prepare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_control_of_another_kind_is_read": {
+      "defect": "A control of another kind is opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "find": "Some(false) => Control::Refused,",
+          "replace": "Some(false) => Control::Record,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "function": "control",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_record_stays": {
+      "defect": "A later writer replaces the record.",
+      "mutate": [
+        {
+          "file": "verification/verus/seal_draft/laws.rs",
+          "find": "(Once::Again | Once::Conflict, Some(first)) => first,",
+          "replace": "(Once::Again | Once::Conflict, Some(first)) => writes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seal_draft/laws.rs",
+          "function": "the_first_record_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_old_line_judges": {
+      "defect": "A seal is judged by the line before the last retirement.",
+      "mutate": [
+        {
+          "file": "verification/verus/seal_draft/laws.rs",
+          "find": "(line, may_prepare(line, predecessor))",
+          "replace": "(line, may_prepare(kept_from, predecessor))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seal_draft/laws.rs",
+          "function": "no_draft_returns_below_the_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

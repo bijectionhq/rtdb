@@ -3,6 +3,7 @@ mod annex_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod cut;
 mod cut_walk;
+mod draft_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod evidence;
 mod head_step;

@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use crate::node_heads::NodeHeads;
 use crate::probe::node_probe_log;
 use crate::scoped_head::ScopedHeadRegisters;
-use crate::served::{Revocations, node_served_log};
+use crate::served::{Revocations, node_served_log, settle_step};
 use covered_end::covered_end;
 
 mod covered_end;
@@ -148,12 +148,11 @@ impl EndedNodeLogs {
             }
         }
         let open = claims.open_databases();
-        Ok(if open.is_empty() {
-            Claims::Settled
-        } else if open.iter().all(|db| unended.contains(db)) {
-            Claims::Waiting
-        } else {
-            Claims::Undecided
+        let waiting = open.iter().filter(|db| unended.contains(db)).count();
+        Ok(match settle_step::open(open.len(), waiting) {
+            settle_step::Open::Settled => Claims::Settled,
+            settle_step::Open::Waiting => Claims::Waiting,
+            settle_step::Open::Undecided => Claims::Undecided,
         })
     }
 

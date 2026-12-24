@@ -53,6 +53,9 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard, Notify};
 use uuid::Uuid;
 
+mod breaks;
+pub(crate) mod settle_step;
+
 /// How long a position stays served once its claim is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServedStanding {
@@ -193,21 +196,9 @@ impl Drop for WakeOnCancel<'_> {
 }
 
 /// An open or an append of the served log that began and has not succeeded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Break {
-    /// Which one of this process: a later break has another number, so an observer never takes two for one.
-    pub number: u64,
-    /// The code of the last refusal, `None` where nothing was answered yet.
-    pub code: Option<&'static str>,
-}
+pub type Break = breaks::Break<&'static str>;
 
-#[derive(Default)]
-struct Breaks {
-    begun: u64,
-    now: Option<Break>,
-    /// An open or an append succeeded once.
-    worked: bool,
-}
+type Breaks = breaks::Breaks<&'static str>;
 
 /// One open or append. Dropped without a verdict it was cancelled: its break stays, and the settler is woken to open the
 /// log again.
@@ -220,15 +211,14 @@ impl Attempt<'_> {
     fn succeeded(mut self) {
         self.judged = true;
         let mut breaks = self.log.breaks.lock();
-        breaks.now = None;
-        breaks.worked = true;
+        *breaks = breaks.succeeded();
     }
 
     fn failed(mut self, error: Anomaly) -> Anomaly {
         self.judged = true;
-        if let Some(standing) = &mut self.log.breaks.lock().now {
-            standing.code = Some(error.code.name);
-        }
+        let mut breaks = self.log.breaks.lock();
+        *breaks = breaks.refused(error.code.name);
+        drop(breaks);
         error
     }
 }
@@ -263,29 +253,24 @@ impl Revocations {
             ledger: Mutex::new(ServedLedger::default()),
             owed: Mutex::default(),
             wake: Notify::new(),
-            breaks: Mutex::default(),
+            breaks: Mutex::new(Breaks::new()),
         }
     }
 
     /// Begins an open or an append. One that follows a break belongs to it.
     fn attempt(&self) -> Attempt<'_> {
         let mut breaks = self.breaks.lock();
-        if breaks.now.is_none() {
-            breaks.begun = breaks.begun.saturating_add(1);
-            breaks.now = Some(Break { number: breaks.begun, code: None });
-        }
+        *breaks = breaks.begin();
+        drop(breaks);
         Attempt { log: self, judged: false }
     }
 
     /// The break that stands. One that an attempt in flight has only begun counts too: a keeper that never answers
     /// gives no refusal.
-    pub fn broken(&self) -> Option<Break> { self.breaks.lock().now }
+    pub fn broken(&self) -> Option<Break> { self.breaks.lock().now() }
 
     /// Whether the log took an open or an append, and refused none since. One in flight says nothing against it.
-    pub fn works(&self) -> bool {
-        let breaks = self.breaks.lock();
-        breaks.worked && breaks.now.is_none_or(|standing| standing.code.is_none())
-    }
+    pub fn works(&self) -> bool { self.breaks.lock().works() }
 
     /// The database that this served log is.
     pub fn database(&self) -> Uuid { Uuid::from_u128(self.opener.db.db.0) }
@@ -485,10 +470,11 @@ impl Revocations {
                     }
                 };
                 match TailEnd::of_predecessor(served, &segment.genesis.predecessor) {
-                    TailEnd::Before { segment: older, members } if walk.steps + 1 < MAX_LINEAGE_WALK => {
-                        walk = Walk { db: segment.db().clone(), at: older, members, steps: walk.steps + 1 };
-                    }
                     TailEnd::Before { segment: older, members } => {
+                        if let Some(steps) = settle_step::walks_on(walk.steps, MAX_LINEAGE_WALK) {
+                            walk = Walk { db: segment.db().clone(), at: older, members, steps };
+                            continue;
+                        }
                         // One pass reads at most MAX_LINEAGE_WALK segments; the walk resumes here at the next pass.
                         if let Some(queued) = self.owed.lock().walks.get_mut(&(db, served))
                             && queued.at == start

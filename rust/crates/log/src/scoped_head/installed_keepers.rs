@@ -69,10 +69,10 @@ impl InstalledSegment {
 impl InstalledKeepers {
     /// Whether the entry is new. The segment's id binds its genesis, so another set of members under it is corruption.
     fn record(&mut self, segment: Uuid, entry: InstalledSegment) -> Result<bool, RegisterError> {
-        match self.segments.get(&segment) {
-            Some(held) if *held == entry => Ok(false),
-            Some(_) => Err(malformed()),
-            None => {
+        match draft_step::once(self.segments.get(&segment).map(|held| *held == entry)) {
+            draft_step::Once::Again => Ok(false),
+            draft_step::Once::Conflict => Err(malformed()),
+            draft_step::Once::First => {
                 self.segments.insert(segment, entry);
                 Ok(true)
             }

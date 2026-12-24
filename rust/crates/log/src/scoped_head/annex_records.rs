@@ -54,9 +54,9 @@ struct SealPreparations {
 
 impl SealPreparations {
     fn retire(&mut self, predecessor: HeadVersion) -> bool {
-        if predecessor.0 <= self.retired_before { return false; }
-        self.drafts = self.drafts.split_off(&predecessor.0);
-        self.retired_before = predecessor.0;
+        let Some(before) = draft_step::retires(self.retired_before, predecessor.0) else { return false };
+        self.drafts = self.drafts.split_off(&before);
+        self.retired_before = before;
         true
     }
 
@@ -211,14 +211,16 @@ impl ScopedHeadRegisters {
         let digest = rtdb_value::ordered_hex::hex_bytes(&digest);
         self.update_preparations(db, |records| {
             let retired = records.retire(published);
-            if predecessor.0 < records.retired_before { return Err(RegisterError::Lost); }
+            if !draft_step::may_prepare(records.retired_before, predecessor.0) { return Err(RegisterError::Lost); }
             let drafts = records.drafts.entry(predecessor.0).or_default();
-            if let Some(record) = drafts.get(&digest) {
-                if record.as_slice() != body { return Err(malformed()); }
-                return Ok(retired);
+            match draft_step::once(drafts.get(&digest).map(|record| record.as_slice() == body)) {
+                draft_step::Once::Again => Ok(retired),
+                draft_step::Once::Conflict => Err(malformed()),
+                draft_step::Once::First => {
+                    drafts.insert(digest.clone(), body.to_vec());
+                    Ok(true)
+                }
             }
-            drafts.insert(digest.clone(), body.to_vec());
-            Ok(true)
         }).await
     }
 
@@ -304,11 +306,12 @@ impl ScopedHeadRegisters {
 
     pub async fn read_control_record(&self, db: &DbRef, annex: &[u8], kind: ControlKind) -> ReadResult<Bytes> {
         let annex = HeadAnnex::decode(annex).ok_or(Refusal::Corrupted)?;
-        let Some(control) = annex.control_digest else {
-            return if kind == ControlKind::Standing { Ok(annex.control) } else { Err(Refusal::InvalidBasis) };
-        };
-        if control.kind != kind { return Err(Refusal::InvalidBasis); }
-        self.open_control(db, control).await.map_err(read_error)
+        let named = annex.control_digest;
+        match (draft_step::control(named.map(|control| control.kind == kind), kind == ControlKind::Standing), named) {
+            (draft_step::Control::Inline, _) => Ok(annex.control),
+            (draft_step::Control::Record, Some(control)) => self.open_control(db, control).await.map_err(read_error),
+            (draft_step::Control::Record | draft_step::Control::Refused, _) => Err(Refusal::InvalidBasis),
+        }
     }
 
     pub(crate) async fn open_annex(&self, db: &DbRef, encoded: &[u8]) -> Result<HeadAnnex, RegisterError> {

@@ -11183,3 +11183,22 @@ rust/crates/tx/src/valid_time/written.rs	row_span	verus	keep	r-w1-core	A write r
 rust/crates/value/src/interval_step.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
 rust/crates/value/src/time/interval.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
 rust/crates/value/src/timestamp.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
+rust/crates/log/src/served/breaks.rs	served_break	verus	keep	r-w1-core	Whether the served log works	design	active
+rust/crates/log/src/served/settle_step.rs	served_break	verus	keep	r-w1-core	Whether the served log works	design	active
+rust/crates/log/src/served.rs	served_break	verus	keep	r-w1-core	Whether the served log works	design	active
+rust/crates/log/src/ended_node.rs	served_break	verus	keep	r-w1-core	Whether the served log works	design	active
+verification/verus/served_break/area.json	-	verus	keep	r-w1-core	Whether the served log works	design	active
+verification/verus/served_break/area.json	served_break	verus	keep	r-w1-core	Whether the served log works	design	active
+verification/verus/served_break/laws.rs	-	verus	keep	r-w1-core	Whether the served log works	design	active
+verification/verus/served_break/laws.rs	served_break	verus	keep	r-w1-core	Whether the served log works	design	active
+verification/verus/served_break/proof.rs	-	verus	keep	r-w1-core	Whether the served log works	design	active
+verification/verus/served_break/proof.rs	served_break	verus	keep	r-w1-core	Whether the served log works	design	active
+rust/crates/log/src/scoped_head/draft_step.rs	seal_draft	verus	keep	r-w1-core	What a prepared seal may become	design	active
+rust/crates/log/src/scoped_head/annex_records.rs	seal_draft	verus	keep	r-w1-core	What a prepared seal may become	design	active
+rust/crates/log/src/scoped_head/installed_keepers.rs	seal_draft	verus	keep	r-w1-core	What a prepared seal may become	design	active
+verification/verus/seal_draft/area.json	-	verus	keep	r-w1-core	What a prepared seal may become	design	active
+verification/verus/seal_draft/area.json	seal_draft	verus	keep	r-w1-core	What a prepared seal may become	design	active
+verification/verus/seal_draft/laws.rs	-	verus	keep	r-w1-core	What a prepared seal may become	design	active
+verification/verus/seal_draft/laws.rs	seal_draft	verus	keep	r-w1-core	What a prepared seal may become	design	active
+verification/verus/seal_draft/proof.rs	-	verus	keep	r-w1-core	What a prepared seal may become	design	active
+verification/verus/seal_draft/proof.rs	seal_draft	verus	keep	r-w1-core	What a prepared seal may become	design	active
