@@ -6,6 +6,7 @@ use vstd::prelude::*;
 /// Signed microseconds since the Unix epoch, with the extrema reserved as unbounded endpoints.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 // lean-link: witnessed_floor
 // lean-link: window_opening
 // lean-link: head_compaction

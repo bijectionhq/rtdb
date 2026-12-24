@@ -15,6 +15,7 @@ use vstd::prelude::*;
 /// Whether a refused or interrupted operation may have mutated durable state (Amendment 9).
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: outcome
 pub enum OutcomeEffect {
     NotApplied,
@@ -25,6 +26,7 @@ pub enum OutcomeEffect {
 /// Never transmitted on a wire; clients compute it from the typed `Kind`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: outcome
 pub enum Retry {
     /// Definite refusal or client-requested stop: do not retry automatically.
@@ -40,6 +42,7 @@ pub enum Retry {
 /// How an unknown fate can be settled.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: outcome
 pub enum Recourse {
     /// The same request may be sent again under the same key: whoever decides compares the key first.
@@ -51,6 +54,7 @@ pub enum Recourse {
 /// What is known of a request that was not decided.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: outcome
 pub enum Fate {
     /// Nothing was applied, and the same request is refused again.
@@ -64,6 +68,7 @@ pub enum Fate {
 /// What a caller that holds one key may do with that key next.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: outcome
 pub enum Turn {
     /// End the call.
@@ -77,6 +82,7 @@ pub enum Turn {
 /// Who reads the cause of an undecided request.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: outcome
 pub enum Audience {
     /// Runs the deployment, and may read every cause.
@@ -88,6 +94,7 @@ pub enum Audience {
 /// Whether an earlier send of the same key may still be decided. Only a recorded decision under the key settles doubt.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: outcome
 pub enum Standing {
     Clean,

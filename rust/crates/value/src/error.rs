@@ -383,9 +383,12 @@ impl Anomaly {
         &&& self.code == code
         &&& one_kind(code.kind, self.kind)
         &&& self.context@ == Map::<String, Value>::empty()
-        &&& self.diagnostics.retry_after is None
+        &&& self.waits_for_nothing()
         &&& self.without_doubt()
     }
+
+    /// It names no time after which to try again.
+    pub closed spec fn waits_for_nothing(self) -> bool { self.diagnostics.retry_after is None }
 
     /// Nobody doubts an earlier use of the key, and no other producer named the refusal.
     pub closed spec fn without_doubt(self) -> bool {
