@@ -364,6 +364,8 @@ rule LedgerCarriesExactVersions {
     -- Every write decided under inherited masks therefore takes a time strictly after the latest admission time they hold, so no whole-subject mask covers a write acknowledged after it.
     -- A restore reads every ancestor's masking afresh under its family party. Its marker takes a time after those erases, awake or parked, and the census and row deadlines it rebuilds count no row they mask.
     -- Of a row's deadlines a restore or a birth brings back none where an erase takes the version that the row shows at the cut, whatever older version still names its key. The live index ends them by the same rule (row_deadline::removal, area deadline_rebuild).
+    -- A row can also come to show an erased version by the clock alone: its slice of valid time begins after the erase, or a newer version stops holding. From then on its deadlines have ended (row_deadline::ended_slot, area ended_slot), although no record says so.
+    -- The reads of pending dues, a restore and a birth ask for that. Only a row of which an erase names a version costs such a read more: the versions of the row, and its entries of the folded deadline table.
     -- The reflected prefixes survive checkpoint and retain the prefix already applied below a raised version floor.
     when: UnitEraseCommitted(erase)
     ensures:
@@ -737,7 +739,7 @@ rule FamilyReadAdmitsCommittedErase {
 -- Past that bound an armed or fired page refuses DeadlinePageForks for a retry with a smaller limit, a page of one fired due per database ends before the first such fork, and a pool feed page names the forks as clipped.
 -- A logical census confirms the masks behind its totals after its last head read and refuses MasksChanged when an erase is ahead of them.
 -- The exempt replies are the directory of routes, scopes, positions and seals, a fork's stated filter, a footprint's bytes, the fence enrollments, the database's history floors, the global generations, the fence register, the owner counters, a reaction's lane and layout, an index's build coverage, and a census register without totals: each says nothing about a row.
--- A live feed takes the closure when it opens and ends IncompleteHistory once an inherited unit mask advances, since an inherited mask has no position on its line.
+-- A live feed takes the closure when it opens and ends ReadOvertaken once an inherited unit mask advances, since an inherited mask has no position on its line.
 -- A sealed continuation stamps the admitted head's erasure fingerprint and refuses a resume under any other before reading a row: section, scan, census, ranked and native query continuations alike.
 -- A protected answer's delivery window (host monotonic, PLAINTEXT_DELIVERY_WINDOW) fits inside EraseInflight::DELIVERY_MARGIN, which is shorter than the least legal in-flight bound (keeper time, EraseInflight::MIN), so a single answer never needs the deadline judgment.
 -- The constants are compared at compile time; that the host monotonic clock runs no slower than two thirds of true time over one window rests on rtdb.allium Premise ledger X-5, and that the keeper round bounds visibility on X-7, not on the comparison.
@@ -1463,6 +1465,7 @@ rule PurgeWaitsForTurns {
 -- A failed or partially applied swap closes each discardable physical name before retiring or puncturing any upload keyring.
 -- A competing claim, another sealing ring, live successor reach or unresolved provider send keeps its claim pending.
 -- The exact primary keyring revision retired by a discard may name only the closed objects of that discard.
+-- No other claim of the issuer may name that keyring, by a list read after the names were closed and before the revision.
 -- A newly registered name invalidates the conditional retirement and preserves the outstanding claims.
 -- The ledger retirement journal authorizes closure of its exact entry and selector pages before physical removal.
 

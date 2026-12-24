@@ -344,7 +344,7 @@ impl DbHead {
 
     /// Typed already-widened true-time lower bound (`WitnessedLower`) carried by this fold.
     pub fn witnessed_lower(&self) -> Option<rtdb_value::lapse::WitnessedLower> {
-        self.index.witness.0.map(rtdb_value::lapse::WitnessedLower::from_persisted_widened)
+        self.index.witnessed_lower()
     }
 
     /// Canonical true-time-safe retry floor for receipt admission, status, and reclamation.
@@ -919,7 +919,7 @@ impl DbHead {
 
     pub fn history_window(&self) -> Duration { self.index.retention.history_window() }
 
-    pub fn live_scoped_hold_floor(&self, witnessed: Option<Timestamp>) -> Option<Timestamp> {
+    pub fn live_scoped_hold_floor(&self, witnessed: Option<rtdb_value::lapse::WitnessedLower>) -> Option<Timestamp> {
         self.index.retention.live_scoped_hold_floor(witnessed)
     }
 

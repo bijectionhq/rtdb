@@ -4,7 +4,7 @@ use logkeeper_contract::{
     IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, SegmentHeader, SegmentId,
     SignedPosition, Stamps, StoreIncarnation, ZERO_NONCE,
 };
-use rtdb_value::budget::ByteBudget;
+use rtdb_value::{budget::ByteBudget, byte_reader::Reader};
 use sha2::{Digest, Sha256};
 
 use super::{Result, malformed, take};
@@ -223,9 +223,9 @@ fn take_stamp(
         Ok(certificate.to_vec())
     }).collect::<Result<Vec<_>>>()?;
     let scheme = u16::from_be_bytes(take(bytes)?);
-    let length = usize::from(u16::from_be_bytes(take(bytes)?));
-    let (signature, rest) = bytes.split_at_checked(length).ok_or_else(malformed)?;
-    *bytes = rest;
+    let mut input = Reader::new(*bytes);
+    let signature = input.prefixed16_be(usize::MAX).map_err(|_| malformed())?;
+    *bytes = input.left();
     let signature = IdentitySignature::new(chain_der, scheme, signature.to_vec()).map_err(|_| malformed())?;
     Ok(SignedPosition { keeper, store, state, accepted, chain, at_us, clock_bounds, nonce, signature })
 }
@@ -251,8 +251,8 @@ fn put_sized(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
 }
 
 fn take_sized<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8]> {
-    let len = u32::from_be_bytes(take(bytes)?) as usize;
-    let (value, rest) = bytes.split_at_checked(len).ok_or_else(malformed)?;
-    *bytes = rest;
+    let mut input = Reader::new(*bytes);
+    let value = input.prefixed32_be(usize::MAX).map_err(|_| malformed())?;
+    *bytes = input.left();
     Ok(value)
 }

@@ -3951,7 +3951,7 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
     collect_past_uploads(&cell, &log).await;
 
     let now = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(writer.head().meta.live_pins(Some(now)).count(), 1, "the pin still stands");
+    assert_eq!(writer.head().meta.live_pins(Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(now))).count(), 1, "the pin still stands");
     assert_eq!(collector().root_holders(DATABASE, DATABASE, position).await.unwrap(), Default::default());
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
@@ -6827,6 +6827,51 @@ async fn a_rebuild_keeps_the_deadline_of_a_row_whose_valid_time_ended() {
         &writer.erasure().masked(head).unwrap(), &writer.buffers(), &writer.options.memory, head.cut(),
     ).await.unwrap();
     assert_eq!(rebuilt.rows.get(&row).unwrap()["expire"].at_micros, 90_000);
+}
+
+/// A slice of valid time that an erase took can begin after the erase. When the row comes to show it, its deadline has ended,
+/// and a birth or a restore from then on reads none back.
+#[tokio::test]
+async fn a_rebuild_ends_the_deadline_of_a_row_that_came_to_show_an_erased_version() {
+    use rtdb_history::row_deadline::{Edit, RowAddress};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.options.due_reporter = Some(Arc::new(SilentTimers));
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.valid_mode = (true).into();
+    let within = |put, from, to| {
+        let adapter::Mutation::Put { table, mut row } = put else { unreachable!() };
+        row.valid_from = Some(adapter::Instant::At(from));
+        row.valid_to = Some(adapter::Instant::At(to));
+        adapter::Mutation::Put { table, row }
+    };
+    let row_key = deadline_key(b"seat");
+    let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
+    let arm = adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress { key: row_key, role: "expire".into() },
+        edit: Edit::Set { at_micros: 90_000 },
+    });
+    let steps = [
+        (10_000, vec![adapter::Mutation::Define(definition), within(put_value(b"seat", b"now"), 0, 45_000), arm]),
+        (20_000, vec![within(put_unit(b"seat", b"later", b"subject"), 50_000, 80_000)]),
+        (30_000, vec![erase_unit(b"subject")]),
+        (40_000, vec![within(put_value(b"other", b"value"), 0, 80_000)]),
+        (60_000, vec![within(put_value(b"other", b"again"), 0, 80_000)]),
+    ];
+    for (step, (time, mutations)) in steps.into_iter().enumerate() {
+        cell.at(time);
+        let request = submission(&cell, &writer, step as u128 + 1, vec![], mutations);
+        let written = submit(&mut writer, epoch, request).await;
+        assert!(matches!(written.adapter, Some(Evidence::Applied { .. })), "{written:?}");
+        let head = writer.head();
+        let rebuilt = rtdb_fold_persisted::persisted::folded_row_deadlines(
+            &writer.erasure().masked(head).unwrap(), &writer.buffers(), &writer.options.memory, head.cut(),
+        ).await.unwrap();
+        assert_eq!(rebuilt.rows.contains_key(&row), time < 50_000, "at {time}");
+    }
 }
 
 /// The record of a restore and its rewound row deadlines settle together, so a writer lost right after the record leaves
@@ -11077,6 +11122,71 @@ async fn a_restore_between_two_wakes_leaves_the_lane_where_it_stood() {
     rows.0.write(vec![put_unit(b"a", &upper, OTHER_UNIT)]).await.unwrap();
     let pending = rows.firings().await;
     assert_eq!(pending.iter().map(|(guard, _, after)| (guard.start, *after)).collect::<Vec<_>>(), [(TwoValues::UPPER, written)]);
+}
+
+/// The restore undoes the wake that the erase gave, and the erase stays, so the lanes would keep what they derived from the row.
+#[tokio::test]
+async fn a_restore_below_an_erase_wakes_each_lane_that_consumed_the_row() {
+    for erases in [false, true] {
+        let (mut rows, written) = TwoValues::consumed().await;
+        let time = rows.0.writer.head().cut().system_time;
+        if erases {
+            let erased = rows.0.write(vec![erase_unit(UNIT)]).await.unwrap();
+            rows.advance(0, erased).await;
+            rows.advance(TwoValues::UPPER, erased).await;
+        } else {
+            rows.quiet(2).await;
+        }
+        assert!(rows.woken().await.is_empty());
+        rows.0.cell.reach(time.0 + 10_000);
+        rows.0.writer.forks().restore_to(time).await.unwrap();
+
+        let pending = rows.firings().await;
+        let expected = if erases { vec![(0, written), (TwoValues::UPPER, written)] } else { Vec::new() };
+        assert_eq!(pending.iter().map(|(guard, _, after)| (guard.start, *after)).collect::<Vec<_>>(), expected);
+    }
+}
+
+/// The same for a reaction without a key, where the restore finds the database parked.
+#[tokio::test]
+async fn a_parked_restore_below_an_erase_wakes_the_reaction_of_the_row() {
+    use rtdb_history::{lineage::restore::RestoreScopeChange, row_deadline::{REACTION_PURPOSE, Slot}};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::Db;
+    use rtdb_typed::submit::reaction::ReactionAddress;
+    use rtdb_value::coord::TerminalCut;
+
+    let cell = Cell::new();
+    let (log, writer, _) = super::seated::restorable(&cell).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let first = vec![adapter::Mutation::Define(adapter_definition()), put_unit(b"a", b"private", UNIT)];
+    // The reaction is enrolled after the row was written, so nothing is pending at the cut.
+    let mut followed = FollowedPlace::follow(cell, writer, epoch, adapter_table(), first).await;
+    let kept = followed.writer.head().cut();
+    followed.write(vec![erase_unit(UNIT)]).await.unwrap();
+    let FollowedPlace { cell, mut writer, table, .. } = followed;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+
+    let observed = log.observe_head().await.unwrap();
+    let scope = RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
+        pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+    };
+    let to = TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+    restorer.options.due_reporter = Some(Arc::new(SilentTimers));
+    let (shown, _) = restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap();
+
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&shown).await.unwrap() else { panic!("expected an open head"); };
+    let index = RowDeadlineIndex::new(restorer.options.row_deadline_store.as_ref().unwrap(), &restorer.options.memory, log.db.cell.as_str(), Db(DATABASE));
+    let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, FollowedPlace::REACTION).unwrap();
+    let slots = index.slots(roots, address.row()).await.unwrap();
+    assert!(matches!(slots.get(REACTION_PURPOSE), Some(Slot::Armed(_))), "the erase took the row that the reaction could see at the cut");
 }
 
 /// The gate counted the versions of the whole database, so the next change of a quiet place was refused on every retry.

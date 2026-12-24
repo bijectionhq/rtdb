@@ -52,6 +52,7 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile.workspace = true
+rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { path = ".", features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }

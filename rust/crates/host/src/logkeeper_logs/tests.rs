@@ -636,3 +636,70 @@ async fn a_served_log_without_keepers_is_told_once_after_a_minute() {
     assert!(!watch.look().await);
     assert_eq!(gauge(), (0.0, false));
 }
+
+#[tokio::test]
+async fn a_probe_that_failed_answers_for_a_minute_and_leaves_the_node_serving() {
+    let store = Arc::new(logkeeper::MemoryRegisters::new());
+    let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
+    let (logs, _) = logs_for_pool(&keepers, &store, "pool").await;
+    let (probe, revocations) = (logs.keeper_probe().unwrap(), Arc::clone(logs.own_claims().unwrap()));
+    assert!(probe.ask().await.is_err(), "a node whose own served log never worked has no word");
+    revocations.open().await.unwrap();
+
+    for member in keepers.members() { keepers.stop(member.keeper); }
+    let mut asked = Box::pin(probe.ask());
+    // Without a keeper the roll is refused or waits, and one that is cut off counts as failed.
+    assert!(!matches!(futures::poll!(asked.as_mut()), std::task::Poll::Ready(Ok(_))));
+    drop(asked);
+    for member in keepers.members() { keepers.restart(member.keeper); }
+    assert!(probe.ask().await.is_err(), "the failed roll answers until its minute is over");
+
+    assert!(revocations.works() && revocations.broken().is_none());
+    let claim = logkeeper_contract::ServedClaim { position: Lsn(2) };
+    revocations.serve(uuid::Uuid::from_u128(7), logkeeper_contract::SegmentId(5), Lsn(1), claim).await.unwrap();
+}
+
+#[tokio::test]
+async fn one_roll_answers_every_node_that_asks_within_a_minute() {
+    let store = Arc::new(logkeeper::MemoryRegisters::new());
+    let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
+    let (logs, _) = logs_for_pool(&keepers, &store, "pool").await;
+    logs.own_claims().unwrap().open().await.unwrap();
+    let probe = logs.keeper_probe().unwrap();
+    let first = probe.ask().await.unwrap();
+    // A second roll could not succeed now.
+    for member in keepers.members() { keepers.stop(member.keeper); }
+    assert!(probe.ask().await.unwrap() >= first, "the same roll answers, and it is older");
+}
+
+#[test]
+fn a_node_leaves_only_with_the_word_of_another_one_and_the_pool_s_exit() {
+    use super::give_up::{Act, GIVE_UP_AFTER_MILLIS, Stays, Told, begin};
+    use rtdb_effects::plan::Next;
+
+    let run = |failing, word: fn(u8) -> Told, exit: Told, looks: [Told; 2]| {
+        let mut next = begin(failing);
+        loop {
+            next = match next {
+                Next::Done(end) => return end,
+                Next::Ask(act, run) => run.on(match act {
+                    Act::Ask { nth } => word(nth),
+                    Act::Look { won } => looks[usize::from(won)],
+                    Act::Win => exit,
+                    Act::Leave => Told::Left,
+                }),
+            };
+        }
+    };
+    let fresh: fn(u8) -> Told = |_| Told::Took { age: 60_000, failing: 60_000 };
+    let stands = [Told::Stands; 2];
+    assert_eq!(run(GIVE_UP_AFTER_MILLIS, fresh, Told::Won, stands), Ok(()));
+    assert_eq!(run(GIVE_UP_AFTER_MILLIS - 1, fresh, Told::Won, stands), Err(Stays::TooSoon));
+    let old: fn(u8) -> Told = |_| Told::Took { age: 60_001, failing: 60_000 };
+    assert_eq!(run(GIVE_UP_AFTER_MILLIS, old, Told::Won, stands), Err(Stays::NoWord));
+    let third: fn(u8) -> Told = |nth| if nth == 2 { Told::Took { age: 0, failing: 60_000 } } else { Told::NoWord };
+    assert_eq!(run(GIVE_UP_AFTER_MILLIS, third, Told::Won, stands), Ok(()));
+    assert_eq!(run(GIVE_UP_AFTER_MILLIS, |_| Told::Nobody, Told::Won, stands), Err(Stays::NoWord));
+    assert_eq!(run(GIVE_UP_AFTER_MILLIS, fresh, Told::NotWon, stands), Err(Stays::NotWon));
+    assert_eq!(run(GIVE_UP_AFTER_MILLIS, fresh, Told::Won, [Told::Stands, Told::Back]), Err(Stays::Back));
+}

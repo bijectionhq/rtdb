@@ -165,15 +165,16 @@ impl NodeHeads {
             let confirmed = self.access.read(pool, binding.database, writer_epoch, self.seal_history.as_ref())
                 .await.map_err(|error| refusal(&error))?;
             let mut reply = super::confirmed(database_id, pool, self.access.cell(), confirmed)?;
-            let Some(proto::birth_evidence::Birth::Forked(frame)) = reply.birth.as_ref().and_then(|birth| birth.birth.as_ref()) else {
-                return Err(Reason::Unauthorized(Default::default()));
+            // Only a database restored from another region has a head that the pool seals. Every other birth answers unsealed.
+            let imported = match reply.birth.as_ref().and_then(|birth| birth.birth.as_ref()) {
+                Some(proto::birth_evidence::Birth::Forked(frame)) => crate::protocol::seal_evidence::verify_fork_birth(frame)
+                    .map_err(|_| Reason::Unavailable(Empty {}))?.imported_root().is_some(),
+                _ => false,
             };
-            let birth = crate::protocol::seal_evidence::verify_fork_birth(frame)
-                .map_err(|_| Reason::Unavailable(Empty {}))?;
-            if birth.imported_root().is_none() { return Err(Reason::Unauthorized(Default::default())); }
-            let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
-            seal_regional_head(&mut reply, observation, &signer)
-                .map_err(|error| refusal(&error))?;
+            if imported {
+                let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
+                seal_regional_head(&mut reply, observation, &signer).map_err(|error| refusal(&error))?;
+            }
             let release = watch.release_sealed_page(self, principal, db, Duration::ZERO).await.map_err(|error| refusal(&error))?;
             return Ok((reply, release));
         }
@@ -228,7 +229,7 @@ impl NodeHeads {
     }
 
     /// `confirmed`, a check of the caller's capability on `db`. A refused capability hears how `db` ended where a route question
-    /// would tell it, and otherwise the refusal.
+    /// would tell it, and otherwise the refusal. One that has ended hears only that, whether or not the id has a database.
     async fn confirmed_or_end<T>(
         &self, watch: &PoolWatch, principal: &Principal, db: uuid::Uuid, confirmed: Result<T>,
     ) -> Reply<T> {
@@ -239,9 +240,10 @@ impl NodeHeads {
         };
         let now = watch.wall.now();
         match principal.capability() {
-            Some(capability) if elsewhere
-                && capability.cell().as_str() == self.access.cell() && capability.check(now).is_ok() =>
-                Err(self.end_or_unknown(principal, capability, db, now).await),
+            Some(capability) if elsewhere && capability.cell().as_str() == self.access.cell() => match capability.check(now) {
+                Ok(()) => Err(self.end_or_unknown(principal, capability, db, now).await),
+                Err(ended) => Err(refusal(&ended)),
+            },
             _ => Err(refusal(&error)),
         }
     }
@@ -416,7 +418,7 @@ impl BoundHeads {
     }
 
     pub async fn restore_chain(&self, request: DecodedRestoreChain) -> Reply<(proto::RestoreChainPage, AnswerRelease)> {
-        self.restore_chain_page(request).await
+        self.told(self.restore_chain_page(request).await)
     }
 
     pub async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(Cleared<crate::protocol::PendingRowDuesResponse>, AnswerRelease)> {

@@ -7,6 +7,7 @@ mod evidence;
 mod installed_keepers;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod marks;
+mod own_log;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod ownership;
 mod replaced;
@@ -25,6 +26,7 @@ use revision::WIDTH as HEADER_SIZE;
 use revision::PREFIX;
 pub use restore::RestoreEnd;
 pub(crate) use restore::{RestoreObservation, capture as capture_restore, empty as empty_restore, settled as settled_restore};
+use own_log::{Opens, OwnLog};
 pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};
 pub use cut::RecordedCut;
@@ -701,11 +703,13 @@ impl HeadCensus {
 struct BoundLog {
     client: Weak<Log>,
     served: DbRef,
+    probe: DbRef,
     root_time: Option<RootTime>,
 }
 
 enum CutSource<'a> {
-    Served,
+    /// A log that the node keeps for itself. Its records are no frames.
+    Own(OwnLog),
     Untracked,
     Frames { log: &'a Weak<Log>, root_time: RootTime },
 }
@@ -713,7 +717,8 @@ enum CutSource<'a> {
 impl BoundLog {
     fn cut_source(&self, db: &DbRef) -> CutSource<'_> {
         match self.root_time {
-            _ if db == &self.served => CutSource::Served,
+            _ if db == &self.served => CutSource::Own(OwnLog::Served),
+            _ if db == &self.probe => CutSource::Own(OwnLog::Probe),
             Some(root_time) => CutSource::Frames { log: &self.client, root_time },
             None => CutSource::Untracked,
         }
@@ -734,8 +739,9 @@ impl ScopedHeadRegisters {
     }
 
     pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, root_time: Option<RootTime>) -> ReadResult<()> {
+        let probe = crate::probe::node_probe_log(scope.cell.clone(), scope.pool.clone(), log.node());
         let served = crate::served::node_served_log(scope.cell, scope.pool, log.node());
-        self.source.set(BoundLog { client: Arc::downgrade(log), served, root_time })
+        self.source.set(BoundLog { client: Arc::downgrade(log), served, probe, root_time })
             .map_err(|_| Refusal::InvalidBasis)
     }
 
@@ -1563,7 +1569,7 @@ impl ScopedHeadRegisters {
         &self, source: CutSource<'_>, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>,
     ) -> rtdb_value::error::Result<RecordedCut> {
         let malformed = || crate::log_error(Refusal::Corrupted);
-        if matches!(source, CutSource::Served) { return Ok(RecordedCut::default()); }
+        if matches!(source, CutSource::Own(_)) { return Ok(RecordedCut::default()); }
         let at = next.head.recorded();
         let keeps_cut = matches!(next.head, Head::End {
             cause: logkeeper_contract::EndCause::Split { .. }, ..
@@ -1939,17 +1945,17 @@ impl ScopedHeadRegisters {
                 None
             };
             let source = self.source.get().map_or(CutSource::Untracked, |bound| bound.cut_source(&next.db));
-            if matches!(source, CutSource::Served) {
-                // A served log is born empty and only rolls Hot. Its slot cannot import a
+            if let CutSource::Own(log) = source {
+                // A node's own log is born empty and only rolls Hot. Its slot cannot import a
                 // parked cut, a private restore or an annex from another placement.
-                if register_input.is_some() || !next.annex.is_empty()
-                    || before.as_ref().is_some_and(|(head, _, cut, _)| head.db != next.db || *cut != RecordedCut::default())
-                    || !matches!((&next.head, &before),
-                        (Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Empty, .. }), None)
-                        | (Head::Hot { .. }, Some(_)))
-                {
-                    return Err(malformed());
-                }
+                let bare = register_input.is_none() && next.annex.is_empty();
+                let held = before.as_ref().map(|(head, _, cut, _)| head.db == next.db && *cut == RecordedCut::default());
+                let opens = match &next.head {
+                    Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Empty, .. }) => Opens::Empty,
+                    Head::Hot { genesis, .. } => Opens::Segment { base: genesis.base.0, last_allowed: genesis.last_allowed.0 },
+                    _ => Opens::Other,
+                };
+                if !own_log::admits(log, bare, held, opens) { return Err(malformed()); }
             }
             let prepared = if let Some((head, ..)) = before.as_ref()
                 && (head.db.pool != next.db.pool || envelope.is_some_and(|seal| matches!(seal.next(), Next::Move { .. })))
@@ -2237,7 +2243,7 @@ mod tests {
             assert_eq!(registers.bind_log(&replacement, cell.scope(), None), Err(Refusal::InvalidBasis));
             assert_eq!(fresh.served_database(&replacement, NodeId(1)), Ok(served.clone()));
             let bound = registers.source.get().unwrap();
-            assert!(matches!(bound.cut_source(&served), CutSource::Served));
+            assert!(matches!(bound.cut_source(&served), CutSource::Own(OwnLog::Served)));
             let mut moved = served.clone();
             moved.pool.name = PoolName::new("other").unwrap();
             assert!(moved.same_database(&served));
@@ -2280,6 +2286,46 @@ mod tests {
             let error = other.seal(seal).await.err().unwrap();
             assert_eq!(crate::write_error(error).code, crate::errors::RECORD_OPENING);
             assert_eq!(judge.read(&served, None).await.unwrap(), before);
+        });
+    }
+
+    #[test]
+    fn a_probe_log_rolls_in_the_zones_of_the_served_log_and_takes_no_record() {
+        use logkeeper_contract::{NoRoots, Record};
+
+        with_scoped_cell(async |cell| {
+            let scope = cell.scope();
+            let (log, registers) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+            let served = registers.served_database(&log, NodeId(1)).unwrap();
+            let probe = crate::probe::node_probe_log(scope.cell.clone(), scope.pool.clone(), NodeId(1));
+            let ledger = crate::served::Revocations::over(log.clone(), log.clone(), served.clone(), cell.verifier());
+            ledger.open().await.unwrap();
+            let serving = registers.read(&served, None).await.unwrap();
+
+            let prober = crate::probe::ProbeLog::of(log.clone(), log.clone(), scope.cell, scope.pool, NodeId(1));
+            let first = prober.roll().await.unwrap();
+            tokio::time::advance(cell.quiet() * 2).await;
+            let second = prober.roll().await.unwrap();
+            assert_ne!(first, second);
+            let observed = registers.read(&probe, None).await.unwrap();
+            assert_eq!(observed.head.value.recorded(), Lsn(0));
+            assert_eq!(registers.read(&served, None).await.unwrap(), serving, "a probe never touches the served log");
+            let zones = |head: &Head| match head {
+                Head::Hot { genesis, .. } => genesis.members.iter()
+                    .map(|member| format!("{:?}", member.zone)).collect::<std::collections::BTreeSet<_>>(),
+                _ => panic!("a rolled log is Hot"),
+            };
+            assert_eq!(zones(&observed.head.value), zones(&serving.head.value));
+
+            tokio::time::advance(cell.quiet() * 2).await;
+            let open = SealEnvelope::new(&probe, observed.head.version, Next::Hot { checkpoint: None, last_allowed: None });
+            assert!(log.seal(open).await.is_err(), "the register takes no segment that could hold a record");
+            assert_eq!(registers.read(&probe, None).await.unwrap(), observed);
+
+            let empty = Next::Hot { checkpoint: None, last_allowed: Some(Lsn(0)) };
+            let sealed = log.seal(SealEnvelope::new(&probe, observed.head.version, empty)).await.unwrap();
+            let record = Record::plain(Bytes::from_static(b"never"), [0; 32]);
+            assert!(sealed.into_parts().1.unwrap().send(Lsn(1), vec![record]).is_err());
         });
     }
 

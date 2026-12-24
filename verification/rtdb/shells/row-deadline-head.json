@@ -122,7 +122,7 @@
         "rust/crates/typed-memory/src/memory/deadlines.rs"
       ],
       "require": {
-        "the embedded owner selects and applies through the shared reaction decision (R73)": "let decision = self\\.reactions\\.decide\\(at, selected, \\|interests, decision\\| \\{[\\s\\S]*?interests\\.observe\\(decision, rows\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\),\\s*\\|table, key\\| keys\\.row_coordinate\\(table, key\\)\\)\\?;[^}]*?interests\\.observe_places\\(decision, places\\.iter\\(\\)\\.map\\(\\|\\(table, place\\)\\| \\(table, place\\.as_slice\\(\\)\\)\\)\\)\\s*\\}\\)\\?;[\\s\\S]*?for observed in \\[&decision, &keyed\\] \\{\\s*for \\(address, edit\\) in observed\\.slots\\(\\) \\{[\\s\\S]*?edit\\.apply\\(observed\\.version\\(\\), &mut slots\\)\\?;\\s*self\\.deadlines\\.replace\\(row\\.clone\\(\\), slots\\);"
+        "the embedded owner selects and applies through the shared reaction decision (R73)": "fn settle_wakes[\\s\\S]*?for \\(address, edit\\) in observed\\.slots\\(\\) \\{[\\s\\S]*?edit\\.apply\\(observed\\.version\\(\\), &mut slots\\)\\?;\\s*self\\.deadlines\\.replace\\(row\\.clone\\(\\), slots\\);[\\s\\S]*?let decision = self\\.reactions\\.decide\\(at, selected, \\|interests, decision\\| \\{[\\s\\S]*?interests\\.observe\\(decision, rows\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\),\\s*\\|table, key\\| keys\\.row_coordinate\\(table, key\\)\\)\\?;[^}]*?interests\\.observe_places\\(decision, places\\.iter\\(\\)\\.map\\(\\|\\(table, place\\)\\| \\(table, place\\.as_slice\\(\\)\\)\\)\\)\\s*\\}\\)\\?;[\\s\\S]*?self\\.settle_wakes\\(&decision\\)\\?;\\s*self\\.settle_wakes\\(&keyed\\)\\?;"
       }
     },
     {

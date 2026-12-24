@@ -1,6 +1,6 @@
 //! What is left of a lost log stays until one decision about its legal holds is recorded, and that decision lasts.
 
-use super::loss_step::{Claimed, LossRemains, Reading, Recorded, Stage, Standing, Verdict, covers, judge, remains};
+use super::loss_step::{Claimed, LossRemains, Reading, Recorded, Stage, Standing, Verdict, closes_claims, covers, judge, remains};
 use vstd::prelude::*;
 
 verus! {
@@ -52,6 +52,30 @@ fn unsettled(record: Option<(u64, u64)>) -> (out: LossRemains)
         Some((end, end_version)) => remains(true, Some(Recorded { stage: Stage::Waiting, end, end_version })),
         None => remains(true, None),
     }
+}
+
+/// LOSS-STEP-7: a loss is declared, its successor publishes a root and the release runs, and nobody has decided. A writer that
+/// wakes then with acknowledged commits is not refused, and what it stores above the end stays.
+fn an_undecided_loss_refuses_no_late_writer(record: Option<(u64, u64)>, last_sweep: bool, projected: u64)
+    requires projected == 0 || (record matches Some(end) ==> end.1 < projected),
+{
+    let recorded = match record {
+        Some((end, end_version)) => Some(Recorded { stage: Stage::Waiting, end, end_version }),
+        None => None,
+    };
+    let refused = closes_claims(true, recorded, last_sweep);
+    let kept = remains(true, recorded).keeps_claimed(Claimed::Upload(projected));
+    assert(!refused && kept);
+}
+
+/// LOSS-STEP-8: where a pass may delete, the claims are closed, so its reading of them is complete. A loss that has nothing left
+/// closes them without a decision, and only before the last sweep.
+fn claims_close_only_before_the_last_reading(lost: bool, record: Option<Recorded>) {
+    let pass = closes_claims(lost, record, false);
+    let last = closes_claims(lost, record, true);
+    let left = remains(lost, record);
+    assert(pass <==> left is Free);
+    assert(last && !pass ==> (record matches Some(record) && record.stage is NothingLeft));
 }
 
 /// LOSS-STEP-2: a recorded decision is never recorded over, whatever comes later.

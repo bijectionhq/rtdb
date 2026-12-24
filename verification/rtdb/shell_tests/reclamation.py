@@ -168,6 +168,42 @@ class ReclamationShellTests(ShellCase):
             ("let descriptor = &file.descriptor;\n                        let source = sources.bind(catalog.database_id())?;",),
         )
 
+    def test_no_claim_is_admitted_beside_a_closed_disposal(self):
+        ask = "        if self.claimant.ends_with_its_database() { require_open_claims(store, self.database).await?; }\n"
+        put = "        store.put(&claim_key, Bytes::from_static(&[1])).await?;\n"
+        close = "        records.close_claims(db_id, ending, false).await?;\n"
+        for law, original, mutant in (
+            ("durable claim precedes admission and ticket release", ask, ""),
+            ("durable claim precedes admission and ticket release", put + ask, ask + put),
+            ("only an erase job claims for a database whose claims are closed",
+             "!matches!(self, Self::EraseJob { .. })", "matches!(self, Self::WriterEpoch { .. })"),
+            ("a claim asks the provider for the mark that the disposal wrote, and an unread mark refuses",
+             "ClaimsClosed.of(database)?.into_key(), ObjectRead::Fresh)", "ClaimsClosed.of(database)?.into_key(), ObjectRead::Whole)"),
+            ("a claim asks the provider for the mark that the disposal wrote, and an unread mark refuses",
+             "        Err(error) => Err(error),\n", "        Err(_) => Ok(()),\n"),
+            ("the custody of a staged payload is written before it asks whether claims are closed",
+             "        self.store.put(&key, payload.encode()).await?;\n        Ok(require_open_claims(self.store, database).await?)",
+             "        require_open_claims(self.store, database).await?;\n        Ok(self.store.put(&key, payload.encode()).await?)"),
+            ("a disposal asks for the closing of the claims before it reads one", close, ""),
+            # The release of an undecided loss must not close: a writer can still hold the only copy of a lost commit.
+            ("a disposal asks for the closing of the claims before it reads one", close,
+             "        rtdb_unit_store::publication::claims::close_claims(self.storage.store().as_ref(), db_id).await?;\n"),
+            ("the claims of a lost database close only as its record permits",
+             "if closes_claims(lost, record.map(|record| record.recorded()), last_sweep) {", "if true {"),
+            ("the claims of a lost database close only as its record permits",
+             "        let lost = ending == DisposalEnd::DeclaredLoss;\n        let record = if lost { self.loss_holds(database)",
+             "        let lost = false;\n        let record = if lost { self.loss_holds(database)"),
+            ("who may delete what a loss left closed the claims first",
+             "        if lost && !left.kept() { self.close_claims(ended.database(), ended.ending(), false).await?; }\n", ""),
+            ("a disposal asks for the closing of the claims before it reads one",
+             close + "        if !records.has_final_retirement(db_id).await? {\n",
+             "        if !records.has_final_retirement(db_id).await? {\n"),
+            ("the mark that closes the claims stays for ever",
+             'ClaimsClosed = "claims-closed" => Kept { because: "a writer that wakes after the disposal has to find it" }',
+             'ClaimsClosed = "claims-closed" => Swept'),
+        ):
+            self.check_rejected_replacements("shared-reach", law, original, (mutant,))
+
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
         record = "reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;"
         mark = "records.write_tombstone(plan.database, parent, log_end).await?;"
@@ -403,6 +439,7 @@ class ReclamationShellTests(ShellCase):
             ("Ok(Reader::Absent(since)) => unneeded = unneeded.earliest(since),\n                    Err(error) => {\n                        if erase_err", "Ok(Reader::Absent(_)) => {}\n                    Err(error) => {\n                        if erase_err"),
             ("let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {", "let decision = RemovalDecision::Keep(KeepReason::LiveClaim);"),
             ("RemovalDecision::Keep(_) => continue,", "RemovalDecision::Keep(_) => {}"),
+            ("if !deleted.is_empty() && rtdb_effects::act::stops() {\n                pending += 1;\n", "if !deleted.is_empty() && rtdb_effects::act::stops() {\n"),
             ("match self.root_custody(family, db, key).await? {", "match RootCustody::Unheld {"),
             ("                    if let Some(held) = family.takes_custody(reader, key).await? {",
              "                    if let Some(held) = Some(Rooted::assumed(key.clone())) {"),
@@ -1034,6 +1071,9 @@ class ReclamationShellTests(ShellCase):
             "page-successors", law, "type PassState = pass_state::PassState<Timestamp, &'static str>;",
             ("type PassState = Option<Timestamp>;",),
         )
+        self.check_rejected_replacements(
+            "page-successors", law, "if settled_one && rtdb_effects::act::stops() { break; }", ("if rtdb_effects::act::stops() { break; }",),
+        )
 
     def test_absence_cannot_end_erasure_work(self):
         for law, original, changed in (
@@ -1137,7 +1177,8 @@ class ReclamationShellTests(ShellCase):
         law = "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring"
         for original, mutant in (
             ("            if has_other_claims {", "            if false {"),
-            ("collection.claims(db).await?.into_values().flatten()", "collection.claims(db).await.unwrap_or_default().into_values().flatten()"),
+            ("let answered = claims.answered();", "let answered = Observed::now();"),
+            ("RingClaims::read(has_other_claims, claims_answered)", "RingClaims::read(false, claims_answered)"),
             ("let Some(inventory) = keys.inventory(ring).await? else {", "let Some(inventory) = None else {"),
             ("if let Puncture::Recorded(seal) = puncture {", "if false {"),
         ):
@@ -1444,9 +1485,9 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring",
-            ("StorageError::CorruptUnit { .. }) => { stored = true; break; }\n"
+            ("shown.insert(name.clone(), NameEvidence::Stored);\n                        break;\n                    }\n"
              "                    Err(error) => return Err(error.into()),"),
-            (("StorageError::CorruptUnit { .. }) => { stored = true; break; }\n"
+            (("shown.insert(name.clone(), NameEvidence::Stored);\n                        break;\n                    }\n"
               "                    Err(error) => {},"),),
         )
 

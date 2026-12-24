@@ -24,6 +24,8 @@ pub mod reach;
 pub mod reading_order;
 mod readings;
 pub mod removal;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod ring_end;
 mod unneeded;
 
 #[cfg(test)]
@@ -61,4 +63,5 @@ pub use removal::{
     decide_abandoned, decide_late_birth, decide_object_removal, decide_object_removal_from_reach, decide_retired_erase, decide_swap_discard, rank_root_objects,
     superseded_damaged, superseded_roots,
 };
+pub use ring_end::{NameEvidence, RingClaims, RingEnded, RingKept};
 pub use unneeded::{Abandoned, Unneeded};

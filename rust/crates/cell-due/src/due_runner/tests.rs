@@ -1888,6 +1888,32 @@ async fn joined_promotion_goes_to_the_older_waiter_even_when_a_foreground_is_pen
     assert_eq!(due.promotions.available_permits(), 1);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_standby_that_hangs_holds_a_second_slow_act_for_one_ceiling_only() {
+    let (_, mut due) = runner(Arc::new(MockExecutor::default()));
+    due.promotions = Arc::new(Semaphore::new(1));
+    let charge = Arc::new(due.promotions.clone().try_acquire_owned().unwrap());
+    let mut task = JoinSet::new();
+    task.spawn(std::future::pending::<()>());
+    let mut standby = Some(Standby { key: "hangs".into(), _charge: charge, task });
+    let began = tokio::time::Instant::now();
+    assert!(due.promotion_within(&mut standby).await.is_none());
+    assert!(began.elapsed() < due.config.escalation_ceiling * 2);
+    assert!(standby.is_some(), "the hung act keeps its place, and its own limit ends it");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_act_without_a_free_wake_goes_back_after_one_ceiling() {
+    let exec = Arc::new(MockExecutor::default());
+    let (_, due) = runner(Arc::clone(&exec));
+    let _all = due.wake_permits.acquire_many(due.config.max_wake_concurrency as u32).await.unwrap();
+    let began = tokio::time::Instant::now();
+    let outcome = due.fire_purpose(Db(Uuid::from_u128(92)), &DuePurpose::HeldCopies).await.unwrap();
+    assert_eq!(outcome, FireOutcome::NotYet);
+    assert!(began.elapsed() < due.config.escalation_ceiling * 2);
+    assert!(exec.purposes.lock().is_empty());
+}
+
 #[test]
 fn interrupted_acquisition_gets_a_longer_turn_but_revocation_does_not_wait_for_the_page() {
     use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};

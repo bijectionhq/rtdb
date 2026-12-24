@@ -1382,7 +1382,7 @@ class ProtocolsShellTests(ShellCase):
              "applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;",
              ("applied.local_changed().await?;",)),
             ("a family advance invalidates live change delivery and the idle wait under the original baseline",
-             "FeedAdvance::FamilyMaskAdvanced => Err(Reason::IncompleteHistory(proto::Empty {})),",
+             "FeedAdvance::FamilyMaskAdvanced => Err(Reason::ReadOvertaken(proto::Empty {})),",
              ("FeedAdvance::FamilyMaskAdvanced => Ok(()),",)),
             ("a family advance invalidates live change delivery and the idle wait under the original baseline",
              "self.family_basis.get_or_try_init(|| attachment.adapter_feed_family_basis()).await",
@@ -1572,7 +1572,7 @@ class ProtocolsShellTests(ShellCase):
         law = "the single-owner writer admits cursor pins at a retained cut against fresh keeper time"
         for original, replacement in (
             ("after.0 < floor.position || after.0 > newest", "after.0 > newest"),
-            ("let window = CursorPinWindow::starting_for(started, witnessed.upper(), time, witnessed.clock_bounds())?;", "let window = CursorPinWindow::starting_for(started, witnessed.lower(), time, witnessed.clock_bounds())?;"),
+            ("let window = CursorPinWindow::starting_for(started, witnessed.witnessed_upper(), time, witnessed.clock_bounds())?;", "let window = CursorPinWindow::starting_for(started, WitnessedUpper::from_widened(witnessed.lower()), time, witnessed.clock_bounds())?;"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
 

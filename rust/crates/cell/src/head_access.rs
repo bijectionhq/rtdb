@@ -517,7 +517,7 @@ impl HeadAccess {
             return Err(SealedChangesError::HoldExpired);
         };
         let now = KeeperTime::new(&log).witness().await?;
-        if rtdb_value::lapse::lapsed(retain_until, Some(now.lower())) {
+        if rtdb_value::lapse::lapsed(retain_until, Some(now.witnessed_lower())) {
             return Err(SealedChangesError::HoldExpired);
         }
         if reader.views.opener().disposed(database).await? {
@@ -547,9 +547,9 @@ impl HeadAccess {
     }
 
     /// Checks pin expiry against a fresh keeper witness for a passive archive read.
-    pub async fn feed_pin_witness(&self, pool: &str, database: Uuid) -> Result<rtdb_value::timestamp::Timestamp> {
+    pub async fn feed_pin_witness(&self, pool: &str, database: Uuid) -> Result<rtdb_value::lapse::WitnessedLower> {
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
-        Ok(KeeperTime::new(&log).witness().await?.lower())
+        Ok(KeeperTime::new(&log).witness().await?.witnessed_lower())
     }
 
     pub fn install_owner_time_seats(&self, seats: &Arc<crate::lifecycle::seats::Seats>) {

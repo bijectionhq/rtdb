@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 import census
 from census_cache import Results, Sources
-from glue import LOCKED_BASIS, certify
+from glue import LOCKED_BASIS, TIMED_BASIS, certify
 
 CONFIG = json.loads((census.HERE / "census-scope.json").read_text())["mechanical_glue"]
 
@@ -1011,6 +1011,84 @@ impl Held { %s pub fn take_wake(&mut self) -> bool { if self.due { self.due = fa
         ):
             self.assertIn(old, self.TEXT)
             self.assertEqual(self.found(self.TEXT.replace(old, new, 1)), [], new)
+
+
+
+class Timed(unittest.TestCase):
+    """The lock under which each step gets the time that was read there."""
+
+    TEXT = """use std::{sync::Arc, time::Duration};
+use parking_lot::Mutex;
+use crate::LeaseClock;
+pub(crate) struct Timed<S> { state: Mutex<S>, clock: Arc<dyn LeaseClock> }
+impl<S> Timed<S> {
+    pub(crate) fn new(state: S, clock: Arc<dyn LeaseClock>) -> Self { Self { state: Mutex::new(state), clock } }
+    pub(crate) fn step<R>(&self, step: impl FnOnce(&mut S, Duration) -> R) -> R {
+        let mut state = self.state.lock();
+        let now = self.clock.now();
+        step(&mut state, now)
+    }
+}
+"""
+    TICKS = (TEXT.replace("use std::{sync::Arc, time::Duration};", "use std::sync::Arc;")
+             .replace("use crate::LeaseClock;", "use logkeeper_contract::effects::{Monotonic, Tick};")
+             .replace("LeaseClock", "Monotonic").replace("Duration", "Tick"))
+
+    def found(self, text: str, path="keyhome/src/leases/timed.rs") -> list[str]:
+        rows = certified("", {path: text}, each=True)
+        return sorted(r["name"] for r in rows if r["basis"] == TIMED_BASIS and r["status"] == "glue")
+
+    def test_the_whole_shape_counts_over_its_two_clocks(self):
+        self.assertEqual(self.found(self.TEXT), ["step"])
+        self.assertEqual(self.found("//! What it is.\n" + self.TEXT.replace("    pub(crate) fn step", "    /// A step.\n    pub(crate) fn step")), ["step"])
+        self.assertEqual(self.found(self.TICKS, "keeper/src/timed.rs"), ["step"])
+
+    def test_a_clock_of_another_crate_or_file_counts_for_nothing(self):
+        self.assertEqual(self.found(self.TEXT, "keeper/src/timed.rs"), [])
+        self.assertEqual(self.found(self.TEXT, "keyhome/src/leases.rs"), [])
+
+    def test_a_shape_with_any_other_text_counts_for_nothing(self):
+        lock, now = "        let mut state = self.state.lock();\n", "        let now = self.clock.now();\n"
+        for old, new in (
+            (lock + now, now + lock),
+            (now, now + now),
+            (now, ""),
+            (now, "        let now = self.now;\n"),
+            ("(&self, step:", "(&self, now: Duration, step:"),
+            ("step(&mut state, now)", "drop(state); step(&mut self.state.lock(), now)"),
+            ("    pub(crate) fn step", "    pub(crate) fn held(&self) -> parking_lot::MutexGuard<'_, S> { self.state.lock() }\n    pub(crate) fn step"),
+            ("{ state: Mutex<S>, clock", "{ pub(crate) state: Mutex<S>, clock"),
+            (", clock: Arc<dyn LeaseClock> }", ", pub(crate) clock: Arc<dyn LeaseClock> }"),
+            ("use parking_lot::Mutex;", "use std::sync::Mutex;"),
+            ("use parking_lot::Mutex;", "use crate::other::Mutex;"),
+            ("use crate::LeaseClock;", "use crate::other::LeaseClock;"),
+            ("use crate::LeaseClock;", "use crate::LeaseClock;\nuse crate::other::Arc;"),
+            ("    pub(crate) fn step", "    #[cfg(any())]\n    pub(crate) fn step"),
+        ):
+            self.assertIn(old, self.TEXT)
+            self.assertEqual(self.found(self.TEXT.replace(old, new, 1)), [], new)
+        self.assertEqual(self.found(self.TEXT.replace("LeaseClock", "OtherClock")), [])
+        self.assertEqual(self.found(self.TEXT.replace("LeaseClock", "Monotonic")), [])
+
+
+
+class PassedOver(unittest.TestCase):
+    """An impl that Verus does not read, of a trait that states a contract."""
+
+    TRAIT = "#[cfg_attr(verus_keep_ghost, verus_verify)]\ntrait Below {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out))]\n    fn below(&self) -> bool;\n    fn plain(&self) -> bool;\n}\n"
+
+    def test_the_scan_names_the_contract_and_each_impl_that_no_attribute_covers(self):
+        body = "impl Below for u8 {\n    fn below(&self) -> bool { *self < 8 }\n}\n"
+        for before, trait in (("", "Below"), ("#[cfg_attr(verus_keep_ghost, verus_verify)]\n", None),
+                              ("#[cfg_attr(verus_keep_ghost, verifier::external)]\n", None)):
+            found = census.scan(self.TRAIT + before + body)
+            self.assertEqual(found["declares"], {"Below": ["below"]})
+            self.assertEqual([item["unread"] for item in found["items"]], [trait], before)
+
+    def test_an_impl_without_a_trait_and_a_type_in_a_signature_are_none(self):
+        found = census.scan(self.TRAIT + "impl Wide { fn below(&self) -> bool { true } }\n"
+                            "fn made() -> impl Iterator<Item = u8> { g() }\n")
+        self.assertEqual([item["unread"] for item in found["items"]], [None, None])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,635 @@
+{
+  "summary": "What a key holds of an indexed value, and how it is read back. Two different values never have the same bytes, and the bytes sort as the values do, whatever follows them. A reader gives back what was written and refuses every other key, a cut or a damaged one included. The word of a float that no value writes is refused too. The word of a float and the text of a byte string come from one library call each, which the proof takes as given.",
+  "caller_sources": [
+    "rust/crates/value/src/index_key.rs",
+    "rust/crates/value/src/float_order.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::bound::prefix_range": "rust/crates/value/src/index_key/bound.rs",
+    "proof::fields::Held::read": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::field_is_its_code": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::field_read_back": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::number_is_its_bytes": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::number_read": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::skip_ordered_field": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::split_held": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::split_wide": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::split_wide_field": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::wide_is_its_bytes": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::wide_read": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::word_read": "rust/crates/value/src/index_key/fields.rs",
+    "proof::float_bits::from_written_key": "rust/crates/value/src/float_bits.rs",
+    "proof::laws::a_cut_key_is_refused": "verification/verus/key_reading/laws.rs",
+    "proof::laws::a_word_names_one_float": "verification/verus/key_reading/laws.rs",
+    "proof::laws::different_values_sort_as_values": "verification/verus/key_reading/laws.rs",
+    "proof::laws::one_key_is_one_value": "verification/verus/key_reading/laws.rs",
+    "proof::laws::what_is_read_was_written": "verification/verus/key_reading/laws.rs",
+    "proof::place::find_zero": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::first_mark": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::marked_read": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::marked_words": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::place_is_its_form": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::place_read_back": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::run_read": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::skip_ordered_place": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::split_ordered_place": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::split_ordered_place_cow": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::split_ordered_place_escaped": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::split_zero": "rust/crates/value/src/index_key/place.rs",
+    "proof::place::unended": "rust/crates/value/src/index_key/place.rs",
+    "proof::value::FieldValue::is_null": "rust/crates/value/src/index_key/value.rs",
+    "proof::value::append_field": "rust/crates/value/src/index_key/value.rs",
+    "proof::value::scalar": "rust/crates/value/src/index_key/value.rs"
+  },
+  "controls": {
+    "a_range_starts_at_its_end": {
+      "defect": "The range of a prefix has its two ends the wrong way round.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/bound.rs",
+          "find": "    (prefix, end)\n",
+          "replace": "    (end, prefix)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/bound.rs",
+          "function": "prefix_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_word_scan_stops_too_early": {
+      "defect": "The scan of eight bytes gives a place before the zero byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "find": "return Some(offset + (low / 8) as usize);",
+          "replace": "return Some(offset + (low / 16) as usize);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "function": "find_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_zero_byte_is_its_own_mark": {
+      "defect": "The byte after a zero byte is read one too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "find": "(&key[0..at], key[at + 1], &key[at + 2..])",
+          "replace": "(&key[0..at], key[at], &key[at + 2..])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "function": "split_zero",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_damaged_escape_is_skipped": {
+      "defect": "A zero byte before any byte but zero counts as an escaped one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "find": "        if mark == 1 { return Some(rest); }\n        if mark != 0xFF { return None; }\n",
+          "replace": "        if mark == 1 { return Some(rest); }\n        if mark == 0 { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "function": "skip_ordered_place",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_borrowed_place_ends_at_another_mark": {
+      "defect": "A place without a zero byte ends at 00 02.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "find": "    if mark == 1 { return Some((Cow::Borrowed(first), rest)); }",
+          "replace": "    if mark == 2 { return Some((Cow::Borrowed(first), rest)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "function": "split_ordered_place_cow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_without_a_zero_byte_is_copied": {
+      "defect": "The reader that borrows copies every place.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "find": "    if mark == 1 { return Some((Cow::Borrowed(first), rest)); }",
+          "replace": "    if mark == 1 { let mut copy = Vec::new(); copy.extend_from_slice(first); return Some((Cow::Owned(copy), rest)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "function": "split_ordered_place_cow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owned_place_ends_at_another_mark": {
+      "defect": "A place without a zero byte ends at 00 02.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "find": "    if mark == 1 {\n        let mut place",
+          "replace": "    if mark == 2 {\n        let mut place"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "function": "split_ordered_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_after_an_escape_is_lost": {
+      "defect": "The bytes between two escaped zeros are left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "find": "        place.extend_from_slice(run);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "function": "split_ordered_place_escaped",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_escaped_zero_is_read_as_one": {
+      "defect": "The first escaped zero is read as the byte 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "find": "    place.push(0);\n    let mut left",
+          "replace": "    place.push(1);\n    let mut left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/place.rs",
+          "function": "split_ordered_place_escaped",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_instant_is_read_as_a_number": {
+      "defect": "The two signed kinds are exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "Some((if kind == 3 {",
+          "replace": "Some((if kind == 7 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "split_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_float_is_no_value": {
+      "defect": "The reader refuses every float.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "        4 => {\n            let Some((word, end)) = big_endian::split(rest) else { return None };\n            Some((Held::Float64(word), end))\n        }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "split_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_byte_that_is_no_bool_is_read": {
+      "defect": "The byte 2 is read as a Bool.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "rest[0] > 1 { return None; }\n            let (flag",
+          "replace": "rest[0] > 2 { return None; }\n            let (flag"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "split_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wide_number_has_its_words_exchanged": {
+      "defect": "The low word is read as the high one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "((high as u128) << 64 | low as u128)",
+          "replace": "((low as u128) << 64 | high as u128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "split_wide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wide_number_at_the_end_is_refused": {
+      "defect": "A wide number needs a byte after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "    let Some((high, after)) = big_endian::split(key)",
+          "replace": "    if key.len() == 16 { return None; }\n    let Some((high, after)) = big_endian::split(key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "split_wide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decimal_has_its_scale_as_precision": {
+      "defect": "The precision and the scale are exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "Some((WideField::Decimal(precision, scale, coefficient), end))",
+          "replace": "Some((WideField::Decimal(scale, precision, coefficient), end))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "split_wide_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unordered_value_is_refused": {
+      "defect": "The key of a value without an order is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "        12 => Some((WideField::Unordered, rest)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "split_wide_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_byte_that_is_no_bool_is_skipped": {
+      "defect": "The byte 2 is skipped as a Bool.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "rest[0] > 1 { return None; }\n            let end",
+          "replace": "rest[0] > 2 { return None; }\n            let end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "skip_ordered_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_id_is_not_skipped": {
+      "defect": "A key with an id in it can not be skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "        5 | 6 | 8 => skip_ordered_place(rest),",
+          "replace": "        5 | 6 => skip_ordered_place(rest),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "skip_ordered_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_are_given_back_as_an_id": {
+      "defect": "A byte string comes back as an id.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "Held::Binary(bytes) => Some(OrderedField::Binary(bytes)),",
+          "replace": "Held::Binary(bytes) => Some(OrderedField::Id(bytes)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_float_is_null": {
+      "defect": "A word that its reader refuses comes back as null.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "Some(OrderedField::Float64(number)),\n                None => None,",
+          "replace": "Some(OrderedField::Float64(number)),\n                None => Some(OrderedField::Null),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_text_is_null": {
+      "defect": "A text that its reader refuses comes back as null.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "Some(OrderedField::Utf8(string)),\n                None => None,",
+          "replace": "Some(OrderedField::Utf8(string)),\n                None => Some(OrderedField::Null),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_value_is_null": {
+      "defect": "Every value counts as null.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "find": "matches!(self, Self::Null)",
+          "replace": "{ let _ = self; true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "function": "is_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_is_written_as_a_number": {
+      "defect": "An instant has the scalar of an integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "find": "Some(Scalar::Timestamp(*micros))",
+          "replace": "Some(Scalar::Int64(*micros))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "function": "scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_float_has_one_word": {
+      "defect": "The word of a float is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "find": "Some(Scalar::Float64(float_word(*float)))",
+          "replace": "{ let _ = float_word(*float); Some(Scalar::Float64(0)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "function": "scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "null_has_no_key": {
+      "defect": "Null counts as a value that no key holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "find": "FieldValue::Null => Some(Scalar::Null),",
+          "replace": "FieldValue::Null => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "function": "scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_value_is_not_appended": {
+      "defect": "The encoding of a value is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "find": "    append_scalar(scalar, out);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "function": "append_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_value_without_a_key_counts_as_appended": {
+      "defect": "A value that no key holds is told as appended.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "find": "else { return false };",
+          "replace": "else { return true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "function": "append_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_value_without_a_key_leaves_a_byte": {
+      "defect": "A value that no key holds leaves a byte in the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "find": "else { return false };",
+          "replace": "else { out.push(0); return false };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "function": "append_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_word_that_no_float_has_is_read": {
+      "defect": "The bits of a NaN are taken from a word that no value writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "find": "if is_nan(bits) { None } else { Some(bits) }\n}\n\n/// The bits one value",
+          "replace": "Some(bits)\n}\n\n/// The bits one value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "function": "from_written_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_word_of_the_nans_is_refused": {
+      "defect": "The one word of the NaNs is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "find": "if word == u64::MAX { return Some(QUIET_NAN); }",
+          "replace": "if word == u64::MAX { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "function": "from_written_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_bytes_are_one_bool": {
+      "defect": "The rule and both readers take the byte 2 for false.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "rest.len() > 0 && rest[0] <= 1",
+          "replace": "rest.len() > 0 && rest[0] <= 2"
+        },
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "rest[0] > 1 { return None; }\n            let (flag",
+          "replace": "rest[0] > 2 { return None; }\n            let (flag"
+        },
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "rest[0] > 1 { return None; }\n            let end",
+          "replace": "rest[0] > 2 { return None; }\n            let end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "field_is_its_code",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_rule_has_another_tag_than_the_writer": {
+      "defect": "The rule and the reader take the tag 13 where the writer puts 12.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "} else if key[0] == 12 {",
+          "replace": "} else if key[0] == 13 {"
+        },
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "find": "        12 => Some((WideField::Unordered, rest)),",
+          "replace": "        13 => Some((WideField::Unordered, rest)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "field_read_back",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/index_key/fields.rs",
+          "function": "field_is_its_code",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_kinds_have_one_key": {
+      "defect": "The rule and the encoder give an instant the key of an integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "find": "FieldValue::Timestamp(micros) => Some(Key::Timestamp(micros)),",
+          "replace": "FieldValue::Timestamp(micros) => Some(Key::Int64(micros)),"
+        },
+        {
+          "file": "rust/crates/value/src/index_key/value.rs",
+          "find": "Some(Scalar::Timestamp(*micros))",
+          "replace": "Some(Scalar::Int64(*micros))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_reading/laws.rs",
+          "function": "one_key_is_one_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

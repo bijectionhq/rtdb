@@ -298,6 +298,7 @@ A key contributes one slot, in its own class, across ordinary pins and cursor en
 At one owner a keyed reaction lane with an armed or fired wake is itself a history hold.
 Its least advanced constituent bounds explicit floor raises, the keeper's collection floor, and the readable root that sets the compaction horizon.
 A lane without a wake holds nothing, and neither does an enrollment.
+A lane that a birth left below it holds from the birth, because nothing below can be read there.
 Every row change and every erase wakes its lanes in its own commit, so an idle lane is owed nothing.
 The commit that wakes it moves its frontier to the commit before (`RowDeadlineIndex::stage_idle_lanes`), unless a restore or a definition that changes what the lane is owed lies in between (`DbHead::idle_lane_goes_on_from`).
 The hold lasts until the wake is consumed or the enrollment is withdrawn, and is independent of the lifetime of a Changes connection.

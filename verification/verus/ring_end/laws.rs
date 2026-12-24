@@ -1,0 +1,38 @@
+// RING-END-1..3: a keyring is destroyed only when nothing that it opens is needed.
+//
+// The places are those of one process (`rtdb_blob::ReadSince`). `listed` is the moment at which the list of claims was true of
+// the uploader, and `sampled` the moment of the revision that the inventory read.
+use crate::{ring_end::*, ReadSince};
+use vstd::prelude::*;
+
+/// RING-END-1. A keyring that ends has no other claim and no name whose object is stored or unread.
+fn an_ended_keyring_has_no_reason_left(claims: RingClaims, inventory: ReadSince, names: &[NameEvidence], at: Ghost<int>) {
+    if let Ok(_ended) = RingEnded::decide(claims, inventory, names) {
+        assert(!claims.others_stand());
+        assert(0 <= at@ < names@.len() ==> needs_no_key(names@[at@]));
+        assert(0 <= at@ < names@.len() ==> !(names@[at@] is Stored) && !(names@[at@] is Unread));
+    }
+}
+
+/// RING-END-2. An upload that had given its claim up when the claims were listed was named before the inventory was read. So it
+/// is one of the names that were judged.
+#[verus_spec(requires
+    named@ <= released@, released@ <= listed@, listed@ <= claims.answered_at(), inventory.place() <= sampled@,
+)]
+fn an_upload_without_a_claim_is_among_the_names(
+    claims: RingClaims, inventory: ReadSince, names: &[NameEvidence],
+    named: Ghost<int>, released: Ghost<int>, listed: Ghost<int>, sampled: Ghost<int>,
+) {
+    if let Ok(_ended) = RingEnded::decide(claims, inventory, names) {
+        assert(named@ < sampled@);
+    }
+}
+
+/// RING-END-3. A keyring that stays says why, and the reason is true of what was read.
+fn a_kept_keyring_names_what_it_waits_for(claims: RingClaims, inventory: ReadSince, names: &[NameEvidence]) {
+    if let Err(kept) = RingEnded::decide(claims, inventory, names) {
+        assert(is_reason(kept, claims, inventory, names@));
+        assert(kept is Claimed ==> claims.others_stand());
+        assert(!ring_ended(claims, inventory, names@));
+    }
+}

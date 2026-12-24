@@ -13,6 +13,7 @@ use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
     error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Overload},
     hash::Digest,
+    lapse::{WitnessedLower, WitnessedUpper},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
 };
@@ -91,15 +92,15 @@ impl Retention {
     pub(super) fn has_settlements(&self) -> bool { !self.armed.is_empty() || !self.refused.is_empty() }
 
     pub(super) fn live_pin(&self, name: &str) -> Option<HistoryPinState> {
-        self.holds.get(name).copied().filter(|pin| pin.holds(self.witnessed_lo))
+        self.holds.get(name).copied().filter(|pin| pin.holds(self.lapse_bound()))
     }
 
     pub(super) fn is_closed(&self, name: &str) -> bool {
-        self.closed.holds(name, self.witnessed_lo)
+        self.closed.holds(name, self.lapse_bound())
     }
 
     pub(super) fn is_request_refused(&self, request: &[u8; 32]) -> bool {
-        self.refused.get(request).is_some_and(|until| !rtdb_value::lapse::lapsed(*until, self.witnessed_lo))
+        self.refused.get(request).is_some_and(|until| !rtdb_value::lapse::lapsed(*until, self.lapse_bound()))
     }
 
     fn extend_refused(&mut self, request: [u8; 32], until: Timestamp) {
@@ -161,27 +162,28 @@ impl Retention {
         let mut expired = Vec::new();
         let mut past = BTreeSet::new();
         for (name, pin) in self.holds.iter() {
-            if !pin.holds(self.witnessed_lo) {
+            if !pin.holds(self.lapse_bound()) {
                 expired.push(name.clone());
-            } else if let Some(arming) = pin.settling && past_fence(arming, self.witnessed_lo) {
+            } else if let Some(arming) = pin.settling && past_fence(arming, self.lapse_bound()) {
                 past.insert(arming.request);
             }
         }
         for name in expired { self.remove(&name); }
-        self.closed.prune(self.witnessed_lo);
+        self.closed.prune(self.lapse_bound());
         for request in past { self.settle_refused(&request); }
     }
 
     /// Settle only this request's pins, returning the latest live placement it freed.
     fn settle_request(&mut self, request: &[u8; 32], committed: bool) -> Option<Timestamp> {
         let names = self.armed.remove(request)?;
+        let bound = self.lapse_bound();
         let mut freed = None;
         for name in names {
             let pin = self.holds.get_mut(&name).expect("an indexed arming has a hold");
             if let Some(next) = settle_pin(*pin, request, committed) {
                 *pin = next;
             } else {
-                if pin.holds(self.witnessed_lo) && pin.settling.is_some_and(|arming| arming.places_for(request)) {
+                if pin.holds(bound) && pin.settling.is_some_and(|arming| arming.places_for(request)) {
                     freed = freed.max(Some(pin.expires));
                 }
                 self.holds.remove(&name);
@@ -203,6 +205,9 @@ impl Retention {
     }
 
     pub(super) fn witnessed_lower(&self) -> Option<Timestamp> { self.witnessed_lo }
+
+    /// [`Self::witnessed_lower`] as the bound that ends a claim.
+    fn lapse_bound(&self) -> Option<WitnessedLower> { self.witnessed_lo.map(WitnessedLower::from_persisted_widened) }
 
     pub(super) fn pins_before(&self, at: Timestamp) -> u64 {
         self.holds.values().filter(|pin| pin.time < at).count() as u64
@@ -313,7 +318,7 @@ impl MemoryDatabase {
     /// and each asked quota account's, at its folded witness, the same value the durable fold answers with
     /// ([`PinRegister::read`]).
     pub fn pin_register(&self, asked: &[PinAccountAsked]) -> PinRegister {
-        PinRegister::read(DEFAULT_PIN_LIMITS, self.retention.holds.iter(), asked, self.retention.witnessed_lo)
+        PinRegister::read(DEFAULT_PIN_LIMITS, self.retention.holds.iter(), asked, self.retention.lapse_bound())
     }
 
     /// Acquires a bounded pin in the read class of the same register as ordinary feed holds (R45, R62), charged to
@@ -332,7 +337,7 @@ impl MemoryDatabase {
         let started = time.max(self.retention.witnessed_time());
         let account = if let Some(live) = self.retention.live_pin(&name) {
             rtdb_history::history_pin::require_same_account(&name, live, account)?;
-            if let Some(grant) = rtdb_history::history_pin::CursorPinGrant::replay(&live, cursor.version(), started) {
+            if let Some(grant) = rtdb_history::history_pin::CursorPinGrant::replay(&live, cursor.version(), WitnessedUpper::from_decided(started)) {
                 self.cursor_pin_cut(cursor)?;
                 self.retention.stand(&name, cursor);
                 return Ok(CursorPin {
@@ -354,7 +359,7 @@ impl MemoryDatabase {
             settling: None, account,
         };
         let held = rtdb_history::history_pin::fold_cursor_pin(
-            &name, held, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, opened_at, self.retention.witnessed_lo,
+            &name, held, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, opened_at, self.retention.lapse_bound(),
         )?;
         self.retention.install(name.clone(), held);
         self.retention.stand(&name, cursor);
@@ -383,7 +388,7 @@ impl MemoryDatabase {
         let next = HistoryPinState { time: cut_time, after: Some(cursor.version().0), ..held };
         let at = self.next_cut(time)?;
         let next = rtdb_history::history_pin::fold_cursor_pin(
-            &pin.name, next, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, at, self.retention.witnessed_lo,
+            &pin.name, next, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, at, self.retention.lapse_bound(),
         )?;
         self.retention.holds.insert(pin.name.clone(), next);
         self.retention.stand(&pin.name, cursor);
@@ -449,7 +454,7 @@ impl MemoryDatabase {
     fn require_cursor_pin(&self, pin: &CursorPin) -> Result<HistoryPinState> {
         self.require_pinned_database(pin)?;
         self.retention.holds.get(&pin.name).copied()
-            .filter(|held| held.at == Some(pin.opened_at) && held.holds(self.retention.witnessed_lo))
+            .filter(|held| held.at == Some(pin.opened_at) && held.holds(self.retention.lapse_bound()))
             .ok_or_else(|| Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The cursor pin has lapsed"))
     }
 
@@ -474,9 +479,9 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "The hold names another database"));
         }
-        check_arm(terms.settling, self.retention.witnessed_lo)?;
+        check_arm(terms.settling, self.retention.lapse_bound())?;
         let name = feed_pin_name(principal, request.client_id);
-        if self.retention.closed.rejects(&name, request.until, self.retention.witnessed_lo) {
+        if self.retention.closed.rejects(&name, request.until, self.retention.lapse_bound()) {
             return Err(closed_refusal(&name));
         }
         if let Some(settling) = terms.settling
@@ -513,8 +518,8 @@ impl MemoryDatabase {
             time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None, class: request.class,
             settling: terms.settling, account: terms.account,
         };
-        check_window(pin, self.retention.witnessed_lo)?;
-        let pin = fold_pin(&name, pin, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, self.retention.witnessed_lo)?;
+        check_window(pin, self.retention.lapse_bound())?;
+        let pin = fold_pin(&name, pin, self.retention.holds.iter(), DEFAULT_PIN_LIMITS, self.retention.lapse_bound())?;
         self.retention.install(name, pin);
         self.publish_control(at, time);
         let original = pin.at.expect("a logged hold has a position");
@@ -561,7 +566,7 @@ impl MemoryDatabase {
         let at = self.next_cut(time)?;
         self.retention.remove(&name);
         if !was_live {
-            self.retention.closed.close(&name, self.retention.witnessed_lo);
+            self.retention.closed.close(&name, self.retention.lapse_bound());
         }
         self.publish_control(at, time);
         Ok(())

@@ -1,5 +1,5 @@
 {
-  "summary": "Who gets which call of the Cell service. A capability without Read gets only the envelope of its pool, none gets the chain of restores, and only the public root set and its rotation need no credential. A hosted lifecycle verb is served without a further check only under its access and over what the grant covers, and Read with Write orders nothing. Each act on a database is ordered with its own access bit over that database alone, so the list of forks and the Drop are two rights, and a grant that only retires pools orders nothing. The checks take only facts of the caller, so a refusal tells of no database. That each handler asks the table for its own call, and that a copy under Shape alone is checked at its parent, is read from the source.",
+  "summary": "Who gets which call of the Cell service. A capability without Read gets only the envelope of its pool, Read opens the chain of restores as it opens the heads and the seals, and only the public root set and its rotation need no credential. A hosted lifecycle verb is served without a further check only under its access and over what the grant covers, and Read with Write orders nothing. Each act on a database is ordered with its own access bit over that database alone, so the list of forks and the Drop are two rights, and a grant that only retires pools orders nothing. The checks take only facts of the caller, so a refusal tells of no database. That each handler asks the table for its own call, and that a copy under Shape alone is checked at its parent, is read from the source.",
   "caller_sources": [
     "rust/crates/adapter-server/src/cell/service.rs",
     "rust/crates/adapter-server/src/cell/lifecycle.rs"
@@ -15,7 +15,7 @@
     "proof::verb_step::gate": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
     "proof::verb_step::copies_to_fresh_audience": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
     "proof::laws::a_capability_without_read_gets_only_the_envelope": "verification/verus/cell_call_access/laws.rs",
-    "proof::laws::no_capability_reads_a_restore_chain": "verification/verus/cell_call_access/laws.rs",
+    "proof::laws::a_restore_chain_opens_with_read_alone": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::only_the_root_set_and_its_rotation_are_public": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_lifecycle_order_is_not_judged_as_a_read": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_served_verb_has_its_access": "verification/verus/cell_call_access/laws.rs",
@@ -31,7 +31,34 @@
     "proof::laws::no_other_access_learns_of_a_loss": "verification/verus/cell_call_access/laws.rs"
   },
   "controls": {
-    "a_capability_reads_a_restore_chain": {
+    "every_capability_reads_a_restore_chain": {
+      "defect": "The chain of restores opens to a capability without Read, as the envelope of the pool does.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/service/call_step.rs",
+          "find": "pub(super) open spec fn audience(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::GrantRoots | CellCall::RotateGrantRoot => OpenTo::Anybody,\n        CellCall::PoolEnvelope => OpenTo::AnyCapability,\n",
+          "replace": "pub(super) open spec fn audience(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::GrantRoots | CellCall::RotateGrantRoot => OpenTo::Anybody,\n        CellCall::PoolEnvelope | CellCall::RestoreChain => OpenTo::AnyCapability,\n"
+        },
+        {
+          "file": "rust/crates/adapter-server/src/cell/service/call_step.rs",
+          "find": "pub(super) fn open_to(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::GrantRoots | CellCall::RotateGrantRoot => OpenTo::Anybody,\n        CellCall::PoolEnvelope => OpenTo::AnyCapability,\n",
+          "replace": "pub(super) fn open_to(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::GrantRoots | CellCall::RotateGrantRoot => OpenTo::Anybody,\n        CellCall::PoolEnvelope | CellCall::RestoreChain => OpenTo::AnyCapability,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "a_capability_without_read_gets_only_the_envelope",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "a_restore_chain_opens_with_read_alone",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_capability_without_read_is_served": {
       "defect": "Any capability is served what asks for Read.",
       "mutate": [
         {

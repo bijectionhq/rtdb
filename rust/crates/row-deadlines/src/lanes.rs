@@ -64,6 +64,42 @@ impl RowDeadlineIndex<'_> {
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
+    /// Where the lanes of each place with a wake among `slots` start in a child that is born at `birth`.
+    pub(super) async fn inherited_places(
+        &self, source: RowDeadlineRoots, enrollment: &AdmittedInterest, slots: &BTreeMap<RowAddress, Slots>, birth: Version,
+    ) -> Result<Vec<(ReactionAddress, LaneProgress<WriterChangeCursor>)>> {
+        let Some(layout) = enrollment.layout() else { return Ok(Vec::new()); };
+        let mut waiting = BTreeMap::<_, BTreeSet<_>>::new();
+        for (row, _) in slots.iter().filter(|(_, slots)| slots.get(REACTION_PURPOSE).is_some()) {
+            let (place, lane) = ReactionAddress::waiting_lane(row, layout).ok_or_else(|| invalid("A keyed reaction has a wake without a lane"))?;
+            waiting.entry(place).or_default().insert(lane);
+        }
+        let mut places = Vec::with_capacity(waiting.len());
+        for (place, lanes) in waiting {
+            let progress = match self.stored_reaction_progress(source, &place, birth).await? {
+                Some(progress) => progress,
+                None => self.initial_progress(source, enrollment).await?,
+            };
+            places.push((place, progress.taken_over(layout, &lanes, birth)));
+        }
+        Ok(places)
+    }
+
+    /// Writes where the lanes of `places` start in this child, which is born at `birth`.
+    pub(super) async fn stage_inherited_places(
+        &self, child: RowDeadlineRoots, places: &[(ReactionAddress, LaneProgress<WriterChangeCursor>)], birth: Version,
+    ) -> Result<RowDeadlineRoots> {
+        if places.is_empty() { return Ok(child); }
+        let mut edits = BTreeMap::new();
+        for (place, progress) in places {
+            if !progress.validates(birth) { return Err(invalid("An inherited lane starts at an invalid frontier")); }
+            edits.insert(progress_key(self.progress_place(place)?), Some(encode_value(PROGRESS_FORMAT, progress)?));
+        }
+        let root = self.pages.root(child.slots).await?;
+        let slots = self.apply_slots(child.slots, root.as_ref(), edits, None).await?;
+        Ok(RowDeadlineRoots { slots, ..child })
+    }
+
     pub(super) async fn initial_progress(&self, roots: RowDeadlineRoots, enrollment: &AdmittedInterest) -> Result<LaneProgress<WriterChangeCursor>> {
         let first = enrollment.enrolled_at.0.checked_sub(1).ok_or_else(|| invalid("Invalid reaction enrollment version"))?;
         let origin = self.lane_origin(roots).await?;
@@ -318,9 +354,11 @@ impl RowDeadlineIndex<'_> {
     ///
     /// A lane without one owes nothing, so it holds nothing, however far it lies behind. The commit that wakes it next moves it
     /// up ([`Self::stage_idle_lanes`]). A wake of an older layout stands for its whole place until it is converted.
+    /// A lane that a birth left below it holds from the birth.
     /// The search ends at the first lane that does not stand above `floor`, since no lower one can hold more.
     pub async fn reaction_history_after(&self, roots: RowDeadlineRoots, at: Version, floor: Version) -> Result<Option<Version>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
+        let origin = self.lane_origin(roots).await?;
         let mut held = None;
         for enrollment in self.reaction_enrollments(roots).await? {
             let Some(layout) = enrollment.layout() else { continue; };
@@ -332,7 +370,8 @@ impl RowDeadlineIndex<'_> {
                         Some(start) => progress.lane(layout, *start)
                             .ok_or_else(|| invalid("A keyed reaction wake names no lane of its layout"))?.retained_after(),
                         None => progress.retained_after(),
-                    }.version();
+                    };
+                    let after = origin.holds_after(after).version();
                     held = Some(held.map_or(after, |prior: Version| prior.min(after)));
                 }
                 Ok::<_, Anomaly>(held.is_none_or(|held| held > floor))
@@ -684,7 +723,57 @@ mod tests {
         let child = f.index(4);
         let born = child.stage_fork_reactions(&index.inherited(recorded, at, Version(0)).await.unwrap(), [4; 32]).await.unwrap();
         assert!(child.reaction_enrollment(born, f.interest.id).await.unwrap().is_some());
-        assert_eq!(child.reaction_history_after(born, at, Version(0)).await.unwrap(), None, "an inherited enrollment holds nothing");
+        assert_eq!(child.reaction_history_after(born, at, Version(0)).await.unwrap(), Some(at), "an inherited wake holds nothing of the parent");
+        let idle = child.stage_fork_reactions(&index.inherited(recorded, Version(2), Version(0)).await.unwrap(), [4; 32]).await.unwrap();
+        assert_eq!(child.reaction_history_after(idle, at, Version(0)).await.unwrap(), None, "an inherited enrollment holds nothing");
+    }
+
+    #[tokio::test]
+    async fn a_birth_keeps_the_wake_and_the_cursor_of_each_lane_that_owes_a_change() {
+        /// A history that can name nothing of what the wake has seen.
+        struct Loses;
+
+        #[async_trait::async_trait]
+        impl LaneHistory for Loses {
+            async fn newest_work(
+                &self, _: &KeySelector, _: &Lane<WriterChangeCursor>, observed: Version,
+            ) -> Result<Option<LaneWork<WriterChangeCursor>>> { Ok(Some(LaneWork::Lost(observed))) }
+        }
+
+        let f = Fixture::new();
+        let index = f.index(1);
+        let enrolled = f.enroll(&index).await;
+        let event = Uuid::from_u128(9);
+        let (parent, owed) = f.arm(&index, enrolled, Version(2), RIGHT, Version(3), event).await;
+        let parent = index.record_reaction_cut(parent, Version(3)).await.unwrap();
+        let (birth, child) = (Version(5), f.index(4));
+        let born = async |parent| {
+            let inherited = index.inherited(parent, birth, Version(0)).await.unwrap();
+            let stored = crate::InheritedDeadlines::decode(&inherited.encode().unwrap()).unwrap();
+            assert_eq!(stored, inherited);
+            child.stage_fork_reactions(&stored, [4; 32]).await.unwrap()
+        };
+
+        let roots = born(parent).await;
+        let row = f.address.lane(birth, RIGHT).row().clone();
+        let wake = child.slots(roots, &row).await.unwrap().get(REACTION_PURPOSE).expect("the wake is inherited").schedule().event_id;
+        assert_ne!(wake, event);
+        let firing = ReactionFiring::new(row.table.clone(), &row.row_key, wake).unwrap();
+        let waiting = child.reaction_firing_lane(roots, &firing, OWNER, birth).await.unwrap().lane;
+        assert_eq!((waiting.retained_after(), waiting.guard().revised_at), (WriterChangeCursor::commit(Version(1)), birth));
+        let idle = LaneGuard { start: 0, revised_at: birth, layout_generation: birth };
+        let (_, idle) = child.open_reaction_lane(roots, &f.address, OWNER, birth, idle).await.unwrap();
+        assert_eq!(idle.retained_after(), WriterChangeCursor::commit(birth), "a lane without a wake owes nothing");
+
+        // The parent took a new layout, and the wake of the old one was not converted yet.
+        let merged = index.stage_repartition(parent, OWNER, f.interest.id, Version(2), LaneCount::ONE, Version(4)).await.unwrap();
+        let roots = born(index.record_reaction_cut(merged, Version(4)).await.unwrap()).await;
+        let row = owed.lane_address().row().clone();
+        let wake = child.slots(roots, &row).await.unwrap().get(REACTION_PURPOSE).expect("the older wake is inherited").schedule().event_id;
+        let firing = ReactionFiring::new(row.table, &row.row_key, wake).unwrap();
+        let converted = child.stage_reaction_conversion(roots, &firing, Version(6), DueTarget::Unsharded, &Loses).await.unwrap().unwrap();
+        assert_eq!(converted.armed.len(), 1);
+        assert_eq!(converted.armed[0].row_key, f.address.lane(birth, 0).row().row_key);
     }
 
     #[tokio::test]

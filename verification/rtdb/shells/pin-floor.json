@@ -16,7 +16,7 @@
     {
       "paths": ["rust/crates/typed-memory/src/memory/retention.rs"],
       "require": {
-        "embedded feed refuses through the same close register": "if self\\.retention\\.closed\\.rejects\\(&name, request\\.until, self\\.retention\\.witnessed_lo\\) \\{\\s+return Err\\(closed_refusal\\(&name\\)\\);"
+        "embedded feed refuses through the same close register": "if self\\.retention\\.closed\\.rejects\\(&name, request\\.until, self\\.retention\\.lapse_bound\\(\\)\\) \\{\\s+return Err\\(closed_refusal\\(&name\\)\\);"
       }
     },
     {

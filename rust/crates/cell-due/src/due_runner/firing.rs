@@ -1,6 +1,6 @@
 //! Orders each fired invitation under its renewing claim through settlement.
 
-use super::*;
+use super::{*, limits::within_limits};
 
 impl DueRunner {
     /// Fires one due purpose, implementing:
@@ -17,7 +17,8 @@ impl DueRunner {
                         Ok(FireOutcome::Superseded)
                     }
                     HeadFireState::Hot | HeadFireState::Cold => {
-                        let _permit = permit(&self.wake_permits).await;
+                        // It is owed now, so it stays late for the alert and comes again after a shard review.
+                        let Some(_permit) = self.wake_permit().await else { return Ok(FireOutcome::Rerouted) };
                         self.executor.fire_row_deadline(db, timer).await?;
                         Ok(FireOutcome::Done)
                     }
@@ -25,12 +26,24 @@ impl DueRunner {
             }
             other => {
                 let _permit = if !other.is_pool_level() {
-                    Some(permit(&self.wake_permits).await)
+                    let Some(permit) = self.wake_permit().await else { return Ok(FireOutcome::NotYet) };
+                    Some(permit)
                 } else {
                     None
                 };
                 self.executor.run_purpose(db, other).await
             }
+        }
+    }
+
+    /// One of the node's places for acts that wake a database, or `None` once none came free for one escalation ceiling. The
+    /// acts that hold them can hang, so the caller goes back unstarted. The act keeps the place until it returns or is
+    /// dropped, even across promotion.
+    async fn wake_permit(&self) -> Option<tokio::sync::SemaphorePermit<'_>> {
+        tokio::select! {
+            biased;
+            permit = permit(&self.wake_permits) => Some(permit),
+            () = self.monotonic.sleep(self.config.escalation_ceiling) => None,
         }
     }
 
@@ -77,6 +90,7 @@ impl DueRunner {
     /// An outstanding renewal suspends polling of the act.
     /// Retirement or exhaustion of the measured lease budget returns None without settlement.
     /// A drain that wants the claim back stops the act and settles.
+    /// The act runs [`within_limits`], which end every renewal: the act comes first here, so no renewal follows a limit.
     /// Dropping the act releases its local permits but cannot recall a sent request.
     async fn run_claimed(
         &self,
@@ -99,13 +113,18 @@ impl DueRunner {
             tracing::warn!(key = %held.marker.key(), "A due item's initial claim exhausted its safe lease window before start; the act stops");
             return None;
         }
+        let subject = held.marker.key();
+        let act = within_limits(self.monotonic.as_ref(), held.marker.kind, &subject, act);
         tokio::pin!(act);
         loop {
             tokio::select! {
                 biased;
                 result = &mut act => {
-                    let outcome = match result {
+                    let outcome = match result.result {
+                        // It stopped as it was asked and owes the rest, so nothing it answered ends the due.
+                        Ok(FireOutcome::Done | FireOutcome::NotYet | FireOutcome::Later { .. }) if result.stopped_short => FireOutcome::Later { at: 0 },
                         Ok(outcome) => outcome,
+                        Err(error) if error.code == rtdb_cell_records::errors::TURN_KEPT => FireOutcome::NotYet,
                         Err(error) if [rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code) => FireOutcome::Deferred,
                         // The reason is logged, so it names the code alone: a message can quote what the act read.
                         Err(error) => FireOutcome::Failed { error: error.code.name.to_owned() },
@@ -432,7 +451,7 @@ impl DueRunner {
             DueKind::ReactionConversion => {
                 let (db, enrollment, generation) = marker.reaction_conversion_subject()
                     .ok_or_else(|| malformed("reaction conversion"))?;
-                let _permit = permit(&self.wake_permits).await;
+                let Some(_permit) = self.wake_permit().await else { return Ok(FireOutcome::NotYet) };
                 return self.executor.convert_reaction_firings(db, enrollment, generation).await;
             }
             DueKind::IndexExpiry => {
@@ -443,26 +462,20 @@ impl DueRunner {
                 if marker.id != DueMarker::index_expiry(marker.pool.clone(), db, &expiry).id {
                     return Err(malformed("matching index stage expiry payload"));
                 }
-                let _permit = permit(&self.wake_permits).await;
+                let Some(_permit) = self.wake_permit().await else { return Ok(FireOutcome::NotYet) };
                 return self.executor.maintain(db, &MaintenanceWork::ExpireIndex(expiry)).await;
             }
             DueKind::Maintenance => {
-                // Yield an unstarted wake under saturation. The admitted local
-                // future holds this permit until return or drop, even across promotion.
-                let _permit = tokio::select! {
-                    biased;
-                    permit = permit(&self.wake_permits) => permit,
-                    () = self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::NotYet),
-                };
+                let Some(_permit) = self.wake_permit().await else { return Ok(FireOutcome::NotYet) };
                 return self.executor.maintain(db()?, &MaintenanceWork::Pass).await;
             }
             DueKind::HeldCopies => {
-                let _permit = permit(&self.wake_permits).await;
+                let Some(_permit) = self.wake_permit().await else { return Ok(FireOutcome::NotYet) };
                 return self.executor.maintain(db()?, &MaintenanceWork::HeldCopies).await;
             }
             DueKind::Restore => {
                 let due_since = timers.marker_deadline(claimed).await?;
-                let _permit = permit(&self.wake_permits).await;
+                let Some(_permit) = self.wake_permit().await else { return Ok(FireOutcome::NotYet) };
                 return self.executor.settle_restore(db()?, due_since).await;
             }
             DueKind::Collect => DuePurpose::Collect { due_at_micros: Some(at_micros) },

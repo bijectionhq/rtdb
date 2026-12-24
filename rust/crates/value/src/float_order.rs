@@ -15,6 +15,18 @@ pub fn f64_key(value: f64) -> u64 { crate::float_bits::key(value.to_bits()) }
 /// Decodes a binary64 order key. The key of the NaNs, `u64::MAX`, gives the quiet NaN.
 pub fn f64_from_key(key: u64) -> f64 { f64::from_bits(crate::float_bits::from_key(key)) }
 
+/// Decodes a word that [`f64_key`] wrote, and refuses every other word.
+pub fn f64_from_written_key(word: u64) -> Option<f64> {
+    let bits = crate::float_bits::from_written_key(word)?;
+    Some(f64::from_bits(bits))
+}
+
+/// The word that keeps the bits of a NaN ([`crate::float_bits::retained`]).
+pub fn f64_retained(value: f64) -> u64 { crate::float_bits::retained(value.to_bits()) }
+
+/// Decodes a word that [`f64_retained`] wrote. Every word is one.
+pub fn f64_from_retained(word: u64) -> Option<f64> { Some(f64::from_bits(crate::float_bits::from_retained(word))) }
+
 #[cfg(test)]
 mod tests {
     use super::*;

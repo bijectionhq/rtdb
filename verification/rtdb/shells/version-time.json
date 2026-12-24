@@ -374,7 +374,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "a rebuild ends the deadlines of the row whose version at the cut is erased": "(?s)if weighed\\(&event, cut\\)\\.after_cut \\{ return Ok\\(\\(\\)\\); \\}.*?newest_first\\(&mut events\\);\\s*let shown = visible::selected_event\\(&events, cut\\.system_time, None\\)\\.map\\(\\|event\\| event\\.header\\(\\)\\.op\\);\\s*if !ShownRow::of_masked\\(shown\\)\\.keeps_deadlines\\(\\) \\{ continue; \\}"
+        "a rebuild ends the deadlines of the row whose version at the cut is erased": "(?s)if !ShownRow::of_masked\\(row\\.shown\\)\\.keeps_deadlines\\(\\) \\{ continue; \\}.*?if weighed\\(&event, cut\\)\\.after_cut \\{ return Ok\\(\\(\\)\\); \\}.*?newest_first\\(&mut events\\);\\s*let shown = visible::selected_event\\(&events, cut\\.system_time, None\\)\\.map\\(\\|event\\| event\\.header\\(\\)\\.op\\);"
       }
     },
     {

@@ -189,6 +189,91 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_formed_value_is_lost": {
+      "defect": "A write whose value is put into the form of the record is told as a record that stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "Self::Write(next) => Ruling::Write(form(next)),",
+          "replace": "Self::Write(_) => Ruling::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "function": "map",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lent_value_is_lost": {
+      "defect": "A write of a lent value is told as a record that stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "Self::Write(lent) => Ruling::Write(lent.clone()),",
+          "replace": "Self::Write(_) => Ruling::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "function": "cloned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_proposal_hides_its_reading": {
+      "defect": "A value that was judged over a reading is offered as a new record.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "self.over.as_ref()",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_budget_is_not_counted": {
+      "defect": "Every exchange may be repeated without end.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "Self { left: attempts, pause_micros: 100 }",
+          "replace": "Self { left: Attempts::Unbounded, pause_micros: 100 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_does_not_say_what_goes_out": {
+      "defect": "The contract lets another value be written than the one that was judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/exchange.rs",
+          "find": "ensures *out == self.proposed()",
+          "replace": "ensures true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_exchange/laws.rs",
+          "function": "a_write_goes_only_over_the_reading_that_was_judged",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

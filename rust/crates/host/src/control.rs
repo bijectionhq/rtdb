@@ -187,7 +187,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         };
         driver.spawn(rtdb_adapter_server::admin::root_admin::serve_operator(
             Arc::new(RootAdmin(plane.clone())), Arc::clone(&plane), home_account, region_recovery,
-            operator_listener, admission, cancellation.clone(),
+            operator_listener, admission, effects.monotonic().clone(), cancellation.clone(),
         ));
     }
     #[cfg(not(feature = "servers"))]

@@ -12,10 +12,13 @@ pub(crate) fn a_capability_without_read_gets_only_the_envelope(call: CellCall) {
     assert(out is Served ==> call is PoolEnvelope);
 }
 
-/// The chain of restores is for a configured principal, and no right of a capability opens it.
-pub(crate) fn no_capability_reads_a_restore_chain(reads: bool) {
-    let out = to_capability(CellCall::RestoreChain, reads);
-    assert(out is Refused);
+/// The chain of restores opens to a capability with Read, as the heads and the seals do, and to no other.
+pub(crate) fn a_restore_chain_opens_with_read_alone(reads: bool) {
+    let chain = to_capability(CellCall::RestoreChain, reads);
+    let seals = to_capability(CellCall::SealsAfter, reads);
+    let heads = to_capability(CellCall::Heads, reads);
+    assert(chain is Served <==> reads);
+    assert(chain == seals && chain == heads);
 }
 
 /// Every other call asks for a credential.

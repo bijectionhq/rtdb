@@ -10,9 +10,10 @@ use rtdb_value::unit_digest::{GenerationUnit, PurgedGenerations};
 use crate::submit::{Mutation, Refusal};
 
 mod floor;
+mod held;
 mod stored;
 pub use floor::GenerationFloor;
-use floor::{Denied, floor_at, judge};
+use floor::{Denied, floor_at};
 
 impl GenerationFloor {
     pub const INITIAL: Self = Self::AtLeast(0);
@@ -29,40 +30,28 @@ impl GenerationFloors {
         floor_at(&self.0, protection)
     }
 
+    /// Readers share the map, so it is copied only where the floor rises ([`held::rises`]).
     pub fn raise(&mut self, protection: [u8; 32], minimum: GenerationFloor) {
-        if let Some(raised) = self.get(&protection).raised_to(minimum) {
-            Arc::make_mut(&mut self.0).insert(protection, raised);
+        if held::rises(&self.0, &protection, minimum) {
+            held::raise(Arc::make_mut(&mut self.0), protection, minimum);
         }
-    }
-
-    pub fn close(&mut self, unit: GenerationUnit) {
-        self.raise(unit.protection, GenerationFloor::after(unit.generation));
     }
 
     pub fn join(&mut self, other: &Self) {
         if self.is_empty() {
             *self = other.clone();
-        } else {
-            for (&protection, &minimum) in other.entries() {
-                self.raise(protection, minimum);
-            }
+        } else if held::any_rises(&self.0, &other.0) {
+            held::join(Arc::make_mut(&mut self.0), &other.0);
         }
     }
 
     /// The exact purges of the selected mutation arm, shared by judgement and the ordered fold.
     pub fn of_arm(ops: &[Mutation]) -> Self {
-        let mut raised = Self::default();
+        let mut raised = BTreeMap::new();
         for op in ops {
-            match op {
-                Mutation::Erase(erase) => {
-                    for unit in erase.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit)) {
-                        raised.close(unit);
-                    }
-                }
-                _ => {}
-            }
+            if let Mutation::Erase(erase) = op { held::close_named(&mut raised, &erase.units); }
         }
-        raised
+        Self(Arc::new(raised))
     }
 
     /// Project the selected arm before joining the predecessor. Family retirement
@@ -78,15 +67,12 @@ impl GenerationFloors {
         &self, predecessor: impl Fn(&[u8; 32]) -> GenerationFloor,
         publication: Option<LiveGenerations<'_>>, units: &std::collections::BTreeSet<Vec<u8>>, mutation: usize,
     ) -> Result<(), Refusal> {
-        for unit in units.iter().filter_map(|unit| GenerationUnit::from_unit(unit)) {
-            let floor = predecessor(&unit.protection).later(self.get(&unit.protection));
-            let published = publication.map(|live| live.0.get(&unit.protection).copied());
-            judge(unit.generation, floor, published).map_err(|denied| match denied {
-                Denied::Unproved => Refusal::EvidenceUnavailable,
-                Denied::Below(floor) => Refusal::GenerationBelowFloor { mutation, protection: unit.protection, generation: unit.generation, floor },
-            })?;
-        }
-        Ok(())
+        held::admit(&self.0, predecessor, publication.map(|live| live.0), units).map_err(|refused| match refused.why {
+            Denied::Unproved => Refusal::EvidenceUnavailable,
+            Denied::Below(floor) => Refusal::GenerationBelowFloor {
+                mutation, protection: refused.unit.protection, generation: refused.unit.generation, floor,
+            },
+        })
     }
 
     pub fn entries(&self) -> &BTreeMap<[u8; 32], GenerationFloor> { &self.0 }
@@ -127,7 +113,7 @@ impl GenerationLease {
     /// (`rtdb_value::lapse::before`, `logkeeper_law::witness_before`). The issuer arms `before` at a witnessed floor, so
     /// an admitted decision truly comes within one window of the issue on X-7 alone; no host clock reaches it.
     pub fn at(&self, decided: Timestamp) -> Option<LiveGenerations<'_>> {
-        rtdb_value::lapse::before(self.before, decided).then_some(LiveGenerations(&self.generations))
+        rtdb_value::lapse::before(self.before, rtdb_value::lapse::WitnessedUpper::from_decided(decided)).then_some(LiveGenerations(&self.generations))
     }
 
     /// Fixed receipt, exclusive Unix microseconds, then strictly ordered

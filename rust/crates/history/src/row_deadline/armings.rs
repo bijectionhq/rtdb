@@ -98,6 +98,15 @@ pub fn live_folded_slots(entries: impl IntoIterator<Item = (SlotWrite, FoldedRow
     }))
 }
 
+/// The time of the commit that wrote each arm of `entries`, by the event that the arm names: from where on
+/// [`super::ended_slot::has_ended`] asks.
+pub fn armed_times<'a>(entries: impl IntoIterator<Item = &'a (SlotWrite, FoldedRowDeadline)>) -> BTreeMap<Uuid, i64> {
+    entries.into_iter().filter_map(|(at, entry)| match entry {
+        FoldedRowDeadline::Armed { armed, .. } => Some((armed.event_id, at.time.0)),
+        FoldedRowDeadline::Cleared(_) | FoldedRowDeadline::TableCleared(_) => None,
+    }).collect()
+}
+
 /// Projects the same arming facts from settled slots retained at the selected version.
 /// The snapshot already contains its ordered clears and edits.
 pub fn snapshot_armings<'a>(

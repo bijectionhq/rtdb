@@ -336,13 +336,13 @@ fn a_stored_receipt_answers_by_the_one_receipt_rule() -> Result<()> {
     assert!(live.clone().body()?.compare(stored.fingerprint));
     assert!(!live.clone().body()?.compare([0; 32]));
     let undone = Retained::<StoredReceipt>::Redacted { position: 3, system_time: Timestamp(30) };
-    assert_eq!(undone.clone().at_floor(key, retention, Some(Timestamp(129))).body().unwrap_err().code,
+    assert_eq!(undone.clone().at_floor(key, retention, Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(129)))).body().unwrap_err().code,
         crate::ledger::retry_unverifiable(3).code);
     for row in [live, undone] {
-        let expired = row.at_floor(key, retention, Some(Timestamp(130)));
-        assert!(matches!(expired.at_floor(key, retention, Some(Timestamp(140))), Retained::Expired { horizon: Timestamp(130) }));
+        let expired = row.at_floor(key, retention, Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(130))));
+        assert!(matches!(expired.at_floor(key, retention, Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(140)))), Retained::Expired { horizon: Timestamp(130) }));
     }
-    assert!(Retained::Body(stored.clone()).at_floor(key, std::time::Duration::MAX, Some(Timestamp(i64::MAX))).body().is_ok());
+    assert!(Retained::Body(stored.clone()).at_floor(key, std::time::Duration::MAX, Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(i64::MAX)))).body().is_ok());
     Ok(())
 }
 
@@ -432,7 +432,7 @@ fn an_unarmable_receipt_does_not_expire_at_the_maximum_floor() {
     use super::receipts::Retained;
     let key = RetryIdentity::perpetual(vec![4; 16]).unwrap();
     let row = Retained::<StoredReceipt>::Redacted { position: 3, system_time: Timestamp(i64::MAX - 1) };
-    let floor = Some(Timestamp(i64::MAX));
+    let floor = Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(i64::MAX)));
     assert!(matches!(row.clone().at_floor(&key, std::time::Duration::from_micros(1), floor),
         Retained::Expired { horizon: Timestamp(i64::MAX) }));
     assert!(matches!(row.at_floor(&key, std::time::Duration::from_micros(2), floor),
@@ -1289,7 +1289,7 @@ fn replay_requires_exact_arm_floors_even_when_the_predecessor_dominates() -> Res
     let raised = metadata.generation_floors().unwrap();
     assert_eq!(raised.purged().get(&[8; 32]), Some(4));
     let mut predecessor = GenerationFloors::default();
-    predecessor.close(unit(u64::MAX));
+    predecessor.raise([8; 32], rtdb_typed::generation_floor::GenerationFloor::Exhausted);
     predecessor.join(raised);
     assert_eq!(predecessor.purged().get(&[8; 32]), Some(u64::MAX));
     metadata.set_generation_floors(predecessor);

@@ -351,8 +351,7 @@ impl SealedBirth {
 
     pub fn decode_with_replication(bytes: &[u8], replication: Replication) -> Result<Self> {
         if let Some(rest) = bytes.strip_prefix(&0_u32.to_be_bytes()) {
-            let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
-            rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(malformed)?;
+            Reader::new(rest).prefixed32_be(usize::MAX).map_err(|_| malformed())?;
             return Err(rtdb_history::frame_header::extension_unsupported());
         }
         let mut reader = Reader::new(bytes);

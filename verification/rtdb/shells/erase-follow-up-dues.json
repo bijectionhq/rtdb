@@ -79,7 +79,8 @@
       ],
       "require": {
         "the due before an erase asks for its writer": "async fn arm_unfinished_erase\\(&self\\) -> Result<\\(\\)> \\{\\s*match &self\\.database\\.options\\.due_reporter \\{\\s*Some\\(reporter\\) => reporter\\.arm_held_copies\\(self\\.database\\.options\\.database\\)\\.await,\\s*None => Ok\\(\\(\\)\\),",
-        "the due of an erase looks at the log only over a settled prefix": "Ask::Settle => work\\.every_append_decided\\(\\)\\.map\\(Told::Settled\\),[\\s\\S]*?fn every_append_decided\\(&self\\) -> Result<bool> \\{\\s*match self\\.database\\.settled_prefix\\(\\) \\{\\s*Ok\\(_\\) => Ok\\(true\\),\\s*Err\\(error\\) if error\\.code == crate::errors::FLUSH_UNSETTLED => Ok\\(false\\),\\s*Err\\(error\\) => Err\\(error\\),"
+        "the due of an erase looks at the log only over a settled prefix": "Ask::Settle => work\\.every_append_decided\\(\\)\\.map\\(Told::Settled\\),[\\s\\S]*?fn every_append_decided\\(&self\\) -> Result<bool> \\{\\s*match self\\.database\\.settled_prefix\\(\\) \\{\\s*Ok\\(_\\) => Ok\\(true\\),\\s*Err\\(error\\) if error\\.code == crate::errors::FLUSH_UNSETTLED => Ok\\(false\\),\\s*Err\\(error\\) => Err\\(error\\),",
+        "the due of an erase goes only where the ledgers were read and nothing is left": "apply_lineage_masks\\(\\)\\.await\\.and_then\\(\\|_\\| work\\.no_erase_is_left\\(\\)\\)\\.map\\(Told::Finished\\),[\\s\\S]*?fn no_erase_is_left\\(&self\\) -> Result<bool> \\{\\s*Ok\\(self\\.database\\.unmasked_erase\\(\\)\\.is_none\\(\\)\\s*&& self\\.database\\.durable_transactions\\(\\)\\?\\.head\\(\\)\\.meta\\.open_held_copies\\(\\)\\.is_none\\(\\)\\s*&& self\\.database\\.erasure_reader\\.reading\\(\\)\\.is_some_and\\(\\|read\\| !read\\.erasures\\(\\)\\.has_unresolved\\(\\)\\)\\)"
       }
     },
     {
@@ -87,7 +88,16 @@
         "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
-        "the due of an erase stays while its record can still land": "let finished = seat\\.writer\\(\\)\\.finish_erases\\(\\)\\.await\\?;\\s*self\\.require_in_tenure\\(db, &hold\\)\\.await\\?;\\s*return Ok\\(if finished \\{ MaintenanceProgress::Done \\} else \\{ MaintenanceProgress::RetrySoon \\}\\);"
+        "the due of an erase stays while its record can still land": "let finished = seat\\.writer\\(\\)\\.finish_erases\\(\\)\\.await\\?;\\s*self\\.require_in_tenure\\(db, &hold\\)\\.await\\?;\\s*return Ok\\(if finished \\{ MaintenanceProgress::Done \\} else \\{ MaintenanceProgress::RetrySoon \\}\\);",
+        "a parked database answers the due of an erase as a seated one does": "if finishes \\{ handle\\.writer\\(\\)\\.finish_erases\\(\\)\\.await \\} else \\{ Ok\\(true\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/node_dues.rs"
+      ],
+      "require": {
+        "a suspended database is woken for the due of an erase and gives its answer": "async fn wake_suspended_for_held_copies\\(&self, db: Db\\) -> Result<bool> \\{[^}]*?else \\{ return Ok\\(false\\) \\};\\s*let turn = self\\.wake_turn\\(db\\);\\s*let _turn = had_turn\\(&turn\\)\\.await;\\s*mover\\.finish_parked_erases\\(db\\)\\.await\\s*\\}"
       }
     }
   ]

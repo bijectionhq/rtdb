@@ -140,6 +140,7 @@ The value names the database, the object and the time to which the store was loo
 | `rtdb_reclaim::Unneeded` | `Unneeded::decide`, called by the decisions of `rtdb_reclaim::removal` only | permanent once the name is closed, not copied | `RetirementProbe::close_after` or `close_ended`, which close the name, or `Unneeded::abandoned` |
 | `rtdb_reclaim::CondemnedSeries` | `CondemnedSeries::decide`, called by `disposal_verdict` only | permanent: the database is gone, not copied | `DatabaseKeys::destroy_series` |
 | `rtdb_reclaim::CondemnedFamily` | `CondemnedFamily::decide`, from a list of members read after the last import ended | permanent for an ended family, not copied | `KeyHomeLineageSecrets::destroy_last_member` |
+| `keyrings::CondemnedRing` | `RingInventory::condemn`, which asks `rtdb_reclaim::RingEnded::decide` | one keyring at the revision that was read, not copied | `CondemnedRing::retire`, which writes only over that revision |
 | `rtdb_reclaim::Abandoned` | `decide_abandoned`, from an `Unneeded` and the tombstone of its database | permanent: a tombstone goes only after the last sweep, not copied | `ObjectRetirement::retire_ungated`, for a family that closes no name |
 | `retirement::Retired` | `ObjectRetirement::retire`, on a closed name, and `retire_ungated`, on the evidence it uses up, after the provider answered | permanent for a closed name; it names its object | `UploadTag::release_retired` and `Reclamation::puncture_retired`, which end the claims on that object only |
 | `publication::LandedSwaps` | `LandedSwaps::commit`, which sends the swap itself and counts its uploads where both regions have the edits | permanent: a landed swap is not taken back | `UploadTag::release_landed`, less what a swap of unknown outcome needs |
@@ -148,7 +149,9 @@ The value names the database, the object and the time to which the store was loo
 
 A register has no such permission yet. `rtdb_store::register::RemovableKey` says only that the family of the record is declared with deletion and that the key lies in that family.
 `RemovableFamily::removable_key` makes it, or `RemovableRoot::removable_key` for the two directories from before the families, and `RegisterStore` deletes by nothing else.
-Why the record goes now is still the word of its owner. `RegisterSpace::delete_tagged` below the store takes any key; the shell `deletion-sites` lists the modules that may call it.
+Why the record goes now is still the word of its owner. `RegisterSpace::delete_tagged` below the store takes any key. In production it is called by `RegisterStore`, behind that key, and by the two deletions of `UnitStore`.
+`UnitStore::delete` and `UnitStore::delete_tagged` take a plain key, because their records have no `RegisterFamily`. They ask the declaration of the record themselves (`CollectionKind::on_disposal`), and refuse a `collection/` record that is `Kept` or of no declared kind.
+A record of `lineage/`, `family/` or `~rtdb-v1/` has no such declaration, so nothing there tells one that has to stay.
 
 The time is a place in one order of the process (`rtdb_blob::ReadSince`), not a clock.
 A caller can add a reading with `Unneeded::earliest`, which only moves the place back.
@@ -159,14 +162,15 @@ What holds each rule:
 
 | Rule | Held by | Its controls or planted errors |
 | --- | --- | --- |
-| No deletion without the value | the private fields and the by-value parameters | the `compile_fail` examples of `CondemnedSeries` and `CondemnedFamily`, and the shell `deletion-sites` |
-| The value exists only if nothing keeps the object | areas `reclaim_kernel_step` and `family_end` | `evidence_for_a_kept_object`, `a_series_condemned_before_its_database_is_gone`, `a_living_database_abandons_its_names`, `a_family_with_a_member` |
+| No deletion without the value | the private fields and the by-value parameters | the `compile_fail` examples of `CondemnedSeries`, `CondemnedFamily` and `RingEnded`, and the shell `deletion-sites` |
+| The value exists only if nothing keeps the object | areas `reclaim_kernel_step`, `family_end` and `ring_end` | `evidence_for_a_kept_object`, `a_series_condemned_before_its_database_is_gone`, `a_living_database_abandons_its_names`, `a_family_with_a_member`, `another_upload_has_a_claim`, `a_stored_object_is_no_reason`, `the_last_name_is_not_asked` |
+| What is not known keeps it | area `ring_end` | `an_unread_name_is_no_reason` |
 | The value is good for one object | area `reclaim_kernel_step` | `evidence_about_any_object` |
-| The value is good for one state | areas `reclaim_kernel_step` and `family_end` | `evidence_older_than_the_probe`, `evidence_takes_the_later_place`, `the_list_from_before_the_wait` |
-| What stays names what it waits for | `FamilyKept`, which `family_end` proves exact | `a_family_with_open_imports` |
+| The value is good for one state | areas `reclaim_kernel_step`, `family_end` and `ring_end` | `evidence_older_than_the_probe`, `evidence_takes_the_later_place`, `the_list_from_before_the_wait`, `names_from_before_the_claims` |
+| What stays names what it waits for | `FamilyKept` and `RingKept`, which `family_end` and `ring_end` prove true of what was read | `a_family_with_open_imports`, `the_refusal_names_another_object` |
 
 No law says that an owed deletion happens in the end. The passes repeat it, and only tests show that.
-A keyring has no such value yet: `RingInventory::retire` asks for the revision that was read, and its three callers ask the rest themselves.
+For a keyring the claims are read before the names, because an uploader is named before its claim goes. The caller of `condemn` answers for each name whether its object is missing or given up, and a name without an answer keeps the keyring.
 
 ## Premises
 

@@ -326,6 +326,9 @@ The refusal counts in `rtdb_open_refused_total`. It leaves the head as it is, so
 A pass that runs without an open database and meets such a record answers `rtdb/lineage-manifest-format`, `rtdb/seal-index-format` or `rtdb/staged-payload-format`. None of them means damage.
 Let each open erase of such a database end under the build that wrote it, take its receipt, and start from new databases.
 
+* The deadlines in a certified image have format 13. They name where the lanes of each waiting keyed place start.
+An image of an earlier build is refused, so take a new one after the upgrade.
+
 * The stored suspension of a head, the order of a drop, the receipts of `Suspend` and `Resume` and the frozen members of a fence rebuild name the fence by its version, in a required field.
 A record of an earlier build is refused, and nothing is deleted by that. Start the cell anew, and never run nodes of both builds across this step.
 
@@ -1139,6 +1142,12 @@ A database that is being dropped stays at `DROPPING` for as long.
 An abandoned upload now also waits for a published root that covers what it can hold, because the log can have lost its end before anybody declares the loss.
 On a database that is written to, the next root ends that wait. `rtdb_erasure_upload_unrooted_total` counts one that still waits a day after its lease, and the alert is `RtdbErasureUploadUnrooted`.
 
+A disposal now closes the claims of its database before its last reading of them, with the new permanent record `collection/claims-closed/<database>`.
+A writer that wakes later is refused with `rtdb.storage/claims-closed` before it stores anything, so no upload is missed.
+A declared loss does this only once the decision about its legal holds is recorded, or right before the last sweep if nothing is left of it. Until then an old writer can still store commits that exist nowhere else.
+Each claim of an upload makes one more read request.
+A writer of an earlier build doesn't look for the record.
+
 Builds before this one gave up the claims of some abandoned uploads without a record of their key. Bytes of such an upload that arrive late can still be opened while that key lives.
 
 === A Resume whose caller left is finished
@@ -1623,7 +1632,17 @@ The answer `member` has one of three forms, and holds as long as that wake is pe
 A server of an earlier build ignores the field and refuses the address, so look for the capability first.
 Write the cursor in the same commit as every `Advance`, also when there was nothing to deliver, or the answer is `owes_through` later.
 An `Advance` with effects over such a quiet range no longer has to state it as lost history. Stating it is still accepted.
+
+An `Advance` that gives up history in `lost` where the writer can name every change is refused with `nothing_lost`, and no longer with `invalid_request`. Send it again without `lost`.
+A live feed of a fork that an ancestor's erase overtakes ends with `read_overtaken` (`ABORTED`), and no longer with `incomplete_history` (`UNAVAILABLE`). It is no loss of history. Read the rows that you keep again, and open the feed at the same cursor.
+A client that does not know the two answers must not take them for lost history.
 The embedded engine has no such call.
+
+A database that continues another one, after a declared loss, as a regional replacement or as a fork, keeps each keyed wake that was pending at the cut.
+Its lane goes on from the old cursor, so the first page says in `left_out` what is lost through the birth. Rebuild through there and send the `Advance` with that loss.
+Before this the lane started at the birth and nobody told its handler that something was missing.
+A wake above the cut is lost with the change that caused it: neither of the two is in the new database.
+The embedded engine answers such a lane as expired, as it does below a floor.
 
 The embedded engine follows the same rule now. An erase there no longer waits for a quiet lane, only for one that has a wake.
 There a lane stops at every definition of its table, so after `reclaim` it states a loss also for a harmless change of the definition.

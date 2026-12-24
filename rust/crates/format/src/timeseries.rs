@@ -25,6 +25,7 @@ use arrow_schema::{DataType, Field, Schema, TimeUnit};
 pub use roaring::RoaringBitmap;
 use rtdb_value::{
     budget::count_admits,
+    byte_reader::Reader,
     coord::Version,
     error::{Anomaly, Result},
 };
@@ -551,10 +552,9 @@ impl RetractionBitmap {
         if len > u32::MAX as usize {
             return Err(damaged("RetractionBitmap row count exceeds u32"));
         }
-        let (&mode, rest) = input
-            .split_first()
-            .ok_or_else(|| damaged("RetractionBitmap mode byte truncated"))?;
-        *input = rest;
+        let mut left = Reader::new(*input);
+        let mode = left.u8().map_err(|_| damaged("RetractionBitmap mode byte truncated"))?;
+        *input = left.left();
         match mode {
             0 => Ok(Self::new(len)),
             1 => {

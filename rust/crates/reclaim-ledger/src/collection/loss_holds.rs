@@ -8,7 +8,9 @@
 //! A legal hold may protect them, and RTDB does not know the holds. So they stay until the custodian of the holds decides
 //! about exactly this loss: this lost database, this successor and this end. No decision, whatever the reason, keeps them.
 //! The wait also ends once nothing of them exists any more, which RTDB establishes itself. That frees nothing: a writer that
-//! stood still can store a file later, and the file then stays until somebody decides.
+//! stood still can store a file later, and the file then stays until somebody decides. Only after the decision, or right before
+//! the last sweep where nothing is left, are the claims closed and such a writer is refused
+//! ([`close_claims`](CollectionRecords::close_claims)).
 //!
 //! The record at `collection/loss-holds/<lost db>` goes from [`Waiting`](LossHoldState::Waiting) to
 //! [`Decided`](LossHoldState::Decided), at once or over [`NothingLeft`](LossHoldState::NothingLeft), and never back. An exact
@@ -22,14 +24,14 @@ use logkeeper_contract::Refusal;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_log::lost_end::LostEnd;
-use rtdb_unit_store::{passthrough::Passthrough, publication::claims::Claimant};
+use rtdb_unit_store::{passthrough::Passthrough, publication::claims::{self, Claimant}};
 use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub use super::loss_step::LossRemains;
-use super::loss_step::{Claimed, Reading, Recorded, Stage, Standing, Verdict, judge, remains};
+use super::loss_step::{Claimed, Reading, Recorded, Stage, Standing, Verdict, closes_claims, judge, remains};
 use super::{COLLECTION_FORMAT, Claim, CollectionKey, CollectionRecords, DisposalEnd, StoredEnding, malformed_retirement};
 
 /// How long a loss waits for its decision before each pass over it raises an incident.
@@ -270,11 +272,26 @@ impl CollectionRecords<'_> {
     }
 
     /// What may go of a database that ended as `ended` says. Before a pass opened the wait, no end is known here, so
-    /// everything that can hold a commit stays.
+    /// everything that can hold a commit stays. The first answer after the decision closes the claims of the lost database, so
+    /// whoever may delete reads them after that.
     pub async fn loss_remains(&self, ended: &StoredEnding) -> Result<LossRemains> {
         let lost = ended.ending() == DisposalEnd::DeclaredLoss;
         let record = if lost { self.loss_holds(ended.database()).await? } else { None };
-        Ok(remains(lost, record.map(|record| record.recorded())))
+        let left = remains(lost, record.map(|record| record.recorded()));
+        if lost && !left.kept() { self.close_claims(ended.database(), ended.ending(), false).await?; }
+        Ok(left)
+    }
+
+    /// Refuses every later claim of a writer of `database`, which ends as `ending` says, for ever. Leaves the claims open where
+    /// a loss is undecided, unless a pass found nothing left of it and `last_sweep` says that only the last sweep is to come. The
+    /// caller reads the claims after this.
+    pub async fn close_claims(&self, database: Uuid, ending: DisposalEnd, last_sweep: bool) -> Result<()> {
+        let lost = ending == DisposalEnd::DeclaredLoss;
+        let record = if lost { self.loss_holds(database).await? } else { None };
+        if closes_claims(lost, record.map(|record| record.recorded()), last_sweep) {
+            claims::close_claims(self.store, database).await?;
+        }
+        Ok(())
     }
 
     /// Whether the disposal of a database that ended as `ended` says still waits for its loss record to settle.

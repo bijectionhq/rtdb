@@ -88,7 +88,7 @@ pub fn arm_less(ceiling: Timestamp, recorded: u64, reserve: u64) -> Option<Times
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (reserve <= recorded && in_reserve(ceiling.0 as int, recorded as nat, reserve as nat, witnessed_upper.0 as int)),
 ))]
-pub fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, witnessed_upper: Timestamp) -> bool {
+pub(super) fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, witnessed_upper: Timestamp) -> bool {
     match arm_less(ceiling, recorded, reserve) {
         Some(by) => before(by, witnessed_upper),
         None => false,
@@ -147,7 +147,7 @@ pub(super) fn answering(last: Timestamp, duration: (u64, u32), witnessed: Option
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == match witnessed_lo { Some(t) => deadline.0 <= t.0, None => false },
 ))]
-pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
+pub(super) fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
     let floor = match witnessed_lo { Some(t) => Some(t.0), None => None };
     let armed = Lease::<()>::pending_at(deadline.0);
     !matches!(armed.expire(WitnessedTime { floor, ceiling: None }, ()).end, Verdict::Pending)
@@ -158,7 +158,7 @@ pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (witnessed_upper.0 < deadline.0),
 ))]
-pub fn before(deadline: Timestamp, witnessed_upper: Timestamp) -> bool {
+pub(super) fn before(deadline: Timestamp, witnessed_upper: Timestamp) -> bool {
     Lease::<()>::pending_at(deadline.0).usable(WitnessedTime::at_most(witnessed_upper.0))
 }
 

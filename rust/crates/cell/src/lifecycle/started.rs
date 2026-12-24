@@ -6,8 +6,11 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::Poll;
 
+use logkeeper_contract::effects::Monotonic;
+use rtdb_cell_due::due_runner::limits::TURN_WITHIN;
 use rtdb_cell_membership::dispatch::DispatchBudget;
-use rtdb_value::error::Result;
+use rtdb_effects::act::{ActWatch, Turns};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Semaphore, oneshot};
 use tokio_util::task::TaskTracker;
 use tracing::Instrument as _;
@@ -49,6 +52,23 @@ impl StartedActs {
     /// act. Nothing starts once the node drains.
     pub(crate) async fn to_its_end<T: Send + 'static>(&self, act: impl Future<Output = Result<T>> + Send + 'static) -> Result<T> {
         self.run(|tell| async move { drop(tell.send(act.await)); }).await
+    }
+
+    /// [`Self::to_its_end`] for a due, which does not wait for ever: `act` ends as refused `TURN_KEPT` if another act keeps
+    /// the turn of the database from it. It has done nothing then. Once it has had a turn it runs to its end, and stops at
+    /// a step where the act of the due is asked to.
+    pub(crate) async fn once_it_has_the_turn<T: Send + 'static>(
+        &self, clock: Arc<dyn Monotonic>, act: impl Future<Output = Result<T>> + Send + 'static,
+    ) -> Result<T> {
+        let watch = ActWatch::part();
+        self.to_its_end(async move {
+            tokio::select! {
+                biased;
+                ended = watch.over(act) => ended,
+                () = watch.kept_from_turn(clock.as_ref(), TURN_WITHIN, Turns::First) => Err(Anomaly::from_code(
+                    rtdb_cell_records::errors::TURN_KEPT, "Another act has the turn of the database")),
+            }
+        }).await
     }
 
     /// Runs `act` for a caller that may leave and whose right to order it ends with `right`.

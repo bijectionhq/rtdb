@@ -132,8 +132,8 @@
         "rust/crates/fold-persisted/src/history/named_line.rs"
       ],
       "require": {
-        "a loss is asked over the facts of the line and the range of the caller": "let line = Line \\{ floor: self\\.floor\\.0, inherited: self\\.inherited\\.0, signed_from: self\\.signed_from\\.map\\(\\|from\\| from\\.0\\) \\};\\s*line\\.lost\\(after\\.first_version\\(\\)\\.0, through\\.0\\)\\.map\\(\\|\\(last, why\\)\\| LostHistory \\{\\s*through: Version\\(last\\),",
-        "the reason of a loss is read from the head and keeps its name": "floor: self\\.floor_version\\(\\),\\s*inherited: self\\.inherited_through\\(\\),\\s*signed_from: self\\.index\\(\\)\\.addresses_signed_from\\(\\),(?s:.*?)Unnamed::BelowFloor => LossReason::BelowFloor,\\s*Unnamed::Inherited => LossReason::Inherited,\\s*Unnamed::Unsigned => LossReason::Unsigned,"
+        "a loss is asked over the facts of the line and the range of the caller": "Line \\{ floor: self\\.floor\\.0, inherited: self\\.inherited\\.0, signed_from: self\\.signed_from\\.map\\(\\|from\\| from\\.0\\) \\}(?s:.*?)self\\.line\\(\\)\\.lost\\(after\\.first_version\\(\\)\\.0, through\\.0\\)\\.map\\(told\\)(?s:.*?)match self\\.line\\(\\)\\.judged\\(after\\.first_version\\(\\)\\.0, through\\.0, stated\\.map\\(read\\)\\) \\{\\s*Judged::Whole => Ok\\(after\\),\\s*Judged::After\\(last\\) => Ok\\(WriterChangeCursor::commit\\(Version\\(last\\)\\)\\),\\s*Judged::NothingLost => Err\\(Misstated::NothingLost\\),\\s*Judged::Owed\\(last, why\\) => Err\\(Misstated::Owed\\(told\\(\\(last, why\\)\\)\\)\\),",
+        "the reason of a loss is read from the head and keeps its name": "floor: self\\.floor_version\\(\\),\\s*inherited: self\\.inherited_through\\(\\),\\s*signed_from: self\\.index\\(\\)\\.addresses_signed_from\\(\\),(?s:.*?)through: Version\\(last\\),\\s*reason: match why \\{\\s*Unnamed::BelowFloor => LossReason::BelowFloor,\\s*Unnamed::Inherited => LossReason::Inherited,\\s*Unnamed::Unsigned => LossReason::Unsigned,(?s:.*?)LossReason::BelowFloor => Unnamed::BelowFloor,\\s*LossReason::Inherited => Unnamed::Inherited,\\s*LossReason::Unsigned => Unnamed::Unsigned,\\s*\\};\\s*\\(stated\\.through\\.0, why\\)"
       },
       "forbid": {}
     },
@@ -151,7 +151,7 @@
         "L15 a series source whose committed sample is erased is masked": "let erased = edits\\(\\)\\.any\\(\\|edit\\| keys\\.change_place\\(&source\\.table, &edit\\.place\\) == \\*place\\s*&& matches!\\(&edit\\.op, Op::Put\\(sample\\) if sample\\.is_erased\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)\\)\\);\\s*if erased \\{ return Ok\\(SourceEvidence::Masked\\); \\}",
         "the authority judges the labels of series edits too": "\\.chain\\(edits\\(\\)\\.filter_map\\(\\|edit\\| series_label\\(edit, visibility\\)\\)\\)\\s*\\.map\\(<\\[u8\\]>::to_vec\\)\\.collect\\(\\);",
         "L6 a keyed range without a source needs a complete cut over a signed line": "if prefix\\.len\\(\\) == earlier \\{\\s*(?://[^\\n]*\\s*)*if through\\.receipt\\(\\)\\.is_some\\(\\) \\|\\| matches!\\(mutation\\.commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{\\s*return Err\\(unbound\\(\\)\\);\\s*\\}\\s*if !all_lost \\{ require_signed\\(&head\\.meta, judged\\)\\?; \\}",
-        "lost history is passed only by the exact statement of its caller": "let lost = line\\.lost\\(after, through\\);\\s*if lost == stated \\{ return Ok\\(lost\\.map_or\\(after, \\|lost\\| WriterChangeCursor::commit\\(lost\\.through\\)\\)\\); \\}\\s*let Some\\(lost\\) = lost else \\{\\s*return Err\\([^;]*;\\s*\\};\\s*head\\.check_retained_version\\(after\\.first_version\\(\\)\\)\\.map_err\\(\\|refusal\\| lost\\.named_in\\(refusal\\)\\)\\?;\\s*Err\\(lost\\.named_in\\(unsigned\\(\\)\\)\\)",
+        "lost history is passed only by the exact statement of its caller": "match line\\.judged\\(after, through, stated\\) \\{\\s*Ok\\(judged\\) => Ok\\(judged\\),\\s*Err\\(Misstated::NothingLost\\) =>\\s*Err\\(Anomaly::from_code\\(crate::errors::NOTHING_LOST, \"[^\"]*\"\\)\\),\\s*Err\\(Misstated::Owed\\(lost\\)\\) => \\{\\s*head\\.check_retained_version\\(after\\.first_version\\(\\)\\)\\.map_err\\(\\|refusal\\| lost\\.named_in\\(refusal\\)\\)\\?;\\s*Err\\(lost\\.named_in\\(unsigned\\(\\)\\)\\)",
         "both consumes start their judged part after the stated loss": "(?s)let judged = judged_after\\(&head\\.meta, head\\.meta\\.named_line\\(\\), gated\\.lane\\.retained_after\\(\\), through\\.version\\(\\), mutation\\.commit\\.lost\\(\\)\\)\\?;\\s*let all_lost = mutation\\.commit\\.lost\\(\\)\\.is_some_and\\(\\|lost\\| lost\\.through == through\\.version\\(\\)\\);.*?\\(range, after\\.max\\(judged\\)\\.unconsumed\\(\\)\\).*?let of_series = series\\.is_instant_series_table\\(&table\\);\\s*let line = if of_series \\{ head\\.meta\\.series_line\\(\\) \\} else \\{ head\\.meta\\.named_line\\(\\) \\};\\s*(?://[^\\n]*\\n\\s*)*let quiet = if lost\\.is_none\\(\\) && line\\.lost\\(WriterChangeCursor::commit\\(after\\), through\\)\\.is_some\\(\\) \\{\\s*woken\\(&index, roots, &head\\.meta, keys, &address, &entry, progress, \\*event\\)\\.await\\?\\s*\\} else \\{ None \\};\\s*let after = quiet\\.map_or\\(after, \\|woken\\| woken\\.quiet_through\\.clamp\\(after, through\\)\\);\\s*let after = judged_after\\(&head\\.meta, line, WriterChangeCursor::commit\\(after\\), through, \\*lost\\)\\?\\.version\\(\\);\\s*if after == through \\{ continue; \\}",
         "a withdrawal that gives nothing up is refused before its append while work is owed": "(?s)OwedWork::Refuse\\.admit\\(!index\\.reaction_slots\\(roots, &enrollment\\)\\.await\\?\\.is_empty\\(\\)\\)\\?;.*?self\\.refuse_owed_withdrawals\\(\\*principal, submit\\)\\.await\\?;\\s*let edits = gated_edits\\(submit\\)\\?;",
         "a loss is stated only where the gate judges it": "any\\(\\|ops\\| states_loss\\(ops\\) && gated_consumes\\(ops\\)\\.is_none\\(\\)\\) \\{\\s*return Err\\(",
@@ -241,6 +241,7 @@
         "rust/crates/writer/src/pipeline/lineage_masks.rs"
       ],
       "require": {
+        "a restore asks for the rows and the series that the reactions of its cut followed": "let Some\\(\\(_, historical\\)\\) = index\\.reaction_cut\\(roots, position\\)\\.await\\?[\\s\\S]*?head\\.rows_consumed_at\\(&self\\.buffers, &self\\.options\\.memory, &followed, cut\\)\\.await\\?;[\\s\\S]*?samples\\.erased_at\\(&key\\.table\\)\\.is_some_and\\(\\|erased\\| erased > position\\)",
         "the mask of an inherited erase carries what it takes from the places that reactions follow": "let masked = self\\.masked_places\\(&head, &masks, version\\)\\.await\\?;[\\s\\S]*?append_lineage_mask\\(writer_epoch, sections, removals, masked\\)\\.await\\?;[\\s\\S]*?let rows = head\\.rows_under_masks\\(&self\\.buffers, &self\\.options\\.memory, masks, &followed\\)\\.await\\?;[\\s\\S]*?let \\(_, lost\\) = head\\.meta\\.instant_series\\(\\)\\.close_at\\(version, &closed\\)\\?;\\s*let series = lost\\.places\\.into_iter\\(\\)[\\s\\S]*?Ok\\(MaskedPlaces \\{ rows, series \\}\\)"
       },
       "forbid": {}
@@ -268,7 +269,7 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "a mask wakes the reactions of its places in its own append": "Some\\(owner\\) if !write\\.masked\\.is_empty\\(\\) =>\\s*Some\\(\\(write\\.masked\\.decide\\(&owner\\.registry, write\\.version, owner\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\)\\?, owner\\)\\),[\\s\\S]*?return Ok\\(Self::with_keyed\\(Self::with_reactions\\(control, decision\\), keyed, owner\\)\\);"
+        "a mask wakes the reactions of its places in its own append": "Some\\(owner\\) if rewind\\.is_none\\(\\) && !write\\.masked\\.is_empty\\(\\) =>\\s*Some\\(\\(write\\.masked\\.decide\\(&owner\\.registry, write\\.version, owner\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\)\\?, owner\\)\\),[\\s\\S]*?return Ok\\(Self::with_keyed\\(Self::with_reactions\\(control, decision\\), keyed, owner\\)\\);"
       },
       "forbid": {}
     },
@@ -295,6 +296,7 @@
         "rust/crates/fold-persisted/src/head/row_lookup.rs"
       ],
       "require": {
+        "a restore names each row under a mask that had a version at its cut": "let subjects: BTreeSet<_> = erased\\.affected_rows\\(\\)\\.collect\\(\\);\\s*let keys = crate::persisted::consumed_row_keys\\(self, storage, memory, table, &subjects, cut\\)\\.await\\?;",
         "a mask names each row that it takes a version from, also one that has changed since": "let subjects: BTreeSet<_> = erased\\.marks\\(\\)\\.map\\(\\|\\(iid, _\\)\\| iid\\)\\.chain\\(erased\\.exact\\(\\)\\.map\\(\\|\\(iid, _, _\\)\\| iid\\)\\)\\.collect\\(\\);\\s*let keys = crate::persisted::unmasked_row_keys\\(self, storage, memory, table, &subjects\\)\\.await\\?;"
       },
       "forbid": {}

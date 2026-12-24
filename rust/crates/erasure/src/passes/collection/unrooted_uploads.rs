@@ -6,10 +6,13 @@
 //! be lost before the deletion.
 //!
 //! The next root that is published ends the wait, or the end of the database, which releases every claim. A database that
-//! nobody writes to or opens keeps the upload, and after [`UNROOTED_MARGIN`] each pass tells the operator.
+//! nobody writes to or opens keeps the upload, and after [`UNROOTED_MARGIN`] each pass tells the operator. An erase that is owed
+//! doesn't wait for somebody: its follow-up opens the writer, also of a suspended database, and the root of its park covers the
+//! upload.
 
 use super::*;
 use rtdb_reclaim::kernel_step::{RootReach, TenuresEnded, UploadContent, UploadStep, upload_covered_step};
+use rtdb_value::lapse::{WitnessedLower, lapsed};
 
 /// How long an upload may wait for a root after its lease before a pass tells of it, and how often a pass looks again.
 const UNROOTED_MARGIN: Duration = Duration::from_secs(24 * 60 * 60);
@@ -32,10 +35,10 @@ impl RootCover {
     }
 
     /// The end of the lease of `claim`, where only the missing root still holds it. The birth of a fork has its own rule.
-    fn waits(&self, claim: &Claim, lower: Option<Timestamp>) -> Option<Timestamp> {
+    fn waits(&self, claim: &Claim, lower: Option<WitnessedLower>) -> Option<Timestamp> {
         let Claimant::WriterEpoch { epoch, expires, .. } = claim.claimant else { return None };
         let expires = Timestamp(i64::try_from(expires).unwrap_or(i64::MAX));
-        let over = epoch.0 < self.registered_epoch || rtdb_value::lapse::lapsed(expires, lower);
+        let over = epoch.0 < self.registered_epoch || lapsed(expires, lower);
         (epoch.0 != 0 && over && !self.reaches(claim)).then_some(expires)
     }
 }
@@ -44,7 +47,7 @@ impl Reclamation<'_> {
     /// Reads what the newest published root of `roots` covers, only as far as an ended upload among `tags` needs it. A
     /// reading that fails leaves the upload where it is, and the rest of the pass goes on.
     pub(super) async fn root_cover(
-        &self, db: Uuid, log: Option<&DatabaseLog>, roots: &RootSet, tags: &BTreeMap<ObjectKey, Vec<Claim>>, lower: Option<Timestamp>,
+        &self, db: Uuid, log: Option<&DatabaseLog>, roots: &RootSet, tags: &BTreeMap<ObjectKey, Vec<Claim>>, lower: Option<WitnessedLower>,
     ) -> RootCover {
         let mut cover = RootCover { registered_epoch: roots.registered_epoch, newest: None, ended: None };
         let Some(&(at, digest)) = roots.published.last() else { return cover };
@@ -81,7 +84,7 @@ impl Reclamation<'_> {
     /// Tells of the uploads that have waited for a root for longer than [`UNROOTED_MARGIN`] after their lease, and answers
     /// when to look again.
     pub(super) fn tell_unrooted_uploads(
-        &self, db: Uuid, cover: &RootCover, tags: &BTreeMap<ObjectKey, Vec<Claim>>, lower: Option<Timestamp>,
+        &self, db: Uuid, cover: &RootCover, tags: &BTreeMap<ObjectKey, Vec<Claim>>, lower: Option<WitnessedLower>,
     ) -> Option<Timestamp> {
         let lower = lower?;
         let margin = UNROOTED_MARGIN.as_micros() as u64;
@@ -89,7 +92,7 @@ impl Reclamation<'_> {
         for (key, claims) in tags {
             let Some(expires) = claims.iter().filter_map(|claim| cover.waits(claim, Some(lower))).min() else { continue };
             let due = expires.after_at_the_latest(margin);
-            let next = if due <= lower { late.insert(key.clone()); lower.after_at_the_latest(margin) } else { due };
+            let next = if lapsed(due, Some(lower)) { late.insert(key.clone()); lower.as_timestamp().after_at_the_latest(margin) } else { due };
             again = Some(again.map_or(next, |at| at.min(next)));
         }
         if let Some(object) = late.first() {

@@ -18,7 +18,7 @@ use rtdb_keys::{KeyService, StorageDomain};
 use rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_lineage::{lineage, lineage_secrets::KeyHomeLineageSecrets};
-use rtdb_value::{error::Result, timestamp::Timestamp};
+use rtdb_value::{error::Result, lapse::WitnessedLower, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::{passes::erasure::ErasureIncident, pending_retirements::PendingRetirements};
@@ -38,7 +38,7 @@ pub trait ParkedFloorReader: Send + Sync {
         &self,
         log: &DatabaseLog,
         head: &Versioned<Head>,
-        witnessed: Timestamp,
+        witnessed: WitnessedLower,
     ) -> Result<RestorableFloor>;
 
     async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool>;
@@ -316,7 +316,7 @@ impl ErasureStorage {
         &self,
         log: &DatabaseLog,
         head: &Versioned<Head>,
-        witnessed: Timestamp,
+        witnessed: WitnessedLower,
     ) -> Result<RestorableFloor> {
         self.parked_floor.retention_floor(log, head, witnessed).await
     }

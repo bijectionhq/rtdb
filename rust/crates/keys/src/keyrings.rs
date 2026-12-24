@@ -31,7 +31,7 @@ mod page;
 mod swap_answer;
 
 pub use ggm::{Leaf, PAGE_BITS};
-pub use keyring::{Keyring, RingInventory, Successor};
+pub use keyring::{CondemnedRing, KeptRing, Keyring, RingInventory, Successor};
 pub use lineage_secrets::{HomeMedium, LineageSecrets, PublicationKeyHome, ReplicaLineageKeys};
 pub use page::PageKey;
 use edit_step::SuccessorStep;
@@ -645,8 +645,12 @@ impl UnitKeyrings {
         Ok(())
     }
 
-    /// Retires `ring` once collection has deleted every object it covers, so that no copy of them opens again.
-    pub async fn retire(&self, ring: KeyringId) -> Result<()> {
+    /// Destroys `ring` whatever it opens, for a test. In production only [`CondemnedRing`] does.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn retire(&self, ring: KeyringId) -> Result<()> { self.finish_retirement(ring).await }
+
+    /// Writes the tombstone of `ring`, whose seeds a [`CondemnedRing`] already replaced by the fence.
+    async fn finish_retirement(&self, ring: KeyringId) -> Result<()> {
         let slot = self.leases.slot(ring);
         let _guard = slot.lock().await;
         slot.clear();
@@ -1196,6 +1200,8 @@ mod tests {
     use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
     use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
     use crate::memory::{ManualLeaseClock, memory_keyrings};
+    use rtdb_blob::Observed;
+    use rtdb_reclaim::{NameEvidence, RingClaims, RingKept};
 
     use tokio::sync::Notify;
 
@@ -1244,6 +1250,34 @@ mod tests {
         }
     }
 
+    /// The permission for a keyring whose objects their owner gave up.
+    fn given_up(inventory: RingInventory<'_>, claims: RingClaims) -> CondemnedRing<'_> {
+        let shown = inventory.names().unwrap_or_default().iter().map(|name| (name.clone(), NameEvidence::GivenUp)).collect();
+        inventory.condemn(claims, &shown).unwrap_or_else(|kept| panic!("the keyring stays: {kept:?}"))
+    }
+
+    #[tokio::test]
+    async fn a_keyring_stays_while_a_name_has_no_evidence_or_a_claim_stands() {
+        let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+        let publication = PublicationKeys::new(keys.clone(), LineageId([7; 16]));
+        let object = ObjectKey::new("catalog/01/0000000000000008").unwrap();
+        let ring = publication.assign(&object).await.unwrap().seal.ring();
+        publication.publish().await.unwrap();
+        let answered = Observed::now();
+        let refused = async |others, shown: &BTreeMap<String, NameEvidence>| {
+            let inventory = keys.inventory(ring).await.unwrap().unwrap();
+            let kept = inventory.condemn(RingClaims::read(others, answered), shown).err().unwrap();
+            assert!(matches!(kept.refusal(), Error::KeyHomeBusy { .. }));
+            (kept.kept, kept.name)
+        };
+        let unasked = BTreeMap::new();
+        let stored = BTreeMap::from([(object.to_string(), NameEvidence::Stored)]);
+        assert_eq!(refused(false, &unasked).await, (RingKept::Unread(0), Some(object.to_string())));
+        assert_eq!(refused(false, &stored).await, (RingKept::Stored(0), Some(object.to_string())));
+        assert_eq!(refused(true, &unasked).await, (RingKept::Claimed, None));
+        assert_eq!(keys.settle(ring).await.unwrap(), KeyringRegions::Live);
+    }
+
     #[tokio::test]
     async fn adoption_and_collection_compete_on_the_same_revision_across_nodes() {
         let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
@@ -1252,22 +1286,24 @@ mod tests {
         let original = PublicationKeys::new(keys.clone(), lineage);
         let adopter = PublicationKeys::new(keys.clone(), lineage);
         let object = ObjectKey::new("catalog/01/0000000000000008").unwrap();
+        let claims = RingClaims::read(false, Observed::now());
         let absent = other.inventory(original.ring().unwrap()).await.unwrap().unwrap();
         assert!(absent.names().is_none());
         let seal = original.assign(&object).await.unwrap().seal;
-        assert!(matches!(absent.retire().await, Err(Error::KeyHomeConflict { .. })));
+        assert!(matches!(given_up(absent, claims).retire().await, Err(Error::KeyHomeConflict { .. })));
         let empty = other.inventory(seal.ring()).await.unwrap().unwrap();
         assert!(empty.names().unwrap().is_empty());
         adopter.assign(&object).await.unwrap();
         assert_eq!(adopter.adopt(&object, seal).await.unwrap(), seal);
-        assert!(matches!(empty.retire().await, Err(Error::KeyHomeConflict { .. })));
+        assert!(matches!(given_up(empty, claims).retire().await, Err(Error::KeyHomeConflict { .. })));
         assert_eq!(other.recorded_objects(seal.ring()).await.unwrap(), Some(vec![object.to_string()]));
         adopter.assign(&object).await.unwrap();
         adopter.publish().await.unwrap();
         assert_eq!(other.recorded_objects(adopter.ring().unwrap()).await.unwrap(), Some(vec![]));
         let loser = PublicationKeys::new(keys.clone(), lineage);
         let lost = loser.assign(&object).await.unwrap().seal;
-        other.inventory(lost.ring()).await.unwrap().unwrap().retire().await.unwrap();
+        let lost_ring = other.inventory(lost.ring()).await.unwrap().unwrap();
+        given_up(lost_ring, claims).retire().await.unwrap();
         assert!(matches!(adopter.adopt(&object, lost).await, Err(Error::KeyPunctured { .. })));
         assert!(matches!(loser.publish().await, Err(Error::KeyPunctured { .. })));
     }
@@ -1342,9 +1378,10 @@ mod tests {
         let original = PublicationKeys::new(keys.clone(), lineage);
         let object = ObjectKey::new("catalog/01/0000000000000008").unwrap();
         let seal = original.assign(&object).await.unwrap().seal;
+        let claims = RingClaims::read(false, Observed::now());
         let empty = keys.inventory(seal.ring()).await.unwrap().unwrap();
         recovery.refusing.store(true, Ordering::SeqCst);
-        assert!(matches!(empty.retire().await, Err(Error::KeyHomeUnsettled { .. })));
+        assert!(matches!(given_up(empty, claims).retire().await, Err(Error::KeyHomeUnsettled { .. })));
         assert!(matches!(original.adopt(&object, seal).await, Err(Error::KeyPunctured { .. })));
         recovery.refusing.store(false, Ordering::SeqCst);
         assert!(keys.inventory(seal.ring()).await.unwrap().is_none());

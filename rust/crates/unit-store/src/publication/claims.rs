@@ -3,7 +3,8 @@
 use bytes::Bytes;
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use rtdb_keys::names::{KeyringId, LineageId};
-use rtdb_value::{coord::{Version, WriterEpoch}, decimal20, ordered_hex::{Hex16, hex_bytes as hex, parse_hex_bytes, parse_simple_uuid, parse_u64_hex16}};
+use rtdb_store::ObjectRead;
+use rtdb_value::{coord::{Version, WriterEpoch}, decimal20, error::Anomaly, ordered_hex::{Hex16, hex_bytes as hex, parse_hex_bytes, parse_simple_uuid, parse_u64_hex16}};
 use uuid::Uuid;
 
 use crate::{collection_kind::CollectionKind, unit_name::exclusive_database, unit_store::UnitStore};
@@ -28,6 +29,10 @@ pub enum Claimant {
 }
 
 impl Claimant {
+    /// Whether the end of the claiming database ends this claimant too. An erase job of an ended database goes on, because its
+    /// relatives still need what it stores.
+    fn ends_with_its_database(self) -> bool { !matches!(self, Self::EraseJob { .. }) }
+
     fn encode_segment(self) -> String {
         match self {
             Self::WriterEpoch { epoch, projected, expires } => format!("epoch.{:020}.{:020}.{expires:020}", epoch.0, projected.0),
@@ -147,11 +152,63 @@ impl ClaimName {
         Ok(Self { database, claimant, ring, object })
     }
 
+    /// Claims the object. The disposal of a database first closes its claims and then lists them, and this writes the claim
+    /// first and then reads whether they are closed. So a claim that gets a ticket is in every list that the disposal reads,
+    /// and a writer that comes later is refused before it stores a byte.
+    /// Lean `RTDB.Reclaim.Provider.Fork.an_admitted_claim_is_in_every_later_list`.
+    ///
+    /// A refused claim stays: a former claim of the same name can protect an object that is stored.
     pub async fn publish(self, store: &UnitStore) -> Result<Claimed> {
         let claim_key = Self::encode(self.database, self.claimant, self.ring, &self.object)?;
         store.require_open_name(&self.object).await?;
         store.put(&claim_key, Bytes::from_static(&[1])).await?;
+        if self.claimant.ends_with_its_database() { require_open_claims(store, self.database).await?; }
         store.admit_object(&self.object).await?;
         Ok(Claimed { object: self.object, claim_key })
+    }
+}
+
+/// Refuses every later claim of a writer of `database`, for ever. The caller has decided that the database goes, and reads its
+/// claims once more after this. A refused writer can hold the only copy of commits of a lost log, so the owner of the loss
+/// records decides when a lost database closes its claims.
+pub async fn close_claims(store: &UnitStore, database: Uuid) -> Result<()> {
+    store.put(&CollectionKind::ClaimsClosed.of(database)?.into_key(), Bytes::from_static(&[1])).await
+}
+
+/// Refuses where the claims of `database` are closed. A caller has written its own claim before it asks.
+pub async fn require_open_claims(store: &UnitStore, database: Uuid) -> Result<()> {
+    match store.read_object(&CollectionKind::ClaimsClosed.of(database)?.into_key(), ObjectRead::Fresh).await {
+        Err(Error::MissingObject(_)) => Ok(()),
+        Ok(_) => Err(Anomaly::from_code(crate::errors::CLAIMS_CLOSED,
+            format!("The database {database} is being disposed of, so nothing more is stored for it")).into()),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn closed_claims_refuse_every_writer_of_that_database_and_no_erase_job() {
+        let store = crate::memory::units();
+        let (closed, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let object = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
+        let writers = [
+            Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(0), expires: 0 },
+            Claimant::LogTail { position: 3, projected: Version(0) },
+            Claimant::Rewrite(Uuid::from_u128(4)),
+        ];
+        let job = Claimant::EraseJob { issuer: closed, position: 5, expires: 0 };
+        let claim = async |database, claimant| ClaimName { database, claimant, ring: None, object: object.clone() }.publish(&store).await;
+        for writer in writers { claim(closed, writer).await.unwrap(); }
+
+        for _ in 0..2 { close_claims(&store, closed).await.unwrap(); }
+        for writer in writers {
+            let refused = claim(closed, writer).await.unwrap_err();
+            assert_eq!(Anomaly::from(refused).code, crate::errors::CLAIMS_CLOSED, "{writer:?}");
+            claim(other, writer).await.unwrap();
+        }
+        claim(closed, job).await.unwrap();
     }
 }

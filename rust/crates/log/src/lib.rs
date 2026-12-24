@@ -43,6 +43,8 @@ pub mod terminal;
 pub mod terminal_register;
 pub mod time;
 mod parked_root;
+pub mod probe;
+pub mod row_first;
 mod released_record;
 mod trim_basis;
 

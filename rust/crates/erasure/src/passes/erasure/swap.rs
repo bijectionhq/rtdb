@@ -7,10 +7,10 @@ use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::{LandedSwaps, UploadTag}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
-use rtdb_unit_store::keyrings::{KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
-use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
+use rtdb_unit_store::keyrings::{KeptRing, KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
+use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, lapse::WitnessedUpper, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, WitnessedDeadline};
-use rtdb_reclaim::{DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope, Witness, classify_deadline_incident, judge_deadline};
+use rtdb_reclaim::{DeadlineVerdict, IncidentKind, NameEvidence, PuncturePlan, PunctureScope, RingClaims, RingKept, Witness, classify_deadline_incident, judge_deadline};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope};
 use uuid::Uuid;
 
@@ -249,20 +249,18 @@ fn can_rebuild(moved: &Anomaly, rebuilds: usize) -> bool {
 }
 
 /// All discardable names have been closed against new uploads. Retirement
-/// also requires that every name on this exact revision belongs to the discard.
+/// also requires that every name on this exact revision belongs to the discard, and that no other claim names the ring.
 async fn retire_discarded(
-    units: &UnitStore, ring: KeyringId, claims: &[rtdb_unit_store::publication::claims::ClaimName],
+    units: &UnitStore, ring: KeyringId, claims: &[rtdb_unit_store::publication::claims::ClaimName], others: RingClaims,
 ) -> Result<()> {
     let Some(inventory) = units.keys().inventory(ring).await? else { return Ok(()) };
-    let closed: BTreeSet<_> = claims.iter().filter(|claim| claim.ring == Some(ring))
-        .map(|claim| claim.object.as_str()).collect();
-    for name in inventory.names().into_iter().flatten() {
-        if !closed.contains(name.as_str()) {
-            return Err(rtdb_blob::error::Error::ConflictingObject(name.clone()).into());
-        }
+    let given_up = claims.iter().filter(|claim| claim.ring == Some(ring))
+        .map(|claim| (claim.object.to_string(), NameEvidence::GivenUp)).collect();
+    match inventory.condemn(others, &given_up) {
+        Ok(condemned) => Ok(condemned.retire().await?),
+        Err(KeptRing { kept: RingKept::Unread(_), name: Some(name), .. }) => Err(rtdb_blob::error::Error::ConflictingObject(name).into()),
+        Err(kept) => Err(kept.refusal().into()),
     }
-    inventory.retire().await?;
-    Ok(())
 }
 
 pub(super) struct EraseSwap<'a> {
@@ -364,14 +362,14 @@ impl<'a> EraseSwap<'a> {
         if claimed.is_empty() {
             return Ok(());
         }
-        crate::Reclamation::over(self.storage, self.time.clone())
+        let reserved = crate::Reclamation::over(self.storage, self.time.clone())
             .reserve_swap_discard(issuer, &claimed).await?;
         let rings: BTreeSet<_> = claimed.iter().filter_map(|claim| claim.ring).collect();
         if !rings.is_empty() {
             // F13-Q13: record L_KEY lease before retiring any upload keyring so a crash cannot hide it.
             self.record_unbounded_key_lease(issuer).await?;
             for &ring in &rings {
-                retire_discarded(self.storage.units(), ring, &claimed).await?;
+                retire_discarded(self.storage.units(), ring, &claimed, reserved.claims_on(ring)).await?;
                 self.require_ring_settled(ring, false).await?;
             }
             self.record_unbounded_key_lease(issuer).await?;
@@ -430,7 +428,7 @@ impl<'a> EraseSwap<'a> {
         if discardable.is_empty() {
             return Ok(());
         }
-        crate::Reclamation::over(self.storage, self.time.clone())
+        let reserved = crate::Reclamation::over(self.storage, self.time.clone())
             .reserve_swap_discard(issuer, &discardable).await?;
         let retire_rings: BTreeSet<_> = discardable.iter()
             .filter_map(|claim| claim.ring)
@@ -442,7 +440,7 @@ impl<'a> EraseSwap<'a> {
             self.record_unbounded_key_lease(issuer).await?;
         }
         for &ring in &retire_rings {
-            retire_discarded(self.storage.units(), ring, &discardable).await?;
+            retire_discarded(self.storage.units(), ring, &discardable, reserved.claims_on(ring)).await?;
             self.require_ring_settled(ring, false).await?;
         }
         let mut key_retired = !retire_rings.is_empty();
@@ -717,7 +715,7 @@ impl<'a> EraseSwap<'a> {
         let mut landed = LandedSwaps::default();
         let mut ambiguous = BTreeSet::new();
         for (ring, swap) in &ring_edits {
-            let admission = self.time.witness_scope().await.and_then(|now| admit_swap(attempt.send_deadline, now.upper()));
+            let admission = self.time.witness_scope().await.and_then(|now| admit_swap(attempt.send_deadline, now.witnessed_upper()));
             if !matches!(admission, Ok(SwapAdmission::Send)) {
                 self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &landed, &ambiguous).await;
                 return admission.map(|_| SwapAttempt::MarginSpent);
@@ -1074,13 +1072,13 @@ fn lease_refusal() -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Erase upload lease cannot cover the swap")
 }
 
-fn admit_swap(deadline: WitnessedDeadline, upper: Timestamp) -> Result<SwapAdmission> {
+fn admit_swap(deadline: WitnessedDeadline, upper: WitnessedUpper) -> Result<SwapAdmission> {
     use rtdb_value::lapse::{arm, before};
     if !before(deadline.as_timestamp(), upper) { return Err(lease_refusal()); }
-    let minimum = arm(upper, SWAP_LEASE_MARGIN).ok_or_else(|| {
+    let minimum = arm(upper.as_timestamp(), SWAP_LEASE_MARGIN).ok_or_else(|| {
         Anomaly::from_code(rtdb_log::errors::DEADLINE_OVERFLOW, "The swap margin exceeds the timestamp range")
     })?;
-    Ok(if before(deadline.as_timestamp(), minimum) { SwapAdmission::Send } else { SwapAdmission::Rebuild })
+    Ok(if before(deadline.as_timestamp(), WitnessedUpper::from_widened(minimum)) { SwapAdmission::Send } else { SwapAdmission::Rebuild })
 }
 
 #[test]
@@ -1097,8 +1095,11 @@ async fn discard_refuses_a_ring_that_also_covers_another_unit() {
     let object = ObjectKey::new("~objects/a/kept").unwrap();
     let seal = keys.assign(&object).await.unwrap().seal;
     keys.publish().await.unwrap();
-    let refusal = retire_discarded(&store, seal.ring(), &[]).await.unwrap_err();
+    let claims = |others| RingClaims::read(others, rtdb_blob::Observed::now());
+    let refusal = retire_discarded(&store, seal.ring(), &[], claims(false)).await.unwrap_err();
     assert_eq!(refusal.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT);
+    let claimed = retire_discarded(&store, seal.ring(), &[], claims(true)).await.unwrap_err();
+    assert_eq!(claimed.code, rtdb_blob::error::KEY_HOME_BUSY);
     assert_eq!(store.keys().settle(seal.ring()).await.unwrap(), KeyringRegions::Live);
 }
 
@@ -1106,14 +1107,15 @@ async fn discard_refuses_a_ring_that_also_covers_another_unit() {
 fn swap_needs_a_strict_remaining_upload_margin() {
     let margin = i64::try_from(SWAP_LEASE_MARGIN.as_micros()).unwrap();
     let deadline = WitnessedDeadline::from_micros(margin + 100);
-    assert_eq!(admit_swap(deadline, Timestamp(99)).unwrap(), SwapAdmission::Send);
+    let at = |micros| WitnessedUpper::from_widened(Timestamp(micros));
+    assert_eq!(admit_swap(deadline, at(99)).unwrap(), SwapAdmission::Send);
     for upper in [100, 101, margin + 99] {
-        assert_eq!(admit_swap(deadline, Timestamp(upper)).unwrap(), SwapAdmission::Rebuild);
+        assert_eq!(admit_swap(deadline, at(upper)).unwrap(), SwapAdmission::Rebuild);
     }
     for upper in [margin + 100, margin + 101, i64::MAX] {
-        assert_eq!(admit_swap(deadline, Timestamp(upper)).unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
+        assert_eq!(admit_swap(deadline, at(upper)).unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
     }
-    let overflow = admit_swap(WitnessedDeadline::from_micros(i64::MAX), Timestamp(i64::MAX - 1)).unwrap_err();
+    let overflow = admit_swap(WitnessedDeadline::from_micros(i64::MAX), at(i64::MAX - 1)).unwrap_err();
     assert_eq!(overflow.code, rtdb_log::errors::DEADLINE_OVERFLOW);
 }
 

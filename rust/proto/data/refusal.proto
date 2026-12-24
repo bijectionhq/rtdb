@@ -168,6 +168,8 @@ message Refusal {
   // database never folded one. Absent, the refusal carries no evidence either
   // way. last_restore's cap_time_micros is absent once the batch at cap is no
   // longer readable.
+  // It rests on this server's word. It does not say which of the two causes
+  // holds, and carries nothing that the reader can check for an erase.
   message CursorExpired {
     // `uint64 floor = 1` is retired in favour of the Cut floor.
     reserved 1;
@@ -729,6 +731,8 @@ message Refusal {
     Empty unindexed = 17;
     CounterBound counter_bound = 18;
     Empty withheld = 20;
+    // This server could not read all of the history that the answer needs. It does not say that history is lost, and the same
+    // request can succeed later. Only history_lost, cursor_expired and a page's left_out name something that is gone.
     Empty incomplete_history = 21;
     Empty clock_exhausted = 22;
     BasisAfterPredecessor basis_after_predecessor = 23;
@@ -965,6 +969,13 @@ message Refusal {
     // recorded. The cause is not told: a covered pool can be unknown, closed, full, without a node, or of another class. The
     // same request can succeed later.
     Empty no_birth_pool = 173;
+    // NOT_APPLIED: the firing's Advance gives up history in its lost field, and the writer can name every change of the range.
+    // Nothing is lost. Read the changes of the range, and send the firing again without the field.
+    Empty nothing_lost = 174;
+    // An erase in an ancestor of this fork took effect while this call read. What it read is void, and nothing of it was sent.
+    // It is no loss of history. Send the same read again: it is answered under the erase. A reader that keeps rows of earlier
+    // pages reads those again first, because the erase can have taken some of them, and no later page has to say so.
+    Empty read_overtaken = 175;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

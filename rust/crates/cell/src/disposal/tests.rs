@@ -355,6 +355,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | rtdb_cell_records::records::ControlFamily::RegionImport
             | rtdb_cell_records::records::ControlFamily::StoreAdmission
             | rtdb_cell_records::records::ControlFamily::PoolClockStatement
+            | rtdb_cell_records::records::ControlFamily::ServedLog
+            | rtdb_cell_records::records::ControlFamily::ServedExit
             | rtdb_cell_records::records::ControlFamily::PoolSigner => {}
         }
     }

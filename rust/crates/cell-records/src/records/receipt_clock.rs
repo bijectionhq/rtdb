@@ -6,8 +6,9 @@ use super::{
     BirthFloorAdvance, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Pool, Register,
     RegisterKey, SendOutcome, UpdateOutcome, Uuid,
 };
+use crate::receipt_expiry_step::widening;
 use crate::timing::{ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
-use rtdb_store::register::Identified;
+use rtdb_store::register::{Attempts, Identified};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
@@ -177,11 +178,10 @@ impl ControlRecords {
     /// takes nothing back.
     pub async fn state_pool_clock(&self, cell: &Cell, pool: &Pool, registered: ValidatedClockBounds) -> Result<()> {
         let key = ControlFamily::PoolClockStatement.key(cell.as_str(), &[pool.as_str()])?;
-        self.pool_clock_statements().cas_update(&key, DEFAULT_CAS_BUDGET, |current| {
-            let stated = current.map(|statement| statement.bounds);
-            if stated.is_some_and(|stated| stated.covers(registered)) { return Ok(None); }
-            Ok(Some(PoolClockStatement { bounds: stated.map_or(registered, |stated| stated.join(registered)) }))
-        }).await?.or_contended(&key)?;
+        self.pool_clock_statements().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            widening(held.map(|statement| statement.bounds), registered, ValidatedClockBounds::covers, ValidatedClockBounds::join)
+                .map(|bounds| PoolClockStatement { bounds })
+        }).await?.into_update(&key)?.or_contended(&key)?;
         Ok(())
     }
 

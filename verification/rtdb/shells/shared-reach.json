@@ -66,7 +66,7 @@
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "failed and partial swap cleanup reserve before destructive ring work": "(?s)async fn discard.*?reserve_swap_discard\\(issuer, &claimed\\)\\.await\\?;.*?retire_discarded\\(self\\.storage\\.units\\(\\), ring, &claimed\\).*?async fn try_settle_partial_swap.*?reserve_swap_discard\\(issuer, &discardable\\)\\.await\\?;.*?retire_discarded\\(self\\.storage\\.units\\(\\), ring, &discardable\\)"
+        "failed and partial swap cleanup reserve before destructive ring work": "(?s)async fn discard.*?let reserved = [^;]*?reserve_swap_discard\\(issuer, &claimed\\)\\.await\\?;.*?retire_discarded\\(self\\.storage\\.units\\(\\), ring, &claimed, reserved\\.claims_on\\(ring\\)\\).*?async fn try_settle_partial_swap.*?let reserved = [^;]*?reserve_swap_discard\\(issuer, &discardable\\)\\.await\\?;.*?retire_discarded\\(self\\.storage\\.units\\(\\), ring, &discardable, reserved\\.claims_on\\(ring\\)\\)"
       }
     },
     {
@@ -79,10 +79,45 @@
     },
     {
       "paths": [
+        "rust/crates/reclaim-ledger/src/collection/staged_payload.rs"
+      ],
+      "require": {
+        "the custody of a staged payload is written before it asks whether claims are closed": "self\\.store\\.put\\(&key, payload\\.encode\\(\\)\\)\\.await\\?;\\s*Ok\\(require_open_claims\\(self\\.store, database\\)\\.await\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection/loss_holds.rs"
+      ],
+      "require": {
+        "who may delete what a loss left closed the claims first": "let left = remains\\(lost, record\\.map\\(\\|record\\| record\\.recorded\\(\\)\\)\\);\\s*if lost && !left\\.kept\\(\\) \\{ self\\.close_claims\\(ended\\.database\\(\\), ended\\.ending\\(\\), false\\)\\.await\\?; \\}\\s*Ok\\(left\\)",
+        "the claims of a lost database close only as its record permits": "let lost = ending == DisposalEnd::DeclaredLoss;\\s*let record = if lost \\{ self\\.loss_holds\\(database\\)\\.await\\? \\} else \\{ None \\};\\s*if closes_claims\\(lost, record\\.map\\(\\|record\\| record\\.recorded\\(\\)\\), last_sweep\\) \\{\\s*claims::close_claims\\(self\\.store, database\\)\\.await\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "a disposal asks for the closing of the claims before it reads one": "async fn record_disposal\\([^{]*\\{\\s*let records = CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\);\\s*records\\.close_claims\\(db_id, ending, false\\)\\.await\\?;\\s*if !records\\.has_final_retirement\\(db_id\\)\\.await\\? \\{[\\s\\S]*?let mut retired = self\\.ended_reach\\(db_id\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/collection_kind.rs"
+      ],
+      "require": {
+        "the mark that closes the claims stays for ever": "ClaimsClosed = \"claims-closed\" => Kept \\{"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/unit-store/src/publication/claims.rs"
       ],
       "require": {
-        "durable claim precedes admission and ticket release": "(?s)store\\.put\\(&claim_key, Bytes::from_static\\(&\\[1\\]\\)\\)\\.await\\?;\\s*store\\.admit_object\\(&self\\.object\\)\\.await\\?;\\s*Ok\\(Claimed"
+        "durable claim precedes admission and ticket release": "(?s)store\\.put\\(&claim_key, Bytes::from_static\\(&\\[1\\]\\)\\)\\.await\\?;\\s*if self\\.claimant\\.ends_with_its_database\\(\\) \\{ require_open_claims\\(store, self\\.database\\)\\.await\\?; \\}\\s*store\\.admit_object\\(&self\\.object\\)\\.await\\?;\\s*Ok\\(Claimed",
+        "only an erase job claims for a database whose claims are closed": "fn ends_with_its_database\\(self\\) -> bool \\{ !matches!\\(self, Self::EraseJob \\{ \\.\\. \\}\\) \\}",
+        "a claim asks the provider for the mark that the disposal wrote, and an unread mark refuses": "store\\.put\\(&CollectionKind::ClaimsClosed\\.of\\(database\\)\\?\\.into_key\\(\\), Bytes::from_static\\(&\\[1\\]\\)\\)\\.await\\s*\\}[\\s\\S]*?match store\\.read_object\\(&CollectionKind::ClaimsClosed\\.of\\(database\\)\\?\\.into_key\\(\\), ObjectRead::Fresh\\)\\.await \\{\\s*Err\\(Error::MissingObject\\(_\\)\\) => Ok\\(\\(\\)\\),\\s*Ok\\(_\\) => Err\\(Anomaly::from_code\\(crate::errors::CLAIMS_CLOSED,[\\s\\S]*?Err\\(error\\) => Err\\(error\\),\\s*\\}"
       }
     },
     {
@@ -92,7 +127,7 @@
       "require": {
         "checkout refuses the wrong claim mount before tagging": "(?s)if !tag\\.covers\\(self\\) \\{\\s*return Err\\(Error::UntaggedUpload.*?tag\\.tag\\(key, sealing\\.keys\\.ring\\(\\)\\?\\)\\.await\\?;.*?Ok\\(Sealer \\{ name, keys \\}\\)",
         "transfer registers its original bucket before send and refuses a different mount at retirement": "(?s)self\\.register_transfer\\(key, history\\.bucket_name\\(\\)\\)\\.await\\?;\\s*match history\\.ship\\(key, bytes\\)\\.await.*?let history = self\\.recovery_history\\.as_ref\\(\\)\\.filter\\(\\|history\\| history\\.bucket_name\\(\\) == bucket\\)\\s*\\.ok_or_else\\(\\|\\| Error::RecoveryNotMounted.*?history\\.retire\\(key\\)\\.await",
-        "ordinary tagged mutations and deletion reject protected names before routing": "(?s)pub async fn replace\\([^\\n]*\\{\\s*if mutation_family\\(key\\)\\?\\.space\\(\\) != FamilySpace::Register \\{\\s*return Err\\(Error::InvalidKey\\(key\\.to_string\\(\\)\\)\\);\\s*\\}\\s*self\\.inner\\.registers\\.replace\\(key, tag, bytes\\).*?pub async fn delete_tagged\\([^\\n]*\\{\\s*if mutation_family\\(key\\)\\?\\.space\\(\\) != FamilySpace::Register \\{\\s*return Err\\(Error::InvalidKey\\(key\\.to_string\\(\\)\\)\\);\\s*\\}\\s*self\\.inner\\.registers\\.delete_tagged\\(key, tag\\).*?pub async fn delete\\([^\\n]*\\{\\s*let family = mutation_family\\(key\\)\\?;.*?if family\\.space\\(\\) != FamilySpace::Register.*?self\\.inner\\.registers\\.delete_tagged\\(key, &tag\\)",
+        "ordinary tagged mutations and deletion reject protected names before routing": "(?s)pub async fn replace\\([^\\n]*\\{\\s*if mutation_family\\(key\\)\\?\\.space\\(\\) != FamilySpace::Register \\{\\s*return Err\\(Error::InvalidKey\\(key\\.to_string\\(\\)\\)\\);\\s*\\}\\s*self\\.inner\\.registers\\.replace\\(key, tag, bytes\\).*?pub async fn delete_tagged\\([^\\n]*\\{\\s*let family = mutation_family\\(key\\)\\?;\\s*if family\\.space\\(\\) != FamilySpace::Register \\{\\s*return Err\\(Error::InvalidKey\\(key\\.to_string\\(\\)\\)\\);\\s*\\}\\s*crate::collection_kind::require_removable\\(family, key\\)\\?;\\s*self\\.inner\\.registers\\.delete_tagged\\(key, tag\\).*?pub async fn delete\\([^\\n]*\\{\\s*let family = mutation_family\\(key\\)\\?;.*?if family\\.space\\(\\) != FamilySpace::Register.*?self\\.inner\\.registers\\.delete_tagged\\(key, &tag\\)",
         "an unknown upload keeps its outstanding send": "(?s)let pending = self\\.begin_create\\(key\\)\\.await\\?;.*?put_sealed\\(.*?put_sealed_file\\(.*?pending\\.answer\\(written\\.as_ref\\(\\)\\.err\\(\\)\\)\\.await\\?;.*?pub async fn create\\(.*?let family = mutation_family\\(key\\)\\?;\\s*if family == KeyFamily::RootOfPositions \\{\\s*return self\\.create_root\\(key, bytes\\)\\.await;.*?async fn create_root\\(.*?let pending = self\\.begin_create\\(key\\)\\.await\\?;\\s*let written = self\\.inner\\.immutable\\.create\\(key, bytes\\)\\.await;\\s*pending\\.answer\\(written\\.as_ref\\(\\)\\.err\\(\\)\\)\\.await\\?;.*?pub async fn put\\(.*?let family = mutation_family\\(key\\)\\?;.*?if family == KeyFamily::RootOfPositions \\{.*?return match self\\.create_root\\(key, bytes\\.clone\\(\\)\\)\\.await\\?"
       }
     },

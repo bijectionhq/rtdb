@@ -202,7 +202,7 @@ impl ParkedFloor {
         &self,
         log: &DatabaseLog,
         head: &Versioned<Head>,
-        witnessed: Timestamp,
+        witnessed: rtdb_value::lapse::WitnessedLower,
     ) -> Result<RestorableFloor> {
         let (state, buffers) = self.committed(log, head).await?;
         if log.move_control(head).await.map_err(log_error)?.is_some() {
@@ -340,13 +340,13 @@ mod tests {
             .reader_at_head(log.clone(), cold.clone(), cell.storage.store().as_ref())
             .await
             .unwrap()
-            .retention_floor(Some(Timestamp(3_000_000)))
+            .retention_floor(Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(3_000_000))))
             .await
             .unwrap();
         let via_standalone = cell
             .storage
             .parked_floor()
-            .retention_floor(&log, &cold, Timestamp(3_000_000))
+            .retention_floor(&log, &cold, rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(3_000_000)))
             .await
             .unwrap();
         assert_eq!(via_standalone, via_reader);
@@ -364,7 +364,7 @@ mod tests {
         let error = cell
             .storage
             .parked_floor()
-            .retention_floor(&log, &head, Timestamp(1_000_000))
+            .retention_floor(&log, &head, rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(1_000_000)))
             .await
             .unwrap_err();
         assert_eq!(error.code, rtdb_log::no_writer().code);

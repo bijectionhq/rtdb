@@ -37,7 +37,7 @@
         "rust/crates/history/src/history_pin.rs"
       ],
       "require": {
-        "a pin holds strictly before the witnessed lower bound reaches expiry": "pub\\s*fn\\s*holds\\(&self,\\s*witnessed_lo:\\s*Option<Timestamp>\\)\\s*->\\s*bool\\s*\\{\\s*!rtdb_value::lapse::lapsed\\(self\\.expires,\\s*witnessed_lo\\)\\s*\\}"
+        "a pin holds strictly before the witnessed lower bound reaches expiry": "pub\\s*fn\\s*holds\\(&self,\\s*witnessed_lo:\\s*Option<WitnessedLower>\\)\\s*->\\s*bool\\s*\\{\\s*!rtdb_value::lapse::lapsed\\(self\\.expires,\\s*witnessed_lo\\)\\s*\\}"
       }
     },
     {
@@ -107,7 +107,7 @@
         "rust/crates/fold-persisted/src/history/scoped_hold.rs"
       ],
       "require": {
-        "scoped holds expire at the observation and release by owner and id": "let\\s*expired\\s*=\\s*self\\.scoped\\.iter\\(\\)\\s*\\.filter\\(\\|\\(_,\\s*held\\)\\|\\s*rtdb_value::lapse::lapsed\\(held\\.hold\\.expires_at,\\s*Some\\(edit\\.observed_at\\)\\)\\)\\s*\\.map\\(\\|\\(&id,\\s*_\\)\\|\\s*id\\)\\.collect::<Vec<_>>\\(\\);\\s*for\\s*id\\s*in\\s*expired\\s*\\{\\s*self\\.scoped\\.remove\\(&id\\);\\s*\\}"
+        "scoped holds expire at the observation and release by owner and id": "let\\s*observed\\s*=\\s*rtdb_value::lapse::WitnessedLower::from_persisted_widened\\(edit\\.observed_at\\);\\s*let\\s*expired\\s*=\\s*self\\.scoped\\.iter\\(\\)\\s*\\.filter\\(\\|\\(_,\\s*held\\)\\|\\s*rtdb_value::lapse::lapsed\\(held\\.hold\\.expires_at,\\s*Some\\(observed\\)\\)\\)\\s*\\.map\\(\\|\\(&id,\\s*_\\)\\|\\s*id\\)\\.collect::<Vec<_>>\\(\\);\\s*for\\s*id\\s*in\\s*expired\\s*\\{\\s*self\\.scoped\\.remove\\(&id\\);\\s*\\}"
       }
     },
     {

@@ -3,6 +3,7 @@
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_keys::{keyrings::{KeyringRegions, key_error}, names::{KeyringId, UnitSeal}};
 use rtdb_log::{Witnessed, deadline::UnreadHead};
+use rtdb_reclaim::{NameEvidence, RingClaims};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::publication::claims::Claimant;
 use rtdb_value::error::{Anomaly, FaultKind, Kind, Result, UnavailableKind};
@@ -29,7 +30,8 @@ impl CollectionRecords<'_> {
     /// names it. No lease is recorded: only the writer held such a key, and `settled` counts its leases. The stored bytes stay,
     /// and nothing opens them.
     ///
-    /// The wait before this is likely enough and not certain: a writer that slept can claim an upload later still.
+    /// A writer that slept longer still gets no claim, because the disposal closed them, so it stores nothing. What stands
+    /// here is a claim that was refused, or an upload whose claim is older than that mark.
     pub async fn destroy_late_writes(&self, database: Uuid, settled: &DisposalSettled, now: Witnessed) -> Result<LateWrites> {
         let Some(unread) = settled.unread(database, now) else { return Ok(LateWrites::Awaited) };
         let (mut damaged, mut failed) = (BTreeSet::new(), None);
@@ -48,10 +50,13 @@ impl CollectionRecords<'_> {
             after = Some(next);
         }
         let mut rings: BTreeMap<KeyringId, (BTreeSet<ObjectKey>, Vec<Claim>)> = BTreeMap::new();
-        for claim in self.claims(database).await?.into_values().flatten() {
+        let claims = self.claims_listing(database).await?;
+        let answered = claims.answered();
+        let mut others = BTreeSet::new();
+        for claim in claims.into_value().into_values().flatten() {
             match (claim.claimant, claim.ring) {
                 // An erase job is no writer of this database, and a relative may read its patch.
-                (Claimant::EraseJob { .. }, _) => {}
+                (Claimant::EraseJob { .. }, ring) => others.extend(ring),
                 (Claimant::WriterEpoch { .. } | Claimant::Rewrite(_), Some(ring)) => {
                     let (uploads, claims) = rings.entry(ring).or_default();
                     uploads.insert(claim.object.clone());
@@ -66,7 +71,7 @@ impl CollectionRecords<'_> {
         }
         for (ring, (uploads, claims)) in rings {
             let Some(object) = uploads.first() else { continue };
-            match self.destroy_late_ring(ring, object, &uploads).await {
+            match self.destroy_late_ring(ring, object, &uploads, RingClaims::read(others.contains(&ring), answered)).await {
                 Ok(()) => self.release_claims(database, &claims).await?,
                 Err(error) => sort_failure(object.clone(), error, &mut damaged, &mut failed),
             }
@@ -80,8 +85,10 @@ impl CollectionRecords<'_> {
     /// the keyring then, and no key opens the bytes. `object` is one of `uploads` and names them in an error.
     ///
     /// Only this writer sealed under the keyring, so it names nothing else that opens. If it does, that object may be needed:
-    /// nothing is destroyed, and an operator is told.
-    async fn destroy_late_ring(&self, ring: KeyringId, object: &ObjectKey, uploads: &BTreeSet<ObjectKey>) -> Result<()> {
+    /// nothing is destroyed, and an operator is told. While an erase job has a claim under it, the next pass asks again.
+    async fn destroy_late_ring(
+        &self, ring: KeyringId, object: &ObjectKey, uploads: &BTreeSet<ObjectKey>, others: RingClaims,
+    ) -> Result<()> {
         let keys = self.store.keys();
         let inventory = match keys.inventory(ring).await {
             Ok(Some(inventory)) => inventory,
@@ -89,18 +96,23 @@ impl CollectionRecords<'_> {
             Ok(None) => return Ok(()),
             Err(error) => return self.unless_family_gone(ring, object, error).await,
         };
-        for name in inventory.names().into_iter().flatten() {
-            let name = ObjectKey::new(name)?;
-            if uploads.contains(&name) { continue; }
+        let mut shown = BTreeMap::new();
+        for listed in inventory.names().into_iter().flatten() {
+            let name = ObjectKey::new(listed)?;
+            if uploads.contains(&name) {
+                shown.insert(listed.clone(), NameEvidence::GivenUp);
+                continue;
+            }
             match self.store.read_object(&name, ObjectRead::Range(0..1)).await {
-                Err(StorageError::MissingObject(_) | StorageError::KeyPunctured { .. }) => {}
+                Err(StorageError::MissingObject(_)) => { shown.insert(listed.clone(), NameEvidence::Missing); }
+                Err(StorageError::KeyPunctured { .. }) => { shown.insert(listed.clone(), NameEvidence::GivenUp); }
                 Ok(_) => return Err(StorageError::CorruptUnit {
                     key: object.to_string(), reason: format!("The keyring of this late upload also opens {name}, which nobody claims"),
                 }.into()),
                 Err(error) => return Err(error.into()),
             }
         }
-        inventory.retire().await?;
+        inventory.condemn(others, &shown).map_err(|kept| kept.refusal())?.retire().await?;
         if is_gone(Cut::Nothing, regions(keys.settle(ring).await?)) { Ok(()) } else { Err(unsettled(object)) }
     }
 

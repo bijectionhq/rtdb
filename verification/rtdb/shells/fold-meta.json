@@ -30,7 +30,7 @@
         "rust/crates/fold-persisted/src/history/pins.rs"
       ],
       "require": {
-        "expiry drops each pin outside its hold": "fn\\s+expire_pins\\(&mut\\s+self,\\s+witnessed_lo:\\s+Option<Timestamp>\\)\\s+\\{\\s*let\\s+expired:\\s+Vec<_>\\s+=\\s+self\\.pins\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s+held\\)\\|\\s+!held\\.holds\\(witnessed_lo\\)\\)\\s*\\.map\\(\\|\\(name,\\s+_\\)\\|\\s+name\\.clone\\(\\)\\)\\.collect\\(\\);\\s*for\\s+name\\s+in\\s+expired\\s+\\{\\s*self\\.pins\\.remove\\(&name\\);\\s*\\}\\s*self\\.closed\\.prune\\(witnessed_lo\\);\\s*self\\.settle_past_fence\\(witnessed_lo\\);\\s*\\}"
+        "expiry drops each pin outside its hold": "fn\\s+expire_pins\\(&mut\\s+self,\\s+witnessed_lo:\\s+Option<WitnessedLower>\\)\\s+\\{\\s*let\\s+expired:\\s+Vec<_>\\s+=\\s+self\\.pins\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s+held\\)\\|\\s+!held\\.holds\\(witnessed_lo\\)\\)\\s*\\.map\\(\\|\\(name,\\s+_\\)\\|\\s+name\\.clone\\(\\)\\)\\.collect\\(\\);\\s*for\\s+name\\s+in\\s+expired\\s+\\{\\s*self\\.pins\\.remove\\(&name\\);\\s*\\}\\s*self\\.closed\\.prune\\(witnessed_lo\\);\\s*self\\.settle_past_fence\\(witnessed_lo\\);\\s*\\}"
       }
     },
     {
@@ -38,7 +38,7 @@
         "rust/crates/history/src/history_pin.rs"
       ],
       "require": {
-        "pins hold strictly before their expiry": "fn\\s+holds\\(&self,\\s+witnessed_lo:\\s+Option<Timestamp>\\)\\s+->\\s+bool\\s+\\{\\s*!rtdb_value::lapse::lapsed\\(self\\.expires,\\s*witnessed_lo\\)\\s*\\}"
+        "pins hold strictly before their expiry": "fn\\s+holds\\(&self,\\s+witnessed_lo:\\s+Option<WitnessedLower>\\)\\s+->\\s+bool\\s+\\{\\s*!rtdb_value::lapse::lapsed\\(self\\.expires,\\s*witnessed_lo\\)\\s*\\}"
       }
     },
     {
@@ -61,7 +61,7 @@
         "a HistoryPin section routes only to retention, at the version it was logged at unless it renews an earlier one": "^ {12}IndexFamily::HistoryPin\\(record\\)\\s+=>\\s+\\{\\s+let\\s+position\\s+=\\s+self\\.cut\\.basis\\.position\\(\\);\\s+let\\s+\\(after,\\s+original_at\\)\\s+=\\s+\\(record\\.after\\.map\\(\\|after\\|\\s+after\\.0\\),\\s+record\\.original_at\\.map\\(\\|at\\|\\s+at\\.0\\)\\);\\s+let\\s+held_from\\s+=\\s+retention::pin_origin\\(position,\\s+original_at,\\s+after,\\s+record\\.cursor_started\\.is_some\\(\\)\\)\\s+\\.map_err\\(invalid_origin\\)\\?;\\s+let\\s+pin\\s+=\\s+HistoryPinState\\s+\\{\\s+time:\\s+Timestamp\\(record\\.time\\),\\s+expires:\\s+Timestamp\\(record\\.expires\\),\\s+at:\\s+Some\\(held_from\\),\\s+after,\\s+cursor_started:\\s+record\\.cursor_started\\.map\\(Timestamp\\),\\s*class:\\s*record\\.class,\\s*settling:\\s*record\\.settling,\\s*account:\\s*record\\.account,\\s*\\};\\s+if pin\\.cursor_started\\.is_some\\(\\) \\{\\s+self\\.retention\\.apply_cursor_pin\\(record\\.name, pin, position, self\\.witness\\.0, self\\.limits\\.pins\\)\\?;\\s+\\} else \\{\\s+self\\.retention\\.apply_pin\\(record\\.name,\\s+pin,\\s+self\\.witness\\.0,\\s+self\\.limits\\.pins\\)\\?;\\s+\\}\\s+\\}$",
         "a HistoryPinReleased section routes only to retention": "^ {12}IndexFamily::HistoryPinReleased\\(record\\)\\s+=>\\s+self\\.retention\\.release_pin\\(&record\\.name,\\s+self\\.witness\\.0\\),$",
         "a ForkMaterialized section routes only to lineage": "^ {12}IndexFamily::ForkMaterialized\\(record\\)\\s+=>\\s+self\\.lineage\\.materialize\\(record\\.at\\.0\\),$",
-        "Witnessed expires pins at the newly folded lower bound": "fn\\s+witness\\(&mut\\s+self,\\s+lo:\\s+Timestamp\\)\\s+\\{\\s+self\\.witness\\.witness\\(lo\\);\\s+self\\.retention\\.expire_pins\\(self\\.witness\\.0\\);\\s+\\}",
+        "Witnessed expires pins at the newly folded lower bound": "fn\\s+witness\\(&mut\\s+self,\\s+lo:\\s+Timestamp\\)\\s+\\{\\s+self\\.witness\\.witness\\(lo\\);\\s+self\\.retention\\.expire_pins\\(self\\.witnessed_lower\\(\\)\\);\\s+\\}",
         "a control frame's witness folds into a clone of the head": "pub\\s+fn\\s+witnessed\\(&self,\\s+lo:\\s+Timestamp\\)\\s+->\\s+Self\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+Arc::make_mut\\(&mut\\s+next\\.index\\)\\.witness\\(lo\\);\\s+next\\s+\\}",
         "a control section folds only a control family, stamped at its version, and leaves the head's cut where it was": "pub\\s+fn\\s+fold_control\\(\\s*&self,\\s+section:\\s+&Section,\\s+version:\\s+u64\\)\\s+->\\s+Result<Self>\\s+\\{\\s+if\\s+!SectionFamily::of\\(section\\.family\\(\\)\\)\\.is_some_and\\(SectionFamily::is_control\\)\\s+\\{\\s+return\\s+Err\\([\\s\\S]*?\\);\\s+\\}\\s+let\\s+record\\s+=\\s+IndexFamily::decode\\(section\\)\\?[\\s\\S]*?;\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+let\\s+index\\s+=\\s+Arc::make_mut\\(&mut\\s+next\\.index\\);\\s+let\\s+cut\\s+=\\s+index\\.cut;\\s+index\\.cut\\s+=\\s+TimedCut\\s+\\{\\s+basis:\\s+Cut::new\\(cut\\.basis\\.database_id\\(\\),\\s+version\\),\\s+system_time:\\s+cut\\.system_time\\s+\\};\\s+index\\.fold\\(record,\\s+cut,\\s+&SchemaInventory::default\\(\\)\\)\\?;\\s+index\\.fold_decided\\(section\\.family\\(\\)\\);\\s+index\\.cut\\s+=\\s+cut;\\s+index\\.require_limits\\(\\)\\?;\\s+Ok\\(next\\)\\s+\\}"
       }

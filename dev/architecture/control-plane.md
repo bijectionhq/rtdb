@@ -247,7 +247,7 @@ A signed end follows it as well (`HeadAccess::stated_end`), and the head is read
 The callers are those that a route question tells. A configured principal gets no statement. "It lives" is answered and not signed, and there is no signed "unknown".
 A head that contradicts a record signs nothing: the caller hears `Unavailable`, and the node raises `rtdb_database_end_disagrees_total`, on which `RtdbDatabaseEndDisagrees` alerts. A node without a place to raise it, such as a read follower, signs no end.
 A person then compares the head with the records `EndedDatabase` and `LossRecord` of the database. Either a record is wrong, or the head is, and until that is known nobody deletes anything because of that database.
-Head, seal history and sealed reads follow it wherever they refuse the grant itself (`NodeHeads::confirmed_or_end`).
+Head, seal history, restore chain and sealed reads follow it wherever they refuse the grant itself (`NodeHeads::confirmed_or_end`). A grant that has ended hears only that, for a known and for an unknown id.
 A data read, a write or a subscription tells no cause: it answers `Gone` without one, or `Unauthorized` for a subscription, and the caller asks `Cell/Route`. A database that was never born, or whose standing birth is closed to the caller, answers `Unauthorized` like one that the grant does not cover. A name that passed on to another database is not told to a grant.
 A record from before the audience was kept tells its end to no grant, because nothing says any more whose the database was. An operator still reads it from the registers, or from the head.
 The audience of a fork is that of its attach. A fork that nobody attached has none, so its end is told to no grant after disposal.
@@ -1412,7 +1412,7 @@ Clients use `ReactionEdit.enroll_keyed` to select the key and `ReactionEdit.lane
 The signed Submit arm retains the generation, lane revision, exact firing and consumed writer cursor of an advance.
 The hosted append stages the selected arm's lane edits with the handler's signed receipts and row-deadline effects.
 The embedded writer applies the same lane decision to the passive transaction snapshot before publishing it.
-Embedded cursors resolve the original receipt to its ordinal, and a fork binds the inherited lane ranges to the child birth position.
+Embedded cursors resolve the original receipt to its ordinal, and a fork opens the inherited lanes under its birth version. A lane with a pending wake keeps its cursor, and any other starts at the birth.
 The Data capability `typed.keyed-reactions` advertises live enrollment, delivery and atomic cursor settlement for base history.
 The `typed.reaction-lane-lookup` capability exposes `LookupReactionLane` to an enroller with unrestricted database read authority.
 Under `typed.reaction-member-start` the same call takes the cursor of a host whose reaction has no key and says where that host can start to read.
@@ -1476,7 +1476,7 @@ Restore seeks the last reaction checkpoint through the selected version and rein
 A firing that survives the target cut stays pending, and a wake undone above the cut is eligible again under the restore-derived event id.
 A retained terminal head keeps the inactive slot-root reference for forks.
 A fork opens the last parent checkpoint through the inherited version of its registered birth.
-Its projection filters the registry and ordinary wakes, checks that each projected slot contains only the reaction purpose and targets an empty slot, and records one child checkpoint.
+Its projection carries the registry, the ordinary wakes, and the keyed wakes with the start of each lane of their places, checks that each projected slot contains only the reaction purpose and targets an empty slot, and records one child checkpoint.
 Each inherited wake has a child-specific generation, and the Cold birth CAS installs its slots before the pool reconciles their invitations.
 
 An enrolled member selector uses explicit places or a place family.
@@ -1496,6 +1496,16 @@ An arm that meets a claim marks it `rearmed`; the claim's settle then re-times t
 Row-deadline reconciliation clears a deadline only by its id and armed deadline, never a claimed or backed-off successor.
 `DueRunner::run_claimed` schedules renewal every quarter of the escalation ceiling (`Attempt::Renew`).
 Retirement or exhaustion of the measured lease window can stop local polling without establishing a remote outcome.
+The act of a due runs under the limits of `due_runner/limits.rs`.
+After five minutes it is asked to stop at its next step, and its due is taken up again at once.
+After an hour it is dropped, and its due fails under `rtdb.cell/due-stopped`, so a claim is renewed for at most an hour and stands one escalation ceiling longer.
+That module says why every write and delete of a dropped act may land late.
+Three waits have limits of their own, so that an act that hangs does not hold up its neighbours: 30 seconds for the turn of a database, one escalation ceiling for a wake permit, and one for the standby of the shard.
+The due then goes back as one whose time has not come, and the shard goes on.
+While a standby hangs, a second slow act of the same shard is dropped each time it would need that place.
+A maintenance pass that a peer runs for a due goes on without its asker.
+The peer answers `StillRunning` after 15 seconds and to every further question about that work, which keeps the due, and it begins no second pass beside the first.
+A pass that then fails tells the next asker.
 A shard tenure checks rank before every fire, stops admitting on rank loss and drains already started work.
 
 The node agent joins `DueRunner::run` for its pool.

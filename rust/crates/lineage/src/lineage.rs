@@ -17,7 +17,7 @@ use rtdb_blob::{CreateOutcome, Gathering, Listing, ReplaceOutcome, Tag, object::
 use rtdb_store::ObjectRead;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
-use rtdb_value::timestamp::Timestamp;
+use rtdb_value::{lapse::WitnessedLower, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -78,7 +78,7 @@ impl ForkEdge {
     }
 
     /// Whether this edge belongs to a birth attempt whose keeper-witnessed deadline has lapsed.
-    pub fn is_expired_birth(&self, witnessed_lower: Timestamp) -> bool {
+    pub fn is_expired_birth(&self, witnessed_lower: WitnessedLower) -> bool {
         matches!(
             self.owner,
             EdgeOwner::BirthAttempt { expires_at, .. }
@@ -444,7 +444,7 @@ pub enum AttemptEdge {
 /// that gave up passes no time, and its edge stays while the birth is open. When `witnessed_lower` has passed the deadline
 /// of the edge, the birth is refused for good first, except that of a declared loss ([`ForkEdge::loss`]).
 pub async fn close_birth_edge(
-    store: &UnitStore, parent: Uuid, child: Uuid, attempt: Uuid, witnessed_lower: Option<Timestamp>,
+    store: &UnitStore, parent: Uuid, child: Uuid, attempt: Uuid, witnessed_lower: Option<WitnessedLower>,
 ) -> Result<AttemptEdge> {
     let held = lineage(store, parent).await?;
     let Some(edge) = held.edges.get(&edge_key(child)).filter(|edge| edge.is_of(attempt)) else { return Ok(AttemptEdge::Absent) };
@@ -464,7 +464,7 @@ pub struct ExpiredEdges {
 /// Settles the birth behind every edge of `parent` whose keeper-witnessed deadline has lapsed under `witnessed_lower`, and
 /// closes those edges ([`close_birth_edge`]). An edge that cannot be settled hinders no other one. An unexpired attempt is
 /// never touched.
-pub async fn settle_expired_edges(store: &UnitStore, parent: Uuid, witnessed_lower: Timestamp) -> Result<ExpiredEdges> {
+pub async fn settle_expired_edges(store: &UnitStore, parent: Uuid, witnessed_lower: WitnessedLower) -> Result<ExpiredEdges> {
     let mut expired = ExpiredEdges::default();
     for (name, edge) in lineage(store, parent).await?.edges {
         if !edge.is_expired_birth(witnessed_lower) { continue; }
@@ -1935,6 +1935,8 @@ mod tests {
         assert_eq!(decode(Some(&valid)).unwrap(), Lineage::default());
     }
 
+    fn lower(micros: i64) -> WitnessedLower { WitnessedLower::from_persisted_widened(Timestamp(micros)) }
+
     /// P7-07 (unrun): an attempt-owned birth edge is closed only by its own attempt token or after keeper expiry,
     /// while a newer retry's edge and an unexpired one remain.
     #[tokio::test]
@@ -1944,15 +1946,15 @@ mod tests {
         open_birth_edge(&store, parent, child, 1_000, attempt_1, 5_000, None).await.unwrap();
         open_birth_edge(&store, parent, child, 2_000, attempt_2, 10_000, None).await.unwrap();
         assert_eq!(
-            close_birth_edge(&store, parent, child, attempt_1, Some(Timestamp(5_000))).await.unwrap(), AttemptEdge::Absent,
+            close_birth_edge(&store, parent, child, attempt_1, Some(lower(5_000))).await.unwrap(), AttemptEdge::Absent,
             "stale closer must not remove attempt 2",
         );
         assert!(edges(&store, parent).await.unwrap().contains_key(&edge_key(child)));
 
         open_birth_edge(&store, parent, sibling, 2_000, attempt_1, 10_001, None).await.unwrap();
-        assert_eq!(settle_expired_edges(&store, parent, Timestamp(9_999)).await.unwrap().closed, 0);
+        assert_eq!(settle_expired_edges(&store, parent, lower(9_999)).await.unwrap().closed, 0);
         assert!(!lineage(&store, child).await.unwrap().birth_refused());
-        assert_eq!(settle_expired_edges(&store, parent, Timestamp(10_000)).await.unwrap().closed, 1);
+        assert_eq!(settle_expired_edges(&store, parent, lower(10_000)).await.unwrap().closed, 1);
         assert!(lineage(&store, child).await.unwrap().birth_refused(), "the edge went after its birth was refused for good");
         let remaining = edges(&store, parent).await.unwrap();
         assert!(!remaining.contains_key(&edge_key(child)), "expired birth attempt edge is pruned");
@@ -1975,14 +1977,14 @@ mod tests {
             let child = Uuid::from_u128(child);
             open_birth_edge(&store, parent, child, 1_000, attempt, 5_000, None).await.unwrap();
             record_child(&store, parent, child, FORK, None).await.unwrap();
-            for lower in [None, Some(Timestamp(4_999))] {
-                assert_eq!(close_birth_edge(&store, parent, child, attempt, lower).await.unwrap(), AttemptEdge::Unsettled);
+            for witnessed in [None, Some(lower(4_999))] {
+                assert_eq!(close_birth_edge(&store, parent, child, attempt, witnessed).await.unwrap(), AttemptEdge::Unsettled);
             }
             assert!(!close_edge(&store, parent, child).await.unwrap(), "a link without a root object keeps no file");
             assert!(edges(&store, parent).await.unwrap().contains_key(&edge_key(child)));
 
             if in_time { lands(child).await; }
-            assert_eq!(close_birth_edge(&store, parent, child, attempt, Some(Timestamp(5_000))).await.unwrap(), AttemptEdge::Closed);
+            assert_eq!(close_birth_edge(&store, parent, child, attempt, Some(lower(5_000))).await.unwrap(), AttemptEdge::Closed);
             if !in_time { lands(child).await; }
             assert_eq!(confirm_birth(&store, child).await.is_ok(), in_time);
             assert_eq!(lineage(&store, child).await.unwrap().birth_refused(), !in_time);
@@ -1996,11 +1998,11 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let [lost, successor, attempt] = [1, 2, 11].map(Uuid::from_u128);
         open_loss_edge(&store, lost, successor, 1_000, attempt, 5_000).await.unwrap();
-        let expired = settle_expired_edges(&store, lost, Timestamp(9_000)).await.unwrap();
+        let expired = settle_expired_edges(&store, lost, lower(9_000)).await.unwrap();
         assert_eq!((expired.closed, expired.unsettled.len()), (0, 1), "it stays, and its caller says why");
         record_loss(&store, lost, successor, 7, None).await.unwrap();
         assert!(forget_child(&store, lost, successor).await.unwrap());
-        assert_eq!(settle_expired_edges(&store, lost, Timestamp(9_000)).await.unwrap().closed, 1);
+        assert_eq!(settle_expired_edges(&store, lost, lower(9_000)).await.unwrap().closed, 1);
     }
 
     /// P7-07 (unrun): a losing parent's reverse birth reference is reclaimed without releasing the winning parent's
@@ -2175,7 +2177,7 @@ mod tests {
         assert!(!names_fork(&store, parent, Uuid::from_u128(6)).await.unwrap());
 
         // The deadline of the edge refuses the birth for good.
-        settle_expired_edges(&store, parent, Timestamp(2_000)).await.unwrap();
+        settle_expired_edges(&store, parent, lower(2_000)).await.unwrap();
         assert_eq!(recorded_forks(&store, parent).await.unwrap().forks.into_keys().collect::<Vec<_>>(), [born]);
         assert!(names_fork(&store, parent, attempted).await.unwrap(), "a birth that was refused for good is not one that never was");
     }

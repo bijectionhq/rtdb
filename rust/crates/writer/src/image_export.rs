@@ -158,6 +158,7 @@ impl DatabaseOpener {
         let inherited = match self.row_deadline_store() {
             Some(objects) => {
                 RowDeadlineIndex::new(objects, &self.settings().memory, log.db.cell.as_str(), Db(log.database()))
+                    .with_lineage(&self.lineage_keys(log.database()).await?)
                     .inherited(rtdb_log::deadline::RowDeadlineRoots { slots, fired: None }, at, kept_from).await?
             }
             None if slots.is_none() => InheritedDeadlines::none(at),

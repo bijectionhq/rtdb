@@ -1,5 +1,5 @@
 {
-  "summary": "What is left of a lost log stays until one decision about its legal holds is recorded, and that decision lasts. Premises: a claim comes before its object, a writer names in it a version that no content of the object lies above, and LossHolds::decide and CollectionRecords::loss_remains read the stored record of exactly this database, and the record changes by compare and swap.",
+  "summary": "What is left of a lost log stays until one decision about its legal holds is recorded, and that decision lasts. Until then no writer of the lost log is refused, except right before the last sweep of a loss that has nothing left. Premises: a claim comes before its object, a writer names in it a version that no content of the object lies above, and LossHolds::decide and CollectionRecords::loss_remains read the stored record of exactly this database, and the record changes by compare and swap.",
   "caller_sources": [
     "rust/crates/reclaim-ledger/src/collection/loss_holds.rs",
     "rust/crates/erasure/src/passes/collection.rs"
@@ -10,6 +10,7 @@
   "required_functions": {
     "proof::loss_step::judge": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::loss_step::remains": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::loss_step::closes_claims": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::loss_step::LossRemains::keeps_claimed": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::laws::an_open_loss_keeps_what_lies_above_its_end": "verification/verus/loss_step/laws.rs",
     "proof::laws::an_open_loss_keeps_an_upload_that_can_hold_a_lost_commit": "verification/verus/loss_step/laws.rs",
@@ -17,7 +18,9 @@
     "proof::laws::an_empty_loss_frees_no_late_upload": "verification/verus/loss_step/laws.rs",
     "proof::laws::unsettled": "verification/verus/loss_step/laws.rs",
     "proof::laws::a_recorded_decision_lasts": "verification/verus/loss_step/laws.rs",
-    "proof::laws::a_reading_that_misses_holds_records_nothing": "verification/verus/loss_step/laws.rs"
+    "proof::laws::a_reading_that_misses_holds_records_nothing": "verification/verus/loss_step/laws.rs",
+    "proof::laws::an_undecided_loss_refuses_no_late_writer": "verification/verus/loss_step/laws.rs",
+    "proof::laws::claims_close_only_before_the_last_reading": "verification/verus/loss_step/laws.rs"
   },
   "controls": {
     "an_unopened_loss_is_free": {
@@ -203,6 +206,74 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
           "function": "remains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_released_loss_refuses_a_late_writer": {
+      "defect": "A loss is declared, its successor published a root and nobody has decided yet. The writer that wakes with acknowledged commits is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        Some(Recorded { stage: Stage::Waiting, .. }) | None => false,",
+          "replace": "        Some(Recorded { stage: Stage::Waiting, .. }) | None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "closes_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_loss_closes_before_its_last_sweep": {
+      "defect": "A loss that was closed as empty refuses a late writer although its last sweep is still to come.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        Some(Recorded { stage: Stage::NothingLeft, .. }) => last_sweep,",
+          "replace": "        Some(Recorded { stage: Stage::NothingLeft, .. }) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "closes_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decided_loss_stays_open": {
+      "defect": "After the decision a writer still gets a claim that a pass can miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        Some(Recorded { stage: Stage::Decided, .. }) => true,",
+          "replace": "        Some(Recorded { stage: Stage::Decided, .. }) => last_sweep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "closes_claims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drop_stays_open": {
+      "defect": "The disposal of a dropped database leaves its claims open.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "    if !lost { return true; }",
+          "replace": "    if !lost { return last_sweep; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "closes_claims",
           "category": "postcondition not satisfied"
         }
       ]

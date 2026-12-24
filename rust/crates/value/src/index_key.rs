@@ -6,38 +6,8 @@
 //! Each indexed value is written as a tag ordering the variants, then a body ordered within the variant and prefix-free,
 //! so a composite key splits back into its values and equal values give equal bytes.
 
-use std::borrow::Cow;
-
 /// A key range `[lo, hi)`; an empty `hi` is unbounded. [`KeySpan`] says which keys it holds.
 pub type KeyRange = (Vec<u8>, Vec<u8>);
-
-/// One column value an index reads from a row version, borrowed from whichever row representation holds it.
-#[derive(Clone, Debug, PartialEq)]
-pub enum FieldValue<'a> {
-    Null,
-    Bool(bool),
-    Int64(i64),
-    Float64(f64),
-    /// The unscaled coefficient of a declared fixed-scale measure.
-    Decimal(i128),
-    Utf8(&'a str),
-    Binary(&'a [u8]),
-    /// Microseconds since the Unix epoch, UTC.
-    Timestamp(i64),
-    /// A reference to a row's `_id`.
-    Id(&'a [u8]),
-    Vector(Cow<'a, [f32]>),
-    /// A WGS84 point, longitude then latitude in degrees.
-    Point { lon: f64, lat: f64 },
-    /// A WGS84 XY geometry as its canonical WKB.
-    Geometry(&'a [u8]),
-    /// A list or struct: no index keys it.
-    Composite,
-}
-
-impl FieldValue<'_> {
-    pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
-}
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -49,108 +19,38 @@ mod comparison;
 mod cut;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod field;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fields;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ordered;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod place;
 mod ranges;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod span;
-pub use bound::successor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod value;
+pub use bound::{prefix_range, successor};
 pub use comparison::{Comparison, compared_range};
 pub use cut::{RangeCut, lower_cut, upper_cut};
 pub use field::{Scalar, append_scalar, ordered_instant, signed_order, split_instant};
 #[cfg(verus_keep_ghost)]
 pub use field::signed_spec;
+pub use fields::{WideField, skip_ordered_field, split_wide_field};
 pub use order::compare_scalars;
 pub use ordered::{ordered_bytes, ordered_place};
+pub use place::{skip_ordered_place, split_ordered_place, split_ordered_place_cow};
 pub use ranges::KeyRanges;
 pub use span::{KeySpan, intersection};
-
-#[inline]
-fn find_zero(bytes: &[u8]) -> Option<usize> {
-    const LO: u64 = 0x0101_0101_0101_0101;
-    const HI: u64 = 0x8080_8080_8080_8080;
-    let mut offset = 0usize;
-    let mut rest = bytes;
-    while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
-        let word = u64::from_le_bytes(*chunk);
-        let has_zero = word.wrapping_sub(LO) & !word & HI;
-        if has_zero != 0 {
-            return Some(offset + (has_zero.trailing_zeros() / 8) as usize);
-        }
-        offset += 8;
-        rest = tail;
-    }
-    rest.iter().position(|byte| *byte == 0).map(|at| offset + at)
-}
-
-/// What precedes the first zero byte of `key`, the byte after that zero, and what follows both.
-#[inline]
-fn split_zero(key: &[u8]) -> Option<(&[u8], u8, &[u8])> {
-    let (before, marked) = key.split_at_checked(find_zero(key)?)?;
-    let [_, mark, rest @ ..] = marked else { return None };
-    Some((before, *mark, rest))
-}
-
-/// Validate and skip an escaped place without materializing its bytes.
-#[inline]
-pub fn skip_ordered_place(mut key: &[u8]) -> Option<&[u8]> {
-    loop {
-        match split_zero(key)? {
-            (_, 0xff, rest) => key = rest,
-            (_, 1, rest) => return Some(rest),
-            _ => return None,
-        }
-    }
-}
-
-/// The place an ordered form names, borrowing when unescaped, and what follows it in the key.
-#[inline]
-pub fn split_ordered_place_cow(key: &[u8]) -> Option<(Cow<'_, [u8]>, &[u8])> {
-    match split_zero(key)? {
-        (place, 1, rest) => Some((Cow::Borrowed(place), rest)),
-        (first, 0xFF, rest) => split_ordered_place_escaped(first, rest).map(|(place, rest)| (Cow::Owned(place), rest)),
-        _ => None,
-    }
-}
-
-/// The place an ordered form names, and what follows it in the key.
-#[inline]
-pub fn split_ordered_place(key: &[u8]) -> Option<(Vec<u8>, &[u8])> {
-    match split_zero(key)? {
-        (place, 1, rest) => Some((place.to_vec(), rest)),
-        (first, 0xFF, rest) => split_ordered_place_escaped(first, rest),
-        _ => None,
-    }
-}
-
-/// The place that starts with `first` and an escaped zero, and goes on in `rest`.
-#[cold]
-fn split_ordered_place_escaped<'a>(first: &[u8], mut rest: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])> {
-    let mut place = Vec::with_capacity(first.len().saturating_add(16));
-    place.extend_from_slice(first);
-    place.push(0);
-    loop {
-        let (run, mark, after) = split_zero(rest)?;
-        place.extend_from_slice(run);
-        match mark {
-            0xFF => {
-                place.push(0);
-                rest = after;
-            }
-            1 => return Some((place, after)),
-            _ => return None,
-        }
-    }
-}
-
-/// The keys every key `prefix` begins lie in.
-pub fn prefix_range(prefix: Vec<u8>) -> KeyRange {
-    let end = successor(&prefix);
-    (prefix, end)
-}
+pub use value::{FieldValue, OrderedField};
+use crate::float_order;
+use fields::split_held;
+use value::append_field;
 
 /// Appends the ordered form of one indexed value ([`append_scalar`]). Every NaN has one form, which sorts last.
 /// `false` for a value no ordered key holds (a decimal, a vector, a point, a geometry, a list or a struct), which appends nothing.
@@ -160,143 +60,34 @@ pub fn ordered_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
 
 /// What an ordered key holds of one indexed value: the scalar that [`ordered_field`] encodes and [`compare_scalars`]
 /// compares. `None` for a value that no ordered key holds.
-pub fn ordered_scalar<'a>(value: &FieldValue<'a>) -> Option<Scalar<'a>> { scalar(value, crate::float_bits::key) }
+pub fn ordered_scalar<'a>(value: &FieldValue<'a>) -> Option<Scalar<'a>> { value::scalar(value, float_order::f64_key) }
 
 /// Encodes a scalar in the stable Total ledger or residual index payload format.
 /// The format retains the original NaN bits, including group addresses whose source rows are gone.
 pub fn retained_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
-    append_field(scalar(value, crate::float_bits::retained), out)
+    append_field(value::scalar(value, float_order::f64_retained), out)
 }
 
-fn scalar<'a>(value: &FieldValue<'a>, float_word: impl FnOnce(u64) -> u64) -> Option<Scalar<'a>> {
-    Some(match value {
-        FieldValue::Null => Scalar::Null,
-        FieldValue::Bool(flag) => Scalar::Bool(*flag),
-        FieldValue::Int64(number) => Scalar::Int64(*number),
-        FieldValue::Float64(float) => Scalar::Float64(float_word(float.to_bits())),
-        FieldValue::Utf8(text) => Scalar::Utf8(text.as_bytes()),
-        FieldValue::Binary(bytes) => Scalar::Binary(bytes),
-        FieldValue::Timestamp(micros) => Scalar::Timestamp(*micros),
-        FieldValue::Id(bytes) => Scalar::Id(bytes),
-        FieldValue::Decimal(_) | FieldValue::Vector(_) | FieldValue::Point { .. } | FieldValue::Geometry(_) | FieldValue::Composite => {
-            return None
-        }
-    })
-}
-
-fn append_field(scalar: Option<Scalar<'_>>, out: &mut Vec<u8>) -> bool {
-    let Some(scalar) = scalar else { return false };
-    if let Scalar::Utf8(bytes) | Scalar::Binary(bytes) | Scalar::Id(bytes) = scalar {
-        out.reserve(bytes.len().saturating_add(3));
-    }
-    append_scalar(scalar, out);
-    true
-}
-
-/// An owned scalar decoded from an ordered index key.
-#[derive(Clone, Debug, PartialEq)]
-pub enum OrderedField {
-    Null,
-    Bool(bool),
-    Int64(i64),
-    Float64(f64),
-    Utf8(String),
-    Binary(Vec<u8>),
-    Timestamp(i64),
-    Id(Vec<u8>),
-}
-
-/// Decodes the first ordered scalar and returns the remaining key bytes.
+/// Decodes the first value that [`ordered_field`] wrote and returns the remaining key bytes. A NaN has the one word
+/// `u64::MAX` here, so a word of [`retained_field`] that keeps the bits of another NaN is refused.
 pub fn split_ordered_field(key: &[u8]) -> Option<(OrderedField, &[u8])> {
-    split_field(key, crate::float_order::f64_from_key)
+    let (held, rest) = split_held(key)?;
+    Some((held.read(float_order::f64_from_written_key, utf8)?, rest))
 }
 
 /// Decodes the first value that [`retained_field`] wrote. All bit patterns are values here, including
 /// the all-ones key that the ordered codec reserves for canonical NaN.
 pub fn split_retained_field(key: &[u8]) -> Option<(OrderedField, &[u8])> {
-    split_field(key, |word| f64::from_bits(crate::float_bits::from_retained(word)))
+    let (held, rest) = split_held(key)?;
+    Some((held.read(float_order::f64_from_retained, utf8)?, rest))
 }
 
-fn split_field(key: &[u8], float: fn(u64) -> f64) -> Option<(OrderedField, &[u8])> {
-    let (tag, rest) = key.split_first()?;
-    let word = || rest.split_first_chunk::<8>().map(|(bytes, end)| (u64::from_be_bytes(*bytes), end));
-    Some(match tag {
-        1 => (OrderedField::Null, rest),
-        2 => {
-            let (byte, end) = rest.split_first()?;
-            let value = match byte { 0 => false, 1 => true, _ => return None };
-            (OrderedField::Bool(value), end)
-        }
-        3 | 7 => {
-            let (value, end) = split_instant(rest)?;
-            (if *tag == 3 { OrderedField::Int64(value) } else { OrderedField::Timestamp(value) }, end)
-        }
-        4 => {
-            let (bits, end) = word()?;
-            (OrderedField::Float64(float(bits)), end)
-        }
-        5 | 6 | 8 => {
-            let (bytes, end) = split_ordered_place(rest)?;
-            let value = match tag {
-                5 => OrderedField::Utf8(String::from_utf8(bytes).ok()?),
-                6 => OrderedField::Binary(bytes),
-                _ => OrderedField::Id(bytes),
-            };
-            (value, end)
-        }
-        _ => return None,
-    })
-}
-
-/// A value only a SQL row's key holds. No typed column has one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WideField {
-    Int128(i128),
-    Decimal(u8, u8, i128),
-    Day(i64),
-    Unordered,
-}
-
-/// Decodes the first value of a SQL key that [`split_ordered_field`] does not know.
-pub fn split_wide_field(key: &[u8]) -> Option<(WideField, &[u8])> {
-    fn wide(rest: &[u8]) -> Option<(i128, &[u8])> {
-        let (bytes, rest) = rest.split_first_chunk::<16>()?;
-        Some(((u128::from_be_bytes(*bytes) ^ (1 << 127)) as i128, rest))
-    }
-    let (tag, rest) = key.split_first()?;
-    Some(match tag {
-        9 => {
-            let (value, rest) = wide(rest)?;
-            (WideField::Int128(value), rest)
-        }
-        10 => {
-            let ([precision, scale], rest) = rest.split_first_chunk::<2>()?;
-            let (value, rest) = wide(rest)?;
-            (WideField::Decimal(*precision, *scale, value), rest)
-        }
-        11 => {
-            let (day, rest) = split_instant(rest)?;
-            (WideField::Day(day), rest)
-        }
-        12 => (WideField::Unordered, rest),
-        _ => return None,
-    })
-}
-
-/// The bytes after one ordered value at the start of `key`.
-pub fn skip_ordered_field(key: &[u8]) -> Option<&[u8]> {
-    let (tag, rest) = key.split_first()?;
-    match tag {
-        1 => Some(rest),
-        2 => rest.get(1..),
-        3 | 4 | 7 => rest.get(8..),
-        5 | 6 | 8 => skip_ordered_place(rest),
-        _ => None,
-    }
-}
+fn utf8(bytes: Vec<u8>) -> Option<String> { String::from_utf8(bytes).ok() }
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
     use super::*;
 
     fn encode(value: FieldValue<'_>) -> Vec<u8> {
@@ -421,6 +212,46 @@ mod tests {
             let mut key = encode(input);
             key.extend_from_slice(b"tail");
             assert_eq!(split_ordered_field(&key), Some((expected, b"tail".as_slice())));
+        }
+    }
+
+    /// A word that no value has, a byte that is no Bool and a text that is no UTF-8 are damage.
+    #[test]
+    fn a_key_that_no_value_writes_is_refused() {
+        let word = |word: u64| [&[4][..], &word.to_be_bytes()].concat();
+        for bits in [0x7fff_ffff_ffff_ffff_u64, 0x7ff0_0000_0000_0001, 0xfff8_0000_0000_0000, u64::MAX] {
+            let mut kept = Vec::new();
+            assert!(retained_field(&FieldValue::Float64(f64::from_bits(bits)), &mut kept));
+            let (OrderedField::Float64(read), _) = split_retained_field(&kept).unwrap() else { panic!() };
+            assert_eq!(read.to_bits(), bits);
+            // The bits 0x7fff_ffff_ffff_ffff are kept as the word that the ordered form has for every NaN.
+            assert_eq!(split_ordered_field(&kept).is_some(), kept == word(u64::MAX));
+        }
+        for damaged in [0, 0x000f_ffff_ffff_fffe, 0xfff0_0000_0000_0001, u64::MAX - 1] {
+            assert_eq!(split_ordered_field(&word(damaged)), None);
+            assert_eq!(skip_ordered_field(&word(damaged)), Some([].as_slice()), "a retained value can have this word");
+        }
+        for key in [&[2, 2][..], &[2, 0xFF], &[2], &[0], &[13], &[9], &[3, 0, 0, 0, 0, 0, 0, 0], &[6, 1, 0, 2], &[]] {
+            assert_eq!(split_ordered_field(key), None, "{key:?}");
+            assert_eq!(split_retained_field(key), None, "{key:?}");
+            assert_eq!(skip_ordered_field(key), None, "{key:?}");
+        }
+        assert_eq!(split_ordered_field(&[5, 0xC3, 0, 1]), None);
+    }
+
+    #[test]
+    fn a_wide_value_is_read_back_and_a_cut_one_is_refused() {
+        for (scalar, field) in [
+            (Scalar::Int128(i128::MIN), WideField::Int128(i128::MIN)), (Scalar::Int128(-1), WideField::Int128(-1)),
+            (Scalar::Decimal(38, 0x82, i128::MAX), WideField::Decimal(38, 0x82, i128::MAX)),
+            (Scalar::Day(-7), WideField::Day(-7)), (Scalar::Unordered, WideField::Unordered),
+        ] {
+            let mut key = Vec::new();
+            append_scalar(scalar, &mut key);
+            for end in 0..key.len() { assert_eq!(split_wide_field(&key[..end]), None); }
+            assert_eq!(split_ordered_field(&key), None);
+            key.extend_from_slice(b"tail");
+            assert_eq!(split_wide_field(&key), Some((field, b"tail".as_slice())));
         }
     }
 

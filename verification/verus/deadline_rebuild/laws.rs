@@ -2,7 +2,7 @@
 //
 // The live index folds each record in order: the removals first, then the record's own edits (`DeadlineEdits::stage`). The
 // folded table keeps the newest entry of each key: the arm of the slot, the marker of its row and the marker of its table
-// (`rtdb_tx::transact::db_writer`). `live_folded_slots` and `rows_keeping_deadlines` read the entries back. `live` and
+// (`rtdb_tx::transact::db_writer`). `live_folded_slots` and `folded_row_deadlines` read the entries back. `live` and
 // `folded` below say the first two in one slot's terms, by reading. The functions that judge are the shipped ones.
 use crate::mask_step::{EventMask, Slot};
 use crate::removal::{after, beside, stands, ShownRow, Written};
@@ -115,7 +115,7 @@ proof fn the_entries_say_what_is_live<A>(commits: Seq<Commit<A>>)
     }
 }
 
-/// The shipped judgement of one slot, as `live_folded_slots` and `rows_keeping_deadlines` make it one after the other.
+/// The shipped judgement of one slot, as `live_folded_slots` and `folded_row_deadlines` make it one after the other.
 fn judged<A>(entries: Folded<A>, shown: ShownRow) -> (out: Option<A>)
     ensures
         out == (if shown is Erased { None } else { read_back(entries) }),

@@ -21,7 +21,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "pin-floor", "embedded feed refuses through the same close register",
-            "self.retention.closed.rejects(&name, request.until, self.retention.witnessed_lo)", ("false",),
+            "self.retention.closed.rejects(&name, request.until, self.retention.lapse_bound())", ("false",),
         )
 
     def test_a_top_page_hides_behind_its_own_salt(self):
@@ -76,6 +76,12 @@ class HistoryShellTests(ShellCase):
              "pub async fn delete(&self, key: &str) -> Result<()> { self.remove(key).await }"),
             ("a removable key lies in the family that it was made for",
              "Some(suffix) if suffix.is_empty() || suffix.starts_with('/') =>", "Some(_) =>"),
+            ("the unit store asks the declaration of a record at both register deletions",
+             "        crate::collection_kind::require_removable(family, key)?;\n        self.inner", "        self.inner"),
+            ("the unit store asks the declaration of a record at both register deletions",
+             "        crate::collection_kind::require_removable(family, key)?;\n        let ctx", "        let ctx"),
+            ("a kept record and one of no declared kind are not deleted",
+             'None => Err(Error::Unsupported(format!("The record {key} is of no declared kind, so it is kept"))),', "None => Ok(()),"),
             ("a birth below the kept checkpoints is refused", "        if at < kept_from {\n", "        if false {\n"),
             ("a birth reads the floor of the head whose checkpoints it takes",
              "let kept_from = if lost { position } else {", "let kept_from = if true { position } else {"),
@@ -1592,7 +1598,7 @@ class HistoryShellTests(ShellCase):
             ("a typed proof refuses an intersecting inherited erase before using row changes",
              "if inherited_erase_since(view, &table, predicate, since) {", ("if false {",)),
             ("a rebuild ends the deadlines of the row whose version at the cut is erased",
-             "if !ShownRow::of_masked(shown).keeps_deadlines() { continue; }", ("",)),
+             "if !ShownRow::of_masked(row.shown).keeps_deadlines() { continue; }", ("",)),
             ("a rebuild ends the deadlines of the row whose version at the cut is erased",
              "if weighed(&event, cut).after_cut { return Ok(()); }", ("",)),
         ):
@@ -2216,11 +2222,18 @@ class HistoryShellTests(ShellCase):
              "let child = self.fork_reaction_origin(child, position).await?;", ""),
             ("fork-reaction-version", "the child opens only the last reaction checkpoint through the inherited version",
              "let Some((_, source)) = self.reaction_cut(roots, position).await?", "let Some((_, source)) = self.reaction_cut(roots, Version(u64::MAX)).await?"),
-            ("keyed-changes", "fork reopens the selected keyed layout at birth without parent receipt wakes",
+            ("keyed-changes", "a birth keeps the wake and the start of each keyed lane that owes a change under the layout that it opens",
              "entry.reopen(position);", ""),
-            ("keyed-changes", "fork reopens the selected keyed layout at birth without parent receipt wakes",
-             "if enrollment.layout().is_some() { BTreeMap::new() } else { self.reaction_slots(source, &enrollment).await? }",
-             "self.reaction_slots(source, &enrollment).await?"),
+            ("keyed-changes", "a birth keeps the wake and the start of each keyed lane that owes a change under the layout that it opens",
+             "child = self.stage_inherited_places(child, places, position).await?;", ""),
+            ("keyed-changes", "a woken lane without a named change still hears of the loss that its wake has seen",
+             "work.or_else(|| self.named_line().lost_work(lane, observed.min(at)))", "work"),
+            ("keyed-changes", "an advance that leaves a part of a loss behind wakes its lane again",
+             "work.or_else(|| self.predecessor.named_line().lost_work(lane, observed.min(self.at)))", "work"),
+            ("keyed-changes", "an embedded birth keeps the wake and the start of each keyed lane that owes a change",
+             "slots.extend(woken);", ""),
+            ("keyed-changes", "a lane passes the birth only by the proved step",
+             "passed_at_birth(waits, birth.0)", "Some(birth.0)"),
             ("fired-row-dues", "an inherited reaction wake starts armed with a child-specific event",
              ".chain_update(birth).chain_update(armed.event_id.as_bytes())", ".chain_update(armed.event_id.as_bytes())"),
             ("fired-row-dues", "an inherited reaction wake starts armed with a child-specific event",
@@ -2879,8 +2892,8 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             "fold-meta",
             "a HistoryPin section routes only to retention, at the version it was logged at unless it renews an earlier one",
-            "self.retention.apply_cursor_pin(record.name, pin, position, self.witness.0, self.limits.pins)?;",
-            ("self.retention.apply_pin(record.name, pin, self.witness.0, self.limits.pins)?;",),
+            "self.retention.apply_cursor_pin(record.name, pin, position, self.witnessed_lower(), self.limits.pins)?;",
+            ("self.retention.apply_pin(record.name, pin, self.witnessed_lower(), self.limits.pins)?;",),
         )
         self.check_rejected_replacements(
             "fold-meta",
@@ -2892,15 +2905,15 @@ class HistoryShellTests(ShellCase):
         body = (
             "    fn witness(&mut self, lo: Timestamp) {\n"
             "        self.witness.witness(lo);\n"
-            "        self.retention.expire_pins(self.witness.0);\n"
+            "        self.retention.expire_pins(self.witnessed_lower());\n"
             "    }"
         )
         self.check_rejected_replacements(
             "fold-meta", "Witnessed expires pins at the newly folded lower bound",
             body, (body.replace(
                 "        self.witness.witness(lo);\n"
-                "        self.retention.expire_pins(self.witness.0);",
-                "        self.retention.expire_pins(self.witness.0);\n"
+                "        self.retention.expire_pins(self.witnessed_lower());",
+                "        self.retention.expire_pins(self.witnessed_lower());\n"
                 "        self.witness.witness(lo);",
             ),),
         )
@@ -3343,7 +3356,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",
-            "require_within(deadline, now.upper())", ("require_within(deadline, now.lower())",),
+            "require_within(deadline, now.witnessed_upper())",
+            ("require_within(deadline, WitnessedUpper::from_widened(now.lower()))",),
         )
         self.check_rejected_replacements(
             shell, "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",

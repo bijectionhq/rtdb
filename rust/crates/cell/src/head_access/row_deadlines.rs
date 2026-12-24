@@ -460,6 +460,12 @@ impl PendingDuesRead<'_> {
         Ok(rendered)
     }
 
+    /// Whether the row of `due` is visible to this reader and its deadline has not ended.
+    async fn due_stands(&self, due: &FiredRow) -> Result<bool> {
+        Ok(self.row_visible(&due.row).await?
+            && !deadline_has_ended(&self.head, &self.read.view.handle().files(), &due.row, &due.role, due.slot.fired_at_micros).await?)
+    }
+
     async fn row_visible(&self, row: &RowAddress) -> Result<bool> {
         let scope = (*self.scope.reader != ReaderScope::Unrestricted).then_some(self.scope.reader);
         row_is_visible(&self.head, &self.read.view.handle().files(), row, scope).await
@@ -535,7 +541,7 @@ impl PendingDuesRead<'_> {
                 let complete = scanned.len() < 64;
                 for row in scanned {
                     fired_after = Some(row.key());
-                    if scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.row_visible(&row.row).await? {
+                    if scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.due_stands(&row).await? {
                         rows.push(list(row));
                         if rows.len() > limit { break; }
                     }
@@ -569,7 +575,7 @@ impl PendingDuesRead<'_> {
                 deferred.sort_by_key(FiredRow::key);
                 let mut visible_deferred = Vec::new();
                 for row in deferred {
-                    if self.row_visible(&row.row).await? {
+                    if self.due_stands(&row).await? {
                         visible_deferred.push(list(row));
                         if visible_deferred.len() > limit { break; }
                     }
@@ -688,6 +694,48 @@ pub(super) async fn row_event_stands(
     Ok(false)
 }
 
+/// Whether the deadline `role` of `row` has ended at `seen_at` or at this head, because the row showed an erased version since
+/// the arm ([`has_ended`]). A row can come to show one by the clock alone, so the slot can still stand in the index.
+///
+/// Only a row of which an erase names a version costs a read: its versions, and its entries of the folded deadline table,
+/// which say when the deadline was armed.
+pub(super) async fn deadline_has_ended(
+    head: &rtdb_database::read_capture::CapturedHead,
+    storage: &rtdb_database::read_files::DatabaseFiles,
+    row: &RowAddress, role: &str, seen_at: i64,
+) -> Result<bool> {
+    use rtdb_history::row_deadline::{armings::{SlotWrite, armed_times, live_folded_slots}, ended_slot::has_ended};
+    use rtdb_row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, folded_row_ranges, row_deadlines_table};
+
+    let Some(folded) = head.state().erased_deadline_row(row)? else { return Ok(false) };
+    let current = head.cut();
+    let mut budget = rtdb_database::read_files::ReadBudget::new(ROW_DEADLINE_VISIBILITY_READ_BYTES)?;
+    let table = row_deadlines_table();
+    let ranges = folded_row_ranges(&folded);
+    let bounds = ranges.clone().map(|(lo, hi)| (lo, Some(hi)));
+    let deadlines = storage.range_histories(head, current, &table, &bounds, &mut budget).await?;
+    let mut entries = Vec::new();
+    for (lo, hi) in &ranges {
+        for (_, events) in deadlines.range(&table, lo, hi)? {
+            let Some(event) = head.visible_event(&table, events, current.system_time) else { continue };
+            let rtdb_format::event::StoredOperation::Put(cells) = &event.operation else { continue };
+            let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue };
+            entries.push((SlotWrite::from(event.header()), decode_folded_row_deadline(bytes)?));
+        }
+    }
+    let armed_at = armed_times(&entries);
+    // The folded table holds every arm that stands.
+    let Some(armed_at) = live_folded_slots(entries).get(&folded).and_then(|slots| slots.get(role))
+        .and_then(|armed| armed_at.get(&armed.event_id)).copied()
+        else { return Ok(true) };
+    let mut through = row.row_key.clone();
+    through.push(0);
+    let histories = storage.range_histories(head, current, &row.table, &[(row.row_key.clone(), Some(through.clone()))], &mut budget).await?;
+    let events = histories.range(&row.table, &row.row_key, &through)?.iter().find(|(key, _)| *key == row.row_key)
+        .map_or(&[][..], |(_, events)| events.as_slice());
+    Ok(has_ended(armed_at, seen_at.max(current.system_time.0), &head.state().row_slices(&row.table, events, current)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -747,5 +795,53 @@ mod tests {
             let masked = CapturedHead::from(head.state().with_lineage_erasures(Arc::new(masks)));
             assert!(!row_is_visible(&masked, &storage, &row, None).await.unwrap());
         }
+    }
+
+    /// A version that an erase took begins to hold later. From then on the row shows it, and the deadline is not listed.
+    #[tokio::test]
+    async fn a_deadline_ends_when_its_row_comes_to_show_an_erased_version() {
+        use std::sync::Arc;
+        use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
+        use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
+        use rtdb_history::row_deadline::armings::FoldedRow;
+        use rtdb_row_deadlines::{ROW_DEADLINE_COLUMNS, row_deadline_armed_cells, row_deadlines_table};
+        use rtdb_value::{coord::Cut, id::TableRef, ordered::StructFields, place::row_key, position::{TransactionKey, TxId}, time::Interval, value::Value};
+
+        let database = [1; 16];
+        let table = TableRef::new("app", "jobs");
+        let key = row_key(b"queue", b"a");
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let row = RowAddress { table: table.clone(), row_key: key.clone() };
+        let base = CapturedHead::empty_in_memory(database);
+        let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+        let transaction = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let mut batch = TransactionBuffer::new(rows.snapshot(), transaction, MemoryBudget::new(1 << 20)).unwrap();
+        batch.put_byte_key(table.clone(), StructFields::from([
+            ("_id".into(), Value::Binary(key.clone())),
+            (rtdb_typed::model::PLACE.into(), Value::Binary(b"queue".to_vec())),
+        ]), Interval::new(Timestamp(100), Timestamp(200)).unwrap()).unwrap();
+        let version = batch.last_buffered_event(&table).unwrap();
+        let folded = FoldedRow { table: table.clone(), iid: version.iid };
+        let armed = Armed { at_micros: 50, event_id: uuid::Uuid::from_u128(7) };
+        batch.declare_table(row_deadlines_table(), ROW_DEADLINE_COLUMNS.map(str::to_owned)).unwrap();
+        batch.put_byte_key(row_deadlines_table(), row_deadline_armed_cells(&folded, "expire", armed).unwrap(),
+            Interval::new(Timestamp(10), Timestamp::MAX).unwrap()).unwrap();
+        rows.apply(&batch.stage().unwrap()).unwrap();
+        let through = TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(10) };
+        let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
+            .with_meta(Arc::new(base.state().meta.advance(through).unwrap())));
+        assert!(!deadline_has_ended(&head, &storage, &row, "expire", 150).await.unwrap(), "no erase names the row");
+        let mut masks = LineageErasures::default();
+        masks.erase_version(&table, version.iid, EraseMark {
+            time: version.system_from, version: version.version().transaction_version().0, ordinal: version.ordinal(),
+        }, (Timestamp(30), 3));
+        let masked = CapturedHead::from(head.state().with_lineage_erasures(Arc::new(masks)));
+        for (seen_at, ended) in [(50, false), (99, false), (100, true), (500, true)] {
+            assert_eq!(deadline_has_ended(&masked, &storage, &row, "expire", seen_at).await.unwrap(), ended, "at {seen_at}");
+        }
+        assert!(deadline_has_ended(&masked, &storage, &row, "other", 50).await.unwrap(), "no arm of it stands");
     }
 }

@@ -39,9 +39,10 @@ use futures::StreamExt;
 use rtdb_fold_persisted::durable_roots;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, database_id, page_directory, reachable_index_pages, reachable_pages, recorded_pages};
 use rtdb_catalog::Successors;
-use rtdb_blob::{Dated, Gathering, Listing, ReadSince, Walked, key::ObjectKey};
+use rtdb_blob::{Dated, Gathering, Listing, Observed, ReadSince, Walked, key::ObjectKey};
 use rtdb_blob::error::Error as StorageError;
-use rtdb_unit_store::keyrings::{KeyringRegions, Unnamed};
+use rtdb_unit_store::keyrings::{KeptRing, KeyringRegions, Unnamed};
+use rtdb_reclaim::{NameEvidence, RingClaims, RingKept};
 use rtdb_unit_store::{recovery_point::{Reached, Recorded, Shipment}, retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
@@ -130,6 +131,13 @@ impl RetirementLeases {
 enum Puncture {
     Recorded(UnitSeal),
     Settled,
+}
+
+/// What the claims of an issuer say of the keyrings of its discarded uploads, once the names of those were closed.
+pub(super) struct DiscardedRings { others: BTreeSet<KeyringId>, answered: Observed }
+
+impl DiscardedRings {
+    pub(super) fn claims_on(&self, ring: KeyringId) -> RingClaims { RingClaims::read(self.others.contains(&ring), self.answered) }
 }
 
 #[derive(Default)]
@@ -450,7 +458,7 @@ impl ByReachability {
     }
 
     pub async fn close_fork_edge_attempt(
-        &self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: Timestamp,
+        &self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
     ) -> Result<bool> {
         Reclamation::over(storage, KeeperTime::new(parent))
             .with_retirement_opt(self.retirement.as_ref())
@@ -1686,7 +1694,7 @@ impl Reclamation<'_> {
     /// A collection pass follows only when the edge was removed. A birth that cannot be settled keeps its edge, and every
     /// try raises an incident with the reason.
     pub async fn close_fork_edge_attempt(
-        &self, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: Timestamp,
+        &self, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
     ) -> Result<bool> {
         let database = parent.database();
         match lineage::close_birth_edge(self.storage.store().as_ref(), database, child, attempt, Some(lower)).await {
@@ -2153,7 +2161,8 @@ impl Reclamation<'_> {
     /// answers when to look again. The segment that a writer still appends to owes no drop yet, and its roll brings the next
     /// pass.
     fn review_owed_pack(
-        &self, db: Uuid, head: Option<&Versioned<Head>>, pack: rtdb_reclaim_ledger::seal_archive::OwedPack, lower: Timestamp,
+        &self, db: Uuid, head: Option<&Versioned<Head>>, pack: rtdb_reclaim_ledger::seal_archive::OwedPack,
+        lower: rtdb_value::lapse::WitnessedLower,
     ) -> Option<Timestamp> {
         if matches!(head.map(|head| &head.value), Some(Head::Hot { genesis, .. }) if genesis.id().0 == pack.segment) { return None; }
         if pack.overdue(SEGMENT_DROP_MARGIN, lower) {
@@ -2161,14 +2170,14 @@ impl Reclamation<'_> {
                 database: db, segment: Uuid::from_u128(pack.segment), committed: pack.committed,
             }.raise(self.storage.incidents());
         }
-        Some(lower.after_at_the_latest(SEGMENT_DROP_MARGIN.as_micros() as u64))
+        Some(lower.as_timestamp().after_at_the_latest(SEGMENT_DROP_MARGIN.as_micros() as u64))
     }
 
     /// A fresh keeper lower bound judges pin expiry without waking the database. `None` where the round fails:
     /// only the database's folded witness judges its pins then, which retires late, never early.
-    async fn witnessed_lower(&self, db: Uuid) -> Option<Timestamp> {
+    async fn witnessed_lower(&self, db: Uuid) -> Option<rtdb_value::lapse::WitnessedLower> {
         match self.time.witness_scope().await {
-            Ok(witnessed) => Some(witnessed.lower()),
+            Ok(witnessed) => Some(witnessed.witnessed_lower()),
             Err(error) => {
                 tracing::debug!(database = %db, code = %error.code.name, "No keeper witness for collection; pins are judged by the folded one");
                 None
@@ -2305,6 +2314,13 @@ impl Reclamation<'_> {
             }
             LossRemains::Free => Ok(false),
         }
+    }
+
+    /// Whether something is left of the lost `db` that waits for a decision, or a payload key.
+    async fn leaves_lost_remains(&self, db: Uuid) -> Result<bool> {
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        let Some(holds) = records.loss_holds(db).await? else { return Ok(true) };
+        Ok(records.loss_leaves_objects(&holds).await? || self.holds_leftover_root(db).await?)
     }
 
     /// Tells the operator of remains of the lost `db` that came after a pass had found nothing left and closed the wait. They
@@ -2514,9 +2530,10 @@ impl Reclamation<'_> {
     /// A failed swap owns only the exact attempt's unshared uploads.
     /// Sample before reading claim ownership and successor reach, then close
     /// before touching any ring. An unanswered upload keeps its claim until its keyring opens it no more.
+    /// Answers what the last list of the issuer's claims says of the keyrings: the discard ends `claims` and no other.
     pub(super) async fn reserve_swap_discard(
         &self, issuer: Uuid, claims: &[rtdb_unit_store::publication::claims::ClaimName],
-    ) -> Result<()> {
+    ) -> Result<DiscardedRings> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
         for claim in claims {
@@ -2541,7 +2558,12 @@ impl Reclamation<'_> {
                     format!("Swap upload {key} is still protected")));
             }
         }
-        Ok(())
+        let listed = records.claims_listing(issuer).await?;
+        let answered = listed.answered();
+        let others = listed.into_value().into_values().flatten().filter(|owner| !claims.iter().any(|claim| {
+            owner.db == claim.database && owner.claimant == claim.claimant && owner.ring == claim.ring && owner.object == claim.object
+        })).filter_map(|owner| owner.ring).collect();
+        Ok(DiscardedRings { others, answered })
     }
 
     /// The seals of those of `keys` stored and sealed under a keyring, for a caller that knows the damaged ones already.
@@ -2662,12 +2684,14 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         // Read claims before names: a rooted uploader covers its units before releasing
         // its claim. Reading in reverse order can miss both halves of that handover.
-        let other_rings: BTreeSet<_> = if rings.is_empty() {
-            BTreeSet::new()
+        let (other_rings, claims_answered): (BTreeSet<_>, _) = if rings.is_empty() {
+            (BTreeSet::new(), Observed::now())
         } else {
-            collection.claims(db).await?.into_values().flatten()
+            let claims = collection.claims_listing(db).await?;
+            let answered = claims.answered();
+            (claims.into_value().into_values().flatten()
                 .filter(|claim| !releasing_claims.contains(claim.key()))
-                .filter_map(|claim| claim.ring).collect()
+                .filter_map(|claim| claim.ring).collect(), answered)
         };
         for (ring, RingWork { scopes, objects }) in rings {
             let has_other_claims = other_rings.contains(&ring);
@@ -2706,26 +2730,33 @@ impl Reclamation<'_> {
                 }
                 continue;
             }
-            let mut stored = false;
+            let mut shown = BTreeMap::new();
             for name in inventory.names().into_iter().flatten() {
                 match self.storage.store().head_fresh(&ObjectKey::new(name)?).await {
-                    Err(StorageError::MissingObject(_)) => {}
+                    Err(StorageError::MissingObject(_)) => { shown.insert(name.clone(), NameEvidence::Missing); }
                     // A damaged object is stored all the same.
-                    Ok(_) | Err(StorageError::InvalidRange { .. } | StorageError::CorruptUnit { .. }) => { stored = true; break; }
+                    Ok(_) | Err(StorageError::InvalidRange { .. } | StorageError::CorruptUnit { .. }) => {
+                        shown.insert(name.clone(), NameEvidence::Stored);
+                        break;
+                    }
                     Err(error) => return Err(error.into()),
                 }
             }
-            if !stored {
-                leases.prepare(self, &scopes).await?;
-                inventory.retire().await?;
-                require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
-                retired.insert(ring);
-            } else if !late.is_empty() {
-                // The keyring stays for the objects that it names. Every claimed upload under it is settled, and the ledger's
-                // units, which make no claim, have keyrings of their own. So nothing reads an ordinal without a name.
-                leases.prepare(self, &scopes).await?;
-                let gone = keys.withdraw(ring, &late, Unnamed::Withdrawn).await?;
-                unopened.extend(gone.into_iter().map(|object| (ring, object)));
+            match inventory.condemn(RingClaims::read(has_other_claims, claims_answered), &shown) {
+                Ok(condemned) => {
+                    leases.prepare(self, &scopes).await?;
+                    condemned.retire().await?;
+                    require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
+                    retired.insert(ring);
+                }
+                Err(KeptRing { kept: RingKept::Stored(_), .. }) => if !late.is_empty() {
+                    // The keyring stays for the objects that it names. Every claimed upload under it is settled, and the ledger's
+                    // units, which make no claim, have keyrings of their own. So nothing reads an ordinal without a name.
+                    leases.prepare(self, &scopes).await?;
+                    let gone = keys.withdraw(ring, &late, Unnamed::Withdrawn).await?;
+                    unopened.extend(gone.into_iter().map(|object| (ring, object)));
+                },
+                Err(kept) => return Err(kept.refusal().into()),
             }
         }
         leases.finish(self).await?;
@@ -2806,7 +2837,7 @@ impl Reclamation<'_> {
             for claim in *claims_of_key {
                 let Claimant::EraseJob { issuer, position, expires } = claim.claimant else { continue };
                 if expires == 0 || closed.contains_key(&(issuer, position)) { continue; }
-                let Some(lower) = witnessed_lower.and_then(|time| u64::try_from(time.0).ok()) else { continue };
+                let Some(lower) = witnessed_lower.and_then(|time| u64::try_from(time.as_micros()).ok()) else { continue };
                 if expires > lower { continue; }
                 let evidence = progress.evidence(issuer, position).await?;
                 if evidence.close_swaps(self.storage.units(), lower).await? {
@@ -2851,6 +2882,11 @@ impl Reclamation<'_> {
         probed.sort_by_key(|(key, ..)| durable_roots::root_key_position(db, key).is_none());
         let mut withdrawn: Option<WithdrawnRoots> = None;
         for (key, claims_of_key, probe) in probed {
+            // After a deletion, so that every pass gets on. The rest keeps the due.
+            if !deleted.is_empty() && rtdb_effects::act::stops() {
+                pending += 1;
+                break;
+            }
             let names_root = durable_roots::root_key_position(db, key).is_some();
             if withdrawn.is_none() && !names_root {
                 withdrawn = Some(self.withdrawn_roots(family, db).await?);
@@ -2972,8 +3008,8 @@ impl Reclamation<'_> {
     /// jobs claimed stay, and the incident is raised in every pass. `covers` is `None` once the database ended, which releases
     /// every claim.
     async fn project_claims(
-        &self, tags: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>, rooted_through: Option<u64>, witnessed_lower: Option<Timestamp>,
-        covers: Option<&unrooted_uploads::RootCover>,
+        &self, tags: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>, rooted_through: Option<u64>,
+        witnessed_lower: Option<rtdb_value::lapse::WitnessedLower>, covers: Option<&unrooted_uploads::RootCover>,
     ) -> Result<Listing<Claims>> {
         let erase_jobs: BTreeSet<(Uuid, u64)> = tags.values().flatten()
             .filter_map(|claim| match claim.claimant {
@@ -3254,6 +3290,10 @@ impl Reclamation<'_> {
         }
         let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.replication());
         collected.deleted += self.collect_orphans(&mut family, db_id, None, None, replication, &BTreeSet::new()).await?.deleted;
+        // The claims that a pass left when it was asked to stop are no uploads that the sweep has to wait for and tell of.
+        if rtdb_effects::act::stopped_short() {
+            return Ok((collected, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+        }
         if collected.pending > 0
             && !self.certified_leaf_birth_release(&mut family, db_id, &mut collected).await?
         {
@@ -3274,9 +3314,12 @@ impl Reclamation<'_> {
         // the decision came since.
         if let Some(ended) = collection.stored_ending(db_id).await?
             && ended.ending() == DisposalEnd::DeclaredLoss
-            && (collection.loss_waits(&ended).await? || collection.holds_staged_payloads(db_id).await?)
         {
-            return Ok((collected, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+            let remaining = DisposalProgress::Remaining { until: self.next_disposal_pass() };
+            if collection.loss_waits(&ended).await? || self.leaves_lost_remains(db_id).await? { return Ok((collected, remaining)); }
+            collection.close_claims(db_id, ended.ending(), true).await?;
+            // A writer can have got its claim since the question above and before the mark.
+            if self.leaves_lost_remains(db_id).await? { return Ok((collected, remaining)); }
         }
         let swept = self.sweep_disposed(&mut family, db_id).await?;
         collected.deleted += swept.deleted;
@@ -3373,9 +3416,12 @@ impl Reclamation<'_> {
     }
 
     /// Writes `db_id`'s create-only [`FinalRetirement`] before its tombstone: everything its own current roots reach
-    /// and every object its log tail claims beyond them.
+    /// and every object its log tail claims beyond them. It closes the claims of `db_id` first, except those of a lost database
+    /// while nobody has decided about its holds ([`CollectionRecords::close_claims`]). A writer of that one can still store the
+    /// only copy of a lost commit. The orphan collection reads the claims again and finds such a file.
     pub(super) async fn record_disposal(&self, db_id: Uuid, ending: DisposalEnd, include_root_objects: bool) -> Result<()> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
+        records.close_claims(db_id, ending, false).await?;
         if !records.has_final_retirement(db_id).await? {
             let store = self.storage.store().as_ref();
             refuse_owner_references(store, db_id).await?;
@@ -3643,6 +3689,11 @@ impl Reclamation<'_> {
         let mut batch = RetirementBatch::new(db_id);
         let mut reached = Vec::new();
         for together in listed.chunks(PROBED_TOGETHER) {
+            // After a deletion, so that every pass gets on. The rest stays listed, so the disposal is not complete.
+            if count > 0 && rtdb_effects::act::stops() {
+                kept = true;
+                break;
+            }
             let mut probed = Vec::with_capacity(together.len());
             for key in together {
                 let probe = if rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {
@@ -3782,7 +3833,7 @@ impl Reclamation<'_> {
                 tracing::warn!(database = %db_id, object = %key,
                     "No keeper witness judges whether a condemned file is reached past its erase_by; the next pass judges it");
             }
-            if lower.is_some_and(|lower| lower > erase_by)
+            if lower.is_some_and(|lower| lower.as_timestamp() > erase_by)
                 && let Some(reader) = family.reader(db_id, &key, ReachReaders::Live).await?
             {
                 let incident = super::erasure::ErasureIncident::ReachedPastDeadline { object: key.clone(), erase_by, reader };
@@ -4143,7 +4194,7 @@ fn swap_claim_closed(claim: &Claim, closed: &BTreeMap<(Uuid, u64), u64>) -> bool
 
 /// One stored claim as the kernel's evidence.
 fn claim_evidence(
-    claim: &Claim, witnessed_lower: Option<Timestamp>, covers: Option<&unrooted_uploads::RootCover>,
+    claim: &Claim, witnessed_lower: Option<rtdb_value::lapse::WitnessedLower>, covers: Option<&unrooted_uploads::RootCover>,
 ) -> ClaimEvidence {
     ClaimEvidence {
         database: claim.db,

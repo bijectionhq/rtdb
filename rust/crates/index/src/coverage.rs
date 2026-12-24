@@ -22,7 +22,7 @@ use rtdb_value::{
 use crate::{
     derive::carries_valid_slices,
     encoding::{ColumnFidelity, DecodedOrderedEntry, decode_ordered_entry, ordered_entry_layout},
-    projection::{Kind, Ordered, Projection},
+    projection::{KeyForm, Kind, Ordered, Projection},
     section::{ContributorDigest, IndexRead, ScanDirection, SignedEntry, ValidSlice},
 };
 
@@ -134,6 +134,8 @@ pub struct IndexCoverageDescriptor {
     pub partitions: Vec<IndexColumnDescriptor>,
     /// Key columns encoded after partitions in key order.
     pub key_columns: Vec<IndexColumnDescriptor>,
+    /// The form that an entry holds the key columns in.
+    pub key_form: KeyForm,
     /// Filter columns encoded in the entry payload prefix.
     pub filter_columns: Vec<IndexColumnDescriptor>,
     /// Whether section-level [`crate::zone_map::SectionZoneMap`] pruning is enabled.
@@ -194,6 +196,7 @@ impl IndexCoverageDescriptor {
             table_has_expires,
             partitions,
             key_columns,
+            key_form: projection.key_form(),
             filter_columns,
             supports_zone_map: true,
         }
@@ -392,6 +395,7 @@ impl<'a> IndexCoverageExecutor<'a> {
             entry,
             self.descriptor.partitions.len(),
             self.descriptor.key_columns.len(),
+            self.descriptor.key_form,
             self.descriptor.filter_columns.len(),
             self.descriptor.carries_valid_slices,
         )
@@ -515,6 +519,7 @@ mod tests {
                 IndexColumnDescriptor::lossless("status"),
                 IndexColumnDescriptor::lossless("amount"),
             ],
+            key_form: Ordered::SlicedRows { columns: Vec::new() }.key_form(),
             filter_columns: Vec::new(),
             supports_zone_map: true,
         }

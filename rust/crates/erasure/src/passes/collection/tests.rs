@@ -120,7 +120,7 @@ impl crate::ParkedFloorReader for NoopParkedFloor {
         &self,
         _log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<Head>,
-        _witnessed: rtdb_value::timestamp::Timestamp,
+        _witnessed: rtdb_value::lapse::WitnessedLower,
     ) -> rtdb_value::error::Result<rtdb_log::restorable_floor::RestorableFloor> {
         rtdb_log::restorable_floor::RestorableFloor::from_head(head).map_err(rtdb_log::log_anomaly)
     }
@@ -2494,6 +2494,91 @@ async fn a_file_of_a_flush_that_never_ended_waits_for_the_hold_decision_and_goes
     for (key, _) in files { assert!(!left.contains_key(key), "nothing keeps a claim after the decision: {key}"); }
 }
 
+/// A writer acknowledged a commit, cut a flush and stood still. Its log is lost, the loss is declared and the successor
+/// publishes a root, and nobody has decided about legal holds. The writer wakes and holds the only copy of the commit, so its
+/// file is stored, stays and is told. After the decision the file goes, and a writer that comes later still is refused.
+#[tokio::test]
+async fn a_writer_that_wakes_before_the_hold_decision_stores_its_file_and_one_that_wakes_after_it_is_refused() {
+    use rtdb_reclaim_ledger::collection::{LossHoldDecision, LossHoldState};
+    use rtdb_unit_store::publication::claims::{Claimant, require_open_claims};
+    use rtdb_value::coord::{Version, WriterEpoch};
+
+    const DAY_MICROS: i64 = 24 * 60 * 60 * 1_000_000;
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let records = CollectionRecords::new(store.as_ref());
+    let log = cell.lose(CHILD).await;
+    records.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
+    let pass = async || cell.reclamation(CHILD).collect_db(&log).await.unwrap();
+    cell.wall.store(10, std::sync::atomic::Ordering::SeqCst);
+    pass().await;
+    assert!(records.has_final_retirement(CHILD).await.unwrap(), "the loss is released");
+    let waiting = records.loss_holds(CHILD).await.unwrap().expect("the first pass opens the wait");
+    assert_eq!(waiting.state, LossHoldState::Waiting { since_micros: 10 });
+
+    let [late, later] = ["late", "later"].map(|name| ObjectKey::new(format!("~objects/{}/{name}", CHILD.simple())).unwrap());
+    let upload = Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(2), expires: 5 };
+    records.claim(CHILD, upload, None, late.clone()).await.expect("an undecided loss refuses no writer");
+    cell.publish_unit(CHILD, CHILD, &late, Bytes::from_static(b"acknowledged rows")).await;
+
+    let alerts = || cell.incidents.count(crate::incidents::DISPOSAL_WAITS_TOTAL);
+    for (now, raised) in [(11, 0), (10 + DAY_MICROS, 1)] {
+        cell.wall.store(now, std::sync::atomic::Ordering::SeqCst);
+        assert!(pass().await.pending > 0, "the pass stays owed at {now}");
+        assert!(cell.raw.holds(&late).await, "nobody decided at {now}");
+        assert_eq!(alerts(), raised, "at {now}");
+        require_open_claims(store.as_ref(), CHILD).await.expect("the claims stay open until the decision");
+    }
+
+    let decision = LossHoldDecision::Released { statement: [7; 32] };
+    records.decide_loss_holds(waiting.loss, decision, 11 + DAY_MICROS).await.unwrap().unwrap().unwrap();
+    for _ in 0..2 { pass().await; }
+    assert!(!cell.raw.holds(&late).await, "the decision is recorded");
+    let refused = records.claim(CHILD, upload, None, later).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_unit_store::errors::CLAIMS_CLOSED);
+}
+
+/// The claims of a lost database close for a decision, or right before the last sweep of a loss that has nothing left. Every
+/// other ending closes them at once.
+#[tokio::test]
+async fn a_loss_closes_its_claims_for_a_decision_or_before_the_last_sweep_of_nothing() {
+    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_reclaim_ledger::collection::LossHoldDecision;
+    use rtdb_unit_store::publication::claims::require_open_claims;
+
+    for decided in [false, true] {
+        let (cell, store) = fixture();
+        cell.create(CHILD).await;
+        let records = CollectionRecords::new(store.as_ref());
+        let log = cell.lose(CHILD).await;
+        let open = async || require_open_claims(store.as_ref(), CHILD).await.is_ok();
+        for last_sweep in [false, true] {
+            records.close_claims(CHILD, DisposalEnd::DeclaredLoss, last_sweep).await.unwrap();
+            assert!(open().await, "no wait is open yet");
+        }
+        let head = log.head().await.unwrap();
+        let lost = log.surviving(&head, LostEnd::checked(CHILD, &head.value).unwrap()).await.unwrap();
+        let waiting = records.open_loss_holds(lost, FrameCoordinates::default(), 10).await.unwrap();
+        for last_sweep in [false, true] {
+            records.close_claims(CHILD, DisposalEnd::DeclaredLoss, last_sweep).await.unwrap();
+            assert!(open().await, "nobody decided");
+        }
+        if decided {
+            records.decide_loss_holds(waiting.loss, LossHoldDecision::NoInstallation, 11).await.unwrap().unwrap().unwrap();
+        } else {
+            records.close_empty_loss(lost, 11).await.unwrap();
+        }
+        records.close_claims(CHILD, DisposalEnd::DeclaredLoss, false).await.unwrap();
+        assert_eq!(open().await, !decided);
+        records.close_claims(CHILD, DisposalEnd::DeclaredLoss, true).await.unwrap();
+        assert!(!open().await);
+    }
+    let (_cell, store) = fixture();
+    let records = CollectionRecords::new(store.as_ref());
+    records.close_claims(CHILD, DisposalEnd::Unborn, false).await.unwrap();
+    assert!(require_open_claims(store.as_ref(), CHILD).await.is_err());
+}
+
 /// A writer stands still before it claims a file, and meanwhile a pass finds nothing left of the lost log and closes the wait.
 /// The file that the writer then stores can be the only copy of a lost commit, so the closed wait does not free it.
 #[tokio::test]
@@ -3479,7 +3564,7 @@ mod erase_retirement {
             writing.authorize(&allocated).await.unwrap();
         }
         lineage::open_birth_edge(&cell.store, DATABASE, CHILD, EXPIRED, replacement, EXPIRED + 100, None).await.unwrap();
-        let expired = Some(rtdb_value::timestamp::Timestamp(EXPIRED + 100));
+        let expired = Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(EXPIRED + 100)));
         for (owner, left) in [(first_owner, lineage::AttemptEdge::Absent), (replacement, lineage::AttemptEdge::Closed)] {
             assert_eq!(lineage::close_birth_edge(&cell.store, DATABASE, CHILD, owner, expired).await.unwrap(), left);
         }

@@ -7,7 +7,7 @@ use logkeeper_contract::{ClockBounds, SafeLowerBound, effects::{Monotonic, Tick}
 use rtdb_store::register::Millis;
 use rtdb_value::{
     error::{Anomaly, Result},
-    lapse::WitnessedLower,
+    lapse::{WitnessedLower, WitnessedUpper},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -258,6 +258,11 @@ impl ForkTimeWitness {
         )
     }
 
+    /// The upper end of the round, widened like [`Self::safe_lower`] when the witness was built.
+    pub const fn safe_upper(self) -> WitnessedUpper {
+        WitnessedUpper::from_widened(rtdb_value::timestamp::Timestamp(self.hi_micros))
+    }
+
     /// True iff this witness's `policy_floor` (NOT merely `effective_bounds`) covers `required`.
     pub const fn covers(self, required: ClockBounds) -> bool {
         self.policy_floor.into_inner().covers(required)
@@ -306,7 +311,7 @@ pub enum ReceiptCutoff {
         witness_policy: ValidatedClockBounds,
         target_policy: ValidatedClockBounds,
     },
-    /// Exact `i128` cutoff fell below the Unix epoch (`< 0`); watermark MUST NOT advance.
+    /// The exact cutoff fell below the Unix epoch (`< 0`); watermark MUST NOT advance.
     BeforeEpoch,
 }
 
@@ -321,7 +326,7 @@ pub enum ReceiptCutoff {
 ///    `div_euclid(1_000)` yields `safe_lower_ms <= t_end_ms`.
 /// 3. **Retry reserve from the stamp:** subtracting `ceil_ms(retry_for) + reserve_ms`, with
 ///    `reserve_ms = max(max_future_skew_millis.max(0), ceil_ms(max(target.max_behind_us, target.max_ahead_us)))`,
-///    in exact `i128` arithmetic guarantees that any receipt with `issued_at_millis <= cutoff` was
+///    in exact arithmetic (`receipt_expiry_step::expired_through`) guarantees that any receipt with `issued_at_millis <= cutoff` was
 ///    stamped at least `retry_for + reserve_ms` before true time, on X-7 alone and without
 ///    double-widening a wider witness source on a narrower target. Retention is promised from the
 ///    key's stamp; `reserve_ms` is grace for a stamp's skew, not a safety premise. At-most-once never
@@ -341,31 +346,11 @@ pub fn receipt_watermark_cutoff(
         };
     }
 
-    let safe_lower_ms = i128::from(witness.lo_micros().div_euclid(1_000));
-    let retry_whole_ms = retry_for.as_millis();
-    let retry_extra_ms = u128::from(retry_for.subsec_nanos() % 1_000_000 != 0);
-    let Ok(retry_ms) = i128::try_from(retry_whole_ms.saturating_add(retry_extra_ms)) else {
-        return ReceiptCutoff::BeforeEpoch;
-    };
-    let skew_ms = i128::from(max_future_skew_millis.max(0));
-    let target_bounds = required.into_inner();
-    let target_margin_us = target_bounds.max_behind_us.max(target_bounds.max_ahead_us);
-    let target_margin_ms = i128::from(target_margin_us.div_ceil(1_000));
-    let reserve_ms = skew_ms.max(target_margin_ms);
-
-    let Some(total_reserve) = retry_ms.checked_add(reserve_ms) else {
-        return ReceiptCutoff::BeforeEpoch;
-    };
-    let Some(raw_cutoff) = safe_lower_ms.checked_sub(total_reserve) else {
-        return ReceiptCutoff::BeforeEpoch;
-    };
-    if raw_cutoff < 0 {
-        return ReceiptCutoff::BeforeEpoch;
-    }
-    match i64::try_from(raw_cutoff) {
-        Ok(cutoff) => ReceiptCutoff::AdvanceTo(cutoff),
-        Err(_) => ReceiptCutoff::BeforeEpoch,
-    }
+    let target = required.into_inner();
+    let margin_us = target.max_behind_us.max(target.max_ahead_us);
+    crate::receipt_expiry_step::expired_through(
+        witness.lo_micros(), retry_for.as_secs(), retry_for.subsec_nanos(), max_future_skew_millis, margin_us,
+    ).map_or(ReceiptCutoff::BeforeEpoch, ReceiptCutoff::AdvanceTo)
 }
 
 #[cfg(test)]

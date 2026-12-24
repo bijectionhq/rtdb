@@ -74,6 +74,13 @@ TIMED = re.compile(r"\b(?:timeout|timeout_at|sleep|sleep_until)\s*\(")
 # Ghost code and code of another build, which a release does not run.
 UNSHIPPED = re.compile(r"\bproof!?\s*(?=\{)"
                        r"|#\s*\[\s*cfg\s*\(\s*(?:test|verus_keep_ghost)\s*\)\s*\]\s*(?:\w+!?\s*)?(?=\{)")
+# A bug that a test build can switch on. Only this exact condition without an `else` is skipped: `planted_is_false` checks
+# that the macro is the literal `false` in every other build.
+PLANTED = re.compile(r'\bif\s+logkeeper_contract::planted!\(\s*"[^"]*"\s*\)\s*(?=\{)')
+PLANTED_HOME = "contract/src/buggify.rs"
+PLANTED_FALSE = re.compile(r'#\[cfg\(not\(feature = "buggify"\)\)\]\s*#\[macro_export\]\s*macro_rules! planted \{'
+                           r'\s*\(\$name:literal\) => \{\s*false\s*\};\s*\}')
+PLANTED_LIVE = re.compile(r'#\[cfg\(feature = "buggify"\)\]\s*#\[macro_export\]\s*macro_rules! planted \{')
 IMPL_HEAD = re.compile(r"\bimpl\b[^{};]*\{")
 HOLDER = re.compile(r"\b(impl|trait)\b")
 
@@ -106,6 +113,10 @@ def shipped(body: str) -> str:
     for m in UNSHIPPED.finditer(body):
         end = census.matching(body, m.end())
         body = body[:m.start()] + spaces(body[m.start():end + 1]) + body[end + 1:]
+    for m in PLANTED.finditer(body):
+        end = census.matching(body, m.end())
+        if not re.search(r"\belse\s*$", body[:m.start()]) and not re.match(r"\s*else\b", body[end + 1:]):
+            body = body[:m.start()] + spaces(body[m.start():end + 1]) + body[end + 1:]
     return IMPL_HEAD.sub(lambda m: spaces(m[0][:-1]) + "{", body)
 
 
@@ -279,6 +290,21 @@ def tightened(found: list[Shell], budgets: dict[tuple[str, str], tuple[int, str]
             if key in present and present[key].score > CEILING}
 
 
+def planted_is_false(source: str) -> bool:
+    """Whether the macro has its two definitions, and the one of a build without `buggify` is the literal `false`."""
+    return (source.count("macro_rules! planted") == 2 and len(PLANTED_FALSE.findall(source)) == 1
+            and len(PLANTED_LIVE.findall(source)) == 1)
+
+
+def live_planted(root: Path, paths) -> list[str]:
+    """The refusal of every skipped condition, where the macro behind it is not known to be `false`."""
+    home = root / PLANTED_HOME
+    if home.is_file() and planted_is_false(home.read_text()):
+        return []
+    return [f"{path}: `planted!` is skipped here, and {PLANTED_HOME} does not define it as `false` without `buggify`"
+            for path in sorted(set(paths)) if PLANTED.search(census.blank((root / path).read_text(errors="replace")))]
+
+
 def broken_rules(folder: Path = HERE) -> list[str]:
     """What the rules of the shells say against the source. Only a repository with such rules has the script."""
     if not (folder / "shell_gate.py").is_file():
@@ -330,7 +356,8 @@ def main(argv=None) -> int:
     above = sum(s.score > CEILING for s in found)
     total = f"{len(found)} reviewed shells, {above} above the ceiling of {CEILING}, score {sum(s.score for s in found)}"
     if args.check:
-        refused = refusals(found, read_budgets()) + broken_rules()
+        root = (HERE / json.loads((HERE / "census-scope.json").read_text())["root"]).resolve()
+        refused = refusals(found, read_budgets()) + live_planted(root, (s.path for s in found)) + broken_rules()
         print("\n".join([*refused, f"shell_audit: {total}; {len(refused)} refused"]))
         return 1 if refused else 0
     if args.tighten:

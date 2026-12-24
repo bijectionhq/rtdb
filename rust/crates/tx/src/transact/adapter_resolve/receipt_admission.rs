@@ -10,7 +10,7 @@ pub(in crate::transact) fn retry_adapter(
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let submit = &adapter.submit;
     let retention = adapter_receipt_retention(configured_retention, meta.readable_window());
-    let retained = match stored.at_floor(&request.key, retention, meta.effective_retry_floor()) {
+    let retained = match stored.at_floor(&request.key, retention, meta.witnessed_lower()) {
         Retained::Expired { .. } => RetainedReceipt::Expired,
         // A row whose body a family erase redacted answers its position only (`spec/erasure.allium`).
         Retained::Redacted { position, .. } => RetainedReceipt::Redacted { position: Version(position) },

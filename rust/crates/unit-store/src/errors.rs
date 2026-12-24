@@ -5,6 +5,8 @@ use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, Interrupte
 pub const ALLOCATION_EXHAUSTED: Code = Code::new("rtdb.storage/allocation-exhausted", Kind::Fault(FaultKind::Internal));
 pub const ALLOCATION_FILE_LENGTH: Code =
     Code::new("rtdb.storage/allocation-file-length", Kind::Fault(FaultKind::Internal));
+/// The database is being disposed of, so its writer claims and stores nothing more.
+pub const CLAIMS_CLOSED: Code = Code::new("rtdb.storage/claims-closed", Kind::Conflict(ConflictKind::Fenced));
 pub const CLAIM_RANDOMNESS: Code = Code::new("rtdb/claim-randomness", Kind::Fault(FaultKind::Internal));
 /// The end asked for a job's upload claims is not later than the one they have, or they have none.
 pub const LEASE_NOT_LATER: Code = Code::new("rtdb.storage/lease-not-later", Kind::Conflict(ConflictKind::Conflict));

@@ -1,0 +1,131 @@
+{
+  "summary": "A keyring, which opens every object that was sealed under it, is destroyed only by a permission that one decision makes. No claim of another upload names the keyring, the names were read after the claims had answered, and each named object is missing or given up (RING-END-1). An upload whose claim was gone is among those names (RING-END-2). A keyring that stays says why (RING-END-3). That the list of claims is whole, that an uploader is named before its claim goes, and that the retirement writes only over the revision that was read are premises.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "ring_end",
+    "--verify-module",
+    "laws"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings/keyring.rs",
+    "rust/crates/erasure/src/passes/collection.rs",
+    "rust/crates/erasure/src/passes/erasure/swap.rs",
+    "rust/crates/reclaim-ledger/src/collection/late_writes.rs"
+  ],
+  "required_functions": {
+    "proof::ring_end::RingClaims::read": "rust/crates/reclaim/src/ring_end.rs",
+    "proof::ring_end::RingEnded::decide": "rust/crates/reclaim/src/ring_end.rs",
+    "proof::laws::an_ended_keyring_has_no_reason_left": "verification/verus/ring_end/laws.rs",
+    "proof::laws::an_upload_without_a_claim_is_among_the_names": "verification/verus/ring_end/laws.rs",
+    "proof::laws::a_kept_keyring_names_what_it_waits_for": "verification/verus/ring_end/laws.rs"
+  },
+  "controls": {
+    "another_upload_has_a_claim": {
+      "defect": "The keyring goes while another upload under it has a claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "        if claims.others { return Err(RingKept::Claimed); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "names_from_before_the_claims": {
+      "defect": "The keyring goes by names that were read before the claims had answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "        if !inventory.follows(claims.answered) { return Err(RingKept::NamesReadEarly); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stored_object_is_no_reason": {
+      "defect": "The keyring goes while an object that it opens is stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "                NameEvidence::Stored => return Err(RingKept::Stored(at)),\n",
+          "replace": "                NameEvidence::Stored => {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "decide",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unread_name_is_no_reason": {
+      "defect": "A name that nobody read counts as one of a missing object.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "                NameEvidence::Unread => return Err(RingKept::Unread(at)),\n",
+          "replace": "                NameEvidence::Unread => {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "decide",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_last_name_is_not_asked": {
+      "defect": "The last name of the keyring is not judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "        while at < names.len() {\n",
+          "replace": "        while at + 1 < names.len() {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_refusal_names_another_object": {
+      "defect": "A keyring that stays names an object that is not the one stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "return Err(RingKept::Stored(at))",
+          "replace": "return Err(RingKept::Stored(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

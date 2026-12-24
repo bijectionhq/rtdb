@@ -761,7 +761,7 @@ mod tests {
         use rtdb_history::history_pin::expiry_refusal;
         use rtdb_value::timestamp::Timestamp;
 
-        let late = expiry_refusal(Timestamp(20), Some(Timestamp(50)));
+        let late = expiry_refusal(Timestamp(20), Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(50))));
         let expected = proto::refusal::InvalidRequest {
             remedy: Some(proto::refusal::Remedy {
                 repeat: proto::refusal::remedy::Repeat::WithOtherValues.into(),

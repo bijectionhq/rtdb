@@ -189,7 +189,7 @@ With a window of 100 years neither moves, so what only they trim is never trimme
 | Pins of forks | the release of the fork |
 | Structural epochs | 128 |
 | Reservations | 16 MiB |
-| Generation floors | one for each protection |
+| Generation floors | one of about 40 bytes for each protection with a purged generation, which only a leaked key causes ([floors](reclamation.md#wrapping-generation-floors)) |
 | Census of live rows | live groups and declarations |
 | Carries of grouped expiry | nothing writes them with one shard, by reading |
 | Cold archive | one summary for up to 256 archived files, so it grows with data and not with commits |

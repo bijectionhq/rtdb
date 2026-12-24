@@ -3,6 +3,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use keyhome::{LeaseClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, Result};
 use rtdb_crypto::symmetric::HmacSha256;
+use rtdb_value::byte_reader::Reader;
 
 use crate::keyrings::{LineageSecrets, PublicationKeyHome, leases::Leases};
 use zeroize::Zeroizing;
@@ -118,8 +119,10 @@ fn wrapping_key(kek: &Key32, context: &[u8]) -> Key32 {
 
 fn decode(wrapped: &[u8]) -> Result<(&str, &[u8], &[u8])> {
     let rest = wrapped.strip_prefix(LINEAGE_KEY_FORMAT).ok_or_else(invalid_lineage_key)?;
-    let (&length, body) = rest.split_first().ok_or_else(invalid_lineage_key)?;
-    let (pool, sealed) = body.split_at_checked(usize::from(length)).ok_or_else(invalid_lineage_key)?;
+    let mut input = Reader::new(rest);
+    let length = input.u8().map_err(|_| invalid_lineage_key())?;
+    let pool = input.take(usize::from(length)).map_err(|_| invalid_lineage_key())?;
+    let sealed = input.left();
     let header = wrapped.strip_suffix(sealed).ok_or_else(invalid_lineage_key)?;
     let pool = std::str::from_utf8(pool).map_err(|_| invalid_lineage_key())?;
     if !valid_pool(pool) { return Err(invalid_lineage_key()); }

@@ -1,5 +1,7 @@
 pub mod armings;
+pub mod ended_slot;
 pub mod removal;
+pub mod restored_wake;
 mod stored;
 
 use std::{collections::{BTreeMap, btree_map::Entry}, convert::Infallible, ops::Range};

@@ -422,13 +422,13 @@ impl<'a> ForkHistory<'a> {
     }
 
     /// The floor a keeper witness permits a parked collector to publish.
-    pub async fn retention_floor(&self, witnessed: Option<Timestamp>) -> Result<RestorableFloor> {
+    pub async fn retention_floor(&self, witnessed: Option<rtdb_value::lapse::WitnessedLower>) -> Result<RestorableFloor> {
         let head = self.database.require_prefix()?.transactions.head();
         self.project_floor(head.cut().system_time, head.meta.readable_window(), witnessed).await
     }
 
     pub(super) async fn project_floor(
-        &self, through: Timestamp, window: Duration, witnessed: Option<Timestamp>,
+        &self, through: Timestamp, window: Duration, witnessed: Option<rtdb_value::lapse::WitnessedLower>,
     ) -> Result<RestorableFloor> {
         let after = self.database.history_lane(through, window).await?;
         let snapshot = self.retention_snapshot()?;

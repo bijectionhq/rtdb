@@ -30,13 +30,13 @@ impl Forks<'_> {
         let witnessed = self.database.keeper_time().await?;
         let (after, original_at, existing, account) = match command {
             CursorPinCommand::Enroll { after, account } => {
-                if self.database.applied_head()?.meta.pin_closed(&name, Some(witnessed.lower())) {
+                if self.database.applied_head()?.meta.pin_closed(&name, Some(witnessed.witnessed_lower())) {
                     return Err(rtdb_history::history_pin::closed_refusal(&name));
                 }
-                let live = self.database.applied_head()?.meta.pin(&name).filter(|pin| pin.holds(Some(witnessed.lower())));
+                let live = self.database.applied_head()?.meta.pin(&name).filter(|pin| pin.holds(Some(witnessed.witnessed_lower())));
                 if let Some(pin) = live {
                     rtdb_history::history_pin::require_same_account(&name, pin, account)?;
-                    if let Some(grant) = CursorPinGrant::replay(&pin, after, witnessed.upper()) {
+                    if let Some(grant) = CursorPinGrant::replay(&pin, after, witnessed.witnessed_upper()) {
                         return Ok(grant);
                     }
                 }
@@ -46,7 +46,7 @@ impl Forks<'_> {
                 let head = self.database.applied_head()?;
                 let pin = head.meta.pin(&name)
                     .filter(|pin| pin.at == Some(enrollment.0) && pin.cursor_started.is_some()
-                        && pin.holds(Some(witnessed.lower())))
+                        && pin.holds(Some(witnessed.witnessed_lower())))
                     .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
                 (after, Some(enrollment), Some(pin), pin.account)
             }
@@ -67,7 +67,7 @@ impl Forks<'_> {
                 .and_then(|seat| {
                     seat.witnessed.pending_lower_under(seat.log.policy_floor())
                 })
-                .map(|lo| Timestamp(lo.as_micros()));
+                .map(rtdb_value::lapse::WitnessedLower::from_safe_lower);
             if !pin.holds(pending) {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"));
             }
@@ -98,10 +98,11 @@ impl Forks<'_> {
                 (started, CursorPinWindow::from_expiry(pin.expires), pin.expires)
             }
             None => {
-                // `head.meta.witnessed_lo()` is already widened once before folding (zero double margin).
-                let started = head.meta.witnessed_lo().map_or(witnessed.lower(), |lo| lo.max(witnessed.lower()));
-                let window = CursorPinWindow::starting_for(started, witnessed.upper(), time, witnessed.clock_bounds())?;
-                (started, window, window.warn_at)
+                // `head.meta.witnessed_lower()` is already widened once before folding (zero double margin).
+                let fresh = witnessed.witnessed_lower();
+                let started = head.meta.witnessed_lower().map_or(fresh, |lo| lo.max(fresh));
+                let window = CursorPinWindow::starting_for(started, witnessed.witnessed_upper(), time, witnessed.clock_bounds())?;
+                (started.as_timestamp(), window, window.warn_at)
             }
         };
         let pin = rtdb_fold_persisted::sections::HistoryPin {
@@ -156,7 +157,7 @@ impl Forks<'_> {
                 {
                     return Err(rtdb_history::history_pin::refused_request_refusal(name));
                 }
-                rtdb_history::history_pin::check_arm(terms.settling, meta.index().witnessed_lo())?;
+                rtdb_history::history_pin::check_arm(terms.settling, meta.index().witnessed_lower())?;
                 rtdb_history::history_pin::require_feed_owner(name, meta.pin(name), terms)?;
                 // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
                 let original_at = self.database.applied_head()?.meta.pin(name)
@@ -168,7 +169,7 @@ impl Forks<'_> {
                     account: terms.account,
                 })?;
                 let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
-                let expires = pinned.pin(name).ok_or_else(|| expiry_refusal(expires, meta.index().witnessed_lo()))?.expires;
+                let expires = pinned.pin(name).ok_or_else(|| expiry_refusal(expires, meta.index().witnessed_lower()))?.expires;
                 let before = meta.placement_stands_until(name, expires, terms.settling);
                 let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                     name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version),
@@ -181,8 +182,8 @@ impl Forks<'_> {
                 match self.database.writes().append_sections_before(writer_epoch, rtdb_history::Entry::new(vec![section])?, before).await {
                     // Nothing was sent. If a newer witness reached the bound first, the pin is judged again under it.
                     Err(late) if late.code == crate::errors::SHARD_LATE => {
-                        let newest = self.database.head_under_next_witness()?.index().witnessed_lo();
-                        if newest <= meta.index().witnessed_lo() {
+                        let newest = self.database.head_under_next_witness()?.index().witnessed_lower();
+                        if newest <= meta.index().witnessed_lower() {
                             return Err(if before == expires { expiry_refusal(expires, newest) } else { late });
                         }
                     }
@@ -190,7 +191,7 @@ impl Forks<'_> {
                         appended?;
                         let head = self.database.applied_head().map_err(Anomaly::with_prior_use_unknown)?;
                         return head.meta.pin(name)
-                            .ok_or_else(|| expiry_refusal(expires, head.meta.index().witnessed_lo()).with_prior_use_unknown());
+                            .ok_or_else(|| expiry_refusal(expires, head.meta.index().witnessed_lower()).with_prior_use_unknown());
                     }
                 }
             }
@@ -257,7 +258,7 @@ impl Forks<'_> {
         self.database.refresh().await?;
         self.database.authority()?;
         // An arming whose fence the folded witnessed lower bound has reached would arm nothing (`PinFenceSettlement`).
-        rtdb_history::history_pin::check_arm(terms.settling, self.database.applied_head()?.meta.index().witnessed_lo())?;
+        rtdb_history::history_pin::check_arm(terms.settling, self.database.applied_head()?.meta.index().witnessed_lower())?;
         if self.database.applied_head()?.meta.pin_closed(name, None) {
             return Err(rtdb_history::history_pin::closed_refusal(name));
         }
@@ -275,7 +276,7 @@ impl Forks<'_> {
                 None => {
                     let next = self.database.head_under_next_witness()?;
                     if next.pin(name).is_none() {
-                        let witnessed = next.index().witnessed_lo();
+                        let witnessed = next.index().witnessed_lower();
                         return Err(if held.holds(witnessed) {
                             Anomaly::from_code(PIN_EXPIRY, "The hold is settled, so its repeat keeps nothing").with_remedy(Remedy::PinSettled)
                         } else {

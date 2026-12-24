@@ -1,0 +1,53 @@
+{
+  "summary": "Where a keyed lane starts in a database that is born on the history of another one: the successor of a declared loss, a regional replacement or a fork that continues its parent. A lane with a pending wake stays where it stood, so each change that it was owed is named to it or lies in the loss that its first range states. A lane without a wake is owed nothing and starts at the birth.",
+  "caller_sources": [
+    "rust/crates/typed/src/changes/lanes.rs",
+    "rust/crates/row-deadlines/src/lanes.rs",
+    "rust/crates/typed-memory/src/memory/deadlines.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::lane_birth::passed_at_birth": "rust/crates/typed/src/changes/lane_birth.rs",
+    "proof::named_step::Line::lost": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
+    "proof::laws::no_owed_change_is_passed_in_silence": "verification/verus/lane_birth/laws.rs",
+    "proof::laws::a_lane_that_was_owed_nothing_loses_nothing": "verification/verus/lane_birth/laws.rs"
+  },
+  "controls": {
+    "every_lane_starts_at_the_birth": {
+      "defect": "A lane with a pending wake starts at the birth too, and nobody tells its handler what it was owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_birth.rs",
+          "find": "if waits { None } else { Some(birth) }",
+          "replace": "Some(birth)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_birth.rs",
+          "function": "passed_at_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lane_that_owes_nothing_stays_behind": {
+      "defect": "A lane that was owed nothing stays below the birth, and its next page tells it of a loss that it did not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_birth.rs",
+          "find": "if waits { None } else { Some(birth) }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_birth.rs",
+          "function": "passed_at_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -7594,14 +7594,45 @@ fn a_repartition_keeps_the_wake_of_an_erase_without_a_lane() {
 
 #[test]
 fn an_erase_that_a_fork_inherits_wakes_each_lane_of_a_row_that_had_two_key_values() {
-    let mut parent = TwoValues::new();
-    let db = parent.db.fork([2; 16], 5, [8; 32], ForkShare::Continue).unwrap();
+    let mut parent = TwoValues::consumed();
+    let db = parent.db.fork([2; 16], parent.db.head, [8; 32], ForkShare::Continue).unwrap();
     let mut child = TwoValues { db, reaction: parent.reaction };
     assert!(child.woken().is_empty());
     parent.erase(b"fixture/a");
     let observed = Timestamp(parent.db.cut().system_time.0 + 1);
     child.db.purge(observed).unwrap();
     assert_eq!(child.woken(), [(0, true), (UPPER, true)]);
+}
+
+#[test]
+fn a_fork_tells_each_lane_that_owes_a_change_of_its_loss_and_a_new_layout_keeps_it() {
+    use rtdb_typed::changes::lanes::LaneCount;
+
+    let mut parent = TwoValues::new();
+    parent.advance(0, 5, false);
+    let birth = parent.db.head;
+    let db = parent.db.fork([2; 16], birth, [8; 32], ForkShare::Continue).unwrap();
+    let mut child = TwoValues { db, reaction: parent.reaction };
+    assert_eq!(child.woken(), [(UPPER, true)], "the lower lane owes nothing");
+    commit_embedded_repartition(&mut child.db, child.reaction, Version(birth), LaneCount::try_from(4).unwrap());
+    assert_eq!(child.woken(), [(UPPER, true), (UPPER + (1 << 30), true)]);
+    child.advance(UPPER, birth, true);
+    child.advance(UPPER + (1 << 30), birth, true);
+    assert!(child.woken().is_empty());
+}
+
+#[test]
+fn a_restore_below_an_erase_wakes_each_lane_that_consumed_the_row() {
+    for erases in [false, true] {
+        let mut rows = TwoValues::consumed();
+        let consumed = rows.db.head;
+        if erases { rows.erase(b"fixture/a"); } else { rows.wake_lower(); }
+        let time = Timestamp(rows.db.cut().system_time.0 + 1);
+        rows.db.restore(consumed, time).unwrap();
+        let woken: Vec<_> = rows.firings().into_iter().map(|(_, lane)| (lane.guard().start, lane.retained_after().version())).collect();
+        let expected = if erases { vec![(0, Version(5)), (UPPER, Version(5))] } else { Vec::new() };
+        assert_eq!(woken, expected);
+    }
 }
 
 #[test]
@@ -8217,11 +8248,22 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
         Kind::Conflict(ConflictKind::ReactionFiringNotPending));
     assert!(dues(&db).is_empty());
 
-    let child = db.fork([2; 16], 4, [8; 32], ForkShare::Continue).unwrap();
-    let child_guard = LaneGuard { layout_generation: Version(4), revised_at: Version(4), ..guard };
+    let child = db.fork([2; 16], 5, [8; 32], ForkShare::Continue).unwrap();
+    let child_guard = LaneGuard { layout_generation: Version(5), revised_at: Version(5), ..guard };
     assert_eq!(child.open_reaction_lane([4; 32], reaction, &selection, child_guard).unwrap().retained_after(),
-        ChangeCursor::Commit(Version(4)));
+        ChangeCursor::Commit(Version(5)));
     assert!(dues(&child).is_empty());
+    // At the cut below, the lane still waited. Its child cannot name what it owed, and says so.
+    let mut child = db.fork([3; 16], 4, [8; 32], ForkShare::Continue).unwrap();
+    child.fire_due_deadlines(Timestamp(5)).unwrap();
+    let owed = dues(&child);
+    assert_eq!(owed.len(), 1);
+    assert_ne!(owed[0].slot.armed.event_id, event);
+    let owed = ReactionFiring::new(owed[0].row.table.clone(), &owed[0].row.row_key, owed[0].slot.armed.event_id).unwrap();
+    let inherited = child.reaction_lane_for_firing(&owed, [4; 32], &scope).unwrap().lane;
+    assert_eq!(inherited.guard(), LaneGuard { layout_generation: Version(4), revised_at: Version(4), ..guard });
+    assert_eq!(inherited.retained_after(), lookup.lane.retained_after());
+    assert!(matches!(child.keyed_lane_changes(&inherited, None, ChangeLimits::default(), &selection, &scope).unwrap(), Changes::Expired(_)));
 
     let restored = db.restore(4, Timestamp(6)).unwrap().basis.version();
     let reopened = LaneGuard { layout_generation: restored, revised_at: restored, ..guard };
@@ -12686,6 +12728,31 @@ fn an_erase_of_a_sample_wakes_the_reactions_of_its_place() {
     apply(&mut db, 5, vec![erase_unit(b"unit/one")]);
     let [first, all] = fired(&mut db, 5);
     assert_eq!((first, all), (2, 1), "each reaction of the place is woken");
+}
+
+#[test]
+fn a_restore_below_an_erase_wakes_the_reaction_of_a_place_that_lost_a_sample() {
+    use rtdb_history::row_deadline::RowRange;
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+
+    let id = uuid::Uuid::from_u128(73);
+    let mut db = series_hold_database();
+    let sample = |series: &[u8], unit: &[u8]| Mutation::InstantSeries(Edit {
+        table: table(), place: b"one".to_vec(), series_id: series.to_vec(), key_payload: vec![], label: b"one".to_vec(),
+        op: Op::Put(Sample {
+            at_micros: 1, value: vec![1], label: b"one".to_vec(), units: [unit.to_vec()].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    });
+    apply(&mut db, 2, vec![sample(b"s", b"unit/one"), sample(b"t", b"unit/two")]);
+    apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table(), None, None).unwrap()))]);
+    let kept = db.head;
+    apply(&mut db, 4, vec![erase_unit(b"unit/one")]);
+    db.restore(kept, Timestamp(5)).unwrap();
+    db.fire_due_deadlines(Timestamp(5)).unwrap();
+    let (source, prefix) = (table().table_ref(), ReactionAddress::prefix(id));
+    assert_eq!(db.fired_deadlines(RowRange { table: Some(&source), start: &prefix, end: None }, None, 0).unwrap().len(), 1);
 }
 
 #[test]

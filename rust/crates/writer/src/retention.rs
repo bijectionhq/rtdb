@@ -72,7 +72,7 @@ impl RetentionSnapshot {
     }
 
     pub(crate) async fn project(
-        &self, through: Timestamp, window: Duration, witnessed: Option<Timestamp>, lane: Option<(Version, Option<Timestamp>)>,
+        &self, through: Timestamp, window: Duration, witnessed: Option<rtdb_value::lapse::WitnessedLower>, lane: Option<(Version, Option<Timestamp>)>,
     ) -> Result<RestorableFloor> {
         let head = &self.head;
         let lane_time = lane.map(|(_, time)| time.unwrap_or(Timestamp::MIN));

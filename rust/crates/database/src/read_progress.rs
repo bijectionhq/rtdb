@@ -447,7 +447,7 @@ pub(crate) async fn check_erased_since(
     };
     match witnessed {
         Ok(now) => {
-            require_within(deadline, now.upper())?;
+            require_within(deadline, now.witnessed_upper())?;
             database.require_region()
         }
         Err(error) => Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, format!(

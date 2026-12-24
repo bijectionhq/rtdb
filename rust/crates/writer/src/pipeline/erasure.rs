@@ -484,16 +484,16 @@ impl ErasureWork<'_> {
     }
 
     /// The act of the due that stands before every erase ([`ErasureView::arm_unfinished_erase`]), in the order of [`finish_run`].
-    /// It answers whether the due may go: not while a record that this writer sent can still land.
+    /// It answers whether the due may go: not while a record that this writer sent can still land, or an erase is left.
     pub async fn finish_erases(&mut self) -> Result<bool> {
         use finish_run::{Ask, Refusal, Told};
 
         let Ok((end, _)) = Box::pin(drive(lent(finish_run::begin(), self), |(ask, work)| async move {
             let told = match ask {
                 Ask::Settle => work.every_append_decided().map(Told::Settled),
-                Ask::Finish => work.database.apply_lineage_masks().await.map(|_| Told::Done),
+                Ask::Finish => work.database.apply_lineage_masks().await.and_then(|_| work.no_erase_is_left()).map(Told::Finished),
                 Ask::Report => work.database.erasure().report_owed().await
-                    .and_then(|reported| if reported { Ok(Told::Done) } else { Err(rtdb_log::no_writer()) }),
+                    .and_then(|reported| if reported { Ok(Told::Reported) } else { Err(rtdb_log::no_writer()) }),
             };
             Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), work))
         })).await;
@@ -510,6 +510,14 @@ impl ErasureWork<'_> {
             Err(error) if error.code == crate::errors::FLUSH_UNSETTLED => Ok(false),
             Err(error) => Err(error),
         }
+    }
+
+    /// Whether the ledgers were read, and this database owes no erase its entry or the names of its rows, and holds no copies
+    /// without their erase.
+    fn no_erase_is_left(&self) -> Result<bool> {
+        Ok(self.database.unmasked_erase().is_none()
+            && self.database.durable_transactions()?.head().meta.open_held_copies().is_none()
+            && self.database.erasure_reader.reading().is_some_and(|read| !read.erasures().has_unresolved()))
     }
 
     /// The reclaim pass that puts a new root in the place of `damaged`, whose object a collection could not open. The

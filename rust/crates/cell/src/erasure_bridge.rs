@@ -187,7 +187,7 @@ impl DomainCollection {
     }
 
     pub async fn close_fork_edge_attempt(
-        &self, opener: &DatabaseOpener, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: Timestamp,
+        &self, opener: &DatabaseOpener, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
     ) -> Result<bool> {
         self.reach.close_fork_edge_attempt(&self.erasure(opener), parent, child, attempt, lower).await
     }
@@ -360,7 +360,9 @@ struct OpenedParkedFloor {
 
 #[async_trait::async_trait]
 impl ParkedFloorReader for OpenedParkedFloor {
-    async fn retention_floor(&self, log: &DatabaseLog, head: &Versioned<Head>, witnessed: Timestamp) -> Result<RestorableFloor> {
+    async fn retention_floor(
+        &self, log: &DatabaseLog, head: &Versioned<Head>, witnessed: rtdb_value::lapse::WitnessedLower,
+    ) -> Result<RestorableFloor> {
         self.floor.retention_floor(log, head, witnessed).await
     }
 

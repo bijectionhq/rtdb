@@ -1,6 +1,6 @@
 //! Fixed reaction layouts and an exclusive receipt frontier over the whole hash domain.
 
-use std::{collections::BTreeMap, num::NonZeroU16};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU16};
 
 use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot, Slots};
 use rtdb_value::{
@@ -13,7 +13,7 @@ use rtdb_domain::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ChangeCursor, LostHistory, WriterChangeCursor};
+use super::{ChangeCursor, LostHistory, WriterChangeCursor, lane_birth::passed_at_birth};
 
 const DOMAIN_END: u64 = 1 << 32;
 const GRID_WIDTH: u64 = DOMAIN_END / 256;
@@ -75,6 +75,9 @@ impl LaneOrigin {
     pub fn at_birth(birth: Version) -> Self { Self { birth } }
 
     pub fn initial_after(self, predecessor: Version) -> Version { self.birth.max(predecessor) }
+
+    /// From where a lane that stands at `after` holds history. Nothing below the birth can be read here, so none is held.
+    pub fn holds_after<C: LaneCursor>(self, after: C) -> C { after.max(C::whole(self.birth)) }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -265,6 +268,25 @@ impl<C: LaneCursor> LaneProgress<C> {
         passed
     }
 
+    /// The progress of one place in a database that is born at `birth` on this history. `waiting` holds the start of each lane of
+    /// `layout` with a pending wake, and `None` for a wake of an older layout, which stands for every lane of the place.
+    ///
+    /// The child holds no receipt of its parent, so a cursor inside a commit goes back to before that commit.
+    pub fn taken_over(&self, layout: Layout, waiting: &BTreeSet<Option<u32>>, birth: Version) -> Self {
+        let mut frontiers = Vec::new();
+        for &(window, after) in &self.frontiers {
+            let after = if after.is_event() { C::whole(after.version().previous_or_first()) } else { after };
+            push_run(&mut frontiers, window, after);
+        }
+        let mut taken = Self { frontiers, revisions: None, retired: Vec::new() };
+        for range in layout.count.ranges() {
+            let waits = waiting.contains(&None) || waiting.contains(&Some(range.start()));
+            let (Some(through), Some(lane)) = (passed_at_birth(waits, birth.0), taken.lane(layout, range.start())) else { continue; };
+            taken = taken.passed(&lane, C::whole(Version(through)));
+        }
+        taken
+    }
+
     /// Retires the exact refused sources of one pending firing without consuming any frontier. The lane's guard moves
     /// to `at`, so every arm computed before the retirement fails the guard check.
     pub fn retire(&self, layout: Layout, lane: &Lane<C>, sources: &BTreeMap<C, u32>, at: Version) -> Result<Self> {
@@ -342,6 +364,9 @@ impl<C: Copy> LaneCommit<C> {
 }
 
 pub trait LaneCursor: Copy + Ord {
+    /// After the whole commit at `version`.
+    fn whole(version: Version) -> Self;
+
     fn version(self) -> Version;
 
     /// Whether the cursor names one event rather than a whole commit.
@@ -349,12 +374,16 @@ pub trait LaneCursor: Copy + Ord {
 }
 
 impl LaneCursor for ChangeCursor {
+    fn whole(version: Version) -> Self { Self::Commit(version) }
+
     fn version(self) -> Version { ChangeCursor::version(self) }
 
     fn is_event(self) -> bool { self.ordinal().is_some() }
 }
 
 impl LaneCursor for WriterChangeCursor {
+    fn whole(version: Version) -> Self { Self::commit(version) }
+
     fn version(self) -> Version { WriterChangeCursor::version(self) }
 
     fn is_event(self) -> bool { self.receipt().is_some() }
@@ -367,13 +396,15 @@ pub enum LaneWork<C> {
     Change(u32, C),
     /// A commit with an erase that names no lane. Every lane of the place has to hear of it, and no change of the lane says so.
     Erase(Version),
+    /// Commits through this one that nobody can name any more. The next page of the lane says that they are lost.
+    Lost(Version),
 }
 
 impl<C: LaneCursor> LaneWork<C> {
     pub fn version(self) -> Version {
         match self {
             Self::Change(_, cursor) => cursor.version(),
-            Self::Erase(version) => version,
+            Self::Erase(version) | Self::Lost(version) => version,
         }
     }
 
@@ -382,6 +413,7 @@ impl<C: LaneCursor> LaneWork<C> {
         self.version() <= at && match self {
             Self::Change(hash, cursor) => lane.owes_receipt(hash, cursor),
             Self::Erase(version) => version > lane.retained_after().version(),
+            Self::Lost(version) => C::whole(version) > lane.retained_after(),
         }
     }
 }
@@ -482,7 +514,7 @@ impl<C: LaneCursor> MovedLane<C> {
             }
             let hash = match newest {
                 LaneWork::Change(hash, _) => hash,
-                LaneWork::Erase(_) => start,
+                LaneWork::Erase(_) | LaneWork::Lost(_) => start,
             };
             let mut hasher = sha2::Sha256::new_with_prefix(b"rtdb/reaction-lane-successor/v1\0");
             use sha2::Digest as _;
@@ -553,6 +585,32 @@ pub fn stale_layout() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_birth_leaves_a_waiting_lane_where_it_stood_and_starts_the_others_at_the_cut() {
+        const HALF: u32 = 1 << 31;
+        let after = |version| WriterChangeCursor::commit(Version(version));
+        let layout = Layout { generation: Version(2), count: LaneCount::try_from(2).unwrap() };
+        let first = LaneProgress::new(after(1));
+        let right = first.lane(layout, HALF).unwrap();
+        let progress = first.advance(layout, &right, WriterChangeCursor::event(Version(4), [7; 32]), Version(6)).unwrap();
+        let starts = |waiting: &[Option<u32>]| {
+            let taken = progress.taken_over(layout, &waiting.iter().copied().collect(), Version(9));
+            assert!(taken.validates(Version(9)));
+            let reopened = Layout { generation: Version(9), ..layout };
+            [0, HALF].map(|start| {
+                let lane = taken.lane(reopened, start).unwrap();
+                assert_eq!(lane.guard().revised_at, Version(9));
+                lane.retained_after()
+            })
+        };
+        assert_eq!(starts(&[Some(0)]), [after(1), after(9)]);
+        // The commit that the lane had consumed in part is lost as a whole.
+        assert_eq!(starts(&[Some(HALF)]), [after(9), after(3)]);
+        assert_eq!(starts(&[None]), [after(1), after(3)]);
+        assert_eq!(starts(&[]), [after(9), after(9)]);
+        assert_eq!(LaneOrigin::at_birth(Version(9)).holds_after(after(1)), after(9));
+    }
 
     #[test]
     fn each_supported_lane_count_partitions_the_entire_hash_domain() {

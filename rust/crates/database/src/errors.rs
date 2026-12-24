@@ -93,6 +93,9 @@ pub fn erase_acknowledged_late(error: &Anomaly) -> bool {
 }
 
 /// The requested cut's exact seal is temporarily unavailable.
+/// Whether a firing gave up history that is not lost.
+pub fn nothing_lost(error: &Anomaly) -> bool { error.code.is(&rtdb_writer::errors::NOTHING_LOST) }
+
 pub fn seal_unavailable(error: &Anomaly) -> bool {
     error.code.is(&rtdb_writer::errors::SEAL_UNAVAILABLE)
 }

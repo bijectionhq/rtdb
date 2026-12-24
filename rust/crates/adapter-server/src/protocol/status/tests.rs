@@ -281,6 +281,8 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ConfigurationDrift(Empty {}),
         Reason::ReactionSourcesRetired(Empty {}),
         Reason::HistoryLost(Default::default()),
+        Reason::NothingLost(Empty {}),
+        Reason::ReadOvertaken(Empty {}),
         Reason::VectorUncalibrated(refusal::VectorUncalibrated { expected_calibration_bound: Some(0.25) }),
         Reason::VectorWork(refusal::VectorWork { expected_calibration_bound: Some(0.25) }),
         Reason::Internal(Empty {}),

@@ -468,9 +468,11 @@ impl Seats {
         // A birth can be prepared long before its head is made, and the parent keeps trimming meanwhile. A loss starts at the
         // newest registered root, which no trim passes, while the floor may stand above it.
         let kept_from = if lost { position } else { Version(RestorableFloor::from_head(&observed).map_err(log_error)?.position) };
-        let source = RowDeadlineIndex::new(deadlines, memory, self.cell.as_str(), parent);
+        // The parent and the child are of one lineage.
+        let keys = storage.lineage_keys(registered.database()).await?;
+        let source = RowDeadlineIndex::new(deadlines, memory, self.cell.as_str(), parent).with_lineage(&keys);
         let inherited = source.inherited(RowDeadlineRoots { slots, fired: None }, position, kept_from).await?;
-        target.stage_continued_birth(
+        target.with_lineage(&keys).stage_continued_birth(
             &inherited, armings,
             ChildBirth { child, root: logkeeper_contract::root_digest(&registered.image().root), at: position },
         ).await
@@ -673,12 +675,11 @@ impl Seats {
             return Ok(false);
         };
         let witness = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
-        let (lower, upper) = (witness.lo_micros(), witness.hi_micros());
         // The terminal retention is a lease the ended parent's forks hold: only the keeper-witnessed lower bound lapses it.
-        if rtdb_value::lapse::lapsed(Timestamp(until), Some(Timestamp(lower))) {
+        if rtdb_value::lapse::lapsed(Timestamp(until), Some(witness.safe_lower())) {
             return Ok(false);
         }
-        if !rtdb_value::lapse::before(Timestamp(until), Timestamp(upper)) {
+        if !rtdb_value::lapse::before(Timestamp(until), witness.safe_upper()) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION_OVERLAP, "Keeper time overlaps the parent's terminal retention deadline; retry the fork"));
         }
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;

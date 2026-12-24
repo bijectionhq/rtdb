@@ -254,7 +254,7 @@ impl GroupClock {
         // append-bound path has no ceiling at decision. While an erase waits for its stamp, every member does: the
         // wall-clock path would keep the predecessor above the erase's next ceiling (`erase_hold`, history 2).
         let erase_waits = database.write_state.erase_hold
-            .closes_append_bound(database.seat.phase.serving().map(|writer| writer.keeper_time.lower()));
+            .closes_append_bound(database.seat.phase.serving().map(|writer| writer.keeper_time.witnessed_lower()));
         if append_may_witness(append_witness, erase_waits, request.uses_erasure()) && let Some(bounds) = authenticated_bounds {
             let append_max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
             let seat = database.db_log.seat().ok_or_else(no_writer)?;
@@ -842,7 +842,7 @@ impl Writes<'_> {
                 let planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read.clone())?;
                 Ok(Some(planned.with_ceiling(ceiling, decided_wall_us).holding(admission)))
             }.await;
-            let lower = self.database.seat.phase.serving().map(|writer| writer.keeper_time.lower());
+            let lower = self.database.seat.phase.serving().map(|writer| writer.keeper_time.witnessed_lower());
             self.database.write_state.erase_hold.observe(
                 request.uses_erasure(), decision.as_ref().map(Option::is_some), lower,
             );
@@ -1524,7 +1524,7 @@ impl WriterCore {
         let armed = self.require_prefix()?.transactions.head().meta.arm_fence(request.key.as_bytes());
         // Every later frame carries the newest witness, so a request whose fence it has reached can never be sealed again.
         let witnessed = self.db_log.seat().and_then(|seat| seat.witnessed.latest_safe_lower())
-            .map(|lower| Timestamp(lower.as_micros()));
+            .map(rtdb_value::lapse::WitnessedLower::from_safe_lower);
         if let Some(armed) = armed && rtdb_history::history_pin::past_fence(armed, witnessed) {
             return Err(Anomaly::from_code(crate::errors::PIN_REQUEST_OUTSIDE_FENCE,
                 "The fence of a history pin armed on this submission has passed, so it is not run again under that key")

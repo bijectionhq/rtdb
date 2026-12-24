@@ -1933,6 +1933,7 @@ fn unsettled_write_reason(database: DatabaseId, error: &Anomaly) -> Reason {
     if let Some(lost) = rtdb_typed::changes::LostHistory::of_anomaly(error) {
         return Reason::HistoryLost(typed_wire::changes::keyed::lost_history_to_wire(lost));
     }
+    if rtdb_database::errors::nothing_lost(error) { return Reason::NothingLost(proto::Empty {}); }
     if error.is(&Kind::NotFound(NotFoundKind::CutRetired))
         && let Some(position) = error.context.get("position").and_then(|value| value.as_u64())
     {
@@ -2042,6 +2043,8 @@ mod tests {
             };
             assert_eq!(typed_wire::changes::keyed::lost_history(&wire).unwrap(), lost);
         }
+        let kept = Anomaly::from_code(rtdb_writer::errors::NOTHING_LOST, "not lost");
+        assert_eq!(unsettled_write_reason(database, &kept), Reason::NothingLost(proto::Empty {}));
         let other = Anomaly::from_code(rtdb_database::errors::UNAVAILABLE, "stopped").with_prior_use_unknown();
         assert_eq!(unsettled_write_reason(database, &other), crate::protocol::status::reason_for_anomaly(&other));
     }

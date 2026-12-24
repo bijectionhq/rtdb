@@ -33,7 +33,7 @@ use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_keys::{database_secret::{DatabaseSecrets, DatabaseSubkeys, SecretRecord}, lineage::LineageKeys};
 use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots};
 use logkeeper_contract::HeadVersion;
-use rtdb_typed::submit::reaction::{ReactionAddress, ReactionDebtChange};
+use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneProgress}, submit::reaction::{ReactionAddress, ReactionDebtChange}};
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline, WrittenArmings}, continued_slots, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, GrantClass, RegisterFamily, RegisterStore, RemovableKey, WriteDiscipline};
@@ -49,7 +49,7 @@ const ROW_DEADLINE_SLOT_FORMAT: u32 = 5;
 const EXPIRY_DEADLINE_FORMAT: u32 = 6;
 const FOLDED_ROW_DEADLINE_FORMAT: u32 = 7;
 const BIRTH_FORMAT: u32 = 10;
-const INHERITED_FORMAT: u32 = 11;
+const INHERITED_FORMAT: u32 = 13;
 const NAMED_SLOT_FORMAT: u32 = 12;
 
 /// One automatic expiry of a typed row. Multiple valid-time slices can share a deadline.
@@ -289,6 +289,8 @@ pub struct InheritedDeadlines {
 struct InheritedReaction {
     enrollment: enrollments::ReactionEnrollment,
     slots: Vec<(RowAddress, Slots)>,
+    /// Where the lanes start at each place of a keyed reaction with a pending wake. The lanes of any other place start at the birth.
+    places: Vec<(ReactionAddress, LaneProgress<WriterChangeCursor>)>,
 }
 
 impl InheritedDeadlines {

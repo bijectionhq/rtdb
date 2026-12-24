@@ -342,7 +342,8 @@ message ReactionEdit {
     // The consumed database version, at or after enrollment and below the cursor commit.
     optional uint64 through = 4;
     // What the caller gives up at the start of the range, where the writer cannot name every change. Only an arm with
-    // effects states it, and only exactly: any other value is refused with history_lost, which names the value to state.
+    // effects states it, and only exactly: any other value is refused with history_lost, which names the value to state, or
+    // with nothing_lost, where the writer can name every change of the range.
     // Absent, the caller claims to have consumed the whole range, which is refused where part of it is lost.
     LostHistory lost = 5;
   }
@@ -397,7 +398,8 @@ message ReactionLaneCursor {
   // A durable lane holds feed history from its oldest window while enrolled.
   // An implicit member lane holds from the enrollment predecessor or fork birth.
   // Restore reopens the checkpoint's frontiers under its new guard if their history remains retained.
-  // A fork inherits the selected ranges and starts their receipt line at its birth cut.
+  // A fork inherits the selected ranges and starts their receipt line at its birth cut. A lane whose wake was pending there
+  // keeps its cursors, which then lie below the birth, and its first page names the loss.
   repeated Window windows = 3;
 }
 

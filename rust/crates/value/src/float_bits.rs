@@ -250,6 +250,27 @@ pub fn from_key(word: u64) -> u64 {
     if word == u64::MAX { QUIET_NAN } else { from_retained(word) }
 }
 
+/// The bits of the value whose [`key`] is `word`, and `None` for a word that no value has: those above the infinities, but
+/// for the one word of the NaNs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(bits) ==> key_of(bits) == word && canonical_of(bits) == bits,
+    out is None ==> forall|bits: u64| #[trigger] key_of(bits) != word,
+))]
+pub fn from_written_key(word: u64) -> Option<u64> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(0x7ff8_0000_0000_0000u64 & 0x7fff_ffff_ffff_ffff > 0x7ff0_0000_0000_0000) by (bit_vector);
+        retained_words(word);
+        retained_words(bits_of(word));
+        assert forall|bits: u64| #[trigger] key_of(bits) == word && word != u64::MAX implies bits == bits_of(word) && !nan(bits) by {
+            retained_words(bits);
+        }
+    }
+    if word == u64::MAX { return Some(QUIET_NAN); }
+    let bits = from_retained(word);
+    if is_nan(bits) { None } else { Some(bits) }
+}
+
 /// The bits one value is stored under when its encoding is an identity.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == canonical_of(bits)))]
 pub const fn canonical(bits: u64) -> u64 { if is_nan(bits) { QUIET_NAN } else { bits } }

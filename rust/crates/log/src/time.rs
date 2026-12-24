@@ -15,7 +15,7 @@ use logkeeper_contract::{
 };
 use rtdb_value::{
     error::{Anomaly, Result},
-    lapse::WitnessedLower,
+    lapse::{WitnessedLower, WitnessedUpper},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -87,6 +87,11 @@ impl Witnessed {
     /// Already-widened RTDB [`WitnessedLower`] (`<= t_end`).
     pub const fn witnessed_lower(self) -> WitnessedLower {
         WitnessedLower::from_safe_lower(self.lower_bound())
+    }
+
+    /// The upper end as the side a holder may still act on (`t_begin <=` it).
+    pub const fn witnessed_upper(self) -> WitnessedUpper {
+        WitnessedUpper::from_widened(self.upper)
     }
 
     /// The exact caller minimum per-answer X-7 policy floor enforced on every keeper answer in this round.
@@ -370,6 +375,11 @@ impl KeeperTime {
             Some((lo, policy)) if policy.covers(required) => Timestamp(lo),
             _ => Timestamp::MIN,
         }
+    }
+
+    /// [`Self::lower`] as the bound that ends a claim. The least timestamp ends nothing.
+    pub fn witnessed_lower(&self) -> WitnessedLower {
+        WitnessedLower::from_persisted_widened(self.lower())
     }
 
     /// Active monotone X-7 policy floor required on every witness answer produced here.

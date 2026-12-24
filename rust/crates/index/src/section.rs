@@ -18,7 +18,7 @@ use std::{
 use arrow_buffer::i256;
 use rtdb_value::algebra::cut;
 use rtdb_value::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordered_place};
-use rtdb_value::{error::{Anomaly, Result}, field::array as take, id::TableRef};
+use rtdb_value::{byte_reader::Reader, error::{Anomaly, Result}, field::array as take, id::TableRef};
 use sha2::{Digest, Sha256};
 
 use super::projection::VersionId;
@@ -1116,10 +1116,10 @@ fn take_entry<const N: usize>(rest: &mut &[u8]) -> Result<[u8; N]> {
 }
 
 fn take_bytes<'a>(rest: &mut &'a [u8]) -> Result<&'a [u8]> {
-    let length = usize::try_from(u32::from_be_bytes(take_entry::<4>(rest)?)).map_err(|_| corrupt("An index field is too long"))?;
-    let (head, tail) = rest.split_at_checked(length).ok_or_else(|| corrupt("An index section ends inside an entry"))?;
-    *rest = tail;
-    Ok(head)
+    let mut input = Reader::new(*rest);
+    let field = input.prefixed32_be(usize::MAX).map_err(|_| corrupt("An index section ends inside an entry"))?;
+    *rest = input.left();
+    Ok(field)
 }
 
 /// Optional O(1) section-level zone-map pruning filter attached to an [`IndexRead`].

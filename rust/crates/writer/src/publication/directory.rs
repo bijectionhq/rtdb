@@ -195,7 +195,7 @@ impl<'a> Directory<'a> {
             if row.key != release_key(key.as_bytes(), release) {
                 return Err(rtdb_tx::ledger::retry_unverifiable(position));
             }
-            rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lo())?;
+            rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lower())?;
             found = Some(release);
             Ok(false)
         }).await?;
@@ -234,7 +234,7 @@ impl<'a> Directory<'a> {
         let mut retired_keys = Vec::new();
         for row in candidates {
             let (primary, release) = self.retirement_release(ledger, &row).await?;
-            match rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lo()) {
+            match rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lower()) {
                 Ok(()) => break,
                 Err(error) if error.kind == Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired) => {}
                 Err(error) => return Err(error),

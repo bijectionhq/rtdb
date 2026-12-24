@@ -1,0 +1,201 @@
+{
+  "summary": "When a receipt may be forgotten. The cutoff leaves the time for repeats and the clocks' margin, the floor of the bindings only rises and only on covered evidence, registered clock bounds only widen, and a pass answers for no more than it judged.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/timing.rs",
+    "rust/crates/cell-records/src/records/principal_receipt_births.rs",
+    "rust/crates/cell-records/src/records/receipt_reclamation.rs",
+    "rust/crates/cell-records/src/records/receipt_clock.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "receipt_expiry_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::receipt_expiry_step::expired_through": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+    "proof::receipt_expiry_step::advancing": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+    "proof::receipt_expiry_step::widening": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+    "proof::receipt_expiry_step::is_over": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+    "proof::receipt_expiry_step::pass_bound": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+    "proof::receipt_expiry_step::swept_through": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+    "proof::laws::a_receipt_is_kept_for_its_repeats": "verification/verus/receipt_expiry/laws.rs",
+    "proof::laws::a_floor_only_rises_and_only_on_evidence": "verification/verus/receipt_expiry/laws.rs",
+    "proof::laws::a_registered_policy_never_narrows": "verification/verus/receipt_expiry/laws.rs",
+    "proof::laws::an_open_receipt_stays": "verification/verus/receipt_expiry/laws.rs",
+    "proof::laws::a_pass_answers_for_what_it_judged": "verification/verus/receipt_expiry/laws.rs"
+  },
+  "controls": {
+    "the_smaller_margin_is_kept": {
+      "defect": "A receipt is forgotten while a clock that lies ahead still admits its order.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "find": "(if skew > margin { skew } else { margin });",
+          "replace": "(if skew > margin { margin } else { skew });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "function": "expired_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_rises_without_cover": {
+      "defect": "A floor rises on the word of keepers with a narrower policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "find": "    if !covered {",
+          "replace": "    if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "function": "advancing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_falls": {
+      "defect": "A floor is lowered with a new policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "find": "if policy_stands { Ruling::Keep } else { Ruling::Write(held) }",
+          "replace": "if policy_stands { Ruling::Keep } else { Ruling::Write(witnessed) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "function": "advancing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_policy_is_replaced": {
+      "defect": "A narrower policy replaces the registered one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "find": "Ruling::Write(join(held, asked))",
+          "replace": "Ruling::Write(asked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "function": "widening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reserved_fork_loses_its_receipt": {
+      "defect": "The receipt of a fork that is still reserved is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "find": "receipt.finished && receipt.issued_at <= through && fork_is_over",
+          "replace": "receipt.finished && receipt.issued_at <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pass_takes_the_newer_bound": {
+      "defect": "A pass answers for a bound that rose after its first pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "find": "Some(begun) if begun < bound => begun,",
+          "replace": "Some(begun) if begun > bound => begun,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "function": "pass_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unfinished_pass_answers": {
+      "defect": "A pass that left a receipt says that nothing is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "find": "    if !left_none {",
+          "replace": "    if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "function": "swept_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_what_is_kept": {
+      "defect": "The contract lets the cutoff be any time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "find": "out matches Some(through) ==> 0 <= through\n        && through + kept_millis(retry_secs, retry_nanos, skew_millis, margin_micros) == lo_micros as int / 1_000,",
+          "replace": "out matches Some(through) ==> 0 <= through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_expiry/laws.rs",
+          "function": "a_receipt_is_kept_for_its_repeats",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_lets_a_policy_narrow": {
+      "defect": "The contract does not say what replaces a registered policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "find": "Some(held) => call_ensures(join, (held, asked), next),",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_expiry/laws.rs",
+          "function": "a_registered_policy_never_narrows",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_forgets_the_fork": {
+      "defect": "The contract lets the receipt of a reserved fork be over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+          "find": "    out <==> receipt.finished && receipt.issued_at <= through\n        && (receipt.fork_until matches Some(until) ==> until <= through),",
+          "replace": "    out ==> receipt.finished && receipt.issued_at <= through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_expiry/laws.rs",
+          "function": "an_open_receipt_stays",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "summary": "After a restore, every place whose content differs from what its reactions last saw has a wake pending. The content of the cut differs only where an erase now takes a version that stood there, and the restore wakes the place of each row that an erase names and that had a version it may have consumed (a_restore_wakes_where_an_erase_took_what_was_seen), also once a rewrite has taken the payload out of the files. A restore that no erase concerns wakes nobody (a_restore_without_an_erase_wakes_nobody). Read in the source: that the erase masks name the rows, that the scan finds each version at or below the cut, that the registry is the one of the cut, and that a place with an erased sample is woken with every other place of its table that has a series. A row whose key no kept version names is outside the law.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set/scan.rs",
+    "rust/crates/typed-memory/src/memory/deadlines.rs"
+  ],
+  "required_functions": {
+    "proof::restored_wake::may_have_consumed": "rust/crates/history/src/row_deadline/restored_wake.rs",
+    "proof::laws::place_is_woken": "verification/verus/restored_wake/laws.rs",
+    "proof::laws::a_restore_wakes_where_an_erase_took_what_was_seen": "verification/verus/restored_wake/laws.rs",
+    "proof::laws::a_restore_without_an_erase_wakes_nobody": "verification/verus/restored_wake/laws.rs"
+  },
+  "controls": {
+    "a_restore_wakes_nobody": {
+      "defect": "A restore below an erase leaves the reaction of the place asleep, and what it derived from the erased row stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "find": "EventOp::Put | EventOp::Redacted => true,",
+          "replace": "EventOp::Put | EventOp::Redacted => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "function": "may_have_consumed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rewritten_version_is_forgotten": {
+      "defect": "Once the rewrite has taken the payload out of the page, a restore below the erase wakes nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "find": "        EventOp::Put | EventOp::Redacted => true,\n        EventOp::Delete | EventOp::Erase => false,",
+          "replace": "        EventOp::Put => true,\n        EventOp::Redacted | EventOp::Delete | EventOp::Erase => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "function": "may_have_consumed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -297,6 +297,12 @@ impl ReactionAddress {
         Some(Self::new(row.table.clone(), place, id)?.lane(marker, start).0)
     }
 
+    /// The place of a keyed wake and the start of its lane in `layout`, or `None` in its stead for a wake of another layout.
+    pub fn waiting_lane(row: &RowAddress, layout: Layout) -> Option<(Self, Option<u32>)> {
+        let (place, id, generation, start) = Self::lane_parts(&row.row_key)?;
+        Some((Self::new(row.table.clone(), place, id)?, (generation == layout.generation).then_some(start)))
+    }
+
     pub fn parts(row_key: &[u8]) -> Option<(&[u8], Uuid)> {
         let key = key::read(row_key, MAX_KEY_BYTES)?;
         Some((key.place, Uuid::from_bytes(key.id)))

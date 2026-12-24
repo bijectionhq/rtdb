@@ -19,6 +19,7 @@ use rtdb_value::{
     error::{Anomaly, IncorrectKind, Kind, Overload},
     labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
     order_time::OrderTime,
+    time::EventOp,
     timestamp::Timestamp,
     unit_digest::UnitDigest,
 };
@@ -2208,6 +2209,15 @@ impl Event {
             EventOperation::Put(row) => Some(&row.units),
             EventOperation::Delete(units) => Some(units),
             EventOperation::Erased => None,
+        }
+    }
+
+    /// What the history holds of this version, without the erase masks.
+    fn stored(&self) -> EventOp {
+        match self.operation {
+            EventOperation::Put(_) => EventOp::Put,
+            EventOperation::Delete(_) => EventOp::Delete,
+            EventOperation::Erased => EventOp::Redacted,
         }
     }
 

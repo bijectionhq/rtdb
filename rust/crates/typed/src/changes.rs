@@ -12,6 +12,7 @@ mod transition;
 pub use transition::{ChangeTransition, transition_binding, transition_columns, transition_image};
 mod hash_range;
 pub use hash_range::KeyedSelection;
+mod lane_birth;
 mod writer_cursor;
 pub use writer_cursor::WriterChangeCursor;
 mod after_erase;

@@ -70,7 +70,7 @@ mod tests {
         let lease = GenerationLease::new([1; 16], 1, Timestamp(20), [unit]).unwrap();
         let base = DbHead::genesis([1; 16]);
         let mut raised = GenerationFloors::default();
-        raised.close(unit);
+        raised.raise(unit.protection, GenerationFloor::after(unit.generation));
         let reopened = DbHead::restore(&base.with_generation_floors(&raised).snapshots()?, &base_inventory())?;
         let admit = |head: &DbHead| GenerationFloors::default().require(
             |key| head.generation_floors().get(key), lease.at(Timestamp(19)), &[unit.to_unit()].into(), 0,
