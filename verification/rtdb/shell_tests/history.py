@@ -2710,8 +2710,9 @@ class HistoryShellTests(ShellCase):
         for law, original, mutants in (
             ("a fork adopts the birth root together with its authenticated parent cut (R79 §6)",
              "log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {", ("log.adopt_fork_with_feed_key(image.root.clone(), basis, roots, feed_key).await {",)),
-            ("a Lost reply verifies its surviving predecessor prefix before accepting the certificate (R79 §6)",
-             "Some(wire) => verify_wire(wire, database, cut.position, &coverage(), &ReadKind::Coverage, state).map(Some),", ("Some(_) => Ok(None),",)),
+            ("a birth shows a succeeded loss and refuses a branch in its place (R79 §6)",
+             "rtdb_history::lineage::ForkOrigin::Branch { .. } => Err(Invalid::Loss.anomaly()),",
+             ("rtdb_history::lineage::ForkOrigin::Branch { .. } => Ok(rtdb_value::coord::DatabaseId([0; 16])),",)),
         ):
             self.check_rejected_replacements("r79-lineage-head", law, original, mutants)
 
