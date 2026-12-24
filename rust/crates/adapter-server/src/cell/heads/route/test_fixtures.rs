@@ -430,6 +430,13 @@ pub fn query(db: Db) -> proto::HeadQuery {
 
 /// Capability chains under a whole-cell root with Read, ReadProtected and ReadFootprint.
 pub async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -> impl Fn(rtdb_trust::capability::Coverage, RightSet) -> Arc<Principal> {
+    chains_within(fixture, store, RightSet::only(Right::Read).with(Right::ReadFootprint).with(Right::ReadProtected)).await
+}
+
+/// Chains under a root of the whole cell whose rights are `ceiling`.
+pub(super) async fn chains_within(
+    fixture: &Fixture, store: rtdb_blob::RegisterSpace, ceiling: RightSet,
+) -> impl Fn(rtdb_trust::capability::Coverage, RightSet) -> Arc<Principal> {
     use rtdb_cell_records::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
@@ -442,7 +449,7 @@ pub async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpac
     let root_id = RootId::try_from("routes".to_owned()).unwrap();
     roots.apply(1, RootTransition::Register {
         id: root_id.clone(),
-        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::ReadFootprint).with(Right::ReadProtected) },
+        ceiling: RootCeiling { pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: ceiling },
         rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
     }).await.unwrap();
     let watch = fixture.heads.pool_watch.as_ref().unwrap();

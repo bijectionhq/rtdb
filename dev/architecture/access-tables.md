@@ -173,7 +173,8 @@ The rows say what a call asks for beyond that, and what is marked.
 | `ReadFenceActor`, `ListFenceEnrollments` | A grant to read | Nothing. Also a caller in the audience hears of its own actor alone |
 | `Place` | A grant to read. A key that is the address of a unit binding needs a grant to write | Nothing |
 | `Submit`, `AdmitPublicationPart`, `Publish`, `PublishPages`, `Abandon` | A grant to write. A submit that only erases needs the right to erase | Nothing, and not whether a receipt exists under the key |
-| `SwapFenceLineage`, `PinFeed`, `ReleaseFeedPin`, `ReadPinRegister` | A grant to write the whole name | Nothing |
+| `PinFeed`, `ReleaseFeedPin`, `ReadPinRegister` | A grant to write the whole name | Nothing |
+| `SwapFenceLineage` | A configured grant to write the whole name, or a capability with Read and Write on all rows of the next ledger, audience first | Nothing |
 | `Handoff` | The right to hand off the writer, for the whole name | Nothing |
 | `EraseStatus` | The right to erase the name. What can hold a pending erase is named only to a caller that may also read the whole database | The kinds of those holds, without an enrollment or the name of a counter or group |
 | `RaiseFloor` | A configured account that controls the name | Nothing |
