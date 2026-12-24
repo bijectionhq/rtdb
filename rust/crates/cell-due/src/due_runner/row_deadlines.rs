@@ -439,7 +439,7 @@ async fn clear_copies(
             let trimmed = index.trim_reaction_cuts_below(roots, kept.oldest).await?;
             let scrubbed = index.scrub_reaction_cuts(trimmed, kept.oldest).await?;
             if scrubbed != roots {
-                match log.publish_head_roots(HeadRoots::of(head).map_err(rtdb_log::log_error)?.with(scrubbed)).await {
+                match log.publish_head_roots(HeadRoots::of(head).map_err(rtdb_log::log_error)?.step(roots, scrubbed)).await {
                     // A transaction can still be reading the checkpoints just replaced, so their pages go in the next review.
                     Ok(_) => return Ok(EndedCopies::Stored),
                     Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => head = *current,
@@ -627,7 +627,7 @@ async fn fire_timer(
         // The pool's fired-unclaimed index names the fire before the head CAS publishes it, so a published fire is
         // never missing from it. An entry whose CAS is lost is spurious: the next round, or the timer's next fire, forgets it.
         registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;
-        match log.publish_fired_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.with(next)).await {
+        match log.publish_fired_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.step(roots, next)).await {
             Ok(_) => return Ok(true),
             Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) =>
                 observed = *current,
@@ -694,7 +694,7 @@ pub async fn convert_reaction_due(
         rtdb_cell_records::standing::Standing::read_live(log, &observed).await?.require_due_work(log)?;
         // The head CAS below ends the slot, so what was listed before it is all that this conversion may forget.
         let ended = registers.fired_dues().listed(pool, FiredDue { db, timer: due.clone() }).await?;
-        match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.with(converted.roots)).await {
+        match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.step(roots, converted.roots)).await {
             Ok(_) => {
                 registers.fired_dues().forget_listed(&ended).await?;
                 return Ok(true);

@@ -44,7 +44,7 @@ impl<H, T> Staged<H, T> {
 
     /// `value`, staged from what was read, for the same head.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.head() == self.head(), out.content() == value))]
-    pub fn with<U>(self, value: U) -> Staged<H, U> { Staged { over: self.over, value } }
+    pub(crate) fn with<U>(self, value: U) -> Staged<H, U> { Staged { over: self.over, value } }
 
     /// Both, for the one call that sends them.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == self.head(), out.1 == self.content()))]

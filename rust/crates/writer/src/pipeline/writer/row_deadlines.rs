@@ -384,7 +384,7 @@ impl WriterCore {
             let roots = annex.row_deadlines;
             let next = index.trim_reaction_cuts_below(roots, floor).await?;
             if next == roots { return Ok(observed); }
-            let compared = log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.with(next)).await;
+            let compared = log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.step(roots, next)).await;
             match after_head_compare(&compared, false) {
                 AfterCompare::Done | AfterCompare::Fail => return compared.map_err(rtdb_log::write_error),
                 AfterCompare::Again => observed = log.observe_head().await.map_err(rtdb_log::log_error)?.head,
@@ -403,7 +403,7 @@ impl WriterCore {
                 else { return Ok(()); };
             let next = index.stage_reaction_debt_upgrade(roots).await?;
             if next == roots { return Ok(()); }
-            let compared = log.publish_head_roots(HeadRoots::of(observed.head).map_err(rtdb_log::log_error)?.with(next)).await;
+            let compared = log.publish_head_roots(HeadRoots::of(observed.head).map_err(rtdb_log::log_error)?.step(roots, next)).await;
             match after_head_compare(&compared, false) {
                 AfterCompare::Done | AfterCompare::Fail => return compared.map(drop).map_err(rtdb_log::write_error),
                 AfterCompare::Again => observed = log.observe_head().await.map_err(rtdb_log::log_error)?,

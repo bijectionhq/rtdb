@@ -933,6 +933,8 @@ The table says what is registered. A run record says what passed.
 | [`dated_file`](../verus/dated_file/area.json) | 19 | 16 | `rust/crates/format/src/bloom/probe_step.rs`, `rust/crates/format/src/dated_file.rs`, `rust/crates/format/src/trie/reach_step.rs`, `rust/crates/format/src/trie/select_step.rs` |
 | [`deadline_append`](../verus/deadline_append/area.json) | 7 | 4 | `rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs` |
 | [`deadline_rebuild`](../verus/deadline_rebuild/area.json) | 9 | 12 | `rust/crates/history/src/row_deadline/removal.rs` |
+| [`deadline_rebuild`](../verus/deadline_rebuild/area.json) | 9 | 7 | `rust/crates/history/src/row_deadline/removal.rs` |
+| [`deadline_step`](../verus/deadline_step/area.json) | 6 | 3 | `rust/crates/log/src/deadline/step.rs` |
 | [`decided_once`](../verus/decided_once/area.json) | 64 | 27 | `rust/crates/catalog/src/fork_cap.rs`, `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/tx/src/model/granted.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/transact/held.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/row_step.rs`, `rust/crates/value/src/coord/cut.rs`, `rust/crates/value/src/retry_identity/ledger.rs` |
 | [`decimal20`](../verus/decimal20/area.json) | 7 | 2 | `rust/crates/value/src/decimal20.rs`, `rust/crates/value/src/lex.rs` |
 | [`decimal_coefficient`](../verus/decimal_coefficient/area.json) | 9 | 9 | `rust/crates/value/src/order/coefficient.rs` |

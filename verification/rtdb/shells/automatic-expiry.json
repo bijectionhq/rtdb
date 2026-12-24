@@ -14,7 +14,7 @@
         "rust/crates/writer/src/pipeline/expiry/owner.rs"
       ],
       "require": {
-        "the single owner nominates exclusively from its fired deadline page (R69)": "let mut deadlines = \\{\\s*let index = self\\.automatic_expiry_index\\(&seat\\)\\?;\\s*let roots = \\*open_roots\\(&seat\\)\\.await\\?\\.value\\(\\);\\s*index\\.automatic_expiry_page\\(roots, through, PAGE, self\\.row_expiry\\.stuck\\.as_ref\\(\\)\\)\\.await\\?\\s*\\};"
+        "the single owner nominates exclusively from its fired deadline page (R69)": "let mut deadlines = \\{\\s*let index = self\\.automatic_expiry_index\\(&seat\\)\\?;\\s*let roots = open_roots\\(&seat\\)\\.await\\?\\.roots\\(\\);\\s*index\\.automatic_expiry_page\\(roots, through, PAGE, self\\.row_expiry\\.stuck\\.as_ref\\(\\)\\)\\.await\\?\\s*\\};"
       },
       "forbid": {
         "the serving expiry pass never walks an index by place, table, or head version (R69)": "async fn sweep_row_expiry_page(?:(?!\\n    (?:pub|async fn|fn)\\b)[\\s\\S])*?\\b(?:expiry_step|expiry_keys|expiry_indexes|seek_ranges|seed_automatic_expiry)\\s*\\("

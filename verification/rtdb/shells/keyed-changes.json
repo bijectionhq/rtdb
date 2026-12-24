@@ -312,7 +312,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "conversion reserves successors before the head CAS (R74)": "(?s)reader_at_head\\(log\\.clone\\(\\), observed\\.clone\\(\\),.*?&CapturedLanes \\{ head: &head, table: &named\\.row\\.table, place \\}.*?for successor in &converted\\.armed \\{\\s*arm\\(registers, &Cell::new\\(log\\.db\\.cell\\.as_str\\(\\)\\), pool, db, successor, \"keyed-reaction-conversion\"\\)\\.await\\?;\\s*\\}.*?publish_head_roots\\(HeadRoots::of\\(observed\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\.with\\(converted\\.roots\\)\\)\\.await.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ \\.\\. \\}\\)\\) => continue"
+        "conversion reserves successors before the head CAS (R74)": "(?s)reader_at_head\\(log\\.clone\\(\\), observed\\.clone\\(\\),.*?&CapturedLanes \\{ head: &head, table: &named\\.row\\.table, place \\}.*?for successor in &converted\\.armed \\{\\s*arm\\(registers, &Cell::new\\(log\\.db\\.cell\\.as_str\\(\\)\\), pool, db, successor, \"keyed-reaction-conversion\"\\)\\.await\\?;\\s*\\}.*?publish_head_roots\\(HeadRoots::of\\(observed\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\.step\\(roots, converted\\.roots\\)\\)\\.await.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ \\.\\. \\}\\)\\) => continue"
       }
     },
     {

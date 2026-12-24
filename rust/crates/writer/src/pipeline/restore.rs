@@ -1273,16 +1273,16 @@ impl Forks<'_> {
             log, base, recorded.restore.position, recorded.restore.cap, recorded.restore.at,
         ).await?;
         let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
-        let sealed = log.seal_parked_rewind(working, root.park(end.end())?, cut, restored_deadlines, standing, &end)
+        let sealed = log.seal_parked_rewind(working, root.park(end.end())?, cut, restored_deadlines.map(|(_, next)| next), standing, &end)
             .await.map_err(write_anomaly)?;
         self.expose_restore(log, epoch, &sealed, &recorded, admission).await?;
         // Without scoped heads no pool holds this database's deadlines, so nothing waits for these roots.
         let sealed = if log.scoped_heads.is_none()
-            && let Some(roots) = restored_deadlines
+            && let Some((from, roots)) = restored_deadlines
         {
-            // They were staged over `base`. This restore alone wrote the head since.
+            // They were staged from the roots of `base`. A head that names others by now refuses them.
             let over = rtdb_log::deadline::HeadRoots::of(sealed).map_err(log_anomaly)?;
-            ordinary_log.publish_head_roots(over.with(roots)).await.map_err(write_anomaly)?
+            ordinary_log.publish_head_roots(over.step(from, roots)).await.map_err(write_anomaly)?
         } else {
             sealed
         };
@@ -1744,7 +1744,7 @@ impl Forks<'_> {
     /// meanwhile, so no review judges a timer armed here ([`crate::due::HeadRead`]).
     async fn stage_restored_row_deadlines(
         &self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
-    ) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
+    ) -> Result<Option<(rtdb_log::deadline::RowDeadlineRoots, rtdb_log::deadline::RowDeadlineRoots)>> {
         use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
 
@@ -1783,7 +1783,7 @@ impl Forks<'_> {
                 reporter.arm_row_expiry(self.database.options.database, at_micros).await?;
             }
         }
-        Ok(Some(next))
+        Ok(Some((pre_roots, next)))
     }
 
     /// Arms the end of each index stage that a restore to `position` brings back. A stage that ended above the cap stands

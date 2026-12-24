@@ -99,7 +99,7 @@ impl WriterCore {
         let mut next = None;
         for _ in 0..8 {
             let named = open_roots(seat).await?;
-            let roots = *named.value();
+            let roots = named.roots();
             let coverage = index.automatic_expiry_coverage(roots).await?;
             if coverage == Some(restore) {
                 next = Some(index.next_automatic_expiry(roots).await?);
@@ -110,7 +110,7 @@ impl WriterCore {
                 break;
             }
             let seeded = self.seed_automatic_expiry(&head, &index, roots, head.cut(), restore).await?;
-            if publish_roots(seat, named.with(seeded)).await? {
+            if publish_roots(seat, named.step(roots, seeded)).await? {
                 next = Some(index.next_automatic_expiry(seeded).await?);
                 break;
             }
@@ -162,7 +162,7 @@ impl WriterCore {
         let seat = self.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
         let mut deadlines = {
             let index = self.automatic_expiry_index(&seat)?;
-            let roots = *open_roots(&seat).await?.value();
+            let roots = open_roots(&seat).await?.roots();
             index.automatic_expiry_page(roots, through, PAGE, self.row_expiry.stuck.as_ref()).await?
         };
         if deadlines.is_empty() && self.row_expiry.stuck.take().is_some() {
@@ -201,7 +201,7 @@ impl WriterCore {
         };
         let next = {
             let index = self.automatic_expiry_index(&seat)?;
-            let roots = *open_roots(&seat).await?.value();
+            let roots = open_roots(&seat).await?.roots();
             index.next_automatic_expiry(roots).await?
         };
         self.row_expiry.observed(next);
@@ -223,9 +223,9 @@ impl WriterCore {
         let entries = retire(deadlines);
         for _ in 0..8 {
             let named = open_roots(seat).await?;
-            let roots = *named.value();
+            let roots = named.roots();
             let next = index.stage_automatic_expiry(roots, &RowRemovals::default(), entries.clone()).await?;
-            if next == roots || publish_roots(seat, named.with(next)).await? { return Ok(()); }
+            if next == roots || publish_roots(seat, named.step(roots, next)).await? { return Ok(()); }
         }
         Err(rtdb_log::log_error(LogRefusal::Busy))
     }

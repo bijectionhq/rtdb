@@ -4,6 +4,9 @@ use rtdb_history::writer_evidence::VerifiedSeal;
 use crate::{DatabaseLog, head_annex::HeadAnnex, staged::Staged};
 
 mod pending;
+mod step;
+
+use step::{Placed, Step};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RowDeadlineRoots {
@@ -130,14 +133,28 @@ impl RowDeadlineHead {
     }
 }
 
-/// The deadline roots that a head names, or roots staged over them ([`Staged::with`]). They are published over that head only.
-pub type HeadRoots = Staged<Versioned<Head>, RowDeadlineRoots>;
+/// The deadline roots that a head names, or a step away from them ([`HeadRoots::step`]). It is published over that head only,
+/// and only if the head names the roots that the step began at.
+pub type HeadRoots = Staged<Versioned<Head>, Step<RowDeadlineRoots>>;
 
 impl HeadRoots {
     /// The roots in the annex of `head`. A pending append is not looked at: a publication over it is refused.
     pub fn of(head: Versioned<Head>) -> Result<Self, Refusal> {
         let roots = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?.row_deadlines;
-        Ok(Self::read(head, roots))
+        Ok(Self::read(head, Step::same(roots)))
+    }
+
+    /// The roots to publish.
+    pub fn roots(&self) -> RowDeadlineRoots { self.value().to() }
+
+    /// `to`, computed from the roots `from`.
+    pub fn step(self, from: RowDeadlineRoots, to: RowDeadlineRoots) -> Self { self.with(Step::new(from, to)) }
+
+    /// `next`, for tests that make their roots by hand.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    fn to(self, next: RowDeadlineRoots) -> Self {
+        let from = self.roots();
+        self.step(from, next)
     }
 }
 
@@ -145,7 +162,7 @@ impl DatabaseLog {
     /// Commits already durable index roots over the head that they were staged over. Roots that nothing changed move the head
     /// only. The exact head version fences publication against terminal seals.
     pub async fn publish_head_roots(&self, staged: HeadRoots) -> WriteResult<Versioned<Head>> {
-        let (observed, next) = staged.into_parts();
+        let (observed, step) = staged.into_parts();
         self.check_head(&observed.value)?;
         self.require_not_moving(&observed).await?;
         if matches!(observed.value, Head::End { .. }) {
@@ -153,20 +170,23 @@ impl DatabaseLog {
         }
         let mut open = self.open_annex(observed).await?;
         let annex = open.value_mut();
-        if annex.row_deadline_append.is_some() { return Err(Refusal::Busy.into()); }
-        annex.row_deadlines = next;
+        annex.row_deadlines = match step.over(annex.row_deadlines, annex.row_deadline_append.is_some()) {
+            Placed::Names(next) => next,
+            Placed::Undecided => return Err(Refusal::Busy.into()),
+            Placed::Elsewhere => return Err(Refusal::InvalidBasis.into()),
+        };
         self.update_annex(open).await
     }
 
     /// Commits the row-deadline firing into the head annex via the same head CAS.
     pub async fn publish_fired_roots(&self, staged: HeadRoots) -> WriteResult<Versioned<Head>> {
-        let (observed, next) = (staged.over(), *staged.value());
+        let (observed, next) = (staged.over(), staged.roots());
         self.require_not_moving(observed).await?;
         if matches!(observed.value, Head::End { .. }) {
             return Err(Refusal::Ended { current: Box::new(observed.clone()) }.into());
         }
         let current = self.read_annex(observed).await?.row_deadlines;
-        if next.fired.is_none() || next.fired == current.fired || next.slots == current.slots {
+        if !step::fires(next.fired.is_some(), next.fired == current.fired, next.slots == current.slots) {
             return Err(Refusal::InvalidBasis.into());
         }
         self.publish_head_roots(staged).await
@@ -177,7 +197,7 @@ impl DatabaseLog {
     pub async fn compare_row_deadline_roots(
         &self, observed: Versioned<Head>, next: RowDeadlineRoots,
     ) -> WriteResult<Versioned<Head>> {
-        self.publish_head_roots(Staged::read(observed, next)).await
+        self.publish_head_roots(HeadRoots::of(observed)?.to(next)).await
     }
 
     /// Publishes the fire `next` over `observed`, for tests that prepare a head by hand.
@@ -185,7 +205,7 @@ impl DatabaseLog {
     pub async fn publish_row_deadline_fire(
         &self, observed: Versioned<Head>, next: RowDeadlineRoots,
     ) -> WriteResult<Versioned<Head>> {
-        self.publish_fired_roots(Staged::read(observed, next)).await
+        self.publish_fired_roots(HeadRoots::of(observed)?.to(next)).await
     }
 
     /// Reserves the exact atomic group that decides the row-deadline transitions before sending it to the keepers.

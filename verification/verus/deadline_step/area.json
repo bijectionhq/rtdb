@@ -1,0 +1,74 @@
+{
+  "summary": "A head takes new deadline roots only if it names the roots that they were computed from and no append may still change them. So no publication loses a deadline that another one put there. Equal roots hold the same because they are digests; that is taken from their form.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/deadline.rs"
+  ],
+  "required_functions": {
+    "proof::step::Step::new": "rust/crates/log/src/deadline/step.rs",
+    "proof::step::Step::same": "rust/crates/log/src/deadline/step.rs",
+    "proof::step::Step::to": "rust/crates/log/src/deadline/step.rs",
+    "proof::step::Step::over": "rust/crates/log/src/deadline/step.rs",
+    "proof::step::fires": "rust/crates/log/src/deadline/step.rs",
+    "proof::laws::the_second_of_two_steps_from_the_same_roots_is_refused": "verification/verus/deadline_step/laws.rs"
+  },
+  "controls": {
+    "other_roots_are_replaced": {
+      "defect": "A step replaces roots that it did not begin at.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "find": "} else if current == self.from {",
+          "replace": "} else if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsettled_append_is_passed_over": {
+      "defect": "A step is taken while an append may still change the roots.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "find": "        if pending {\n            Placed::Undecided\n        } else if",
+          "replace": "        if false {\n            Placed::Undecided\n        } else if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fire_leaves_the_slots": {
+      "defect": "A fire is told although the slots did not move.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "find": "    names_fired && !same_fired && !same_slots",
+          "replace": "    names_fired && !same_fired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/step.rs",
+          "function": "fires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
