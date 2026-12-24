@@ -97,6 +97,10 @@ LOGKEEPER_GIT = "https://github.com/bijectionhq/logkeeper.git"
 LOGKEEPER_CORE = frozenset({"logkeeper", "logkeeper-contract"})
 
 
+# The simulation engine and its fault sites come from the same repository at one revision of their own.
+SIMULATION_PACKAGES = {"dst-engine", "fault-sites"}
+
+
 def keeper_package(name):
     return name in {"keyhome", "logkeeper"} or name.startswith("logkeeper-")
 
@@ -105,6 +109,7 @@ def declared_logkeeper_source(repository):
     dependencies = tomllib.loads((repository / "Cargo.toml").read_text())["workspace"]["dependencies"]
     names = set()
     revisions = set()
+    simulation = set()
     for alias, dependency in dependencies.items():
         spec = dependency if isinstance(dependency, dict) else {}
         name = spec.get("package", alias)
@@ -115,10 +120,15 @@ def declared_logkeeper_source(repository):
         revision = spec.get("rev")
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision) or revision == "0" * 40:
             raise ValueError(f"Cargo.toml: {alias} must pin an exact Logkeeper commit")
+        if name in SIMULATION_PACKAGES:
+            simulation.add(revision)
+            continue
         names.add(name)
         revisions.add(revision)
     if not LOGKEEPER_CORE <= names or len(revisions) != 1:
         raise ValueError("Cargo.toml: every Logkeeper workspace dependency must name one rev including logkeeper and logkeeper-contract")
+    if len(simulation) > 1:
+        raise ValueError("Cargo.toml: dst-engine and fault-sites must name one rev")
     return revisions.pop(), names
 
 
@@ -134,23 +144,31 @@ def locked_logkeeper_revision(lockfile, required=LOGKEEPER_CORE):
     packages = tomllib.loads(lockfile.read_text())["package"]
     repository = "git+" + LOGKEEPER_GIT
     names = set()
+    seen = set()
     revisions = set()
+    simulation = set()
     for package in packages:
         name = package["name"]
         source = package.get("source", "")
         if not keeper_package(name) and not source.startswith(repository):
             continue
-        if name in names:
+        if name in seen:
             raise ValueError(f"release Cargo.lock must select exactly one {name} package")
+        seen.add(name)
         match = re.fullmatch(re.escape(repository) + r"\?rev=([0-9a-f]{40})#\1", source)
         if match is None or match[1] == "0" * 40:
             raise ValueError(f"release Cargo.lock must pin {name} to its exact Logkeeper commit")
+        if name in SIMULATION_PACKAGES:
+            simulation.add(match[1])
+            continue
         names.add(name)
         revisions.add(match[1])
     if not required <= names:
         raise ValueError(f"release Cargo.lock lacks Logkeeper packages {sorted(required - names)}")
     if len(revisions) != 1:
         raise ValueError("release Cargo.lock must use one revision for all Logkeeper packages")
+    if len(simulation) > 1:
+        raise ValueError("release Cargo.lock must use one revision for dst-engine and fault-sites")
     return revisions.pop()
 
 

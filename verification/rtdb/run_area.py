@@ -25,11 +25,13 @@ DEPENDENCIES = ROOT / "verification/rtdb/dependencies"
 
 
 SHARED = {
-    "Cargo.toml", "Cargo.lock", "verification/run.py", "verification/mutants.py", "verification/control_scope.py",
+    "verification/run.py", "verification/mutants.py", "verification/control_scope.py",
     "verification/rtdb/run_area.py",
     "verification/rtdb/gate.py", "verification/rtdb/tools.env",
-    "verification/rtdb/lakefile.lean", "verification/rtdb/lake-manifest.json",
 }
+# Cargo resolves the derives of an area with `macros`. All four files name the pinned Logkeeper commit.
+CARGO = {"Cargo.toml", "Cargo.lock"}
+PINS = CARGO | {"verification/rtdb/lakefile.lean", "verification/rtdb/lake-manifest.json"}
 
 
 def manifests(include_dependencies=True):
@@ -71,7 +73,8 @@ def pinned_sources(objects, manifests):
 
 def area_inputs(manifest):
     config = json.loads(manifest.read_bytes())
-    paths = {*run.verus_paths(manifest), *run.macro_inputs(config), *config.get("caller_sources", [])}
+    paths = {*run.verus_paths(manifest), *run.macro_inputs(config), *config.get("caller_sources", []),
+             *(CARGO if config.get("macros") else ()), *(PINS if "logkeeper_sources" in config else ())}
     return {manifest, *(ROOT / path for path in paths)}
 
 
