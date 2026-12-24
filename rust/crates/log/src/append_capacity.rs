@@ -364,9 +364,10 @@ mod tests {
     fn byte_budget_grows_to_bdp_halves_once_per_generation_on_congestion_or_unknown_and_respects_floor() {
         let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
         let clock = effects.effects().monotonic().clone();
-        let capacity = AppendCapacity::new(NonZeroUsize::new(8).unwrap(), clock.clone());
         let seat = Arc::new(PipelineOccupancy::default());
         effects.block_on(async move {
+            // Built inside: outside of the runtime the clock reads the host's time, not the paused one.
+            let capacity = AppendCapacity::new(NonZeroUsize::new(8).unwrap(), clock.clone());
             // 512 KiB in 10ms => ~51.2 MiB/s => BDP = 512 KiB => budget = 640 KiB.
             let large = capacity.claim(&seat, 512 << 10).expect("empty seat admits oversized group");
             assert!(!capacity.can_dispatch(1, 512 << 10));
@@ -423,9 +424,9 @@ mod tests {
     fn finite_bdp_knee_holds_steady_in_deadband_and_probe_rtt_refreshes_baseline() {
         let effects = DeterministicEffects::new(Seed(0), FaultPlan::empty()).unwrap();
         let clock = effects.effects().monotonic().clone();
-        let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
         let seat = Arc::new(PipelineOccupancy::default());
         effects.block_on(async move {
+            let capacity = AppendCapacity::new(NonZeroUsize::new(16).unwrap(), clock.clone());
             // Bandwidth ceiling = 100 MiB/s, unloaded RTT = 10ms => real BDP = 1 MiB.
             // With 256 KiB groups, RTT(bytes) = max(10ms, bytes / 100 MiB/s).
             let group_bytes: u64 = 256 << 10;

@@ -4715,6 +4715,64 @@ mod tests {
         assert!(log_wide.sample_idle_time().await.is_err());
     }
 
+    /// The record of `segment` that stores `payload` in a frame, under the commitment of that frame's opening.
+    fn framed(segment: logkeeper_contract::SegmentId, payload: &'static [u8]) -> KeeperRecord {
+        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameOpening};
+        let opening = FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                segment, idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
+                coordinates: FrameCoordinates::default(), digest: [7; 32], commitment: None,
+            }),
+            record_leaf: [9; 32],
+        };
+        let commit = opening.commitment().unwrap();
+        KeeperRecord::plain(commitment::StoredFrame { opening, ciphertext: payload }.encode().unwrap(), commit)
+    }
+
+    /// The keepers store what the writer sent, whatever it says. The reader refuses a frame whose record names another
+    /// commitment, a frame of another segment and bytes that are no frame, and reads the good frame before each.
+    #[tokio::test]
+    async fn a_page_refuses_a_frame_that_its_record_does_not_commit() {
+        use logkeeper_contract::{CellId, Next, NodeId, NoRoots, Scope, Sealed};
+        use logkeeper_testkit::MemoryLog;
+
+        for broken in 0..3_u8 {
+            let db = Uuid::from_u128(910 + u128::from(broken));
+            let world = MemoryLog::world(std::time::Duration::from_millis(50));
+            let verifier = world.lock().unwrap().identities();
+            let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+            let inner = MemoryLog::handle(
+                &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+            );
+            let keys = world.lock().unwrap().segment_keys();
+            let db_log = crate::PoolLog::over(
+                rtdb_effects::system::monotonic(), Arc::new(inner), keys, verifier, crate::CellLimits::TEST_DEFAULT, scope,
+            ).database(db);
+            let cold = db_log.create(Bytes::from_static(b"root0")).await.unwrap();
+            let Sealed::Hot { head, writer } = db_log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None })
+                .await.unwrap() else { unreachable!() };
+            let segment = head.value.segment().unwrap();
+            let good = framed(segment.id, b"good");
+            let bad = match broken {
+                0 => KeeperRecord::plain(good.bytes.clone(), [1; 32]),
+                1 => framed(logkeeper_contract::SegmentId(segment.id.0 ^ 1), b"foreign"),
+                _ => KeeperRecord::plain(Bytes::from_static(b"no frame"), [0; 32]),
+            };
+            writer.send(Lsn(1), vec![good, bad]).unwrap().await.unwrap();
+            let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
+                .with_record_protection(Arc::new(PassthroughProtection)).seated(SeatedLog {
+                    log: db_log,
+                    writer: Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now)),
+                    epoch: WriterEpoch(head.version.0),
+                    witnessed: Arc::new(crate::WitnessedTime::new()),
+                });
+            let page = log.page(None, Lsn(1), 1, commitment::OpeningPurpose::Read).await.unwrap();
+            assert_eq!(page.records.iter().map(|(at, _)| *at).collect::<Vec<_>>(), [Lsn(1)]);
+            assert!(matches!(log.page(None, Lsn(2), 1, commitment::OpeningPurpose::Read).await,
+                Err(SegmentLogError::Equivocated { .. })), "case {broken}");
+        }
+    }
+
     #[tokio::test]
     async fn page_rejects_not_found_and_active_puncture_without_guessing_trimmed() {
         use logkeeper_contract::{CellId, Next, NodeId, NoRoots, Scope, Sealed};
@@ -4741,17 +4799,18 @@ mod tests {
             logkeeper_contract::SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s1 = first.value.segment().unwrap();
-        w1.send(Lsn(1), vec![logkeeper_contract::Record::plain(Bytes::from_static(b"r1"), [0; 32])])
+        w1.send(Lsn(1), vec![framed(s1.id, b"r1")])
             .unwrap().await.unwrap();
         let Sealed::Hot { head: second, writer: w2 } = db_log.heads.seal(
             logkeeper_contract::SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
         assert_eq!(s2.genesis.base, Lsn(2));
-        w2.send(Lsn(2), vec![logkeeper_contract::Record::plain(Bytes::from_static(b"r2"), [0; 32])])
+        w2.send(Lsn(2), vec![framed(s2.id, b"r2")])
             .unwrap().await.unwrap();
 
-        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).seated(SeatedLog {
+        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
+            .with_record_protection(Arc::new(PassthroughProtection)).seated(SeatedLog {
             log: db_log,
             writer: Arc::new(crate::seat::Seat::new(w2, vec![s1], std::time::Instant::now)),
             epoch: WriterEpoch(second.version.0),
@@ -4833,8 +4892,8 @@ mod tests {
         ).await.unwrap() else { unreachable!() };
         let s1 = h1.value.segment().unwrap();
         w1.send(Lsn(1), vec![
-            logkeeper_contract::Record::plain(Bytes::from_static(b"r1"), [0; 32]),
-            logkeeper_contract::Record::plain(Bytes::from_static(b"r2"), [0; 32]),
+            framed(s1.id, b"r1"),
+            framed(s1.id, b"r2"),
         ]).unwrap().await.unwrap();
 
         // Single-frame intermediate segment s2 at Lsn(3).
@@ -4844,7 +4903,7 @@ mod tests {
         let s2 = h2.value.segment().unwrap();
         assert_eq!(s2.genesis.base, Lsn(3));
         w2.send(Lsn(3), vec![
-            logkeeper_contract::Record::plain(Bytes::from_static(b"r3"), [0; 32]),
+            framed(s2.id, b"r3"),
         ]).unwrap().await.unwrap();
 
         // Third segment s3 holding Lsn(4) and Lsn(5) (e.g., where a later RootPublish lives).
@@ -4854,11 +4913,12 @@ mod tests {
         let s3 = h3.value.segment().unwrap();
         assert_eq!(s3.genesis.base, Lsn(4));
         w3.send(Lsn(4), vec![
-            logkeeper_contract::Record::plain(Bytes::from_static(b"r4"), [0; 32]),
-            logkeeper_contract::Record::plain(Bytes::from_static(b"r5"), [0; 32]),
+            framed(s3.id, b"r4"),
+            framed(s3.id, b"r5"),
         ]).unwrap().await.unwrap();
 
-        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).seated(SeatedLog {
+        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
+            .with_record_protection(Arc::new(PassthroughProtection)).seated(SeatedLog {
             log: db_log.clone(),
             writer: Arc::new(crate::seat::Seat::new(w3, vec![s1.clone(), s2.clone()], std::time::Instant::now)),
             epoch: WriterEpoch(h3.version.0),
@@ -4894,7 +4954,8 @@ mod tests {
             logkeeper_contract::SealEnvelope::new(&db_log.db, h3.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         assert_eq!(h4.value.segment().unwrap().genesis.base, Lsn(6));
-        let with_empty_tail = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).seated(SeatedLog {
+        let with_empty_tail = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
+            .with_record_protection(Arc::new(PassthroughProtection)).seated(SeatedLog {
             log: db_log,
             writer: Arc::new(crate::seat::Seat::new(w4, vec![s1, s2, s3], std::time::Instant::now)),
             epoch: WriterEpoch(h4.version.0),

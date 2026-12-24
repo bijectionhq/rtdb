@@ -533,13 +533,14 @@ mod keeper_cell_tests {
         assert!(cell.wal_sample().unwrap().since(&start).is_none());
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn only_the_target_batch_can_spend_a_lost_sync_completion() {
+    #[test]
+    fn only_the_target_batch_can_spend_a_lost_sync_completion() {
         use logkeeper_contract::{Lsn, Record, SealEnvelope};
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
         let effects = det.effects();
+        det.block_on(async {
         let cell = KeeperCell::simulated(
             Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
             effects.monotonic().clone(), effects.entropy().clone(),
@@ -587,6 +588,7 @@ mod keeper_cell_tests {
         assert!(keepers.take_append_cut().is_none());
         keepers.crash_unfsynced(attempt.member.keeper, Skew::NONE).unwrap();
         assert!(keepers.members().contains(&attempt.member));
+        });
     }
 
     #[tokio::test]
