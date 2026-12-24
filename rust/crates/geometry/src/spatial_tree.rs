@@ -1,18 +1,64 @@
 //! A packed STR tree for bounded geometry admission and query refinement.
 use crate::{
-    boxes_meet,
     GeometryRefusal,
     GeometryWork,
 };
-struct Node {
-    bbox: [f64; 4],
-    item: Option<usize>,
-    children: Vec<usize>,
-}
+mod nodes;
+use nodes::{Arranges, Node, Nodes, Visits, VisitsPairs, packed};
+
 pub struct PackedBoxes {
-    nodes: Vec<Node>,
+    nodes: Nodes,
     root: Option<usize>,
 }
+
+/// Sorts the nodes of a level by the middles of their boxes, and charges for it.
+struct ByMiddles<'a>(&'a mut GeometryWork);
+
+impl Arranges<GeometryRefusal> for ByMiddles<'_> {
+    fn tile(&self, length: usize) -> usize {
+        (((length as f64 / 16.0).ceil().sqrt().ceil() as usize) * 16).max(16)
+    }
+
+    fn arrange(&mut self, nodes: &Nodes, ids: &mut Vec<usize>, from: usize, to: usize, across: bool) -> Result<(), GeometryRefusal> {
+        let part = &mut ids[from..to];
+        self.0.charge(part.len() * (part.len().max(2).ilog2() as usize + 1))?;
+        let side = if across { 0 } else { 1 };
+        let middle = |id: usize| nodes.bbox(id)[side] + nodes.bbox(id)[side + 2];
+        part.sort_by(|&a, &b| middle(a).total_cmp(&middle(b)));
+        Ok(())
+    }
+}
+
+/// A search that the callers of the tree steer by node and by item.
+struct Search<'a> {
+    allow: &'a mut dyn FnMut(usize) -> bool,
+    visit: &'a mut dyn FnMut(usize) -> bool,
+    work: &'a mut GeometryWork,
+}
+
+impl Visits<GeometryRefusal> for Search<'_> {
+    fn enter(&mut self, id: usize) -> Result<bool, GeometryRefusal> {
+        self.work.charge(1)?;
+        Ok((self.allow)(id))
+    }
+
+    fn visit(&mut self, item: usize) -> Result<bool, GeometryRefusal> { Ok((self.visit)(item)) }
+}
+
+struct Pairs<'a> {
+    allow: &'a mut dyn FnMut(usize, usize) -> bool,
+    visit: &'a mut dyn FnMut(usize, usize, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
+    work: &'a mut GeometryWork,
+}
+
+impl VisitsPairs<GeometryRefusal> for Pairs<'_> {
+    fn charge(&mut self) -> Result<(), GeometryRefusal> { self.work.charge(1) }
+
+    fn allow(&mut self, left: usize, right: usize) -> bool { (self.allow)(left, right) }
+
+    fn visit(&mut self, a: usize, b: usize) -> Result<bool, GeometryRefusal> { (self.visit)(a, b, self.work) }
+}
+
 impl PackedBoxes {
     pub fn new(boxes: &[[f64; 4]], work: &mut GeometryWork) -> Result<Self, GeometryRefusal> {
         let mut level_count = boxes.len();
@@ -34,72 +80,8 @@ impl PackedBoxes {
                 .saturating_add(256),
         )?;
         work.charge(boxes.len())?;
-        let mut nodes = Vec::with_capacity(node_count);
-        nodes.extend(boxes.iter().enumerate().map(|(i, bbox)| Node {
-            bbox: *bbox,
-            item: Some(i),
-            children: Vec::new(),
-        }));
-        let mut level: Vec<usize> = (0..nodes.len()).collect();
-        while level.len() > 1 {
-            let per = (((level.len() as f64 / 16.0).ceil().sqrt().ceil() as usize) * 16).max(16);
-            work.charge(level.len() * (level.len().max(2).ilog2() as usize + 1))?;
-            level.sort_by(|&a, &b| {
-                (nodes[a].bbox[0] + nodes[a].bbox[2])
-                    .total_cmp(&(nodes[b].bbox[0] + nodes[b].bbox[2]))
-            });
-            let mut next = Vec::new();
-            for tile in level.chunks_mut(per) {
-                work.charge(tile.len() * (tile.len().max(2).ilog2() as usize + 1))?;
-                tile.sort_by(|&a, &b| {
-                    (nodes[a].bbox[1] + nodes[a].bbox[3])
-                        .total_cmp(&(nodes[b].bbox[1] + nodes[b].bbox[3]))
-                });
-                for children in tile.chunks(16) {
-                    let mut bbox = [
-                        f64::INFINITY,
-                        f64::INFINITY,
-                        f64::NEG_INFINITY,
-                        f64::NEG_INFINITY,
-                    ];
-                    for &child in children {
-                        let b = nodes[child].bbox;
-                        bbox[0] = bbox[0].min(b[0]);
-                        bbox[1] = bbox[1].min(b[1]);
-                        bbox[2] = bbox[2].max(b[2]);
-                        bbox[3] = bbox[3].max(b[3]);
-                    }
-                    next.push(nodes.len());
-                    nodes.push(Node {
-                        bbox,
-                        item: None,
-                        children: children.to_vec(),
-                    });
-                }
-            }
-            level = next;
-        }
-        Ok(Self {
-            root: level.first().copied(),
-            nodes,
-        })
-    }
-
-    /// Expand the wider branch of a non-leaf pair, left first on ties.
-    /// Keep each child on its original side, even when both trees use the same node ids.
-    fn child_pairs<'a>(
-        &'a self,
-        left: usize,
-        other: &'a Self,
-        right: usize,
-    ) -> impl Iterator<Item = (usize, usize)> + 'a {
-        let (a, b) = (&self.nodes[left], &other.nodes[right]);
-        let width = |node: &Node| (node.bbox[2] - node.bbox[0]).max(node.bbox[3] - node.bbox[1]);
-        let split_left = a.item.is_none() && (b.item.is_some() || width(a) >= width(b));
-        let children = if split_left { &a.children } else { &b.children };
-        children.iter().map(move |&child| {
-            if split_left { (child, right) } else { (left, child) }
-        })
+        let (nodes, root) = packed(boxes, node_count, &mut ByMiddles(work))?;
+        Ok(Self { nodes, root })
     }
 
     /// Best-first refinement of leaf pairs under a caller-supplied conservative
@@ -157,7 +139,7 @@ impl PackedBoxes {
                            work: &mut GeometryWork|
              -> Result<(), GeometryRefusal> {
                 work.charge(1)?;
-                let lower = lower_bound(self.nodes[left].bbox, other.nodes[right].bbox);
+                let lower = lower_bound(*self.nodes.bbox(left), *other.nodes.bbox(right));
                 if lower < threshold(best) {
                     work.allocate(64)?;
                     pending.push(Candidate { lower, left, right });
@@ -165,17 +147,18 @@ impl PackedBoxes {
                 Ok(())
             };
             enqueue(left, right, best, &mut pending, work)?;
+            let mut opened = Vec::new();
             while let Some(Candidate { lower, left, right }) = pending.pop() {
                 work.release(64);
                 work.charge(1)?;
                 if lower >= threshold(best) {
                     break;
                 }
-                let (a, b) = (&self.nodes[left], &other.nodes[right]);
-                if let (Some(left), Some(right)) = (a.item, b.item) {
+                if let (Some(left), Some(right)) = (self.nodes.item_of(left), other.nodes.item_of(right)) {
                     best = refine(left, right, best, work)?;
                 } else {
-                    for (left, right) in self.child_pairs(left, other, right) {
+                    self.nodes.split(left, &other.nodes, right, &mut opened);
+                    while let Some((left, right)) = opened.pop() {
                         enqueue(left, right, best, &mut pending, work)?;
                     }
                 }
@@ -184,33 +167,11 @@ impl PackedBoxes {
         })
     }
 
-    /// Derive a parallel immutable aggregate for every packed node. Children
-    /// precede parents, so exact integer time ranges need no second tree.
-    pub fn aggregates<T: Copy>(
-        &self,
-        items: &[T],
-        merge: impl Fn(T, T) -> T,
-        work: &mut GeometryWork,
-    ) -> Result<Vec<T>, GeometryRefusal> {
-        work.allocate(self.nodes.len().saturating_mul(std::mem::size_of::<T>()))?;
+    /// The span of time of every packed node, given that of every item. They need no second tree.
+    pub fn hulls(&self, times: &[[i64; 2]], work: &mut GeometryWork) -> Result<Vec<[i64; 2]>, GeometryRefusal> {
+        work.allocate(self.nodes.len().saturating_mul(std::mem::size_of::<[i64; 2]>()))?;
         work.charge(self.nodes.len().saturating_mul(2))?;
-        let mut values: Vec<T> = Vec::with_capacity(self.nodes.len());
-        for node in &self.nodes {
-            let value = if let Some(item) = node.item {
-                items
-                    .get(item)
-                    .copied()
-                    .ok_or_else(|| crate::invalid("Packed metadata differs from its leaves"))?
-            } else {
-                node.children
-                    .iter()
-                    .map(|&child| values[child])
-                    .reduce(&merge)
-                    .ok_or_else(|| crate::invalid("An internal packed node needs children"))?
-            };
-            values.push(value);
-        }
-        Ok(values)
+        self.nodes.hulls(times).ok_or_else(|| crate::invalid("Packed metadata differs from its leaves"))
     }
 
     /// Every intersecting unordered leaf pair, once. A dual-tree traversal
@@ -225,45 +186,7 @@ impl PackedBoxes {
         let Some(root) = self.root else {
             return Ok(false);
         };
-        self.pair_nodes(root, root, allow_nodes, visit, work)
-    }
-
-    fn pair_nodes(
-        &self,
-        left: usize,
-        right: usize,
-        allow_nodes: &mut dyn FnMut(usize, usize) -> bool,
-        visit: &mut dyn FnMut(usize, usize, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
-        work: &mut GeometryWork,
-    ) -> Result<bool, GeometryRefusal> {
-        work.charge(1)?;
-        let (a, b) = (&self.nodes[left], &self.nodes[right]);
-        if !boxes_meet(&a.bbox, &b.bbox) || !allow_nodes(left, right) {
-            return Ok(false);
-        }
-        if let (Some(i), Some(j)) = (a.item, b.item) {
-            return if i == j {
-                Ok(false)
-            } else {
-                visit(i.min(j), i.max(j), work)
-            };
-        }
-        if left == right {
-            for (i, &child) in a.children.iter().enumerate() {
-                for &other in &a.children[i..] {
-                    if self.pair_nodes(child, other, allow_nodes, visit, work)? {
-                        return Ok(true);
-                    }
-                }
-            }
-        } else {
-            for (left, right) in self.child_pairs(left, self, right) {
-                if self.pair_nodes(left, right, allow_nodes, visit, work)? {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
+        self.nodes.paired(root, &mut Pairs { allow: allow_nodes, visit, work })
     }
 
     pub fn search(
@@ -287,31 +210,7 @@ impl PackedBoxes {
         let Some(root) = self.root else {
             return Ok(false);
         };
-        self.search_node(root, bbox, allow_node, visit, work)
-    }
-
-    fn search_node(
-        &self,
-        id: usize,
-        bbox: &[f64; 4],
-        allow_node: &mut dyn FnMut(usize) -> bool,
-        visit: &mut dyn FnMut(usize) -> bool,
-        work: &mut GeometryWork,
-    ) -> Result<bool, GeometryRefusal> {
-        work.charge(1)?;
-        let node = &self.nodes[id];
-        if !allow_node(id) || !boxes_meet(&node.bbox, bbox) {
-            return Ok(false);
-        }
-        if let Some(item) = node.item {
-            return Ok(visit(item));
-        }
-        for &child in &node.children {
-            if self.search_node(child, bbox, allow_node, visit, work)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        self.nodes.searched(root, bbox, &mut Search { allow: allow_node, visit, work })
     }
 }
 
@@ -397,6 +296,7 @@ impl PackedEdges {
 #[cfg(test)]
 mod pair_tests {
     use super::*;
+    use crate::boxes_meet;
 
     #[test]
     fn equal_width_trees_refine_left_first_and_keep_each_leaf_on_its_side() -> anyhow::Result<()> {

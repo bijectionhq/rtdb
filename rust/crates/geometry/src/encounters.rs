@@ -286,7 +286,7 @@ pub fn candidates(
         }
     }
     let tree = crate::spatial_tree::PackedBoxes::new(&boxes, work)?;
-    let hulls = tree.aggregates(&times, |a, b| [a[0].min(b[0]), a[1].max(b[1])], work)?;
+    let hulls = tree.hulls(&times, work)?;
     for (index, motion) in motions.iter().enumerate() {
         work.charge(8)?;
         let bounds = crate::arcs::arc_bounds(motion.points[0], motion.points[1]);

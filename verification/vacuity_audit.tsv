@@ -44,6 +44,8 @@ ensures	verification/verus/session_values/proof.rs	accepted	OpenWrite::is_confir
 ensures	verification/verus/typed_value_order/proof.rs	accepted	plain_components		It promises nothing and never answers here, so no proof takes anything from the numbers of a vector.
 trust	rust/crates/cell-due/src/due_runner/director.rs	accepted	review	verification/rtdb/TRACE.md#`review` returns, and it changes nothing but the pending shards and the hints	It has no contract, so the proof takes nothing from its result.
 trust	rust/crates/format/src/iid_native.rs	accepted	<u128>::from_be_bytes	verification/rtdb/TRACE.md#`u128::from_be_bytes` gives the number that the bytes spell	Documented by the standard library.
+trust	rust/crates/geometry/src/float.rs	accepted	comparisons_are_ieee	verification/rtdb/TRACE.md#`<=` and `<` of two `f64` are the comparisons of IEEE 754	Documented by the standard library.
+trust	rust/crates/geometry/src/float.rs	accepted	margins_round_to_their_side	verification/rtdb/TRACE.md#`+` and `-` of two `f64` don't trap, and a margin is rounded to its side	IEEE 754 rounds in order.
 trust	rust/crates/value/src/byte_order_keys.rs	accepted	byte_strings_compare_lexicographically	verification/rtdb/TRACE.md#The library compares two byte strings	Documented by the standard library.
 trust	rust/crates/value/src/foreign/serde_json.rs	accepted	ForeignValue	verification/rtdb/TRACE.md#The types `serde_json::Value` and `uuid::Uuid` exist	It says that the type exists, and nothing else.
 trust	rust/crates/value/src/foreign/uuid.rs	accepted	ForeignUuid	verification/rtdb/TRACE.md#The types `serde_json::Value` and `uuid::Uuid` exist	It says that the type exists, and nothing else.

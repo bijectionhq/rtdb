@@ -28,6 +28,7 @@ mod affine;
 #[allow(clippy::indexing_slicing, reason = "A vertex index is taken modulo the length of a ring of at least three, and other indexes come from the list they read.")]
 pub mod arcs;
 pub mod binding;
+mod boxes;
 #[allow(clippy::indexing_slicing, reason = "Quadrants, axes, faces and corners are below the length of the fixed table they read.")]
 pub mod cells;
 /// Shared physical bounds generated from the geometry package's bounds schema.
@@ -36,6 +37,7 @@ pub mod centroid;
 mod construction;
 pub mod encounters;
 mod exact;
+mod float;
 pub mod generator;
 #[allow(clippy::indexing_slicing, reason = "Each series reads its constant table at offsets that its order fixes.")]
 pub mod geodesy;
@@ -50,6 +52,7 @@ mod overlay;
 #[allow(clippy::indexing_slicing, reason = "Edges, rings and pieces are named by positions in the lists that they index, and a kept piece has two or more vertices.")]
 pub mod planar;
 use bounds_generated as bounds;
+pub use boxes::{boxes_meet, edge_box};
 pub use operations::GeometryOperation;
 
 /// Largest admitted absolute WGS84 ellipsoidal height, in metres.
@@ -540,24 +543,6 @@ pub fn admit_value_input<'a>(
 }
 
 // ------------------------------------------------------------------ geometry
-
-/// Python `min(a, b)`: `a` unless `b` is smaller.
-pub fn pmin(a: f64, b: f64) -> f64 {
-    if b < a {
-        b
-    } else {
-        a
-    }
-}
-
-/// Python `max(a, b)`: `a` unless `b` is larger.
-pub fn pmax(a: f64, b: f64) -> f64 {
-    if b > a {
-        b
-    } else {
-        a
-    }
-}
 
 pub type Pos = [f64; 2];
 
@@ -1651,20 +1636,6 @@ pub enum Rel {
     Inside,
     Outside,
     Boundary,
-}
-
-pub fn edge_box(e: &(Pos, Pos)) -> [f64; 4] {
-    let (a, b) = e;
-    [
-        pmin(a[0], b[0]) - TOLERANCE,
-        pmin(a[1], b[1]) - TOLERANCE,
-        pmax(a[0], b[0]) + TOLERANCE,
-        pmax(a[1], b[1]) + TOLERANCE,
-    ]
-}
-
-pub fn boxes_meet(x: &[f64; 4], y: &[f64; 4]) -> bool {
-    x[0] <= y[2] && y[0] <= x[2] && x[1] <= y[3] && y[1] <= x[3]
 }
 
 /// Refine each conservative unordered edge pair once through the packed tree.

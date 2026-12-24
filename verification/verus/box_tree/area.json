@@ -1,0 +1,494 @@
+{
+  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, boxes with a common point meet, and a box with NaN for a side meets nothing. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
+  "caller_sources": [
+    "rust/crates/geometry/src/arcs.rs",
+    "rust/crates/geometry/src/encounters.rs",
+    "rust/crates/geometry/src/lib.rs",
+    "rust/crates/geometry/src/spatial_tree.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::float::ordered_are_numbers": "rust/crates/geometry/src/float.rs",
+    "proof::float::in_order": "rust/crates/geometry/src/float.rs",
+    "proof::float::one_is_at_most": "rust/crates/geometry/src/float.rs",
+    "proof::float::at_most": "rust/crates/geometry/src/float.rs",
+    "proof::float::is_number": "rust/crates/geometry/src/float.rs",
+    "proof::float::least": "rust/crates/geometry/src/float.rs",
+    "proof::float::greatest": "rust/crates/geometry/src/float.rs",
+    "proof::float::lowered": "rust/crates/geometry/src/float.rs",
+    "proof::float::raised": "rust/crates/geometry/src/float.rs",
+    "proof::boxes::the_outer_box_meets": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::around_through": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::boxes_meet": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::joined": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::edge_box": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::wider": "rust/crates/geometry/src/boxes.rs",
+    "proof::nodes::pushed_members": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::popped_members": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::still_leads": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::still_reached": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::around_all_below": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::meets_from_below": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::an_item_leads_nowhere": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::pair_meets_from_below": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::a_child_leads": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::stays_settled": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::a_pair_waits_or_was_taken": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::a_pair_stays_passed_over": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::a_pair_stays_settled": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::rearranged": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::packed": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::len": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::bbox": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::item_of": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::children_of": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::hulls": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::add_level": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::add_parent": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::searched": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::await_children": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::paired": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::await_own_pairs": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::split": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::a_taken_pair_is_settled": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::laws::a_common_point_is_in_boxes_that_meet": "verification/verus/box_tree/laws.rs",
+    "proof::laws::meeting_is_symmetric": "verification/verus/box_tree/laws.rs",
+    "proof::laws::a_box_without_a_number_meets_nothing": "verification/verus/box_tree/laws.rs",
+    "proof::laws::joined_edges_have_boxes_that_meet": "verification/verus/box_tree/laws.rs",
+    "proof::laws::a_search_misses_no_box": "verification/verus/box_tree/laws.rs",
+    "proof::laws::a_join_misses_no_pair": "verification/verus/box_tree/laws.rs"
+  },
+  "controls": {
+    "boxes_that_touch_do_not_meet": {
+      "defect": "Boxes that have only an edge in common don't meet.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "at_most(x[0], y[2]) && at_most(y[0], x[2])",
+          "replace": "!at_most(y[2], x[0]) && at_most(y[0], x[2])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "boxes_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_longitudes_are_compared": {
+      "defect": "Boxes meet where their longitudes do, whatever their latitudes.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "&& at_most(x[1], y[3]) && at_most(y[1], x[3])",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "boxes_meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parent_is_too_narrow": {
+      "defect": "The box around two others ends at the nearer of their eastern sides.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "greatest(a[2], b[2])",
+          "replace": "least(a[2], b[2])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_box_of_an_edge_is_too_small": {
+      "defect": "The margin of an edge's box goes inwards at its southern side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "lowered(south, TOLERANCE)",
+          "replace": "raised(south, TOLERANCE)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "edge_box",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "nan_hides_a_number": {
+      "defect": "The lower of NaN and a number is NaN.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "if at_most(x, y) || !is_number(y) { x } else { y }",
+          "replace": "if at_most(x, y) || !is_number(y) || !is_number(x) { x } else { y }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "function": "least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_is_not_in_its_parent": {
+      "defect": "The box of a parent leaves out its last children.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "            bbox = joined(&bbox, &self.list[child].bbox);\n",
+          "replace": "            if at + 1 < to { bbox = joined(&bbox, &self.list[child].bbox); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "add_parent",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_level_loses_a_node": {
+      "defect": "A level skips the first node after each parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "                }\n            }\n            from = to;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|leaf: int| #[trigger] reached(old(self)",
+          "replace": "                }\n            }\n            from = if to < level.len() { to + 1 } else { to };\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|leaf: int| #[trigger] reached(old(self)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "add_level",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_search_ends_at_the_first_item": {
+      "defect": "A search ends after the first item that meets, though the caller wants more.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "                    Some(item) => match by.visit(item) {\n                        Ok(true) => return Ok(true),\n                        Ok(false) => {}",
+          "replace": "                    Some(item) => match by.visit(item) {\n                        Ok(true) => return Ok(true),\n                        Ok(false) => return Ok(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "searched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_node_that_meets_is_not_opened": {
+      "defect": "A search doesn't open the nodes below a node that meets.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "                    None => self.await_children(id, &mut pending),",
+          "replace": "                    None => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "searched",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_child_is_not_opened": {
+      "defect": "A search leaves out the first child of each node.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "            decreases at,\n        ))]\n        while at > 0 {\n            at -= 1;\n            #[cfg(verus_keep_ghost)]\n            proof! { pushed_members(pending@, children@[at as int]);",
+          "replace": "            decreases at,\n        ))]\n        while at > 1 {\n            at -= 1;\n            #[cfg(verus_keep_ghost)]\n            proof! { pushed_members(pending@, children@[at as int]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "await_children",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_child_is_not_paired_with_itself": {
+      "defect": "Two items below one child of a node are never compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "            while second > first {",
+          "replace": "            while second > first + 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "await_own_pairs",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_wrong_node_is_opened": {
+      "defect": "An item is opened in place of the node beside it, so what stands below the node is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "let left_opens = a.item.is_none() && (b.item.is_some() || wider(&a.bbox, &b.bbox));",
+          "replace": "let left_opens = b.item.is_some() || wider(&a.bbox, &b.bbox);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "split",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_pair_of_equal_boxes_is_dropped": {
+      "defect": "A pair is given out only where the first item is the lower one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "let answer = if a < b { by.visit(a, b) } else { by.visit(b, a) };",
+          "replace": "let answer = if a < b { by.visit(a, b) } else { Ok(false) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "paired",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_time_span_forgets_a_child": {
+      "defect": "The span of a node ends where its first child's does.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "let to = if other[1] > hull[1] { other[1] } else { hull[1] };",
+          "replace": "let to = hull[1];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "hulls",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_eastern_side_is_the_western_one": {
+      "defect": "The box of an edge is a line at its western side.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "    out\n}",
+          "replace": "    [out[0], out[1], out[0], out[3]]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "edge_box",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_numbers_are_not_in_order": {
+      "defect": "A number is not at most itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "    x <= y\n",
+          "replace": "    x < y\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "function": "at_most",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nan_is_a_number": {
+      "defect": "NaN passes for a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "{ at_most(x, x) }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "function": "is_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nan_hides_the_higher_number": {
+      "defect": "The higher of NaN and a number is NaN.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "if at_most(y, x) || !is_number(y) { x } else { y }",
+          "replace": "if at_most(y, x) || !is_number(y) || !is_number(x) { x } else { y }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "function": "greatest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_side_is_lowered_upwards": {
+      "defect": "A margin that is taken off is added.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "    x - by\n",
+          "replace": "    x + by\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "function": "lowered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_side_is_raised_downwards": {
+      "defect": "A margin that is added is taken off.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "    x + by\n",
+          "replace": "    x - by\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/float.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tree_without_a_root": {
+      "defect": "The packed tree has no root, so nothing is found in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "    Ok((nodes, Some(root)))",
+          "replace": "    Ok((nodes, None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "packed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_box_of_another_node": {
+      "defect": "The box of the first node is given for every node.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "{ &self.list[id].bbox }",
+          "replace": "{ &self.list[0].bbox }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "bbox",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_node_holds_an_item": {
+      "defect": "No node says that it holds an item.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "{ self.list[id].item }",
+          "replace": "{ None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "item_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_children_of_another_node": {
+      "defect": "The children of the first node are given for every node.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "self.list[id].children.as_slice()",
+          "replace": "self.list[0].children.as_slice()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "children_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tree_counts_no_nodes": {
+      "defect": "A tree says that it has no nodes.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "{ self.list.len() }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
