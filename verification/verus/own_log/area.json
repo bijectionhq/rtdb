@@ -1,0 +1,106 @@
+{
+  "summary": "The heads that the register takes for a node's served log and for its probe log. No keeper takes a record of a probe log's segment, because its header ends the segment before its first position. A probe log can always be tried again. Neither log takes an annex, an input, an image, an end or a head over another database.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/scoped_head.rs"
+  ],
+  "required_functions": {
+    "proof::own_log::admits": "rust/crates/log/src/scoped_head/own_log.rs",
+    "proof::laws::a_probe_log_takes_no_record": "verification/verus/own_log/laws.rs",
+    "proof::laws::a_probe_log_can_always_roll": "verification/verus/own_log/laws.rs",
+    "proof::laws::an_own_log_imports_nothing": "verification/verus/own_log/laws.rs"
+  },
+  "controls": {
+    "a_probe_segment_has_room_for_a_record": {
+      "defect": "A segment of the probe log can hold one record, and then the log is no longer empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "find": "OwnLog::Probe => base == 1 && last_allowed == 0,",
+          "replace": "OwnLog::Probe => base == 1 && last_allowed <= 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_probe_segment_starts_past_a_record": {
+      "defect": "The probe log continues after a record, so an earlier segment of it took one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "find": "OwnLog::Probe => base == 1 && last_allowed == 0,",
+          "replace": "OwnLog::Probe => last_allowed == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_probe_log_is_taken_for_the_served_one": {
+      "defect": "The rule of the served log decides for the probe log.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "find": "OwnLog::Probe => base == 1 && last_allowed == 0,",
+          "replace": "OwnLog::Probe => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_own_log_takes_an_annex": {
+      "defect": "A write with an annex or an input enters a node's own log.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "find": "    if !bare {\n        return false;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_own_log_continues_another_database": {
+      "defect": "The segment continues a head that another database left or that keeps a cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "find": "=> own && match log {",
+          "replace": "=> match log {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -208,6 +208,9 @@ Claims that were not settled by then stay unsettled: if a loss is declared later
 An open or an append of the served log that began and has not succeeded is a break (`Revocations::broken`).
 The settler opens the log again while a break stands, also when no settlement is owed.
 After a minute the node logs an incident with its node ID and the served segment, and `rtdb_served_log_failing_seconds` alerts.
+A node has a second log of its own, the probe log (`rtdb_log::probe`), which shows that the pool's keepers take a new segment.
+A seal fences the old segment before it places the next one, so a node never probes with the served log.
+Each segment of the probe log ends before its first position, and the register takes no other for it (`own_log::admits`), so no keeper takes a record of it.
 No loss can be declared for a served log, so one that lost its keepers for good ends only with its ECS task.
 Such a process starts only after a node of its pool opened its served log for it (`OpenServedClaims`), and refuses to start after 60 seconds without one.
 Such a process starts no retirement worker.

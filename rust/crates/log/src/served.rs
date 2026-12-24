@@ -552,9 +552,16 @@ fn served_log_error(error: ServedLogError) -> Anomaly {
 /// a restarted process replays what it served before it died. Its id is the first 16 bytes of
 /// `SHA-256("rtdb/served-log\0" ‖ cell ‖ "\0" ‖ node)`.
 pub fn node_served_log(cell: logkeeper_contract::CellId, pool: logkeeper_contract::PoolId, node: logkeeper_contract::NodeId) -> DbRef {
+    node_log(b"rtdb/served-log\0", cell, pool, node)
+}
+
+/// A database that `node` keeps for itself, named by `domain`.
+pub(crate) fn node_log(
+    domain: &[u8], cell: logkeeper_contract::CellId, pool: logkeeper_contract::PoolId, node: logkeeper_contract::NodeId,
+) -> DbRef {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
-    hasher.update(b"rtdb/served-log\0");
+    hasher.update(domain);
     hasher.update(cell.as_str().as_bytes());
     hasher.update(b"\0");
     hasher.update(Uuid::from_u128(node.0).to_string().as_bytes());

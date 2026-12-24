@@ -9405,3 +9405,11 @@ verification/verus/fork_staging/proof.rs	fork_staging	verus	keep	r-w1-core	STAGI
 rust/crates/writer/src/pipeline/flush.rs	root_run	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
 rust/crates/typed/src/bound/account.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the movements between a bound's parent and its blocks, each of which keeps the account conserved [P11]	design	active
 rust/crates/value/src/day_carry.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
+rust/crates/log/src/scoped_head/own_log.rs	own_log	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, and a node's own log takes over nothing (own_log)	design	active
+rust/crates/log/src/scoped_head.rs	own_log	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, and a node's own log takes over nothing (own_log)	design	active
+verification/verus/own_log/area.json	-	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, and a node's own log takes over nothing (own_log)	design	active
+verification/verus/own_log/area.json	own_log	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, and a node's own log takes over nothing (own_log)	design	active
+verification/verus/own_log/laws.rs	-	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, and a node's own log takes over nothing (own_log)	design	active
+verification/verus/own_log/laws.rs	own_log	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, and a node's own log takes over nothing (own_log)	design	active
+verification/verus/own_log/proof.rs	-	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, and a node's own log takes over nothing (own_log)	design	active
+verification/verus/own_log/proof.rs	own_log	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, and a node's own log takes over nothing (own_log)	design	active
