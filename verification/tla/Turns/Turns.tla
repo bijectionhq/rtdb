@@ -24,8 +24,9 @@ Ask ==
   /\ ~asked /\ asked' = TRUE /\ ready' = ready \cup {"controls"}
   /\ UNCHANGED <<core, cut, left, pressure, held, heard>>
 \* A step of the cut that has ended blocks intake (CutTask::blocks_intake).
+\* While the writer keeps the end of a step, no step runs: the next one begins in Writer::cut_ended.
 EndStep ==
-  /\ cut # "idle" /\ "cut" \notin ready /\ ready' = ready \cup {"cut"} /\ cut' = "blocking"
+  /\ cut # "idle" /\ heard # "cut" /\ "cut" \notin ready /\ ready' = ready \cup {"cut"} /\ cut' = "blocking"
   /\ UNCHANGED <<core, left, pressure, held, asked, heard>>
 \* Time passes only while the writer has nothing to hear, because every wait is much longer than a turn.
 Wake ==
