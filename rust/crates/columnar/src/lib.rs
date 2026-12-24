@@ -23,6 +23,8 @@ mod hash;
 pub mod memory;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod picks;
+mod cell_ranges;
+mod unnest_runs;
 mod read_allocation;
 mod read_check;
 mod run_ends;

@@ -4140,6 +4140,24 @@ verification/verus/picked_rows/laws.rs	-	verus	keep	r-w4-query	Rows picked from 
 verification/verus/picked_rows/laws.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
 verification/verus/picked_rows/proof.rs	-	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
 verification/verus/picked_rows/proof.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
+rust/crates/columnar/src/unnest_runs.rs	unnest_runs	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	design	active
+rust/crates/columnar/src/row_runs.rs	unnest_runs	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	design	active
+rust/crates/value/src/algebra/cut.rs	unnest_runs	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	design	active
+rust/crates/columnar/src/batch.rs	unnest_runs	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	inferred	active
+verification/verus/unnest_runs/area.json	-	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	design	active
+verification/verus/unnest_runs/area.json	unnest_runs	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	design	active
+verification/verus/unnest_runs/laws.rs	-	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	design	active
+verification/verus/unnest_runs/laws.rs	unnest_runs	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	design	active
+verification/verus/unnest_runs/proof.rs	-	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	design	active
+verification/verus/unnest_runs/proof.rs	unnest_runs	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	design	active
+rust/crates/columnar/src/cell_ranges.rs	cell_ranges	verus	keep	r-w4-query	A copy of nested cells takes the cells that it was given, in their order (cell_ranges)	design	active
+rust/crates/columnar/src/interleave.rs	cell_ranges	verus	keep	r-w4-query	A copy of nested cells takes the cells that it was given, in their order (cell_ranges)	inferred	active
+verification/verus/cell_ranges/area.json	-	verus	keep	r-w4-query	A copy of nested cells takes the cells that it was given, in their order (cell_ranges)	design	active
+verification/verus/cell_ranges/area.json	cell_ranges	verus	keep	r-w4-query	A copy of nested cells takes the cells that it was given, in their order (cell_ranges)	design	active
+verification/verus/cell_ranges/laws.rs	-	verus	keep	r-w4-query	A copy of nested cells takes the cells that it was given, in their order (cell_ranges)	design	active
+verification/verus/cell_ranges/laws.rs	cell_ranges	verus	keep	r-w4-query	A copy of nested cells takes the cells that it was given, in their order (cell_ranges)	design	active
+verification/verus/cell_ranges/proof.rs	-	verus	keep	r-w4-query	A copy of nested cells takes the cells that it was given, in their order (cell_ranges)	design	active
+verification/verus/cell_ranges/proof.rs	cell_ranges	verus	keep	r-w4-query	A copy of nested cells takes the cells that it was given, in their order (cell_ranges)	design	active
 rust/crates/columnar/src/row_runs.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/batch.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/spans.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active

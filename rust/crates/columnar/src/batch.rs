@@ -8,6 +8,7 @@ use crate::{CellReadCheck, copy_selected_cells, read_execution_value, read_execu
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::memory::sole_charge;
 use crate::row_runs::RowRuns;
+use crate::unnest_runs::{UnnestPiece, UnnestRuns};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 
 use crate::{
@@ -110,12 +111,9 @@ impl RowExpansion {
             Self::JoinProbe(runs) => (0, runs.input_row(row)),
             Self::PageSpans(spans) => spans.pages.place(row),
             Self::NullableSpans(spans) => spans.position(row),
-            Self::UnnestParents(runs) => (0, runs.groups.item(runs.groups.at(row)).parent),
+            Self::UnnestParents(runs) => (0, runs.groups.read(row).parent),
             Self::UnnestGroups(runs) => (0, runs.groups.at(row)),
-            Self::UnnestChildren(runs) => {
-                let (group, place) = runs.groups.place(row);
-                runs.groups.item(group).child.map_or((0, 0), |(source, start)| (source, start + place))
-            }
+            Self::UnnestChildren(runs) => runs.groups.read(row).child.unwrap_or((0, 0)),
         }
     }
 
@@ -128,15 +126,7 @@ impl RowExpansion {
             Self::JoinProbe(runs) if runs.contiguous(&rows) => {}
             Self::PageSpans(spans) if spans.pages.reaches(source, rows.end) => {}
             Self::NullableSpans(spans) if spans.contains(source, rows.end) => {}
-            Self::UnnestChildren(runs) if source != 0 => {
-                let groups = &runs.groups;
-                let first = groups.at(rows.start);
-                let last = groups.at(rows.end - 1);
-                for group in first + 1..=last {
-                    let offset = groups.start(group) - rows.start;
-                    if groups.item(group).child != Some((source, start.checked_add(offset)?)) { return None; }
-                }
-            }
+            Self::UnnestChildren(runs) if source != 0 => return runs.groups.elements(rows.start, rows.end),
             _ if rows.len() == 1 => {}
             _ => return None,
         }
@@ -176,14 +166,8 @@ impl PageSpans {
     }
 }
 
-struct UnnestGroup {
-    parent: usize,
-    child: Option<(usize, usize)>,
-    ordinal_start: usize,
-}
-
 pub struct UnnestRows {
-    groups: RowRuns<UnnestGroup>,
+    groups: UnnestRuns,
     reservation: Arc<MemoryReservation>,
 }
 
@@ -196,65 +180,61 @@ pub struct UnnestRun {
 
 impl UnnestRows {
     pub fn runs(&self) -> impl Iterator<Item = UnnestRun> + '_ {
-        (0..self.groups.count()).map(move |index| {
-            let group = self.groups.item(index);
-            UnnestRun {
-                parent: group.parent,
-                child: group.child,
-                ordinal_start: group.ordinal_start,
-                len: self.groups.length(index),
-            }
-        })
+        self.groups.runs().map(|(UnnestPiece { parent, child, ordinal_start }, len)| UnnestRun { parent, child, ordinal_start, len })
     }
 
     pub fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { groups: RowRuns::new(), reservation: memory.reserve(256)? })
+        Ok(Self { groups: UnnestRuns::new(), reservation: memory.reserve(256)? })
     }
 
     pub fn push(&mut self, parent: usize, child: Option<(usize, Range<usize>)>, ordinality: bool,
         memory: &Arc<MemoryBudget>) -> Result<()> {
-        if ordinality && child.as_ref().is_some_and(|(_, rows)| i32::try_from(rows.len()).is_err()) {
+        let count = child.as_ref().map_or(1, |(_, rows)| rows.len());
+        if ordinality && child.is_some() && i32::try_from(count).is_err() {
             return Err(invalid(crate::errors::ORDINALITY_OVERFLOW, "List ordinal exceeds signed32 bits"));
         }
-        self.push_run(parent, child, 0, memory)
+        self.push_run(count, UnnestPiece { parent, child: child.map(|(source, rows)| (source, rows.start)), ordinal_start: 0 }, memory)
     }
 
-    fn push_run(&mut self, parent: usize, child: Option<(usize, Range<usize>)>, ordinal_start: usize,
-        memory: &Arc<MemoryBudget>) -> Result<()> {
-        let count = child.as_ref().map_or(1, |(_, rows)| rows.len());
+    fn push_run(&mut self, count: usize, piece: UnnestPiece, memory: &Arc<MemoryBudget>) -> Result<()> {
         if self.groups.count() == self.groups.capacity() {
             let capacity = self.groups.capacity().checked_mul(2).ok_or_else(size_error)?.max(1);
-            let bytes = capacity.checked_mul(RowRuns::<UnnestGroup>::RUN_BYTES).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
+            let bytes = capacity.checked_mul(UnnestRuns::RUN_BYTES).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
             let reservation = memory.reserve(bytes)?;
             self.groups.reserve_to(capacity);
             self.reservation = reservation;
         }
-        let group = UnnestGroup { parent, child: child.map(|(source, rows)| (source, rows.start)), ordinal_start };
-        if self.groups.push(count, group) { Ok(()) } else { Err(size_error()) }
+        if self.groups.push(count, piece) { Ok(()) } else { Err(size_error()) }
     }
 
     pub fn len(&self) -> usize { self.groups.rows() }
 
     pub fn group_count(&self) -> usize { self.groups.count() }
 
+    /// The part of `run` among the rows `rows`, where the run has list elements.
+    fn cut(&self, run: usize, rows: Range<usize>) -> Result<(UnnestPiece, usize)> {
+        let (piece, count) = self.groups.cut(run, rows.start, rows.end);
+        if piece.child.is_none() {
+            return Err(invalid(crate::errors::COLUMN_LIST, "Candidate runs contain real list elements"));
+        }
+        Ok((piece, count))
+    }
+
     pub fn candidate_window(&self, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let mut window = Self::new(memory)?;
         for index in self.groups.at(rows.start)..self.groups.count() {
-            let group = self.groups.item(index);
-            let (start, end) = self.groups.part(index, rows.start, rows.end);
-            let (source, child_start) = group.child.ok_or_else(|| invalid(crate::errors::COLUMN_LIST, "Candidate runs contain real list elements"))?;
-            window.push_run(group.parent, Some((source, child_start + start..child_start + end)),
-                group.ordinal_start + start, memory)?;
+            let (piece, count) = self.cut(index, rows.clone())?;
+            window.push_run(count, piece, memory)?;
             if self.groups.end(index) >= rows.end { break; }
         }
         Ok(Arc::new(window))
     }
 
     pub fn fill_unmatched_until(&mut self, end: usize, context: &dyn BatchWork) -> Result<()> {
-        let start = self.groups.count().checked_sub(1).map_or(0, |last| self.groups.item(last).parent + 1);
+        let start = self.groups.last().map_or(0, |last| last.parent + 1);
         for parent in start..end {
             context.check_cancelled_at(parent)?;
-            self.push_run(parent, None, 0, context.memory())?;
+            self.push_run(1, UnnestPiece { parent, child: None, ordinal_start: 0 }, context.memory())?;
         }
         Ok(())
     }
@@ -263,16 +243,13 @@ impl UnnestRows {
         context: &dyn BatchWork) -> Result<()> {
         let mut selected = selection.mask().values().set_slices().peekable();
         for index in 0..candidates.groups.count() {
-            let group = candidates.groups.item(index);
             let group_end = candidates.groups.end(index);
             loop {
                 let Some(&(start, end)) = selected.peek() else { return Ok(()); };
                 if start >= group_end { break; }
-                let (start, stop) = candidates.groups.part(index, start, end);
-                let (source, child_start) = group.child.ok_or_else(|| invalid(crate::errors::COLUMN_LIST, "Candidate runs contain real list elements"))?;
-                self.fill_unmatched_until(group.parent, context)?;
-                self.push_surviving_run(group.parent, source, child_start + start..child_start + stop,
-                    group.ordinal_start + start, context.memory())?;
+                let (piece, count) = candidates.cut(index, start..end)?;
+                self.fill_unmatched_until(piece.parent, context)?;
+                self.push_surviving_run(count, piece, context.memory())?;
                 if end > group_end { break; }
                 let _ = selected.next();
             }
@@ -280,18 +257,11 @@ impl UnnestRows {
         Ok(())
     }
 
-    fn push_surviving_run(&mut self, parent: usize, source: usize, child: Range<usize>, ordinal_start: usize,
-        memory: &Arc<MemoryBudget>) -> Result<()> {
-        let continues = self.groups.count().checked_sub(1).is_some_and(|last| {
-            let (previous, len) = (self.groups.item(last), self.groups.length(last));
-            previous.parent == parent
-                && previous.child.is_some_and(|(previous_source, start)| previous_source == source && start + len == child.start)
-                && previous.ordinal_start + len == ordinal_start
-        });
-        if continues {
-            return if self.groups.lengthen(child.len()) { Ok(()) } else { Err(size_error()) };
+    fn push_surviving_run(&mut self, count: usize, piece: UnnestPiece, memory: &Arc<MemoryBudget>) -> Result<()> {
+        if self.groups.goes_on(piece) {
+            return if self.groups.lengthen(count, piece) { Ok(()) } else { Err(size_error()) };
         }
-        self.push_run(parent, Some((source, child)), ordinal_start, memory)
+        self.push_run(count, piece, memory)
     }
 }
 

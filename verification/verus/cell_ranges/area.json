@@ -1,0 +1,139 @@
+{
+  "summary": "The cells that a copy takes from its sources, kept as ranges. Adding a range adds its cells behind the others, whether it joins the last range or not.",
+  "caller_sources": [
+    "rust/crates/columnar/src/interleave.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cell_ranges::joined": "rust/crates/columnar/src/cell_ranges.rs",
+    "proof::cell_ranges::CellRanges::new": "rust/crates/columnar/src/cell_ranges.rs",
+    "proof::cell_ranges::CellRanges::len": "rust/crates/columnar/src/cell_ranges.rs",
+    "proof::cell_ranges::CellRanges::spans": "rust/crates/columnar/src/cell_ranges.rs",
+    "proof::cell_ranges::CellRanges::push": "rust/crates/columnar/src/cell_ranges.rs",
+    "proof::laws::joined_ranges_keep_every_cell": "verification/verus/cell_ranges/laws.rs",
+    "proof::laws::an_empty_range_adds_no_cell": "verification/verus/cell_ranges/laws.rs"
+  },
+  "controls": {
+    "a_gap_is_filled": {
+      "defect": "Two ranges of a source become one though rows between them were not chosen.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "if source != other || end != from { return None; }",
+          "replace": "if source != other || end > from { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "function": "joined",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_sources_join": {
+      "defect": "Ranges of two sources become one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "if source != other || end != from { return None; }",
+          "replace": "if end != from { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "function": "joined",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "nulls_replace_nulls": {
+      "defect": "More nulls take the place of the nulls before.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "CellRange::Nulls(count + more)",
+          "replace": "CellRange::Nulls(more)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "function": "joined",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_range_is_lost": {
+      "defect": "A range that does not join takes the place of the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "                        self.spans.push(last);\n                        self.spans.push(range);\n",
+          "replace": "                        self.spans.push(range);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "function": "push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_counts_as_one_cell": {
+      "defect": "A range counts as one cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "self.len = self.len + count;",
+          "replace": "self.len = self.len + 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "function": "push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_with_one_cell_is_skipped": {
+      "defect": "A range with one cell is not added.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "        if count == 0 {\n",
+          "replace": "        if count <= 1 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "function": "push",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_range_is_skipped": {
+      "defect": "A copy misses the first of its ranges.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_ranges/laws.rs",
+          "find": "if !all.push(ranges[at]) { return None; }",
+          "replace": "if at > 0 && !all.push(ranges[at]) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_ranges/laws.rs",
+          "function": "joined_ranges_keep_every_cell",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

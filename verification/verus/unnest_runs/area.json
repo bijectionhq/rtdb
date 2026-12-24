@@ -1,0 +1,232 @@
+{
+  "summary": "What each output row of an unnest reads: its parent, its list element and its place in the list. Rows that are added, joined to the run before or taken as a part of a run read what was said of them, no other row changes, and elements are lent as one slice only where each row has the next one.",
+  "caller_sources": [
+    "rust/crates/columnar/src/batch.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::unnest_runs::UnnestPiece::fits": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::new": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::count": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::rows": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::end": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::at": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::read": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::cut": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::push": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::goes_on": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::lengthen": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::unnest_runs::UnnestRuns::elements": "rust/crates/columnar/src/unnest_runs.rs",
+    "proof::laws::kept_rows_read_as_they_were_given": "verification/verus/unnest_runs/laws.rs",
+    "proof::laws::a_window_reads_as_its_rows": "verification/verus/unnest_runs/laws.rs",
+    "proof::laws::lent_elements_are_those_of_the_rows": "verification/verus/unnest_runs/laws.rs"
+  },
+  "controls": {
+    "a_row_reads_the_first_element": {
+      "defect": "Every row of a run reads the first element of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "Some((source, from)) => Some((source, from + place)), None => None };\n        #[cfg",
+          "replace": "Some((source, from)) => Some((source, from)), None => None };\n        #[cfg"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_starts_at_the_run": {
+      "defect": "A part of a run reads from the first element of the run on.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "Some((source, from + first)), None",
+          "replace": "Some((source, from)), None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_window_counts_from_one_again": {
+      "defect": "A part of a run counts the places in the list from the start.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "ordinal_start: whole.ordinal_start + first }",
+          "replace": "ordinal_start: whole.ordinal_start }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "any_later_element_joins": {
+      "defect": "Elements join a run though some between them are missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "&& first + length == start\n",
+          "replace": "&& first + length <= start\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_parent_joins": {
+      "defect": "The elements of another parent join the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "last.parent == piece.parent && source == next",
+          "replace": "source == next"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_page_joins": {
+      "defect": "The elements of another page join the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "last.parent == piece.parent && source == next",
+          "replace": "last.parent == piece.parent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_in_the_list_is_lost": {
+      "defect": "Elements join a run though their places in the list do not follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "\n                    && last.ordinal_start + length == piece.ordinal_start",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "numbers_run_over": {
+      "defect": "Rows are added though their numbers no longer fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "Some((_, first)) => count <= usize::MAX - first,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_is_lent": {
+      "defect": "Elements with others between them are lent as one slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "next != source || element < from || element - from != opens - start",
+          "replace": "next != source || element < from || element - from < opens - start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "elements",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "elements_of_two_pages_are_lent": {
+      "defect": "Elements of two pages are lent as one slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "next != source || element < from ||",
+          "replace": "element < from ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "elements",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "kept_rows_are_lost": {
+      "defect": "Rows that read on where the last run ends are dropped.",
+      "mutate": [
+        {
+          "file": "verification/verus/unnest_runs/laws.rs",
+          "find": "{ later.lengthen(count, piece) }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unnest_runs/laws.rs",
+          "function": "kept_rows_read_as_they_were_given",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_has_one_row_less": {
+      "defect": "The last row of a window is missing.",
+      "mutate": [
+        {
+          "file": "verification/verus/unnest_runs/laws.rs",
+          "find": "let _ = out.push(count, piece);",
+          "replace": "let _ = out.push(if count > 0 { count - 1 } else { 0 }, piece);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unnest_runs/laws.rs",
+          "function": "a_window_reads_as_its_rows",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
