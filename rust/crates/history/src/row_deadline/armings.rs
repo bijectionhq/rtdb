@@ -6,7 +6,7 @@ use rtdb_value::{coord::Version, id::{Iid, TableRef}, position::TxId, time::Even
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{Armed, RowAddress, Slots};
+use super::{Armed, RowAddress, Slots, removal::{self, Written}};
 
 pub type Armings = BTreeMap<RowAddress, BTreeMap<String, Armed>>;
 
@@ -69,6 +69,8 @@ impl SlotWrite {
     pub fn coordinate(self) -> (Timestamp, u64) {
         (self.time, self.version.and_then(|version| u64::try_from(version.0).ok()).unwrap_or_default())
     }
+
+    fn written(self) -> Written { (self.time.0, self.version.map(|version| version.0)) }
 }
 
 impl From<EventHeader> for SlotWrite {
@@ -78,7 +80,7 @@ impl From<EventHeader> for SlotWrite {
 }
 
 /// An armed slot stays unless its row's or table's removal marker was committed later.
-/// Within one commit, removals take effect before its own arms.
+/// Within one commit, removals take effect before its own arms ([`removal::stands`]).
 pub fn live_folded_slots(entries: impl IntoIterator<Item = (SlotWrite, FoldedRowDeadline)>) -> FoldedArmings {
     let mut armed = Vec::new();
     let mut rows: BTreeMap<FoldedRow, SlotWrite> = BTreeMap::new();
@@ -91,8 +93,8 @@ pub fn live_folded_slots(entries: impl IntoIterator<Item = (SlotWrite, FoldedRow
         }
     }
     collect_armings(armed.into_iter().filter_map(|(at, row, role, slot)| {
-        let removed = rows.get(&row).into_iter().chain(tables.get(&row.table)).any(|removed| *removed > at);
-        (!removed).then_some((row, role, slot))
+        let marker = |removed: Option<&SlotWrite>| removed.copied().map(SlotWrite::written);
+        removal::stands(at.written(), marker(rows.get(&row)), marker(tables.get(&row.table))).then_some((row, role, slot))
     }))
 }
 

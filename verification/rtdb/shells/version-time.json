@@ -332,7 +332,7 @@
         "rust/crates/history/src/row_deadline/armings.rs"
       ],
       "require": {
-        "folded deadlines distinguish the later commit at one time while keeping same-commit arms": "(?s)#\\[derive\\(Clone, Copy, PartialEq, Eq, PartialOrd, Ord\\)\\]\\s*pub struct SlotWrite \\{\\s*time: Timestamp,\\s*version: Option<TxId>,\\s*\\}.*?version: event\\.position\\.map\\(\\|position\\| position\\.transaction\\).*?any\\(\\|removed\\| \\*removed > at\\)"
+        "folded deadlines distinguish the later commit at one time while keeping same-commit arms": "(?s)#\\[derive\\(Clone, Copy, PartialEq, Eq, PartialOrd, Ord\\)\\]\\s*pub struct SlotWrite \\{\\s*time: Timestamp,\\s*version: Option<TxId>,\\s*\\}.*?fn written\\(self\\) -> Written \\{ \\(self\\.time\\.0, self\\.version\\.map\\(\\|version\\| version\\.0\\)\\) \\}.*?version: event\\.position\\.map\\(\\|position\\| position\\.transaction\\).*?removal::stands\\(at\\.written\\(\\), marker\\(rows\\.get\\(&row\\)\\), marker\\(tables\\.get\\(&row\\.table\\)\\)\\)"
       }
     },
     {
@@ -374,7 +374,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "only a positioned whole ledger mask cancels a covered deadline arm": "(?s)let source = rtdb_fold_core::erasure::EraseMark \\{ time, version, ordinal: 0 \\};.*?head\\.meta\\.ledger_erase_slot\\(boundary, source\\) == Some\\(rtdb_fold_core::erasure::Slot::Erased\\)"
+        "a rebuild ends the deadlines of the row whose version at the cut is erased": "(?s)if weighed\\(&event, cut\\)\\.after_cut \\{ return Ok\\(\\(\\)\\); \\}.*?newest_first\\(&mut events\\);\\s*let shown = visible::selected_event\\(&events, cut\\.system_time, None\\)\\.map\\(\\|event\\| event\\.header\\(\\)\\.op\\);\\s*if !ShownRow::of_masked\\(shown\\)\\.keeps_deadlines\\(\\) \\{ continue; \\}"
       }
     },
     {

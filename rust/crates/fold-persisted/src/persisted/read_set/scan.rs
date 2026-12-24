@@ -3,6 +3,7 @@
 use super::*;
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_fold_core::erasure::Slot;
+use rtdb_history::row_deadline::removal::ShownRow;
 use rtdb_value::{coord::Version, error::FaultKind};
 
 /// A table whose rows a census counts.
@@ -166,8 +167,8 @@ impl NewestVersions {
 
 /// Reads the folded row-deadline slots live at `cut`, applying every restore cap and lineage erasure. It visits every stored
 /// version and holds one of each slot, so a slot that was set again and again takes no more memory than one. The slots name their
-/// rows by iid, so each row's key is read from the row. A row that no longer names its key is erased, and its slots stay
-/// ended.
+/// rows by iid, so each row's key is read from the row. A row whose version at the cut is erased keeps none, as the erase
+/// ended them in the live index ([`ShownRow::keeps_deadlines`]). The index itself holds which arms the mask of an ancestor ended.
 pub async fn folded_row_deadlines(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
 ) -> Result<WrittenArmings> {
@@ -175,7 +176,6 @@ pub async fn folded_row_deadlines(
     if !head.catalog().tables().any(|existing| *existing == table) && !head.snapshot().contains_table(&table) {
         return Ok(WrittenArmings::default());
     }
-    let masks = crate::read::masks(head);
     let resident = head.make_resident(std::slice::from_ref(&table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
     let mut entries = Vec::new();
@@ -210,46 +210,61 @@ pub async fn folded_row_deadlines(
         FoldedRowDeadline::Armed { armed, .. } => Some((armed.event_id, Version(at.coordinate().1))),
         _ => None,
     }).collect();
-    let armed_at: BTreeMap<_, _> = entries.iter().filter_map(|(at, entry)| match entry {
-        FoldedRowDeadline::Armed { row, role, .. } => Some(((row.clone(), role.clone()), *at)),
-        _ => None,
-    }).collect();
     let mut folded: BTreeMap<TableRef, BTreeMap<Iid, BTreeMap<String, Armed>>> = BTreeMap::new();
-    let census = head.meta.census_fold();
-    for (row, mut slots) in live_folded_slots(entries) {
+    for (row, slots) in live_folded_slots(entries) {
         if head.catalog().retirement(&row.table).is_some()
             || head.meta.definition_at_version(&row.table, cut.basis.version()).is_some_and(|def| def.dropped)
         {
             continue;
         }
-        let id = (crate::census::table_id(head.snapshot().lineage_keys(), &row.table), row.iid);
-        if cut.basis == head.cut().basis && census.time() == cut.system_time && !census.visible_row(id) { continue; }
-        let ledger = masks.boundaries(&row.table).and_then(|rows| rows.get(&id.1));
-        slots.retain(|role, _| {
-            let Some(at) = armed_at.get(&(row.clone(), role.clone())) else { return true; };
-            let (time, version) = at.coordinate();
-            let source = rtdb_fold_core::erasure::EraseMark { time, version, ordinal: 0 };
-            let erased = match ledger {
-                Some(boundaries) => boundaries.iter().any(|boundary| {
-                    head.meta.ledger_erase_slot(boundary, source) == Some(rtdb_fold_core::erasure::Slot::Erased)
-                }),
-                None => masks.table(&row.table).and_then(|erased| erased.mark(id.1))
-                    .is_some_and(|erase| erase.covers(time, version, 0)),
-            };
-            !erased
-        });
-        if !slots.is_empty() { folded.entry(row.table).or_default().insert(row.iid, slots); }
+        folded.entry(row.table).or_default().insert(row.iid, slots);
     }
     let mut rows = Armings::new();
     for (table, mut slots) in folded {
         let resident = head.make_resident(std::slice::from_ref(&table)).await?;
         let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
         let iids: Vec<Iid> = slots.keys().copied().collect();
-        for (iid, row_key) in reader.stored_keys(&table, &iids).await? {
+        for (iid, row_key) in rows_keeping_deadlines(&reader, memory, &table, &iids, cut).await? {
             if let Some(slots) = slots.remove(&iid) { rows.insert(RowAddress { table: table.clone(), row_key }, slots); }
         }
     }
     Ok(WrittenArmings::new(rows, written))
+}
+
+/// The storage key of each of `iids`, which are distinct and increasing, whose row keeps its deadlines at `cut` under the
+/// erase masks. A row with no version left that names its key is left out: it is erased whole, or this history no longer
+/// holds it. Only the key column is read.
+async fn rows_keeping_deadlines(
+    reader: &Reader<'_>, memory: &Arc<MemoryBudget>, table: &TableRef, iids: &[Iid], cut: Cut,
+) -> Result<Vec<(Iid, Vec<u8>)>> {
+    let key_column = ["_id".to_owned()];
+    let mut kept = Vec::new();
+    let mut parts = vec![iids];
+    while let Some(part) = parts.pop() {
+        let mut histories = BTreeMap::<Iid, Vec<StoredEvent>>::new();
+        let mut held = 4096_usize;
+        let mut scratch = memory.reserve(held)?;
+        let visited = reader.visit_selected(table, EventSelection::Selected(part), Some(&key_column), &mut |event| {
+            if weighed(&event, cut).after_cut { return Ok(()); }
+            held = held.saturating_add(event_bytes(&event)?);
+            grow(&mut scratch, held)?;
+            histories.entry(event.iid).or_default().push(event);
+            Ok(())
+        }).await;
+        if visited.as_ref().is_err_and(|error| error.is_memory_exhausted()) && part.len() > 1 {
+            let (lower, upper) = part.split_at(part.len() / 2);
+            parts.extend([upper, lower]);
+            continue;
+        }
+        visited?;
+        for (iid, mut events) in histories {
+            newest_first(&mut events);
+            let shown = visible::selected_event(&events, cut.system_time, None).map(|event| event.header().op);
+            if !ShownRow::of_masked(shown).keeps_deadlines() { continue; }
+            if let Some(row_key) = stored_row_key(&events) { kept.push((iid, row_key)); }
+        }
+    }
+    Ok(kept)
 }
 
 /// The storage keys of those of `iids` that `head` holds a version of. No erase mask is applied, so a row that a mask hides is

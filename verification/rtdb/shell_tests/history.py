@@ -1588,9 +1588,10 @@ class HistoryShellTests(ShellCase):
              ("&& boundary.version > since",)),
             ("a typed proof refuses an intersecting inherited erase before using row changes",
              "if inherited_erase_since(view, &table, predicate, since) {", ("if false {",)),
-            ("only a positioned whole ledger mask cancels a covered deadline arm",
-             "head.meta.ledger_erase_slot(boundary, source) == Some(rtdb_fold_core::erasure::Slot::Erased)",
-             ("head.meta.ledger_erase_slot(boundary, source).is_some()", "boundary.time >= time")),
+            ("a rebuild ends the deadlines of the row whose version at the cut is erased",
+             "if !ShownRow::of_masked(shown).keeps_deadlines() { continue; }", ("",)),
+            ("a rebuild ends the deadlines of the row whose version at the cut is erased",
+             "if weighed(&event, cut).after_cut { return Ok(()); }", ("",)),
         ):
             self.check_rejected_replacements("version-time", law, original, mutants)
 
@@ -2021,8 +2022,8 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(name, law, original, (mutant,))
         for original, mutant in (
-            ("any(|removed| *removed > at)", "any(|removed| removed.time > at.time)"),
-            ("any(|removed| *removed > at)", "any(|removed| *removed >= at)"),
+            ("(self.time.0, self.version.map(|version| version.0))", "(self.time.0, None)"),
+            ("marker(tables.get(&row.table))", "None"),
             ("version: event.position.map(|position| position.transaction)", "version: None"),
         ):
             self.check_rejected_replacements(
