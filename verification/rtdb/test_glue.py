@@ -610,5 +610,69 @@ class KeptTest(unittest.TestCase):
         self.assertEqual(results.of("n", lambda: list(inputs), compute), 3)
 
 
+class AssumedTest(unittest.TestCase):
+    """A contract counts where some area verifies its module. A mounted module that no area
+    verifies gives its callers a contract that nothing checked."""
+
+    CONTRACT = "#[verus_spec(out => ensures out == 1)]\n"
+    STEP = (CONTRACT + "pub fn step() -> u8 { 1 }\n"
+            "pub mod inner {\n" + CONTRACT + "pub fn deep() -> u8 { 1 }\n}\n"
+            "#[cfg(not(verus_keep_ghost))]\n" + CONTRACT + "pub fn native() -> u8 { 1 }\n"
+            "pub fn plain() -> u8 { 1 }\n#[verus_verify(dual_spec)]\npub fn linked() -> u8 { 1 }\n")
+    MOUNT = '#[path = "../../../src/step.rs"]\nmod step;\nmod laws;\n'
+
+    def statuses(self, *flags: list[str], mount: str = MOUNT) -> dict[str, tuple[str, str]]:
+        """The status and basis of each function of STEP, with one area for each list of flags."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            tree = {"Cargo.toml": '[package]\nname = "sample"\n', "src/step.rs": self.STEP,
+                    "links.json": json.dumps({"registrations": [
+                        {"source": "src/step.rs", "function": "linked", "lean": "Sample.linked"}]}),
+                    "scope.json": json.dumps({"units": [], "exclude": ["verification/"], "links": ["links.json"],
+                                              "verus_areas": ["verification/verus"]})}
+            for number, selection in enumerate(flags):
+                area = f"verification/verus/area{number}"
+                tree |= {f"{area}/area.json": json.dumps({"flags": selection}), f"{area}/proof.rs": mount,
+                         f"{area}/laws.rs": "proof fn law() {}\n"}
+            for path, text in tree.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            rows, _ = census.census(census.Repo(root, root / "scope.json"))
+            return {r["name"]: (r["status"], r["basis"]) for r in rows}
+
+    ASSUMED = ("open", census.ASSUMED_BASIS)
+
+    def test_a_module_that_the_flags_leave_out_is_assumed(self):
+        found = self.statuses(["--verify-module", "laws"])
+        self.assertEqual((found["step"], found["deep"]), (self.ASSUMED, self.ASSUMED))
+        self.assertEqual(found["plain"], ("open", "mounted without its own contract"))
+
+    def test_a_selected_module_is_verified_with_what_it_holds(self):
+        for flags in ([], ["--verify-module", "step"], ["--verify-module=step"]):
+            found = self.statuses(flags)
+            self.assertEqual((found["step"], found["deep"]), (("verified", "area0"), ("verified", "area0")), flags)
+
+    def test_a_link_needs_the_body_verified(self):
+        self.assertEqual(self.statuses(["--verify-module", "step"])["linked"], ("linked", "Sample.linked"))
+        self.assertEqual(self.statuses(["--verify-module", "laws"])["linked"][0], "open")
+
+    def test_an_inner_module_can_be_left_out(self):
+        found = self.statuses(["--verify-only-module", "step"])
+        self.assertEqual((found["step"], found["deep"]), (("verified", "area0"), self.ASSUMED))
+        found = self.statuses(["--verify-module", "step::inner"])
+        self.assertEqual((found["step"], found["deep"]), (self.ASSUMED, ("verified", "area0")))
+
+    def test_only_the_areas_that_verify_are_named(self):
+        self.assertEqual(self.statuses(["--verify-module", "laws"], ["--verify-module", "step"])["step"],
+                         ("verified", "area1"))
+
+    def test_code_that_verus_does_not_see_is_not_verified(self):
+        self.assertEqual(self.statuses([])["native"], self.ASSUMED)
+        hidden = "#[cfg(not(verus_keep_ghost))]\n" + self.MOUNT
+        self.assertEqual(self.statuses([], mount=hidden)["step"], self.ASSUMED)
+
+
 if __name__ == "__main__":
     unittest.main()

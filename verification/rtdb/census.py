@@ -4,7 +4,8 @@
 Every production Rust function with a body and every enum (a decision-bearing
 type) gets exactly one status:
 
-  verified      a Verus contract on the shipped code, mounted by a Verus area, or
+  verified      a Verus contract on the shipped code, in a module that some Verus area
+                verifies (a module that its flags leave out is only assumed), or
                 in a Cargo Verus crate whose in-place body controls are registered
   linked        registered against a Lean reference (generated or proved equal),
                 or a composition unit whose semantic law is named in the scope file
@@ -60,6 +61,11 @@ sys.path.insert(0, str(HERE))
 from census_cache import Results, Sources, engine_digest, identities  # noqa: E402  (same directory)
 from glue import certify  # noqa: E402  (same directory)
 from rust_ast import read_tree  # noqa: E402  (same directory)
+# The runner's own reading of an area: its module tree, and the modules that its flags verify.
+RUNNER = next(folder for folder in (HERE.parent, HERE / "verus", HERE.parent / "verus")
+              if (folder / "control_scope.py").is_file())
+sys.path.append(str(RUNNER))
+from control_scope import Harness, Layout, layout, rust_texts  # noqa: E402
 
 # `type` declarations decide nothing: listed, but outside both numerator and denominator.
 STATUSES = ("verified", "linked", "glue", "trusted", "open", "shell", "out-of-scope", "type")
@@ -84,6 +90,9 @@ SHIPPED_ONLY = re.compile(r"#\s*\[\s*cfg\s*\(\s*not\s*\(\s*verus_keep_ghost\s*\)
                           r"|\bcfg!\s*\(\s*not\s*\(\s*verus_keep_ghost\s*\)\s*\)")
 # A contract whose Verus build checks a body the shipped build does not run.
 TWIN_BASIS = "contract checks a Verus-only body; the shipped body differs"
+# A contract that an area mounts and hands to its callers, in a module that no area verifies or
+# in code that a Verus build does not see.
+ASSUMED_BASIS = "contract assumed: mounted, but no area verifies it"
 UNUSED_LINK = "linked to an unused definition"
 UNCHECKED_BODY = re.compile(r"\bproof\s*\{[^{}]*(?<![.\w])(?:admit\s*\(\s*\)|assume\s*\()")
 PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
@@ -333,6 +342,25 @@ def impl_trait(code: str, pos: int) -> str:
     return m.group(1) if m else ""
 
 
+def hidden_from_verus(tree: Layout) -> list[tuple[int, int]]:
+    """The parts of a file that a Verus build does not compile: under a `cfg` that is false there,
+    or in a `macro_rules!`."""
+    source, hidden = tree.source, []
+    for index, word in enumerate(source.words):
+        inner = word == "#" and source.word(index + 1) == "!"
+        group = index + 2 if inner else index + 1
+        if word == "macro_rules" and source.word(index + 1) == "!" and index + 3 in source.pairs:
+            first, last = index, source.pairs[index + 3]
+        elif (word == "#" and source.word(group) == "[" and source.word(group + 1) == "cfg"
+              and group + 2 in source.pairs
+              and source.configuration(group + 3, source.pairs[group + 2], True) is False):
+            # An inner attribute speaks for its whole file.
+            first, last = index, len(source.words) - 1 if inner else source.item_end(index, len(source.words)) - 1
+        else:
+            continue
+        hidden.append((source.tokens[first].start, source.tokens[last].end))
+    return hidden
+
 
 def scan(text: str, impl_contracts: dict | None = None) -> dict:
     """`impl_contracts` maps an attribute macro that emits its impl inside `verus!`
@@ -417,7 +445,14 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
                 "unchecked": bool(UNCHECKED_BODY.search(body)) and kind == "fn",
                 "divergent": kind == "fn" and bool(SHIPPED_ONLY.search(body)),
                 "contract": contract,
+                "at": m.start(),
             })
+    if "verus" in code:
+        tree = layout(text)
+        hidden = hidden_from_verus(tree)
+        for item in items:  # its inline modules within the file, or None where Verus sees no such item
+            unseen = any(first <= item["at"] < last for first, last in hidden)
+            item["inside"] = None if unseen else tree.inline(item["at"])
     return {"items": items, "gated_mods": gated_mods}
 
 
@@ -473,7 +508,8 @@ class Repo:
     def keep(self) -> None:
         """Keep what is read of the sources, and whole answers, in `.cache/census-v1`."""
         own = ("census.py", "census_cache.py", "glue.py", "rust_ast.py", *OWNERS, "census-scope.json")
-        self.engine = engine_digest(*(HERE / name for name in own))
+        self.engine = engine_digest(*(HERE / name for name in own),
+                                    RUNNER / "control_scope.py", RUNNER / "mutants.py")
 
     def inputs(self) -> list[tuple[str, str]]:
         """The identity of every file that an answer can depend on."""
@@ -536,12 +572,16 @@ class Repo:
         include! or a manifest source are mounted. In both cases an area with units may
         not list `model_modules` at area level: the runner stages only unit mounts, so
         such a list would claim sources that no proof reads.
+
+        A mounted file is not a verified one: `verifying` says which of its modules are.
         """
+        self.verifying: dict[str, dict[tuple[str, ...], set[str]]] = defaultdict(lambda: defaultdict(set))
         if self.scope.get("verus_staging"):
             return self.staged_mounts()
         mounted: dict[str, set[str]] = defaultdict(set)
         real: dict[Path, tuple[Path, str] | None] = {}
         targets: dict[Path, list[Path]] = {}
+        read = lru_cache(maxsize=None)(lambda source: source.read_text(errors="replace"))
 
         def resolved(path: Path) -> tuple[Path, str] | None:
             """A file of the repository, with its path there, or None."""
@@ -582,7 +622,22 @@ class Repo:
                     if not rel.startswith("verification/"):
                         mounted[rel].add(area)
                     pending += mounts_of(source, rel)
+                texts = {str(source.relative_to(self.root)): source for source in seen}
+                for unit in units.values():
+                    self.verify(area, unit.get("harness", f"{root}/{area}/proof.rs"),
+                                {rel: read(source) for rel, source in texts.items()}, unit.get("flags", []))
         return mounted
+
+    def verify(self, area: str, harness: str, texts: dict[str, str], flags: list[str]) -> None:
+        """Note in `verifying` the modules of each shipped file that a run of `harness` verifies: file ->
+        inline modules within it -> areas. Verus takes the contracts of every other module as given."""
+        tree = Harness(harness, texts, flags)
+        for rel, places in tree.places.items():
+            if rel.startswith("verification/"):
+                continue
+            for inside in {(), *tree.nested[rel]}:
+                if any(tree.selects((*place, *inside)) for place in places):
+                    self.verifying[rel][inside].add(area)
 
     def graph(self):
         """The runner's source graph module named by `verus_staging`, or None."""
@@ -608,7 +663,9 @@ class Repo:
                 data = graph.load_verus_area(manifest)
                 reject_area_modules(manifest, data)
                 for unit in graph.area_units(area, data).values():
-                    for rel in graph.resolve_unit(self.root, area, unit, support, []):
+                    staged = graph.resolve_unit(self.root, area, unit, support, [])
+                    self.verify(area, unit["harness"], rust_texts(staged), unit.get("flags", []))
+                    for rel in staged:
                         if rel.endswith(".rs") and not rel.startswith("verification/"):
                             mounted[rel].add(area)
         return mounted
@@ -811,6 +868,10 @@ def take_census(repo: Repo):
         for item in scanned[path]["items"]:
             name = item["name"]
             key = (path, name)
+            # The areas that verify this function, and do not only take its contract as given.
+            checking = (sorted(repo.verifying.get(path, {}).get(item.get("inside", ()), ()))
+                        if item["kind"] == "fn" else [])
+            proving = checking if item["contract"] else []
             if file_test or item["test"]:
                 status, basis = "out-of-scope", "test code"
             elif rule["tier"] == "out-of-scope":
@@ -824,19 +885,20 @@ def take_census(repo: Repo):
                 basis = "admit/assume in body" if item["unchecked"] else "verifier external"
             elif item.get("divergent") and item["contract"]:
                 status, basis = "open", TWIN_BASIS
-            elif key in linked and key not in unused and item["kind"] == "fn":
+            elif key in linked and key not in unused and checking:
+                # Verus shows that the body is the definition that the link translates.
                 status, basis = "linked", linked[key]
             elif ((path, name + "_spec") in linked and (path, name + "_spec") not in unused
-                  and item["contract"] and areas):
+                  and proving):
                 # The exec function's contract equates it with the registered spec.
                 status, basis = "linked", linked[(path, name + "_spec")]
             elif (key in unused and item["kind"] == "fn") or (
-                    (path, name + "_spec") in unused and item["contract"] and areas):
+                    (path, name + "_spec") in unused and proving):
                 # Its contract or link equates it with a Lean definition no theorem uses:
                 # a transliteration that constrains nothing.
                 status, basis = "open", UNUSED_LINK
-            elif areas and item["contract"]:
-                status, basis = "verified", ",".join(areas)
+            elif proving:
+                status, basis = "verified", ",".join(proving)
             elif item["contract"] and repo.crate_of(path) in controlled:
                 status, basis = "verified", controlled[repo.crate_of(path)]
             elif rule["tier"] == "composition":
@@ -844,7 +906,9 @@ def take_census(repo: Repo):
                 status, basis = ("linked", f"composition law {law}") if law else ("open", "composition: law owed")
             else:
                 status = "open"
-                if areas:
+                if areas and item["contract"]:
+                    basis = ASSUMED_BASIS
+                elif areas:
                     basis = "mounted without its own contract"
                 elif item["contract"]:
                     basis = "contract not mounted by any area"
@@ -916,6 +980,7 @@ def scoreboard(name: str, rows, issues=None) -> str:
             f"types {by['type']}); kernel tier {kc}/{ki} = {kp:.2f}%; "
             f"Verus-only twins {sum(r['basis'] == TWIN_BASIS for r in rows)}; "
             f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}"
+            + f"; contracts only assumed {sum(r['basis'] == ASSUMED_BASIS for r in rows)}"
             + (f"; stale Link registrations {len(issues[0])}, on Verus models {len(issues[1])}" if issues else ""))
 
 
