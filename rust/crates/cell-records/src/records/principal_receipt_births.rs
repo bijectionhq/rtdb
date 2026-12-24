@@ -18,7 +18,8 @@
 
 use rtdb_domain::{names::CellName, tenant::TenantSelector};
 use rtdb_store::{removable_family, register::{
-    DeleteSendOutcome, DeleteSettlement, Identified, RemovableRegister, SendOutcome, WriteId, WriteSettlement,
+    Attempts, DeleteSendOutcome, DeleteSettlement, Exchanged, Identified, RemovableRegister, Ruling, SendOutcome,
+    UpdateOutcome, WriteId, WriteSettlement, unsettled,
 }};
 use rtdb_trust::actor::{Purpose, digest};
 use rtdb_value::{
@@ -34,8 +35,9 @@ use serde::{Deserialize, Serialize};
 use super::{ReceiptLeader, receipt_clock::Publication};
 use super::{
     CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, RegisterKey,
-    Tag, UpdateAction, Uuid,
+    Tag, Uuid,
 };
+use crate::receipt_expiry_step::{advancing, pass_bound, swept_through};
 use crate::timing::{ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
 
 /// Explicit time and policy evidence supplied to birth-floor advancement and sweep claim paths.
@@ -339,41 +341,34 @@ impl ControlRecords {
     ) -> Result<BirthFloorAdvance> {
         let key = Self::receipt_birth_floor_key(cell)?;
         let witnessed_lo = witness.safe_lower();
-        let mut uncovered: Option<ValidatedClockBounds> = None;
-        let outcome = self.receipt_birth_floors().update(&key, DEFAULT_CAS_BUDGET, |current| {
-            uncovered = None;
-            let persisted_policy = current.and_then(|row| row.policy_floor);
-            let effective_target = match persisted_policy {
-                Some(persisted) => target_policy.join(persisted),
-                None => target_policy,
-            };
-            let required_bounds = effective_target.bounds();
-            if !witness.covers(required_bounds.into_inner()) {
-                uncovered = Some(required_bounds);
-                return Ok(UpdateAction::Noop);
+        let answer = self.receipt_birth_floors().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            let recorded = held.and_then(|row| row.policy_floor);
+            let required = recorded.map_or(target_policy, |recorded| target_policy.join(recorded)).bounds();
+            let ruling = advancing(
+                held.map(|row| row.witnessed_lo_micros), recorded.is_some_and(|recorded| recorded.covers(required)),
+                witness.covers(required.into_inner()), witnessed_lo.as_micros(),
+            );
+            match ruling {
+                Ruling::Keep => Ruling::Keep,
+                Ruling::Write(floor) => Ruling::Write(ReceiptBirthFloorRow {
+                    witnessed_lo_micros: floor,
+                    sweep: held.and_then(|row| row.sweep),
+                    pass: held.and_then(|row| row.pass.clone()),
+                    swept_through_micros: held.and_then(|row| row.swept_through_micros),
+                    policy_floor: Some(required),
+                }),
+                Ruling::Refuse(()) => Ruling::Refuse(required),
             }
-            let next_lo = current.map_or(witnessed_lo.as_micros(), |row| {
-                row.witnessed_lo_micros.max(witnessed_lo.as_micros())
-            });
-            let policy_covered = persisted_policy.is_some_and(|p| p.covers(required_bounds));
-            if current.is_some_and(|row| row.witnessed_lo_micros >= next_lo) && policy_covered {
-                Ok(UpdateAction::Noop)
-            } else {
-                Ok(UpdateAction::Write(ReceiptBirthFloorRow {
-                    witnessed_lo_micros: next_lo,
-                    sweep: current.and_then(|row| row.sweep),
-                    pass: current.and_then(|row| row.pass.clone()),
-                    swept_through_micros: current.and_then(|row| row.swept_through_micros),
-                    policy_floor: Some(required_bounds),
-                }))
+        }).await?;
+        let outcome = match answer {
+            Exchanged::Refused(required) => {
+                return Ok(BirthFloorAdvance::UncoveredPolicy { witness_policy: witness.policy_floor(), target_policy: required });
             }
-        }).await?.or_contended(&key)?;
-        if let Some(required) = uncovered {
-            return Ok(BirthFloorAdvance::UncoveredPolicy {
-                witness_policy: witness.policy_floor(),
-                target_policy: required,
-            });
-        }
+            Exchanged::Written(row) => UpdateOutcome::Applied(row),
+            Exchanged::Kept(row) => UpdateOutcome::Unchanged(row),
+            Exchanged::Contended => UpdateOutcome::Contended,
+            Exchanged::Unsettled => return Err(unsettled(key.as_str())),
+        }.or_contended(&key)?;
         Ok(BirthFloorAdvance::Floor(outcome.map_or(witnessed_lo, |row| {
             WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(row.value.witnessed_lo_micros))
         })))
@@ -561,10 +556,7 @@ impl ControlRecords {
         let register = self.receipt_births();
         let page = register.list_page(&prefix, lease.cursor(), page_limit).await?;
 
-        let pass_floor_micros = lease.pass.as_ref().map_or(
-            lease.floor.as_micros(),
-            |pass| pass.pass_floor_micros.min(lease.floor.as_micros()),
-        );
+        let pass_floor_micros = pass_bound(lease.pass.as_ref().map(|pass| pass.pass_floor_micros), lease.floor.as_micros());
         let mut pass_incomplete = lease.pass.as_ref().is_some_and(|pass| pass.incomplete);
         let mut deleted = 0usize;
         let mut scanned = 0usize;
@@ -704,14 +696,8 @@ impl ControlRecords {
 
         let reached_end = !stopped_early && page.len() < page_limit;
         let (next_pass, next_swept_through, more) = if reached_end {
-            let swept = if pass_incomplete {
-                lease.swept_through
-            } else {
-                let completed = WitnessedLower::from_persisted_widened(
-                    rtdb_value::timestamp::Timestamp(pass_floor_micros),
-                );
-                Some(lease.swept_through.map_or(completed, |prev| prev.max_floor(completed)))
-            };
+            let swept = swept_through(lease.swept_through.map(WitnessedLower::as_micros), pass_floor_micros, !pass_incomplete)
+                .map(|micros| WitnessedLower::from_persisted_widened(Timestamp(micros)));
             let needs_another_pass = pass_incomplete || swept.is_none_or(|done| done < lease.floor);
             (None, swept, needs_another_pass)
         } else {

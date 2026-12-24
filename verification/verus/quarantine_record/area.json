@@ -72,6 +72,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "an_accepted_incident_is_open": {
+      "defect": "An accepted incident still counts as open.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/quarantine/step.rs",
+          "find": "QuarantineStatus::Accepted { .. } => false,",
+          "replace": "QuarantineStatus::Accepted { .. } => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/quarantine/step.rs",
+          "function": "active",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

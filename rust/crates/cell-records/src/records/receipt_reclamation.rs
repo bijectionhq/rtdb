@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_store::register::{
-    DeleteSendOutcome, DeleteSettlement, Identified, SendOutcome, WriteId, WriteSettlement,
+    Attempts, DeleteSendOutcome, DeleteSettlement, Identified, SendOutcome, WriteId, WriteSettlement,
 };
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,7 @@ use super::{
     Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Duration, ForkDisposition,
     LifecycleOutcome, Pool, Register, RegisterKey, Tag, Uuid,
 };
+use crate::receipt_expiry_step::{SettledReceipt, is_over, pass_bound, swept_through, widening};
 use crate::timing::{ForkTimeWitness, ReceiptCutoff, TargetClockPolicy, ValidatedClockBounds};
 
 /// Upper bound on pool lifecycle receipt keys listed or deleted in a single reclamation step.
@@ -266,20 +267,19 @@ impl ControlRecords {
         &self, cell: &Cell, pool: &Pool, bounds: ValidatedClockBounds,
     ) -> Result<()> {
         let key = Self::pool_receipt_sweep_key(cell, pool)?;
-        self.pool_receipt_sweeps().cas_update(&key, DEFAULT_CAS_BUDGET, |current| {
-            if current.and_then(|row| row.policy_floor).is_some_and(|prior| prior.covers(bounds)) {
-                return Ok(None);
-            }
-            // Epoch zero reserves the pool for discovery. No lease is ever issued at epoch zero.
-            let mut row = current.cloned().unwrap_or(PoolReceiptSweepRow {
-                tenure: ReceiptSweepTenure { epoch: 0, owner: Uuid::nil(), authority: None },
-                pass: None,
-                swept_watermark_millis: None,
-                policy_floor: None,
-            });
-            row.policy_floor = Some(row.policy_floor.map_or(bounds, |prior| prior.join(bounds)));
-            Ok(Some(row))
-        }).await?.or_contended(&key)?;
+        self.pool_receipt_sweeps().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            let recorded = held.and_then(|row| row.policy_floor);
+            widening(recorded, bounds, ValidatedClockBounds::covers, ValidatedClockBounds::join).map(|policy| {
+                // Epoch zero reserves the pool for discovery. No lease is ever issued at epoch zero.
+                let row = held.cloned().unwrap_or(PoolReceiptSweepRow {
+                    tenure: ReceiptSweepTenure { epoch: 0, owner: Uuid::nil(), authority: None },
+                    pass: None,
+                    swept_watermark_millis: None,
+                    policy_floor: None,
+                });
+                PoolReceiptSweepRow { policy_floor: Some(policy), ..row }
+            })
+        }).await?.into_update(&key)?.or_contended(&key)?;
         Ok(())
     }
 
@@ -613,10 +613,7 @@ impl ControlRecords {
         let receipts = self.receipts();
         let page = receipts.list_page(&prefix, lease.cursor(), page_limit).await?;
 
-        let pass_watermark_millis = lease
-            .pass
-            .as_ref()
-            .map_or(watermark.value, |pass| pass.pass_watermark_millis.min(watermark.value));
+        let pass_watermark_millis = pass_bound(lease.pass.as_ref().map(|pass| pass.pass_watermark_millis), watermark.value);
         let mut pass_incomplete = lease.pass.as_ref().is_some_and(|pass| pass.incomplete);
         let mut had_live_retained = lease.pass.as_ref().is_some_and(|pass| pass.had_live_retained);
         let mut deleted = 0usize;
@@ -712,16 +709,11 @@ impl ControlRecords {
                 continue;
             }
             // Preserve any unexpired, unfinished, or live-referenced receipt.
-            if observed.value.issued_at_millis > watermark.value {
-                had_live_retained = true;
-                retained_live += 1;
-                last_processed = Some(full.clone());
-                scanned += 1;
-                continue;
-            }
-            if observed.value.outcome.is_none()
-                || observed.value.fork_expires_at.is_some_and(|exp| exp > watermark.value)
-            {
+            let settled = SettledReceipt {
+                issued_at: observed.value.issued_at_millis, finished: observed.value.outcome.is_some(),
+                fork_until: observed.value.fork_expires_at,
+            };
+            if !is_over(settled, watermark.value) {
                 had_live_retained = true;
                 retained_live += 1;
                 last_processed = Some(full.clone());
@@ -778,9 +770,7 @@ impl ControlRecords {
                     fenced: true,
                 });
             };
-            if current_wm.value < observed.value.issued_at_millis
-                || observed.value.fork_expires_at.is_some_and(|exp| exp > current_wm.value)
-            {
+            if !is_over(settled, current_wm.value) {
                 return Ok(ReceiptReclaimOutcome {
                     deleted,
                     scanned,
@@ -826,15 +816,9 @@ impl ControlRecords {
 
         let reached_end = reached_watermark || (!stopped_early && page.len() < page_limit);
         let (next_pass, next_swept_wm, more) = if reached_end {
-            let swept = if pass_incomplete || had_live_retained {
-                lease.swept_watermark_millis
-            } else {
-                Some(
-                    lease
-                        .swept_watermark_millis
-                        .map_or(pass_watermark_millis, |prev| prev.max(pass_watermark_millis)),
-                )
-            };
+            let swept = swept_through(
+                lease.swept_watermark_millis, pass_watermark_millis, !pass_incomplete && !had_live_retained,
+            );
             // Re-run promptly if any candidate was deferred by contention/ambiguity or if the watermark
             // advanced past pass_watermark_millis mid-pass. If only live-referenced rows remain at an
             // unchanged watermark, wait for the next idle interval (swept stays < watermark so the next

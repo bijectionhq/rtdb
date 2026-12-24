@@ -20,6 +20,7 @@ pub mod name;
 pub mod pool_class;
 pub mod pool_name;
 #[cfg(any(test, feature = "test-fixtures"))]
+mod receipt_expiry_step;
 pub mod receipt_watermark;
 pub mod records;
 pub mod registers;

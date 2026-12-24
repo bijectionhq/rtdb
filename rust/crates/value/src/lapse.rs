@@ -106,10 +106,6 @@ impl WitnessedLower {
     pub const fn as_micros(self) -> i64 {
         self.0.0
     }
-
-    pub const fn max_floor(self, other: Self) -> Self {
-        if self.0.0 >= other.0.0 { self } else { other }
-    }
 }
 
 /// Typed one lapse law: true iff a widened-once [`WitnessedLower`] is present

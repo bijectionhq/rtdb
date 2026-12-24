@@ -9422,3 +9422,15 @@ rust/crates/value/src/unit_digest/generation.rs	generation_floor	verus	keep	r-w1
 rust/crates/value/src/unit_digest/generation_name.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/typed/src/generation_floor/held.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/value/src/unit_digest.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	inferred	active
+rust/crates/store/src/register/exchange.rs	receipt_expiry	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	design	active
+rust/crates/cell-records/src/receipt_expiry_step.rs	receipt_expiry	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	design	active
+rust/crates/cell-records/src/timing.rs	receipt_expiry	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	inferred	active
+rust/crates/cell-records/src/records/principal_receipt_births.rs	receipt_expiry	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	inferred	active
+rust/crates/cell-records/src/records/receipt_reclamation.rs	receipt_expiry	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	inferred	active
+rust/crates/cell-records/src/records/receipt_clock.rs	receipt_expiry	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	inferred	active
+verification/verus/receipt_expiry/area.json	-	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	design	active
+verification/verus/receipt_expiry/area.json	receipt_expiry	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	design	active
+verification/verus/receipt_expiry/laws.rs	-	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	design	active
+verification/verus/receipt_expiry/laws.rs	receipt_expiry	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	design	active
+verification/verus/receipt_expiry/proof.rs	-	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	design	active
+verification/verus/receipt_expiry/proof.rs	receipt_expiry	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	design	active
