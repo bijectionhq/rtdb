@@ -93,7 +93,7 @@ pub(super) fn step<R, S>(reply: R, ask: impl FnOnce(R) -> S) -> Queued<S> {
         call_requires(control, (reply,)),
         forall|made: Box<C>| call_ensures(control, (reply,), *made) ==> #[trigger] call_requires(carry, (made,)),
     ensures
-        exists|made: Box<C>| call_ensures(control, (reply,), *made) && #[trigger] call_ensures(carry, (made,), out.carries()),
+        exists|made: Box<C>| #[trigger] call_ensures(control, (reply,), *made) && call_ensures(carry, (made,), out.carries()),
         out.asks() == Asked::Step,
 ))]
 pub(super) fn boxed<R, C, S>(reply: R, control: impl FnOnce(R) -> C, carry: impl FnOnce(Box<C>) -> S) -> Queued<S> {
