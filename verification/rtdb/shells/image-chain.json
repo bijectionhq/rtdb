@@ -5,11 +5,18 @@
         "rust/crates/log/src/segment_log/consumed.rs"
       ],
       "require": {
-        "only a whole verified packet gives a fold its keeper chain": "let seal = batch\\.seal\\(\\);\\s*if seal\\.last != at \\{ return None; \\}[\\s\\S]*?chain: seal\\.chain, opening:",
+        "only a whole verified packet gives a fold its keeper chain": "let before = page\\.previous\\.as_ref\\(\\)\\.map\\(\\|tail: &Tail\\| \\(tail\\.segment\\(\\), tail\\.chain\\(\\)\\)\\);\\s*Self::read\\(page\\.segment, page\\.base, before, &batch\\.seal\\(\\), at\\)",
+        "an acknowledged packet gives a fold the chain a quorum signed over it": "Self::sent\\(segment\\.id, segment\\.genesis\\.base, below\\(&packet\\.stand\\), packet\\.receipt\\.expectation\\(\\)\\)",
+        "an image that no packet names is refused": "impl ImageEnd \\{[\\s\\S]*?let genesis = checkpoint\\.genesis\\(\\);\\s*self\\.admits_named\\(genesis\\.id\\(\\), genesis\\.base, checkpoint\\.through, &checkpoint\\.chain\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log/packet_end.rs"
+      ],
+      "require": {
         "an image admits only the end its records reach": "image_end::names\\(self\\.end\\(\\), segment\\.0, base\\.0, through\\.0, \\*chain\\)",
-        "a packet continues the last one only by the checked comparison": "Some\\(\\(segment, chain\\)\\) => StartChain::Of \\{ segment: segment\\.0, chain \\},\\s*None => StartChain::Fresh,\\s*\\};\\s*image_end::continues\\(self\\.end\\(\\), PacketStart \\{ last: self\\.opening\\.last\\.0, opens \\}, prior\\.end\\(\\)\\)",
-        "an acknowledged packet gives a fold the chain a quorum signed over it": "let claim = packet\\.receipt\\.expectation\\(\\);\\s*let \\(previous, chain\\) = claim\\.commitment\\(\\)\\.sealed_chain\\(\\)\\?;[\\s\\S]*?if claim\\.at\\(\\) == segment\\.genesis\\.base \\{ below\\(&packet\\.stand\\) \\} else \\{ Some\\(\\(segment\\.id, previous\\)\\) \\}",
-        "an image that no packet names is refused": "pub fn admits\\(&self, checkpoint: &Checkpoint\\) -> bool \\{\\s*match self \\{\\s*Self::Opened => true,\\s*Self::Packet\\(end\\) => end\\.admits\\(checkpoint\\),\\s*Self::Unnamed => false,"
+        "a packet continues the last one only by the checked comparison": "Some\\(\\(segment, chain\\)\\) => StartChain::Of \\{ segment: segment\\.0, chain \\},\\s*None => StartChain::Fresh,\\s*\\};\\s*image_end::continues\\(self\\.end\\(\\), PacketStart \\{ last: self\\.opening\\.last\\.0, opens \\}, prior\\.end\\(\\)\\)"
       }
     },
     {

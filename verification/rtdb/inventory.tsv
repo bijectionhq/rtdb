@@ -8337,3 +8337,12 @@ verification/verus/spatial_declaration/laws.rs	-	verus	keep	r-w1-core	Stored dec
 verification/verus/spatial_declaration/laws.rs	spatial_declaration	verus	keep	r-w1-core	Stored declaration of a spatial index (no Lean rule): the name of its encoding reads back, and every other byte string is refused (spatial_declaration)	design	active
 verification/verus/spatial_declaration/proof.rs	-	verus	keep	r-w1-core	Stored declaration of a spatial index (no Lean rule): the name of its encoding reads back, and every other byte string is refused (spatial_declaration)	design	active
 verification/verus/spatial_declaration/proof.rs	spatial_declaration	verus	keep	r-w1-core	Stored declaration of a spatial index (no Lean rule): the name of its encoding reads back, and every other byte string is refused (spatial_declaration)	design	active
+rust/crates/log/src/segment_log/packet_end.rs	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
+rust/crates/log/src/segment_log/image_end.rs	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
+rust/crates/log/src/segment_log/consumed.rs	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
+verification/rtdb/dependencies/packet_end/area.json	-	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
+verification/rtdb/dependencies/packet_end/area.json	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
+verification/rtdb/dependencies/packet_end/laws.rs	-	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
+verification/rtdb/dependencies/packet_end/laws.rs	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
+verification/rtdb/dependencies/packet_end/proof.rs	-	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active
+verification/rtdb/dependencies/packet_end/proof.rs	packet_end	verus	keep	r-w1-core	What the end of a packet is, what may follow it and which checkpoint may name it (packet_end)	design	active

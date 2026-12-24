@@ -1,0 +1,246 @@
+{
+  "summary": "The end of a packet whose records a fold took. It is read from the seal of a page or from the claim a quorum acknowledged, and in both cases it says the last position, the chain there and what the reader stood on before. A packet right after another one in a segment stands on it exactly when its seal signs that chain. An image that no packet names is never certified by a checkpoint. Reading the page, the receipt, the stand and the checkpoint stays with Logkeeper's accessors, outside this area.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "logkeeper_sources": [
+    "law/src/acceptance.rs",
+    "law/src/big_endian.rs",
+    "contract/src/append_claim.rs",
+    "contract/src/batch_wire.rs",
+    "contract/src/positions.rs"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/segment_log/consumed.rs"
+  ],
+  "required_functions": {
+    "proof::packet_end::ConsumedTo::packet": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::packet_end::ConsumedTo::read": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::packet_end::ConsumedTo::sent": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::packet_end::ConsumedTo::last": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::packet_end::ConsumedTo::is": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::packet_end::ConsumedTo::extends": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::packet_end::ConsumedTo::end": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::packet_end::ConsumedTo::sealed_by": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::packet_end::ConsumedTo::admits_end": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::packet_end::ImageEnd::packet": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::packet_end::ImageEnd::admits_named": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::packet_end::ImageEnd::admits_end": "rust/crates/log/src/segment_log/packet_end.rs",
+    "proof::laws::the_next_seal_continues_the_last": "verification/rtdb/dependencies/packet_end/laws.rs",
+    "proof::laws::a_first_packet_stands_on_the_sealed_chain": "verification/rtdb/dependencies/packet_end/laws.rs",
+    "proof::laws::only_its_own_seal_names_a_packet": "verification/rtdb/dependencies/packet_end/laws.rs",
+    "proof::image_end::same_chain": "rust/crates/log/src/segment_log/image_end.rs",
+    "proof::image_end::continues": "rust/crates/log/src/segment_log/image_end.rs",
+    "proof::image_end::names": "rust/crates/log/src/segment_log/image_end.rs"
+  },
+  "controls": {
+    "a_first_packet_opens_on_its_own_seal": {
+      "defect": "The first packet of a segment opens on the chain in its own seal, so nothing compares it with the segment before.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": "chain: if opens { before } else",
+          "replace": "chain: if false { before } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "packet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_record_is_named": {
+      "defect": "A record inside a packet is given the chain that also covers the records after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": "if seal.last.0 != at.0 { return None; }",
+          "replace": "if seal.last.0 < at.0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sent_packet_starts_at_itself": {
+      "defect": "An acknowledged packet says that the reader stood at its first record already.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": "last: Lsn(at - 1), chain: opening",
+          "replace": "last: Lsn(at), chain: opening"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "sent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_packet_ends_where_it_opens": {
+      "defect": "The end of a packet is the place its reader stood before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": "pub fn last(&self) -> Lsn { self.last }",
+          "replace": "pub fn last(&self) -> Lsn { self.opening.last }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_chain_is_the_same_packet": {
+      "defect": "Two ends at one position under different chains count as one packet read twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": " && digest_eq(&self.chain, &other.chain)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "is",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_packet_never_opens_a_chain": {
+      "defect": "A packet that opens on a chain is taken as one that continues nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": "Some((segment, chain)) => StartChain::Of { segment: segment.0, chain },",
+          "replace": "Some(_) => StartChain::Fresh,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_forgets_its_position": {
+      "defect": "The end that is compared names no position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": "last: self.last.0, chain: self.chain } }",
+          "replace": "last: 0, chain: self.chain } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_chain_commits_the_packet": {
+      "defect": "A seal of another chain at the same position counts as the seal of the packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": "seal.last.0 == self.last.0 && digest_eq(&seal.chain, &self.chain)",
+          "replace": "seal.last.0 == self.last.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "sealed_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_names_by_its_base": {
+      "defect": "The end a fence recovered is compared at the base of its segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": "image_end::names(self.end(), segment.0, base.0, through.0, *chain)",
+          "replace": "image_end::names(self.end(), segment.0, base.0, base.0, *chain)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "admits_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_image_gives_an_end": {
+      "defect": "An image that opened a state gives the writer no packet end, and one with an end loses it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": "Self::Packet(end) => Some(*end),",
+          "replace": "Self::Packet(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "packet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_image_is_certified": {
+      "defect": "A checkpoint certifies records that no signed packet named.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": "Self::Unnamed => false,",
+          "replace": "Self::Unnamed => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "admits_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_image_stands_on_any_fence": {
+      "defect": "A fence that ends inside its segment names an image that no packet named.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "find": "Self::Unnamed => through.0 < base.0,",
+          "replace": "Self::Unnamed => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet_end.rs",
+          "function": "admits_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

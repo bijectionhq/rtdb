@@ -122,7 +122,7 @@ class NativeDecisions(ShellCase):
 
     def test_image_chain(self):
         for law, before, after in (
-            ("only a whole verified packet gives a fold its keeper chain", "if seal.last != at { return None; }", ""),
+            ("only a whole verified packet gives a fold its keeper chain", "Self::read(page.segment, page.base, before, &batch.seal(), at)", "Self::read(page.segment, page.base, None, &batch.seal(), at)"),
             ("an image admits only the end its records reach", "image_end::names(self.end(), segment.0, base.0, through.0, *chain)", "through == self.last"),
             ("a packet continues the last one only by the checked comparison",
              "None => StartChain::Fresh,", "None => return false,"),
@@ -140,8 +140,9 @@ class NativeDecisions(ShellCase):
             ("a writerless boundary compares its fence with the fold",
              "self.require_prefix()?.consumed())?", "ImageEnd::Opened)?"),
             ("an acknowledged packet gives a fold the chain a quorum signed over it",
-             "{ below(&packet.stand) }", "{ None }"),
-            ("an image that no packet names is refused", "Self::Unnamed => false,", "Self::Unnamed => true,"),
+             "below(&packet.stand)", "None"),
+            ("an image that no packet names is refused", "self.admits_named(genesis.id(), genesis.base, checkpoint.through, &checkpoint.chain)",
+             "self.admits_end(genesis.id(), genesis.base, checkpoint.through, &checkpoint.chain)"),
             ("a state is opened only where it took no record", "_ if self.opened == at => ImageEnd::Opened,", "_ if true => ImageEnd::Opened,"),
             ("the writer's own group moves the fold over the packets a quorum acknowledged",
              "indexed.and_then(|()| state.stand_on_acknowledged(&packets))", "indexed"),

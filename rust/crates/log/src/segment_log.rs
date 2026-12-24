@@ -231,6 +231,7 @@ mod consumed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod image_end;
 mod landing;
+mod packet_end;
 pub use consumed::{ConsumedTo, ImageEnd};
 mod retained;
 pub use retained::{Retained, RetainedEnd};
