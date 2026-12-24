@@ -586,6 +586,11 @@
           "file": "verification/verus/adapter_submit_judge/laws.rs",
           "function": "an_inverted_window_would_admit_no_time",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "the_judge_and_the_window_agree",
+          "category": "assertion failed"
         }
       ]
     },

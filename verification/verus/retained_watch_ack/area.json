@@ -4480,6 +4480,11 @@
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "the_sent_reply_names_its_own_record",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "the_sent_reply_names_its_own_record",
           "category": "postcondition not satisfied"
         }
       ]
