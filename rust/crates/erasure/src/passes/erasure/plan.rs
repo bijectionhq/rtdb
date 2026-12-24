@@ -96,6 +96,8 @@ pub(super) struct Erased<'a> {
     pub(super) position: u64,
     pub(super) subjects: &'a ErasedSubjects,
     pub(super) closed_units: &'a [[u8; 32]],
+    /// Later entries name rows of these units ([`erase_ledger::Entry::rows_owed`]).
+    pub(super) rows_owed: bool,
 }
 
 /// One issuer's common-prefix evidence, read from the durable birth manifests of the family.
@@ -126,6 +128,9 @@ impl SourceCut {
     pub(super) fn subjects<'a>(self, subjects: &'a ErasedSubjects) -> std::borrow::Cow<'a, ErasedSubjects> {
         subjects.within_source_prefix(self.through)
     }
+
+    /// The last version of the line that the issuer's own history shares.
+    pub(super) const fn shared_through(self) -> u64 { self.through }
 
     /// Whether the receipt at `recorded` was decided before the erase.
     fn precedes_erase(self, recorded: &EraseMark) -> bool { recorded.version < self.below }
@@ -673,20 +678,24 @@ impl ReceiptDependencies {
     }
 }
 
+/// Whether an erase by unit searches every file of `table` for its units, whatever the ledger names.
+pub(super) fn searched_by_attachment(table: &TableRef) -> bool {
+    table.is_legal_hold() || rtdb_typed::seek::is_held_units(table) || *table == receipts_table() || untyped_may_write(table)
+}
+
 /// Whether `file` of `table` may hold a version an erase by unit reaches through its attachment rather than its ledger
 /// subjects: a held copy, a receipt whose `_units` name a closed unit, or a row of a table outside the unit index
 /// ([`Erased::unposted_tables`]). A file of a receipt or of such a table without attachment evidence may.
 pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
-    let attached = table.is_legal_hold() || rtdb_typed::seek::is_held_units(table)
-        || *table == receipts_table() || untyped_may_write(table);
-    if closed_units.is_empty() || !attached {
+    if closed_units.is_empty() || !searched_by_attachment(table) {
         return Ok(false);
     }
     file.require_held_unit_evidence(table)?;
     file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
 }
 
-/// Whether an erase that closes `closed_units` can have emptied a row of `file`. The filter of a file outlives its rows.
+/// Whether `file` can hold a row of one of `closed_units`, or one that an erase of them emptied. The filter of a file outlives
+/// its rows, and a file without a filter may.
 pub(super) fn may_hold_emptied(file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
     file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
 }
@@ -1392,7 +1401,7 @@ mod tests {
     async fn every_derived_file_the_footprint_reaches_that_was_planned_before_the_erase_is_held_whatever_its_kind() {
         let table = TableRef::new("public", "docs");
         let subjects = ErasedSubjects { t_e: Timestamp(100), version: 0, tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into(), versions: Default::default() };
-        let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects, closed_units: &[] };
+        let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects, closed_units: &[], rows_owed: false };
 
         let reached = publication::File {
             index_backfills: vec![backfill(2, None), backfill(4, Some(9))],

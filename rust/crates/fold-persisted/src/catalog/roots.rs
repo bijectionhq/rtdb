@@ -9,7 +9,7 @@ use crate::head::HeadState;
 use crate::HeadExtension;
 use crate::live::LiveIndex;
 use rtdb_value::coord::TimedCut as Cut;
-use crate::history::{BirthRoot, DbHead};
+use crate::history::{BirthRoot, DbHead, OwnerCounterSnapshot};
 use crate::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 use rtdb_unit_store::cache::BufferPool;
 use crate::persisted::{BasisHead, BasisRequest, open_basis};
@@ -237,7 +237,10 @@ pub async fn open_fork(
     valid_time: Option<Timestamp>, birth_time: Timestamp, catalogs: &Catalogs,
 ) -> Result<(HeadState, Cut)> {
     let (_, root) = registered.image(&catalogs.store).await?;
-    open_inherited_catalog(database, registered.database(), root.root_publish, cap, exact, valid_time, birth_time, catalogs).await
+    let (head, cut, _) = open_inherited_catalog(
+        database, registered.database(), root.root_publish, cap, exact, valid_time, birth_time, catalogs,
+    ).await?;
+    Ok((head, cut))
 }
 
 /// Opens a fork's exact registered image and checks the requested cut using the image's own retention bounds.
@@ -265,11 +268,13 @@ async fn open_published_basis(
     Ok((head, publish, selected))
 }
 
+/// The child on `parent`'s catalog, the parent's cut, and the counters that `parent` owed there. The child does not hold
+/// them: `parent` delivers them itself, unless it is lost.
 #[allow(clippy::too_many_arguments)]
 async fn open_inherited_catalog(
     database: Uuid, parent: Uuid, publish: RootPublish, cap: Option<Timestamp>, exact: Option<(Version, Timestamp)>,
     valid_time: Option<Timestamp>, birth_time: Timestamp, catalogs: &Catalogs,
-) -> Result<(HeadState, Cut)> {
+) -> Result<(HeadState, Cut, OwnerCounterSnapshot)> {
     let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
     let pin = ForkPin { root_lsn: publish.through, root: publish.root, cap, exact };
     let request = match (pin.exact, pin.cap) {
@@ -300,14 +305,14 @@ async fn open_inherited_catalog(
     meta.census_fold_mut().start_moments(birth_time);
     let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
         catalogs.lineage_keys.clone())?;
-    Ok((catalogs.following(head), cut))
+    Ok((catalogs.following(head), cut, parent_meta.owner_counters_through(cut.basis.version())))
 }
 
 /// Keep the selected parent cut alongside the rebased child.
 pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalogs) -> Result<(HeadState, Cut)> {
     let database = registered.database();
     let fork = registered.fork();
-    let (mut head, selected) = if let Some(parent) = registered.inherited_parent_root()? {
+    let (mut head, selected, counters) = if let Some(parent) = registered.inherited_parent_root()? {
         let cap = fork.as_of();
         let exact = fork.cut.exact().map(|cut| (Version(cut.position), cut.time));
         let valid_time = fork.valid_time();
@@ -325,17 +330,20 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
         let system_time = fork.filtered.as_ref().map(|image| image.time)
             .or_else(|| fork.shared.as_ref().map(|image| image.time))
             .ok_or_else(|| install_refused("The projection has no recorded time"))?;
-        (head, Cut { basis: Basis::new(fork.parent.into_bytes(), version.0), system_time })
+        (head, Cut { basis: Basis::new(fork.parent.into_bytes(), version.0), system_time }, OwnerCounterSnapshot::default())
     };
     if head.meta.lineage_id().0 != rtdb_lineage::lineage_secrets::lineage_of(&catalogs.store, database).await?.into_bytes()
         || head.meta.ancestors().first().map(|parent| parent.database_id) != Some(fork.parent.into_bytes())
     {
         return Err(install_refused("The fork catalog belongs to another lineage or parent"));
     }
-    let losses = registered.losses_at(&catalogs.store, selected.basis.version()).await?;
+    let path = registered.path_at(&catalogs.store, selected.basis.version()).await?;
     if let crate::durable_roots::ForkCut::DeclaredLoss { lost, .. } = fork.cut {
-        let losses: Vec<_> = losses.into_iter().map(Uuid::into_bytes).collect();
-        let meta = DbHead::clone(&head.meta).succeeding_loss(lost.into_bytes()).inheriting_losses(&losses);
+        let losses: Vec<_> = path.losses.into_iter().map(Uuid::into_bytes).collect();
+        let mut meta = DbHead::clone(&head.meta).succeeding_loss(lost.into_bytes()).inheriting_losses(&losses);
+        // Every hop down to the catalog is a loss, so the database that owes the counters is gone. The parent of a lost
+        // fork still delivers its own.
+        if path.terminal == rtdb_lineage::lineage::Birth::DeclaredLoss { meta = meta.taking_over_counters(counters); }
         head = head.with_meta(Arc::new(meta));
     }
     if let Some(floor) = fork.witnessed_floor {

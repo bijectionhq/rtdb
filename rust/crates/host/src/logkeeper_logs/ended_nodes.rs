@@ -1,0 +1,208 @@
+//! Settles the own logs of nodes that ended ([`super::settle_node`] says in which order).
+//!
+//! Every node of the pool looks at the rows once a minute, and the membership names one of them for each ended node. The
+//! name changes every few hours, so a node that can't do the work doesn't keep it. Two that work at once take the log from
+//! each other and do no harm. A pool without a node leaves the logs where they are until it has one again.
+
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::sync::Arc;
+use std::time::Duration;
+
+use logkeeper_contract::effects::WallClock;
+use rtdb_cell_membership::membership::Membership;
+use rtdb_cell_records::records::ControlRecords;
+use rtdb_effects::HeldSince;
+use rtdb_effects::plan::drive;
+use rtdb_log::PoolLog;
+use rtdb_log::ended_node::{Claims, EndedNodeLogs, NodeLog, Standing};
+use rtdb_log::served::Revocations;
+use rtdb_reclaim_ledger::collection::CollectionRecords;
+use rtdb_store::register::{Cell, NodeId, Pool};
+use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_value::error::{Anomaly, Result};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::LogkeeperLogs;
+use super::settle_node::{Act, Stays, Told, Which, begin};
+
+const LOOK_EVERY: Duration = Duration::from_secs(60);
+/// How long a node has to be seen without a lease. A start writes the row before the node joins its pool, and takes less.
+/// A node that comes back later finds its logs ended. It then keeps no claim, and ends itself ([`super::leaving`]).
+const GONE_AFTER: Duration = Duration::from_secs(600);
+/// How long one node of the pool is the one that works.
+const NAMED_FOR_MILLIS: i64 = 4 * 60 * 60 * 1000;
+/// How long one step takes at most. Without keepers a log can wait for ever, and nobody knows then whether the step was done.
+const STEP_WITHIN: Duration = Duration::from_secs(60);
+/// How long the work gets nowhere before an operator is told.
+const TOLD_AFTER: Duration = Duration::from_secs(3600);
+
+/// What this node keeps of an ended one between two passes.
+struct Ended {
+    since: HeldSince,
+    /// Opened once, so a pass that only waits rolls no log.
+    logs: Option<(EndedNodeLogs, Revocations)>,
+    stuck: Option<HeldSince>,
+    told: bool,
+}
+
+/// Active Object: this node's part in settling the logs of ended ones.
+pub(crate) struct EndedNodes {
+    pub(crate) logs: Arc<LogkeeperLogs>,
+    /// The log of the node's own pool, with its keepers.
+    pub(crate) own_log: PoolLog,
+    pub(crate) store: Arc<UnitStore>,
+    pub(crate) records: ControlRecords,
+    pub(crate) membership: Arc<Membership>,
+    pub(crate) cell: Cell,
+    pub(crate) pool: Pool,
+    pub(crate) node: NodeId,
+    pub(crate) wall: Arc<dyn WallClock>,
+    pub(crate) clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
+}
+
+impl EndedNodes {
+    /// Looks until `cancellation`. An act that is dropped is done again by a later pass, here or on another node.
+    pub(crate) async fn run(self, cancellation: CancellationToken) {
+        tokio::select! {
+            biased;
+            () = cancellation.cancelled() => {}
+            () = self.passes() => {}
+        }
+    }
+
+    async fn passes(&self) {
+        let mut seen = BTreeMap::new();
+        loop {
+            self.clock.sleep(LOOK_EVERY).await;
+            if let Err(error) = self.pass(&mut seen).await {
+                tracing::warn!(pool = %self.pool, code = %error.code.name, "Could not list the nodes whose own logs are left");
+            }
+        }
+    }
+
+    async fn pass(&self, seen: &mut BTreeMap<String, Ended>) -> Result<()> {
+        let nodes = self.records.served_log_nodes(&self.pool).await?;
+        seen.retain(|node, _| nodes.iter().any(|listed| listed.as_str() == node));
+        for node in nodes.iter().filter(|node| **node != self.node) {
+            let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+            // An unread member record shows nothing, so the time starts again.
+            if !matches!(self.records.holds_lease(&self.pool, node, now).await, Ok(false)) {
+                seen.remove(node.as_str());
+                continue;
+            }
+            let ended = seen.entry(node.as_str().to_owned()).or_insert_with(|| Ended {
+                since: HeldSince::now(self.clock.as_ref()), logs: None, stuck: None, told: false,
+            });
+            if ended.since.elapsed(self.clock.as_ref()) < GONE_AFTER {
+                continue;
+            }
+            let turn = format!("ended-node/{}/{}", node.as_str(), now.div_euclid(NAMED_FOR_MILLIS));
+            if !self.membership.pool(&self.pool).is_some_and(|view| view.ranks_first(&self.node, &turn, now)) {
+                ended.logs = None;
+                ended.stuck = None;
+                continue;
+            }
+            match self.settle(node, ended).await {
+                Ok(Ok(())) => {
+                    tracing::info!(pool = %self.pool, node = %node.as_str(), "The own logs of an ended node are settled and gone");
+                    seen.remove(node.as_str());
+                }
+                // Its database still writes the segment. That ends by itself.
+                Ok(Err(Stays::Waiting)) => ended.stuck = None,
+                Ok(Err(why)) => self.stays(node, ended, &format!("{why:?}")),
+                Err(error) => self.stays(node, ended, error.code.name),
+            }
+        }
+        Ok(())
+    }
+
+    /// One way through the plan for `node`, which has ended.
+    async fn settle(&self, node: &NodeId, ended: &mut Ended) -> Result<std::result::Result<(), Stays>> {
+        let given_up = self.records.node_logs_given_up(&self.cell, &self.pool, node).await?;
+        if ended.logs.is_none() {
+            let logs = self.logs.ended_node_logs(node)?;
+            let claims = logs.claims();
+            ended.logs = Some((logs, claims));
+        }
+        let Some((logs, claims)) = &ended.logs else { return Ok(Err(Stays::NotDone)) };
+        let Ok(end) = drive(begin(given_up), |act| async move {
+            let done = tokio::time::timeout(STEP_WITHIN, self.carry_out(node, logs, claims, act)).await;
+            let code = match done {
+                Ok(Ok(told)) => return Ok::<_, Infallible>(told),
+                Ok(Err(error)) => error.code.name,
+                Err(_) => "no answer",
+            };
+            tracing::warn!(node = %node.as_str(), ?act, code, "A step for the own logs of an ended node was not done, or nobody knows");
+            Ok(Told::Not)
+        }).await;
+        Ok(end)
+    }
+
+    async fn carry_out(&self, node: &NodeId, logs: &EndedNodeLogs, claims: &Revocations, act: Act) -> Result<Told> {
+        Ok(match act {
+            Act::Look { log } => match logs.standing(named(log)).await? {
+                Standing::Unborn => Told::Unborn,
+                Standing::Open => Told::Open,
+                Standing::Ended => Told::Ended,
+                Standing::Spent => Told::Spent,
+            },
+            Act::Spend { log } => if logs.spend(named(log)).await? { Told::Spent } else { Told::Open },
+            Act::Settle => match logs.settle(claims, &self.own_log).await? {
+                Claims::Settled => Told::Settled,
+                Claims::Waiting => Told::Waiting,
+                Claims::Undecided => Told::Undecided,
+            },
+            Act::End { log: Which::Served, given_up } => {
+                if given_up {
+                    let open = claims.open_databases();
+                    tracing::warn!(node = %node.as_str(), databases = ?open, "An operator gave up what the served log of an ended node still held");
+                }
+                if logs.end_served(claims, given_up).await? { Told::Ended } else { Told::Not }
+            }
+            Act::End { log: Which::Probe, .. } => {
+                logs.end_probe().await?;
+                Told::Ended
+            }
+            Act::Release { log } => {
+                let log = self.own_log.database(Uuid::from_u128(logs.database(named(log)).db.0));
+                let ended = log.ended_own_log(log_node(node)?).await?;
+                let ledger = CollectionRecords::new(self.store.as_ref());
+                if ledger.release_own_log(&log, &ended).await? { Told::Released } else { Told::Not }
+            }
+            Act::Forget => {
+                self.records.forget_served_log(&self.pool, node).await?;
+                Told::Forgotten
+            }
+        })
+    }
+
+    /// Tells an operator once in this process when the work has got nowhere for [`TOLD_AFTER`].
+    fn stays(&self, node: &NodeId, ended: &mut Ended, why: &str) {
+        let since = *ended.stuck.get_or_insert_with(|| HeldSince::now(self.clock.as_ref()));
+        tracing::warn!(pool = %self.pool, node = %node.as_str(), why, "The own logs of an ended node stay for now");
+        if ended.told || since.elapsed(self.clock.as_ref()) < TOLD_AFTER {
+            return;
+        }
+        ended.told = true;
+        let open = ended.logs.as_ref().map(|(_, claims)| claims.open_databases()).unwrap_or_default();
+        tracing::error!(
+            target: "rtdb::incident", cell = %self.cell, pool = %self.pool, node = %node.as_str(), databases = ?open, why,
+            "The own logs of an ended node can't be settled, so reads that a declared loss took back may stay untold for these databases. If the keepers of the logs or the history of a database are gone for good, record it with rtdb ended-node-logs",
+        );
+    }
+}
+
+fn named(log: Which) -> NodeLog {
+    match log {
+        Which::Served => NodeLog::Served,
+        Which::Probe => NodeLog::Probe,
+    }
+}
+
+/// The node as the logs name it.
+pub(super) fn log_node(node: &NodeId) -> Result<logkeeper_contract::NodeId> {
+    Uuid::try_parse(node.as_str()).map(|id| logkeeper_contract::NodeId(id.as_u128()))
+        .map_err(|_| Anomaly::from_code(rtdb_cell_records::errors::POOL, "A row names a node whose ID is no UUID"))
+}

@@ -434,6 +434,8 @@ struct NodeSettings {
     logs: rtdb_cell::lifecycle::LifecycleLogs,
     /// The process's Logkeeper client, whose counts the node exports.
     log_client: Arc<logkeeper::Log>,
+    /// Reaches the own logs of nodes of the pool that ended.
+    node_logs: Arc<LogkeeperLogs>,
     /// Watches this node's served log. `None` in a process that keeps none.
     served_watch: Option<Arc<crate::logkeeper_logs::ServedLogWatch>>,
     /// Shows other nodes of the pool that its keepers take a new segment.
@@ -877,7 +879,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     };
     let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, served_watch: logs.served_watch().cloned(), keeper_probe: logs.keeper_probe().cloned(), access, own_log, pool_keks, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, node_logs: logs.clone(), served_watch: logs.served_watch().cloned(), keeper_probe: logs.keeper_probe().cloned(), access, own_log, pool_keks, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
@@ -1209,6 +1211,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         let (effects, cancellation) = (effects.clone(), cancellation.clone());
         driver.spawn(async move { releases.run(effects, cancellation).await; Ok(()) });
     }
+    let unit_store = Arc::clone(databases.opener().store());
     let recovery_databases = recovery_shipping.as_ref().map(|_| Arc::clone(&databases));
     let recovery_pools = Arc::clone(&settings.logs.pools);
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
@@ -1392,6 +1395,16 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 }
             }
         });
+    }
+    {
+        let ended = crate::logkeeper_logs::EndedNodes {
+            logs: Arc::clone(&settings.node_logs), own_log: settings.own_log.clone(), store: unit_store,
+            records: registers.control_records(), membership: Arc::clone(&membership),
+            cell: agent.seats().cell().clone(), pool: pool.clone(), node: rtdb_store::register::NodeId::new(agent.node_id()),
+            wall: Arc::clone(effects.wall()), clock: Arc::clone(effects.monotonic()),
+        };
+        let cancellation = cancellation.clone();
+        driver.spawn(async move { ended.run(cancellation).await; Ok(()) });
     }
     if let Some(watch) = settings.served_watch.clone() {
         use rtdb_cell::peer::keeper_probes::{ASK_WITHIN, KeeperProbes};

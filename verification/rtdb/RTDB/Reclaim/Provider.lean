@@ -784,6 +784,53 @@ theorem an_erase_that_a_relative_needs_is_not_refused {marks : EndMark → Closi
   rw [job]
   exact a_writer_before_the_decision_is_admitted late order needed
 
+/-! Who writes under the name of a database is a list as well. Its relatives do: the writer of a fork records in the ledger of
+each issuer that it follows which punctures its own log shows, and in the progress of an erase the roots that owe it. So the mark
+that ends a name has to wait for every relative that can still write there. That is a linked one, and also one that is not linked
+and still reads a patch: a fork from before a declared loss, whose issuer is the successor. -/
+inductive NameWriter
+  | issuer | relative
+
+def StorerKind.writers : StorerKind → List NameWriter
+  | .eraseLedger | .eraseProgress => [.issuer, .relative]
+  | .epoch | .logTail | .rewrite | .stagedPayload | .root | .eraseJob => [.issuer]
+
+/-- A relative writes only what the erase mark ends, so the mark of the database's own writers refuses none. -/
+theorem what_a_relative_writes_ends_with_the_erases {k : StorerKind} (writes : NameWriter.relative ∈ k.writers) :
+    k.endedBy = .erases := by
+  revert writes
+  cases k <;> simp [StorerKind.writers, StorerKind.endedBy]
+
+/-- Until when a relative is linked to the issuer, and until when it, or a fork of it, reads a patch of the issuer. -/
+structure Relative where
+  linkedUntil : Nat
+  readsUntil : Nat
+
+def Relative.follows (r : Relative) (moment : Nat) : Prop := moment < r.linkedUntil ∨ moment < r.readsUntil
+
+/-- The sweep writes the erase mark only when it finds no relative of either kind. -/
+def waitsFor (marks : EndMark → Closing) (relatives : List Relative) : Prop :=
+  ∀ r ∈ relatives, ¬ r.follows (marks .erases).closed
+
+theorem a_relative_that_writes_under_the_name_is_not_refused {marks : EndMark → Closing} {relatives : List Relative}
+    {r : Relative} {w : StoredWrite} (waits : waitsFor marks relatives) (known : r ∈ relatives)
+    (writes : NameWriter.relative ∈ w.kind.writers) (order : w.announced ≤ w.asked) (follows : r.follows w.asked)
+    (later : w.asked < w.stored) : sends marks w := by
+  have ended := waits r known
+  have unmarked : w.asked < (marks .erases).closed := by
+    unfold Relative.follows at ended follows
+    omega
+  exact an_erase_that_a_relative_needs_is_not_refused (Nat.le_refl _) (what_a_relative_writes_ends_with_the_erases writes)
+    order unmarked later
+
+/-- A mark that waits for the linked relatives alone refuses one that is not linked and still reads a patch. -/
+theorem a_mark_that_waits_only_for_the_linked_refuses_a_reader :
+    ∃ (marks : EndMark → Closing) (r : Relative) (w : StoredWrite), r.linkedUntil ≤ (marks .erases).closed ∧
+      NameWriter.relative ∈ w.kind.writers ∧ w.announced ≤ w.asked ∧ r.follows w.asked ∧ ¬ sends marks w :=
+  ⟨fun _ => ⟨1, 1, Nat.le_refl 1⟩, ⟨0, 9⟩, ⟨.eraseLedger, 2, 3, 4⟩, by decide, by simp [StorerKind.writers], by decide,
+    Or.inr (by decide),
+    fun sent => a_claim_after_the_mark_is_refused (c := ⟨1, 1, Nat.le_refl 1⟩) (claimed := 2) (asked := 3) (by decide) sent.1⟩
+
 /-- A kind that asks for no mark is missed: it announces after the list and stores all the same. -/
 theorem a_kind_left_out_is_missed :
     ∃ (c : Closing) (announced stored : Nat), announced < stored ∧ c.closed ≤ announced ∧ ¬ announced < c.listed :=

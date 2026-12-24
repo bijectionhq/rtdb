@@ -419,6 +419,21 @@ impl OwnerCounterSnapshot {
 }
 
 impl DbHead {
+    /// The counters as they stood at `cut`, for a database that takes them over.
+    pub(crate) fn owner_counters_through(&self, cut: Version) -> OwnerCounterSnapshot {
+        let mut counters = self.index.owner_counters.clone();
+        counters.rewind(cut);
+        counters
+    }
+
+    /// This birth with the `counters` that its lost predecessor owed. Each keeps its address, which names the lost database,
+    /// and is due at once if no attempt settled it yet. The predecessor can have delivered one before, with another amount if
+    /// an add above the cut was lost too: a receiver counts an address once.
+    pub(crate) fn taking_over_counters(mut self, counters: OwnerCounterSnapshot) -> Self {
+        self.index_mut().owner_counters = counters;
+        self
+    }
+
     pub fn check_owner_counter_edit(&self, edit: &OwnerCounterEdit, time: Timestamp) -> Result<()> {
         self.index.owner_counters.plan(edit, time).map(drop)
     }

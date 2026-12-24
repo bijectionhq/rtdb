@@ -34,6 +34,8 @@
 //! successful open or append ends it. The settler opens the log again while there is one, also when nothing is owed, so
 //! the break ends by itself once the keepers answer. The host tells an operator of one that lasts. No loss can be
 //! declared for a served log, so a node whose served segment lost its keepers for good never keeps a claim again.
+//!
+//! **After the node.** Another node of the pool settles the log of a node that ended, and ends it ([`crate::ended_node`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -308,6 +310,28 @@ impl Revocations {
     pub async fn open(&self) -> Result<Vec<Uuid>> {
         let _turn = self.leave_to_settler(self.log().await)?;
         Ok(self.ledger.lock().open_databases().into_iter().map(|db| Uuid::from_u128(db.0)).collect())
+    }
+
+    /// Whether every open claim of `db` is on the segment that `head` still names. Nothing decides such a claim yet.
+    pub(crate) fn only_unended(&self, db: DbId, head: &Head) -> bool {
+        self.ledger.lock().open(db).all(|tail| matches!(TailEnd::of(tail.segment(), head), TailEnd::Open))
+    }
+
+    /// Whether a settlement still owes the log a record or a walk.
+    pub(crate) fn owes(&self) -> bool {
+        let owed = self.owed.lock();
+        !owed.records.is_empty() || !owed.walks.is_empty()
+    }
+
+    /// Opens the log anew and answers its head after that, and whether the replay shows an open claim. The writer goes, so
+    /// the caller can end the log at that head ([`crate::ended_node`]).
+    pub(crate) async fn replayed_head(&self) -> Result<(logkeeper_contract::Versioned<Head>, bool)> {
+        *self.log.lock().await = None;
+        let mut turn = self.log().await?;
+        let open = !self.ledger.lock().open_databases().is_empty();
+        let head = self.opener.reads.head(&self.opener.db).await.map_err(crate::log_error)?.ok_or_else(crate::no_head)?;
+        *turn = None;
+        Ok((head, open))
     }
 
     /// The same turn covers reading the claim, appending and folding. A
@@ -703,6 +727,35 @@ mod tests {
             "a second settlement raises nothing, and a serve above the loss after the revocation is refused and raises nothing",
         );
         assert_eq!(revocations.open_count(), 1, "another database's tail stays open");
+    }
+
+    #[tokio::test]
+    async fn a_loss_after_the_node_ended_is_told_by_the_node_that_ends_its_log() {
+        let world = world();
+        let (ended, _) = process(&world);
+        ended.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap();
+        drop(ended);
+
+        let (cell, pool) = (CellId::new("c").unwrap(), logkeeper_testkit::test_pool("p"));
+        let log = Arc::new(MemoryLog::handle(&world, [2; 32], NodeId(2), cell.clone(), pool.clone(), Arc::new(NoRoots)));
+        let heads = Arc::new(crate::node_heads::NodeHeads::ended(log.clone(), cell, pool, NodeId(1)));
+        let served = heads.served().clone();
+        let verifier = world.lock().unwrap().identities();
+        let settler = Revocations::over(heads.clone(), log.clone(), served.clone(), verifier);
+        assert_eq!(settler.open().await.unwrap(), vec![DB]);
+        assert!(settler.replayed_head().await.unwrap().1, "the claim is open, so the log can't end");
+
+        settler.settle(&database(DB), &lost_on_five());
+        assert!(settler.owes() && settler.raised().is_empty());
+        settler.settle_owed(log.as_ref()).await.unwrap();
+        assert_eq!(settler.raised().len(), 1, "the incident is told before the log ends");
+        let (head, open) = settler.replayed_head().await.unwrap();
+        assert!(!open);
+        let Head::Hot { genesis, .. } = &head.value else { panic!("the replay leaves a segment of this node") };
+        assert_eq!(genesis.writer_node, NodeId(2));
+        let end = logkeeper_contract::Ending::Terminal { expected_end: Lsn(genesis.base.0 - 1), memo: Bytes::new() };
+        heads.seal(logkeeper_contract::SealEnvelope::new(&served, head.version, logkeeper_contract::Next::End(end))).await.unwrap();
+        assert!(matches!(log.head(&served).await.unwrap().unwrap().value, Head::End { .. }));
     }
 
     #[tokio::test]

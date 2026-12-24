@@ -1,0 +1,182 @@
+{
+  "summary": "The own logs of a node that ended. The served log ends only when every claim in it has its end and this process told each revoked one, or an operator gave them up. A log that was never born is made impossible. The node's row goes last, and no unknown answer counts as done.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/host/src/logkeeper_logs/ended_nodes.rs",
+    "rust/crates/log/src/ended_node.rs"
+  ],
+  "required_functions": {
+    "proof::settle_node::begin": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+    "proof::settle_node::SettleNode::on": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+    "proof::settle_node::SettleNode::step": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+    "proof::covered_end::covered_end": "rust/crates/log/src/ended_node/covered_end.rs",
+    "proof::laws::no_end_before_every_claim_is_told": "verification/verus/ended_node/laws.rs",
+    "proof::laws::the_row_goes_last": "verification/verus/ended_node/laws.rs",
+    "proof::laws::an_unborn_log_is_spent_before_the_row_goes": "verification/verus/ended_node/laws.rs",
+    "proof::laws::an_unknown_answer_leaves_the_row": "verification/verus/ended_node/laws.rs",
+    "proof::laws::an_open_claim_leaves_the_log_open": "verification/verus/ended_node/laws.rs",
+    "proof::laws::a_repeat_after_a_crash_ends_the_same": "verification/verus/ended_node/laws.rs",
+    "proof::laws::the_end_covers_every_claim": "verification/verus/ended_node/laws.rs"
+  },
+  "controls": {
+    "an_open_claim_is_ended_over": {
+      "defect": "A claim can't be decided, and the served log ends all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "find": "if given_up { end_served(true) } else { Next::Done(Err(Stays::Undecided)) }",
+          "replace": "end_served(given_up)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_log_ends_before_the_claims_are_told": {
+      "defect": "An open served log ends at once, and nobody settles or tells its claims.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "find": "        Which::Served => ask(Act::Settle, Stage::Settling, given_up),",
+          "replace": "        Which::Served => ask(Act::End { log, given_up }, Stage::Ending { log }, given_up),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "function": "begin_close",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unborn_log_counts_as_ended": {
+      "defect": "A log without a head is passed over, and its birth can still land.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "find": "(Stage::Looking { log }, Told::Unborn) => ask(Act::Spend { log }, Stage::Spending { log }, given_up),",
+          "replace": "(Stage::Looking { log }, Told::Unborn) => go_on(log, given_up),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_row_goes_before_the_probe_log": {
+      "defect": "The row is deleted once the served log is gone, and nobody finds the probe log any more.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "find": "        Which::Served => ask(Act::Look { log: Which::Probe }, Stage::Looking { log: Which::Probe }, given_up),",
+          "replace": "        Which::Served => ask(Act::Forget, Stage::Forgetting, given_up),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "function": "go_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_end_counts_as_ended": {
+      "defect": "Nobody knows whether the log ended, and its keys are deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "find": "(Stage::Ending { log }, Told::Not) => pass_over(log, given_up, Stays::NotDone),",
+          "replace": "(Stage::Ending { log }, Told::Not) => ask(Act::Release { log }, Stage::Releasing { log }, given_up),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_log_is_not_let_go": {
+      "defect": "The row goes although the ended log still has segments on the keepers.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "find": "            (Stage::Looking { log } | Stage::Ending { log }, Told::Ended) =>\n                ask(Act::Release { log }, Stage::Releasing { log }, given_up),",
+          "replace": "            (Stage::Looking { log } | Stage::Ending { log }, Told::Ended) => go_on(log, given_up),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_can_t_be_settled_is_passed_over": {
+      "defect": "Without an operator's statement a log that can't be ended is left behind and its row deleted.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "find": "if given_up { go_on(log, given_up) } else { Next::Done(Err(why)) }",
+          "replace": "go_on(log, given_up)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "function": "pass_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_forgets_an_open_claim": {
+      "defect": "The replay shows a claim without an end, and the log ends behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended_node/covered_end.rs",
+          "find": "    if own && !owed && base > 0 { Some(base - 1)",
+          "replace": "    if own && base > 0 { Some(base - 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended_node/covered_end.rs",
+          "function": "covered_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_is_taken_from_another_node_s_seal": {
+      "defect": "Another process installed the head after the replay, so records that were not replayed can lie below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended_node/covered_end.rs",
+          "find": "    if own && !owed && base > 0 { Some(base - 1)",
+          "replace": "    if !owed && base > 0 { Some(base - 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended_node/covered_end.rs",
+          "function": "covered_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

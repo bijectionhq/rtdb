@@ -1,5 +1,5 @@
-//! The history floor: what may raise it, from which position a pin holds it, which claims a restore ends, and when a head
-//! compacts to a new one.
+//! The history floor: what may raise it, from which position a pin holds it, and when a head compacts to a new
+//! one.
 
 #![allow(unexpected_cfgs)]
 
@@ -45,14 +45,6 @@ pub open spec fn raises(held: Option<RaisedFloor>, next: RaisedFloor) -> bool {
 /// A read floor `next` passes the floor `held`: metadata between them is compacted.
 // lean-link: head_compaction = RTDB.System.Compose.HeadImage.passes
 pub open spec fn passing(held: Timestamp, next: Timestamp) -> bool { held.0 < next.0 }
-
-/// A pin taken from a feed or cursor position `after`, or else at `time`, claims nothing above a restore's cap.
-pub open spec fn within(after: Option<u64>, time: Timestamp, position: u64, cap: Timestamp) -> bool {
-    match after {
-        Some(after) => after <= position,
-        None => time.0 <= cap.0,
-    }
-}
 
 }
 
@@ -104,36 +96,9 @@ pub fn pin_origin(position: u64, original: Option<u64>, after: Option<u64>, curs
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == passing(held, next)))]
 pub fn floor_passes(held: Timestamp, next: Timestamp) -> bool { held.0 < next.0 }
 
-/// Whether a pin outlives a restore to the batch at `position`, whose system time is `cap`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == within(after, time, position, cap)))]
-pub fn pin_stays(after: Option<u64>, time: Timestamp, position: u64, cap: Timestamp) -> bool {
-    match after {
-        Some(after) => after <= position,
-        None => time.0 <= cap.0,
-    }
-}
-
-/// Whether a scoped hold outlives a restore to `position`. A `foreign` basis is a version of another line, which the restore
-/// does not touch. A hold on this line outlives it as a cursor pin at its basis does.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    foreign ==> out,
-    !foreign ==> forall|time: Timestamp, cap: Timestamp| out == #[trigger] within(Some(basis), time, position, cap),
-))]
-pub fn hold_stays(foreign: bool, basis: u64, position: u64) -> bool { foreign || basis <= position }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_claim_at_the_cap_outlives_the_restore_and_one_above_it_does_not() {
-        let cap = Timestamp(50);
-        assert!(pin_stays(Some(5), Timestamp(90), 5, cap), "a cursor pin is judged by its position alone");
-        assert!(!pin_stays(Some(6), Timestamp(10), 5, cap));
-        assert!(pin_stays(None, cap, 5, cap));
-        assert!(!pin_stays(None, Timestamp(51), 5, cap));
-        assert!(hold_stays(false, 5, 5) && hold_stays(true, 6, 5) && !hold_stays(false, 6, 5));
-    }
 
     #[test]
     fn a_renewal_names_an_earlier_position_above_its_feed_position() {

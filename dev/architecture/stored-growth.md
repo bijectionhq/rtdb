@@ -53,6 +53,7 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `collection/retired` | deleted | What a root no longer names | Publication that retires something | Its collection, once every file is gone |
 | `collection/final-retirement` | deleted | What the ended database no longer names | One per disposal | At disposal |
 | `collection/claims` | deleted | Protection of an upload | Upload | Publication, or `collect_orphans` after an abandoned one |
+| `collection/erases-settled` | deleted | Through which erase the ledger is settled | One per database that erased, raised as its erases settle | At disposal |
 | `collection/segment-drops` | deleted | Journal of dropped segments | Dropped log segment | The journal's own reconciliation, at the latest at disposal |
 | `collection/log-keys-retired` | deleted | Proof that no key of an ended log is left | One per ended log | At disposal |
 | `collection/key-sweep` | deleted | Place of the sweep over segment keys | One per database | At disposal |
@@ -126,7 +127,8 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `register/pool-signer` | overwritten | Signer slot of a pool | One per slot | Never |
 | `register/pool-kek-order` | overwritten | Order to replace a key generation | Replaced generation | Never |
 | `register/pool-clock-statement` | overwritten | What Control waits for before it deletes receipts | One per pool | Never |
-| `register/served-log` | stays | That a node keeps logs of its own on the pool's keepers | Node ID, so one per ECS task | Not yet. It goes once both logs are ended |
+| `register/served-log` | stays | That a node keeps logs of its own on the pool's keepers | Node ID, so one per ECS task | Another node of the pool deletes it once both logs are ended |
+| `register/served-log-given-up` | stays | An operator's word that what an ended node's own logs held is given up | Such a statement | Never |
 | `register/served-exit` | overwritten | The last node that ended itself because its served log was lost | One per pool | Never |
 | `register/pool-domain` | stays | Storage domain of a pool | One per pool | Never |
 | `register/domain-media` | deleted | Names of a domain's media | One per domain | `rtdb move-domain-media` deletes it and binds the new one |

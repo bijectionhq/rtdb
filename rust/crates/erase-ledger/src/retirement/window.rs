@@ -77,7 +77,7 @@ pub(super) fn due(erased: i64, witness: u128, lease: u128, inflight: i64, erase_
         },
     },
 ))]
-pub(super) fn following(previous: Option<(u64, u64)>, position: u64, number: u64) -> Option<(u64, u64)> {
+pub(crate) fn following(previous: Option<(u64, u64)>, position: u64, number: u64) -> Option<(u64, u64)> {
     let retired = match previous {
         Some((through, retired)) => {
             if position <= through { return None; }

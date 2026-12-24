@@ -1777,11 +1777,11 @@ impl HeldVersions {
 /// posting of a typed table's `units` index starts with.
 /// Reads through the chosen data view, also where its metadata key is punctured ([`every_page_of`]). A page is
 /// skipped by its zone map, which a merge builds from the same `erasure_units_of` that selects a version here. It records
-/// no unit for a posting, so every page of postings is read.
+/// no unit for a posting, so every page of postings is read. Under a `cap` only the versions that it shows are answered.
 #[doc(hidden)]
 pub async fn held_versions_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, _slug: &TableSlug, trie: &CatalogTrie,
-    table: &rtdb_value::id::TableRef, units: &[[u8; 32]],
+    table: &rtdb_value::id::TableRef, units: &[[u8; 32]], cap: Option<rtdb_catalog::ForkCap>,
 ) -> Result<HeldVersions> {
     if units.is_empty() { return HeldVersions::none(memory); }
     let wanted: BTreeSet<_> = units.iter().collect();
@@ -1797,6 +1797,12 @@ pub async fn held_versions_of(
         // The audit of the sections skips a page by this record, so a wrong one would hide a key there.
         if puts_alone.contains(&page) && events.header(row)?.op != EventOp::Put {
             return Err(damaged_file(&trie.data_key(), format!("Page {page} holds a row without an image, and its leaf counts none")));
+        }
+        if let Some(cap) = cap {
+            let header = events.header(row)?;
+            let version = header.version().transaction_version().0;
+            let (from, to) = (header.valid_time.lower().0, header.valid_time.upper().0);
+            if cap.leaves(false, header.system_from, Some(version), from, to).is_none() { return Ok(false); }
         }
         let event = events.borrow_event(row)?;
         if posting {

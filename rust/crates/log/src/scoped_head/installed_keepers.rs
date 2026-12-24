@@ -96,8 +96,6 @@ pub(super) struct KeepersOnRecord(OnRecord);
 enum OnRecord {
     Nothing,
     Segment { head: String, segment: SegmentId },
-    /// A log that a node keeps for itself is born, rolled and kept by that node alone and never ends, so it has no record.
-    Own { head: String },
 }
 
 impl KeepersOnRecord {
@@ -111,8 +109,6 @@ impl KeepersOnRecord {
             _ => None,
         }
     }
-
-    pub(super) fn serves(&self, key: &str) -> bool { matches!(&self.0, OnRecord::Own { head } if head == key) }
 }
 
 impl ScopedHeadRegisters {
@@ -150,9 +146,6 @@ impl ScopedHeadRegisters {
     pub(super) async fn record_installed_keepers(&self, next: &HeadRecord) -> Result<KeepersOnRecord, RegisterError> {
         let Head::Hot { genesis, .. } = &next.head else { return Ok(KeepersOnRecord::nothing()); };
         let head = head_key(&next.db);
-        if self.source.get().is_some_and(|bound| matches!(bound.cut_source(&next.db), CutSource::Own(_))) {
-            return Ok(KeepersOnRecord(OnRecord::Own { head }));
-        }
         let segment = genesis.id();
         self.update_installed_keepers(&next.db, |installed| {
             installed.record(Uuid::from_u128(segment.0), InstalledSegment::of(genesis))

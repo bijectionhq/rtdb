@@ -194,6 +194,11 @@
           "file": "rust/crates/value/src/instant_text/instant.rs",
           "function": "counts_its_nanoseconds",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/instant_text/instant.rs",
+          "function": "at_or_before",
+          "category": "postcondition not satisfied"
         }
       ]
     },

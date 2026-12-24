@@ -636,6 +636,11 @@ pub(super) async fn inventory(store: &UnitStore, domain: &str, database: Uuid) -
     })
 }
 
+/// The patches that erases of `database` stored, by the same directories as [`inventory`].
+pub(super) async fn patches(store: &UnitStore, domain: &str, database: Uuid) -> Result<Vec<ObjectKey>> {
+    list(store, swept_directories(KeyFamily::ErasurePatch, domain, database)?.1).await
+}
+
 async fn list(store: &UnitStore, directories: impl IntoIterator<Item = ScopedObjectPath>) -> Result<Vec<ObjectKey>> {
     let mut keys = std::collections::BTreeSet::new();
     for directory in directories {
@@ -685,7 +690,8 @@ mod tests {
         let catalog = ScopedObjectPath::catalog("catalog", db).unwrap().to_string();
         assert_eq!(swept(SweptWith::Objects), BTreeSet::from([catalog, format!("~rtdb-v1/{id}"), format!("db/{db}"),
             format!("data/test/adapter-seals/{id}"), format!("held-answers/{id}"), format!("collection/roots/{id}"),
-            format!("collection/retired/{id}"), format!("collection/final-retirement/{id}"), format!("collection/claims/{id}")]));
+            format!("collection/retired/{id}"), format!("collection/final-retirement/{id}"), format!("collection/claims/{id}"),
+            format!("collection/erases-settled/{id}")]));
         assert_eq!(swept(SweptWith::Progress), BTreeSet::from([format!("data/test/erase-ledger/{id}"),
             format!("data/test/erase-ledger/pages/{id}"), format!("data/test/erase-ledger/punctured/{id}"),
             format!("data/test/erase-progress/{id}")]));

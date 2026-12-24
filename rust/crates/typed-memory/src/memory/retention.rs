@@ -8,6 +8,7 @@ use rtdb_history::history_pin::{
     closed_refusal, feed_pin_name, feed_renewal, fold_pin, past_fence, refused_request_refusal,
     settle_pin, settling_key,
 };
+use rtdb_history::restored_claims::pin_stays;
 use rtdb_index::read_token::{AnswerHandle, DerivedReadToken, TokenPayload};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
@@ -173,10 +174,12 @@ impl Retention {
         for request in past { self.settle_refused(&request); }
     }
 
-    /// Ends the pins that stand above `cap`, as the hosted register does (`end_undone_claims`): the restore is their durable
-    /// end. Every pin here stands at a position. An ended name is free, so its holder enrolls it again below its old cursor.
-    pub(super) fn end_undone(&mut self, cap: u64) {
-        let undone: Vec<_> = self.holds.iter().filter(|(_, pin)| pin.after.is_some_and(|after| after > cap))
+    /// Ends the pins that stand above `cap`, whose system time is `cap_time`, as the hosted register does
+    /// (`end_undone_claims`): the restore is their durable end. An ended name is free, so its holder enrolls it again below
+    /// its old cursor.
+    pub(super) fn end_undone(&mut self, cap: u64, cap_time: Timestamp) {
+        let undone: Vec<_> = self.holds.iter()
+            .filter(|(_, pin)| !pin_stays(pin.after, pin.time, cap, cap_time))
             .map(|(name, _)| name.clone()).collect();
         for name in undone { self.remove(&name); }
     }

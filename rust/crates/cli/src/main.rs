@@ -149,6 +149,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         }
         "due-signing-key" => due_signing_key(&arguments, &effects).await,
         "destroyed-keeper-store" => destroyed_keeper_store(&arguments, &effects).await,
+        "ended-node-logs" => ended_node_logs(&arguments, &effects).await,
         "destroyed-region" => destroyed_region(&arguments, &effects).await,
         "bind-pool-domain" => providers::bind_pool_domain(
             &arguments.config()?.deployment, arguments.required("pool")?, &effects,
@@ -356,6 +357,18 @@ async fn destroyed_keeper_store(arguments: &Arguments, effects: &rtdb_effects::E
     let bound = providers::Bound::open(&config.deployment, effects.clone()).await?;
     rtdb_cell_records::records::ControlRecords::new(providers::register_store(&bound).await?)
         .record_destroyed_keeper_store(&cell, &destroyed).await
+}
+
+/// `ended-node-logs`: records an operator's statement that what the logs of an ended node still held is given up.
+async fn ended_node_logs(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
+    let config = arguments.config()?;
+    let cell = rtdb_cell_records::records::Cell::new(arguments.required("cell")?);
+    let pool = rtdb_cell_records::records::Pool::new(arguments.required("pool")?);
+    let node = rtdb_cell_records::records::NodeId::new(arguments.required("node")?);
+    let bound = providers::Bound::open(&config.deployment, effects.clone()).await?;
+    let now = rtdb_cell_records::timing::wall_millis(effects.wall().as_ref());
+    rtdb_cell_records::records::ControlRecords::new(providers::register_store(&bound).await?)
+        .give_up_node_logs(&cell, &pool, &node, arguments.required("statement")?, now).await
 }
 
 /// `destroyed-region`: has Control sign and record that everything a lost cell stored is destroyed. Prints the statement

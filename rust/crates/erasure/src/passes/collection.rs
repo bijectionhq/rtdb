@@ -274,6 +274,13 @@ pub enum DisposalProgress {
     Gone(DisposalSettled),
 }
 
+/// The patches of an ended issuer, by whether somebody still reads them.
+struct PatchReaders {
+    unread: BTreeSet<ObjectKey>,
+    /// Whether at least one patch has a reader, or could not be judged.
+    read: bool,
+}
+
 /// What one sweep of a disposed database's prefixes did.
 struct Swept {
     deleted: usize,
@@ -3626,14 +3633,41 @@ impl Reclamation<'_> {
             || active.short.is_some_and(|refused| refused.code != rtdb_erase_ledger::errors::MASKING_MARK_MISSING))
     }
 
+    /// Asks for a reader of each of `patches`, which erases of the ended `issuer` stored. A declared loss's successor patches
+    /// the files of forks taken before the loss, which are no children of its own. Such a fork follows its patches only while
+    /// it stays linked to the lost database, and a kept patch keeps it linked: the disposal is complete, and the link removed,
+    /// only once no patch is left. Each question reads its members itself. A patch whose readers cannot be read counts as read.
+    async fn unread_patches(&self, family: &mut Reachability<'_>, issuer: Uuid, patches: Vec<ObjectKey>) -> Result<PatchReaders> {
+        let mut found = PatchReaders { unread: BTreeSet::new(), read: false };
+        for patch in patches {
+            match family.erase_reader(issuer, &patch).await {
+                Ok(Reader::Found(_)) => { found.read = true; }
+                Ok(Reader::Absent(_)) => { found.unread.insert(patch); }
+                Err(error) => {
+                    tracing::warn!(database = %issuer, object = %patch, code = %error.code.name,
+                        "Keeping disposed patch because erase reachability could not be proved");
+                    found.read = true;
+                }
+            }
+        }
+        Ok(found)
+    }
+
     async fn sweep_disposed(&self, family: &mut Reachability<'_>, db_id: Uuid) -> Result<Swept> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         // A descendant can read the erase ledger, the progress and the patches through the lineage's live fork edges. A birth
         // attempt that outlived its edge can still link one, so the database is closed to children before the first of these
-        // objects goes. From then on no relative needs an erase of this database. Its jobs, its ledger and its progress end by
-        // the mark before anything is listed, so whatever one of them stores later is in the lists below.
-        let mut ledger_kept = self.has_lineage_holds(db_id).await? || !lineage::close_to_children(store, db_id).await?;
+        // objects goes.
+        let linked = self.has_lineage_holds(db_id).await? || !lineage::close_to_children(store, db_id).await?;
+        // A fork beside a declared loss is not linked here, and it can read a patch. Then its family still follows the ledger,
+        // and a new fork of it writes the punctures that it logged there. So the mark waits for the last such reader. Once
+        // there is none, the jobs, the ledger and the progress end by the mark before anything is listed, so whatever one of
+        // them stores later is in the lists below.
+        let mut ledger_kept = linked || {
+            let stored = disposal_evidence::patches(store, self.storage.domain_name(), db_id).await?;
+            self.unread_patches(family, db_id, stored).await?.read
+        };
         if !ledger_kept { ending::close(store, db_id, EndMark::Erases).await?; }
         let inventory = disposal_evidence::inventory(store, self.storage.domain_name(), db_id).await?;
         // Read after inventory. Only collect_orphans may release a leased swap claim.
@@ -3661,22 +3695,11 @@ impl Reclamation<'_> {
         }
         let mut listed = inventory.objects_and_claims;
         let mut patches = BTreeSet::new();
-        if !ledger_kept {
-            // A declared loss's successor patches the files of forks taken before the loss, which are no children of its
-            // own. Such a fork follows its patches only while it stays linked to the lost database, and a kept patch
-            // keeps it linked: the disposal is complete, and the link removed, only once this inventory is empty.
-            // Each question reads its members itself. It only selects the patches, which are asked again after their probe.
-            for patch in inventory.ledger {
-                match family.erase_reader(db_id, &patch).await {
-                    Ok(Reader::Found(_)) => { ledger_kept = true; }
-                    Ok(Reader::Absent(_)) => { patches.insert(patch); }
-                    Err(error) => {
-                        tracing::warn!(database = %db_id, object = %patch, code = %error.code.name,
-                            "Keeping disposed patch because erase reachability could not be proved");
-                        ledger_kept = true;
-                    }
-                }
-            }
+        if !linked {
+            // This only selects the patches, which are asked again after their probe.
+            let after_mark = self.unread_patches(family, db_id, inventory.ledger).await?;
+            ledger_kept |= after_mark.read;
+            patches = after_mark.unread;
             listed.extend(patches.iter().cloned());
             if !ledger_kept { listed.extend(inventory.progress); }
         }

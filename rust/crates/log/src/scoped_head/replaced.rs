@@ -97,7 +97,7 @@ impl ScopedHeadRegisters {
         let key = replaced.key();
         let held = replaced.object();
         let before = held.map(|object| open_segments(&object.stored)).transpose()?.unwrap_or_default();
-        if !on_record.serves(key) && !annex_step::installs(open_segments(&bytes)?, before, on_record.segment(key)) {
+        if !annex_step::installs(open_segments(&bytes)?, before, on_record.segment(key)) {
             return Err(malformed());
         }
         if let Over::Unjudged(object) = replaced.0 && !leaves_tenure(&object.stored, &bytes)? {

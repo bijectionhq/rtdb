@@ -516,7 +516,15 @@ impl PoolDueWork for NodePoolDueWork {
         let collector = collection.erase_collector(&opener.parked_floor(), &time);
         use rtdb_erasure::ArchiveVisit;
         let visit = collector.resume_archive(issuer.0, position, turn).await?;
-        if visit == ArchiveVisit::Pending || (visit == ArchiveVisit::Reviewed && collection.erase_retirement_windows().is_some()) {
+        // The collection raises through which erase the ledger is settled, and retires where the policy says so.
+        let owes_collection = match visit {
+            ArchiveVisit::Pending => true,
+            ArchiveVisit::Reviewed => collection.erase_retirement_windows().is_some()
+                || rtdb_erase_ledger::settled::frontier(opener.store().as_ref(), opener.domain_name(), issuer.0).await?
+                    .is_none_or(|settled| settled.through < position),
+            ArchiveVisit::Done => false,
+        };
+        if owes_collection {
             let reporter = opener.due_reporter().ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Archive retirement has no collection reporter")
             })?;
@@ -983,10 +991,19 @@ impl NodeDueExecutor {
         })
     }
 
+    /// Arms `taken`, the rewrite that a lost reader owed, for the `successor` that reads the same inherited files. A successor
+    /// is born in the pool of the lost database, so this pool can ask for it wherever it moved. One that was lost too hands
+    /// the rewrite on in its turn, and one that no longer reads the files finds nothing owed. An error keeps the old due.
+    async fn hand_on_rewrite(&self, successor: Db, taken: &AfterErase) -> Result<()> {
+        let due = [DatabaseDue::follow_up(&self.pool, taken, "declared-loss")?];
+        self.registers.arm_database_dues(&self.cell, successor, Some(&self.pool), &due).await.map(drop)
+    }
+
     /// Fires `after`, a follow-up the erase of `issuer` owes (SHARD-v2 R52, R53), at the writer of the owner that owes
     /// it: a follow-up whose owner's witness is recorded is done without waking anything; else the issuer's writer, which
     /// runs every shard of its process and home, is reached here, waking a cold or suspended database for it as a due that
-    /// reaches a writer does, under a transient erase-only seat that parks again once the follow-up ran.
+    /// reaches a writer does, under a transient erase-only seat that parks again once the follow-up ran. A reader that was
+    /// declared lost runs nothing any more, and its rewrite passes to its successor. One that was dropped owes none.
     async fn fire_after_erase(&self, issuer: Db, after: &AfterErase) -> Result<FireOutcome> {
         use rtdb_cell_due::due::AfterErasePurpose;
         require_base_erase_follow_up(issuer, after)?;
@@ -1006,6 +1023,13 @@ impl NodeDueExecutor {
             }
             AfterErasePurpose::DestroyFrames { member, .. } => return self.work.destroy_frames(issuer, after.position, Db(member)).await,
             AfterErasePurpose::RouterRetirement | AfterErasePurpose::RewriteCondemned { .. } => {}
+        }
+        if let AfterErasePurpose::RewriteCondemned { issuer: erased_by, cell, due } = &after.purpose
+            && let Some(rtdb_cell_records::records::DatabaseEnd::Lost(loss)) = self.acts.heads().database_end(issuer).await?
+        {
+            let taken = AfterErase::rewrite_condemned(*erased_by, after.position, loss.successor.0, cell.clone(), *due);
+            self.hand_on_rewrite(loss.successor, &taken).await?;
+            return Ok(FireOutcome::Superseded);
         }
         if !self.work.after_erase_owed(issuer, after).await? {
             return Ok(FireOutcome::Done);

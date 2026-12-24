@@ -245,7 +245,7 @@ impl DbHead {
             erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
             grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
             catalog: _, // (2): the child's catalog folds its own records
-            owner_counters: _, // The parent owns its counters and their delivery.
+            owner_counters: _, // (2): the parent delivers its own; the opener gives them to the successor of its loss
             global_generations, // (1): the definitions of named globals at the selected cut
             custody_edep, // (1): the owner custody dependency history at the selected cut
             generation_floors, // (1): an older data cut cannot lower the parent's admission floor

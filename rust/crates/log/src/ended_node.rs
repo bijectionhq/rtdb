@@ -1,0 +1,210 @@
+//! The two logs of a node that has ended, in the hands of another node of its pool.
+//!
+//! An ended node can't settle what its served log still owes, and nobody else drops its logs from the keepers. So another
+//! node takes the served log over, settles it, tells what a loss revoked, and ends both logs for good. A log that was never
+//! born is made impossible instead ([`EndedNodeLogs::spend`]). An ended log and a spent one stay so, and a later process with
+//! the same node ID can then keep no claim. ECS never gives a task ID twice, and the task ID is the node ID.
+//!
+//! The caller knows from the node's row that these logs are of an ended node. The register takes an end only for those
+//! ([`crate::scoped_head`]).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use logkeeper_contract::{
+    CellId, DbRef, Ending, FeedKey, Head, HeadReads, Heads, IdentityVerifier, Lsn, Next, NodeId, PoolId, Refusal, RetireUnborn,
+    RetireUnbornOutcome, SealEnvelope, WriteError,
+};
+use rtdb_value::error::{Anomaly, Result};
+use sha2::{Digest, Sha256};
+
+use crate::node_heads::NodeHeads;
+use crate::probe::node_probe_log;
+use crate::scoped_head::ScopedHeadRegisters;
+use crate::served::{Revocations, node_served_log};
+use covered_end::covered_end;
+
+mod covered_end;
+
+/// How many steps along the lineages one settlement takes. Each reads up to `MAX_LINEAGE_WALK` segments.
+const SETTLE_ROUNDS: u8 = 16;
+
+/// How often a seal waits for the keepers to have heard nothing from the last writer.
+const QUIET_WAITS: u8 = 4;
+
+/// One of a node's two own logs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeLog { Served, Probe }
+
+/// What the head register shows of a log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// No head. A birth that is still on its way can land.
+    Unborn,
+    Open,
+    /// The log ended for good.
+    Ended,
+    /// The birth was made impossible, so there never was a segment.
+    Spent,
+}
+
+/// What is left of the claims of an ended node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Claims {
+    /// Each has its end in the log.
+    Settled,
+    /// Each open one is on a segment that is still written, so its end comes later.
+    Waiting,
+    /// An open one can't be decided now, for example because its database's head or history can't be read.
+    Undecided,
+}
+
+/// Passive Object: the logs of one ended node.
+pub struct EndedNodeLogs {
+    client: Arc<logkeeper::Log>,
+    heads: Arc<NodeHeads>,
+    verifier: Arc<dyn IdentityVerifier>,
+}
+
+impl EndedNodeLogs {
+    /// The logs of `node`, which has ended. `registers` takes heads of them from here on. `client` writes for the pool that
+    /// the node was in.
+    pub fn of(
+        client: Arc<logkeeper::Log>, registers: &ScopedHeadRegisters, verifier: Arc<dyn IdentityVerifier>,
+        cell: CellId, pool: PoolId, node: NodeId,
+    ) -> Result<Self> {
+        if client.node() == node {
+            return Err(crate::log_error(Refusal::InvalidBasis));
+        }
+        let heads = Arc::new(NodeHeads::ended(client.clone(), cell, pool, node));
+        registers.settle_ended_node(heads.served(), heads.probe());
+        Ok(Self { client, heads, verifier })
+    }
+
+    pub fn database(&self, log: NodeLog) -> &DbRef {
+        match log {
+            NodeLog::Served => self.heads.served(),
+            NodeLog::Probe => self.heads.probe(),
+        }
+    }
+
+    pub async fn standing(&self, log: NodeLog) -> Result<Standing> {
+        match HeadReads::head(self.client.as_ref(), self.database(log)).await {
+            Ok(None) => Ok(Standing::Unborn),
+            Ok(Some(head)) if matches!(head.value, Head::End { .. }) => Ok(Standing::Ended),
+            Ok(Some(_)) => Ok(Standing::Open),
+            Err(Refusal::RetiredUnborn { .. }) => Ok(Standing::Spent),
+            Err(refusal) => Err(crate::log_error(refusal)),
+        }
+    }
+
+    /// Makes the birth of `log` impossible: its head key is taken for good. `false` where the birth came first.
+    pub async fn spend(&self, log: NodeLog) -> Result<bool> {
+        let child = self.database(log).clone();
+        let feed_key = FeedKey::new(child.db.0.to_be_bytes().to_vec()).ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
+        let named = |domain: &[u8]| -> [u8; 32] { Sha256::digest(domain).into() };
+        let order = RetireUnborn {
+            child, feed_key, reservation: named(b"rtdb/ended-node-reservation\0"), decision: named(b"rtdb/ended-node-decision\0"),
+        };
+        match self.heads.retire_unborn(order).await.map_err(crate::write_error)? {
+            RetireUnbornOutcome::RetiredUnborn(_) => Ok(true),
+            RetireUnbornOutcome::Occupied(_) => Ok(false),
+        }
+    }
+
+    /// The node's claims. Opening them takes the served log over from the ended node, and tells every incident in it.
+    pub fn claims(&self) -> Revocations {
+        Revocations::over(
+            self.heads.clone(), Arc::clone(&self.client) as Arc<dyn HeadReads>, self.heads.served().clone(), Arc::clone(&self.verifier),
+        )
+    }
+
+    /// Decides the open claims of `claims` by the heads of their databases, which `pool` reads. An error says that the log
+    /// itself could not be opened or written.
+    pub async fn settle(&self, claims: &Revocations, pool: &crate::PoolLog) -> Result<Claims> {
+        let mut unended = std::collections::BTreeSet::new();
+        for db in claims.open().await? {
+            let log = pool.database(db);
+            let read = match log.head().await {
+                Ok(head) => log.check_head(&head.value).map(|()| head),
+                Err(refusal) => Err(refusal),
+            };
+            match read {
+                Ok(head) => {
+                    if claims.only_unended(log.db.db, &head.value) { unended.insert(db); }
+                    claims.settle(&log.db, &head.value);
+                }
+                Err(refusal) => tracing::warn!(%db, %refusal, "The head of a database that an ended node read could not be read"),
+            }
+        }
+        for _ in 0..SETTLE_ROUNDS {
+            if !claims.owes() { break; }
+            if let Err(error) = claims.settle_owed(pool.segments.as_ref()).await {
+                if claims.broken().is_some() { return Err(error); }
+                tracing::warn!(code = %error.code.name, "The history of a database that an ended node read could not be read");
+                break;
+            }
+        }
+        let open = claims.open_databases();
+        Ok(if open.is_empty() {
+            Claims::Settled
+        } else if open.iter().all(|db| unended.contains(db)) {
+            Claims::Waiting
+        } else {
+            Claims::Undecided
+        })
+    }
+
+    /// Ends the served log, once a fresh replay in this process shows no open claim, or with `given_up` also over open ones.
+    /// The replay tells its incidents first. `false` where a claim is owed or another process has the log. An error says
+    /// nothing: the log can have ended.
+    ///
+    /// The seal names the version that was read and the last position that was replayed, so a claim that another process
+    /// added after the replay refuses it.
+    pub async fn end_served(&self, claims: &Revocations, given_up: bool) -> Result<bool> {
+        if claims.database() != uuid::Uuid::from_u128(self.heads.served().db.0) {
+            return Err(crate::log_error(Refusal::InvalidBasis));
+        }
+        let (head, open) = claims.replayed_head().await?;
+        let end = match &head.value {
+            Head::Hot { genesis, .. } => covered_end(genesis.writer_node == self.client.node(), genesis.base.0, open && !given_up),
+            _ => None,
+        };
+        let Some(end) = end else { return Ok(false) };
+        self.seal(self.heads.served(), head.version, Lsn(end)).await?;
+        Ok(true)
+    }
+
+    /// Ends the probe log, which never holds a record.
+    pub async fn end_probe(&self) -> Result<()> {
+        let head = HeadReads::head(self.client.as_ref(), self.heads.probe()).await.map_err(crate::log_error)?.ok_or_else(crate::no_head)?;
+        self.seal(self.heads.probe(), head.version, Lsn(0)).await
+    }
+
+    async fn seal(&self, db: &DbRef, version: logkeeper_contract::HeadVersion, end: Lsn) -> Result<()> {
+        let mut waits = 0;
+        loop {
+            let ending = Next::End(Ending::Terminal { expected_end: end, memo: Bytes::new() });
+            match self.heads.seal(SealEnvelope::new(db, version, ending)).await {
+                Ok(_) => return Ok(()),
+                Err(WriteError::Definite(Refusal::NotSilent { remaining_ms })) if waits < QUIET_WAITS => {
+                    waits += 1;
+                    tokio::time::sleep(Duration::from_millis(remaining_ms.saturating_add(1).min(5_000))).await;
+                }
+                Err(error) => return Err(crate::write_error(error)),
+            }
+        }
+    }
+}
+
+impl crate::DatabaseLog {
+    /// Proof that this log is one of `node`'s own two and has ended, so nothing needs its segments any more.
+    pub async fn ended_own_log(&self, node: NodeId) -> Result<crate::database_scope::EndedLog> {
+        let own = [node_served_log(self.db.cell.clone(), self.db.pool.clone(), node), node_probe_log(self.db.cell.clone(), self.db.pool.clone(), node)];
+        if !own.contains(&self.db) {
+            return Err(Anomaly::from_code(crate::errors::NOT_ENDED, "The database is no log of that node"));
+        }
+        self.admit_ended().await.map_err(crate::log_error)
+    }
+}

@@ -149,6 +149,8 @@ pub enum ControlFamily {
     ServedLog,
     /// The last node of a pool that ended itself because its served log was lost.
     ServedExit,
+    /// Cell-scoped operator statement that what the logs of an ended node still held is given up.
+    ServedLogGivenUp,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -270,6 +272,8 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
         Some(ControlFamily::ServedLog)
     } else if word == "served-exit"@ {
         Some(ControlFamily::ServedExit)
+    } else if word == "served-log-given-up"@ {
+        Some(ControlFamily::ServedLogGivenUp)
     } else if word == "membership-log"@ {
         Some(ControlFamily::MembershipHistory(MembershipHistory::Delta))
     } else if word == "membership-view"@ {
@@ -385,6 +389,7 @@ impl ControlFamily {
             Self::PoolClockStatement => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "pool-clock-statement", 1),
             Self::ServedLog => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "served-log", 1),
             Self::ServedExit => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "served-exit", 1),
+            Self::ServedLogGivenUp => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "served-log-given-up", 1),
         }
     }
 }

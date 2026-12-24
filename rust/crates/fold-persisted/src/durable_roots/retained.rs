@@ -218,8 +218,8 @@ impl RegisteredForkBirth {
 
     pub fn image(&self) -> &ColdImage { &self.image }
 
-    /// Reconcile the opened cut with the manifests that admitted this birth.
-    pub(crate) async fn losses_at(&self, store: &UnitStore, version: Version) -> Result<Vec<Uuid>> {
+    /// Reconcile the opened cut with the manifests that admitted this birth, and give the path they name.
+    pub(crate) async fn path_at(&self, store: &UnitStore, version: Version) -> Result<lineage::BirthPath> {
         let fork = &self.fork;
         let path = lineage::birth_path(store, self.database, fork.parent, version.0).await?;
         match fork.cut {
@@ -239,7 +239,7 @@ impl RegisteredForkBirth {
                 }
             }
         }
-        Ok(path.losses)
+        Ok(path)
     }
 
     /// The exact parent catalog held by this child's registered, unprojected birth.

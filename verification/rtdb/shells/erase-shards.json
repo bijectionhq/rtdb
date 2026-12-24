@@ -41,6 +41,8 @@
       ],
       "require": {
         "only a passed audit names the roots it judged, and only those each of its readings opened": "(?s)pub\\(super\\) struct AuditedRoots\\(BTreeMap<Uuid, RootsRead>\\);.*?joins::audit_judged\\(read\\.opened\\.contains\\(root\\), root\\.0, read\\.newest\\).*?read\\.retain\\(\\|database, _\\| subtree\\.contains\\(database\\)\\);\\s*let roots = audit\\.passed\\(\\)\\.then_some\\(AuditedRoots\\(read\\)\\);",
+        "the audit holds the rows of every root of the issuer against its ledgers": "if member\\.database == erased\\.issuer \\{\\s*unnamed_files\\.extend\\(self\\.unnamed_files\\(erased, &catalog, &sources, content, &mut ledgers\\)\\.await\\?\\);\\s*\\}\\s*for table in &tables",
+        "what the unit index missed counts in the verdict": "audit\\.unnamed_files = unnamed_files\\.len\\(\\);",
         "the independent audit walks every member's retained catalogs": "for catalog in plan\\.retained_catalogs\\(member\\)\\.await\\? \\{\\s*for page in erased\\.sketch_pages\\(&catalog, head\\.as_ref\\(\\)\\)\\.await\\? \\{"
       }
     }

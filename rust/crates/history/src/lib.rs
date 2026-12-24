@@ -23,6 +23,7 @@ pub mod lineage;
 pub mod merkle;
 mod pin_charge;
 mod register;
+pub mod restored_claims;
 pub mod row_deadline;
 mod section_family;
 pub mod writer_evidence;

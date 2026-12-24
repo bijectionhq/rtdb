@@ -34,7 +34,7 @@ pub use marks::RestoreShown;
 pub use ownership::{HeldTenure, Named};
 pub use restore_debt::{RestoreDebt, restore_debt};
 
-use std::{future::Future, sync::{Arc, Mutex, OnceLock, Weak}};
+use std::{collections::BTreeMap, future::Future, sync::{Arc, Mutex, OnceLock, Weak}};
 
 use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag};
@@ -614,6 +614,8 @@ pub struct ScopedHeadRegisters {
     lost_cursor: Mutex<Option<(logkeeper_contract::DbId, Vec<SegmentId>, tokio::sync::oneshot::Sender<SegmentId>)>>,
     store: Arc<dyn Objects>,
     source: OnceLock<BoundLog>,
+    /// The own logs of ended nodes that this node settles, by database ID. A process sees few of them.
+    ended_nodes: Mutex<BTreeMap<u128, (DbRef, OwnLog)>>,
     pub(crate) feed_keys: Option<Arc<dyn FeedKeyLookup>>,
     fork_births: Arc<Mutex<ForkBirths>>,
     loss_askers: Arc<Mutex<replaced_members::LossAskers>>,
@@ -708,8 +710,8 @@ struct BoundLog {
 }
 
 enum CutSource<'a> {
-    /// A log that the node keeps for itself. Its records are no frames.
-    Own(OwnLog),
+    /// A log that a node keeps for itself. Its records are no frames. `gone`: the node has ended, and this one settles it.
+    Own { log: OwnLog, gone: bool },
     Untracked,
     Frames { log: &'a Weak<Log>, root_time: RootTime },
 }
@@ -717,8 +719,8 @@ enum CutSource<'a> {
 impl BoundLog {
     fn cut_source(&self, db: &DbRef) -> CutSource<'_> {
         match self.root_time {
-            _ if db == &self.served => CutSource::Own(OwnLog::Served),
-            _ if db == &self.probe => CutSource::Own(OwnLog::Probe),
+            _ if db == &self.served => CutSource::Own { log: OwnLog::Served, gone: false },
+            _ if db == &self.probe => CutSource::Own { log: OwnLog::Probe, gone: false },
             Some(root_time) => CutSource::Frames { log: &self.client, root_time },
             None => CutSource::Untracked,
         }
@@ -727,7 +729,7 @@ impl BoundLog {
 
 impl ScopedHeadRegisters {
     pub fn new(store: Arc<dyn Objects>) -> Self {
-        Self { store, source: OnceLock::new(), feed_keys: None, fork_births: Arc::default(), loss_askers: Arc::default(), facts: &AlignedFacts,
+        Self { store, source: OnceLock::new(), ended_nodes: Mutex::default(), feed_keys: None, fork_births: Arc::default(), loss_askers: Arc::default(), facts: &AlignedFacts,
             #[cfg(feature = "sim")]
             lost_cursor: Mutex::default(),
             replication: Replication::Standard }
@@ -743,6 +745,22 @@ impl ScopedHeadRegisters {
         let served = crate::served::node_served_log(scope.cell, scope.pool, log.node());
         self.source.set(BoundLog { client: Arc::downgrade(log), served, probe, root_time })
             .map_err(|_| Refusal::InvalidBasis)
+    }
+
+    /// Takes heads of these two logs of an ended node from here on. The logs of this node never count as such.
+    pub(crate) fn settle_ended_node(&self, served: &DbRef, probe: &DbRef) {
+        let mut ended = self.ended_nodes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        ended.insert(served.db.0, (served.clone(), OwnLog::Served));
+        ended.insert(probe.db.0, (probe.clone(), OwnLog::Probe));
+    }
+
+    fn cut_source(&self, db: &DbRef) -> CutSource<'_> {
+        let own = self.source.get().map_or(CutSource::Untracked, |bound| bound.cut_source(db));
+        if matches!(own, CutSource::Own { .. }) { return own; }
+        match self.ended_nodes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&db.db.0) {
+            Some((named, log)) if named == db => CutSource::Own { log: *log, gone: true },
+            _ => own,
+        }
     }
 
     /// The host must replay through the client whose register grants the served exception.
@@ -1569,7 +1587,7 @@ impl ScopedHeadRegisters {
         &self, source: CutSource<'_>, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>,
     ) -> rtdb_value::error::Result<RecordedCut> {
         let malformed = || crate::log_error(Refusal::Corrupted);
-        if matches!(source, CutSource::Own(_)) { return Ok(RecordedCut::default()); }
+        if matches!(source, CutSource::Own { .. }) { return Ok(RecordedCut::default()); }
         let at = next.head.recorded();
         let keeps_cut = matches!(next.head, Head::End {
             cause: logkeeper_contract::EndCause::Split { .. }, ..
@@ -1944,18 +1962,20 @@ impl ScopedHeadRegisters {
             } else {
                 None
             };
-            let source = self.source.get().map_or(CutSource::Untracked, |bound| bound.cut_source(&next.db));
-            if let CutSource::Own(log) = source {
-                // A node's own log is born empty and only rolls Hot. Its slot cannot import a
-                // parked cut, a private restore or an annex from another placement.
+            let source = self.cut_source(&next.db);
+            let own = matches!(source, CutSource::Own { .. });
+            if let CutSource::Own { log, gone } = source {
+                // A node's own log is born empty and only rolls Hot, until another node ends it. Its slot cannot import
+                // a parked cut, a private restore or an annex from another placement.
                 let bare = register_input.is_none() && next.annex.is_empty();
                 let held = before.as_ref().map(|(head, _, cut, _)| head.db == next.db && *cut == RecordedCut::default());
                 let opens = match &next.head {
                     Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Empty, .. }) => Opens::Empty,
                     Head::Hot { genesis, .. } => Opens::Segment { base: genesis.base.0, last_allowed: genesis.last_allowed.0 },
+                    Head::End { cause: EndCause::Terminal { memo, held: None, .. }, .. } if memo.is_empty() => Opens::End,
                     _ => Opens::Other,
                 };
-                if !own_log::admits(log, bare, held, opens) { return Err(malformed()); }
+                if !own_log::admits(log, gone, bare, held, opens) { return Err(malformed()); }
             }
             let prepared = if let Some((head, ..)) = before.as_ref()
                 && (head.db.pool != next.db.pool || envelope.is_some_and(|seal| matches!(seal.next(), Next::Move { .. })))
@@ -2039,7 +2059,8 @@ impl ScopedHeadRegisters {
             let Some(epoch) = ownership::sealed_epoch(rolls, held_epoch, opened) else {
                 return Err(RegisterError::Lost);
             };
-            if matches!(&next.head, Head::End { .. }) {
+            // No drop order ends a node's own log, so its End selects no control. The rule above admitted it.
+            if matches!(&next.head, Head::End { .. }) && !own {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
                 if (prior.is_some_and(restore::marked) && !ending)
                     || current.db != next.db
@@ -2154,7 +2175,7 @@ impl ScopedHeadRegisters {
             } else {
                 false
             };
-            if !control::admitted(
+            if !own && !control::admitted(
                 carried.control_digest.map(|d| d.kind), prepared.is_some(), matches!(&next.head, Head::End { .. }), resumed,
             ) {
                 return Err(malformed());
@@ -2243,7 +2264,7 @@ mod tests {
             assert_eq!(registers.bind_log(&replacement, cell.scope(), None), Err(Refusal::InvalidBasis));
             assert_eq!(fresh.served_database(&replacement, NodeId(1)), Ok(served.clone()));
             let bound = registers.source.get().unwrap();
-            assert!(matches!(bound.cut_source(&served), CutSource::Own(OwnLog::Served)));
+            assert!(matches!(bound.cut_source(&served), CutSource::Own { log: OwnLog::Served, gone: false }));
             let mut moved = served.clone();
             moved.pool.name = PoolName::new("other").unwrap();
             assert!(moved.same_database(&served));

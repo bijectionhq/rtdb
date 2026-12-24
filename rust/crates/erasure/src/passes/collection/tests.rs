@@ -3568,6 +3568,36 @@ mod erase_retirement {
         assert_eq!(waiting(), crate::PendingRetirementsReading::default());
     }
 
+    /// Unrun. Without the policy that forgets, the same review raises the record and removes nothing.
+    #[tokio::test]
+    async fn the_ledger_is_settled_through_the_reviewed_erase_and_keeps_its_entry() {
+        use rtdb_erase_ledger::settled::{Settled, frontier};
+
+        let (cell, ledger, writer) = retirement_fixture();
+        lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
+        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
+        let plain = cell.erasure.clone().with_retirement_windows(None);
+        let review = async || Reclamation::over(&plain, cell.keeper_time(DATABASE)).retire_erases(DATABASE).await.unwrap();
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        assert_eq!(review().await, Collected::default());
+        assert_eq!(frontier(&cell.store, DOMAIN, DATABASE).await.unwrap(), None, "no receipt is archived");
+
+        let archive = plain.purge_archive().unwrap();
+        let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await).await.unwrap();
+        archive.publish(DATABASE, 8, &entry).await.unwrap();
+        record_child_clear(&cell, 8, 25).await;
+        end_images(&cell, DATABASE, 8).await;
+        assert_eq!(review().await, Collected::default());
+        assert_eq!(frontier(&cell.store, DOMAIN, DATABASE).await.unwrap(), None, "nobody can say what the fork keeps");
+
+        settle_disposal(&cell, CHILD, 1).await;
+        assert_eq!(review().await, Collected::default());
+        assert_eq!(frontier(&cell.store, DOMAIN, DATABASE).await.unwrap(), Some(Settled { through: 8, entries: 1 }));
+        assert_eq!(erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap().units, entry.units);
+        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+    }
+
     #[tokio::test]
     async fn a_same_child_retry_owes_each_transfer_after_the_fence_and_owner_replacement() {
         use rtdb_blob::{BlobStore as _, ForkUploadId, sha256};

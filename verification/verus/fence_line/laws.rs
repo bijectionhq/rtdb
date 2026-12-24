@@ -1,0 +1,61 @@
+// What a seal relies on: which lineages one span takes.
+
+use crate::lineage::*;
+use vstd::prelude::*;
+
+verus! {
+
+// LAW: the seal of one lineage shuts out its writers alone. The lineage after it, which the owner moves to, stays open.
+pub fn a_seal_of_one_lineage_takes_no_other(sealed: FenceLineage, asked: FenceLineage) -> (out: bool)
+    ensures out == (asked == sealed),
+{
+    FenceSpan::lineage(sealed).contains(asked)
+}
+
+// LAW: two ranges that meet leave no lineage between them and share none, so sealing one after the other is sealing both at once.
+pub fn ranges_that_meet_are_one_range(from: FenceLineage, middle: FenceLineage, to: FenceLineage, asked: FenceLineage)
+{
+    let first = FenceSpan::new(from, FenceUpper::To(middle));
+    let second = FenceSpan::new(middle, FenceUpper::To(to));
+    let whole = FenceSpan::new(from, FenceUpper::To(to));
+    if let (Some(first), Some(second), Some(whole)) = (first, second, whole) {
+        let (in_first, in_second, in_whole) = (first.contains(asked), second.contains(asked), whole.contains(asked));
+        proof {
+            assert(first.takes(from) && second.takes(middle));
+            assert(lower(from, middle) && lower(middle, to));
+            if lower(asked, middle) { three_lineages(asked, middle, to); }
+            if lower(asked, from) { three_lineages(asked, from, middle); }
+        }
+        assert(in_whole == (in_first || in_second));
+        assert(!(in_first && in_second));
+    }
+}
+
+// LAW: no range takes a lineage of another ledger, also where it ends at the first lineage of the next one.
+pub fn a_range_stays_on_its_ledger(from: FenceLineage, upper: FenceUpper, asked: FenceLineage)
+{
+    if let Some(span) = FenceSpan::new(from, upper) {
+        let taken = span.contains(asked);
+        assert(taken ==> asked.ledger == from.ledger);
+    }
+}
+
+// LAW: a range that is refused is empty, or names a lineage of another ledger.
+pub fn a_refused_range_has_no_span(from: FenceLineage, to: FenceLineage)
+{
+    let out = FenceSpan::new(from, FenceUpper::To(to));
+    proof { two_lineages(from, to); }
+    assert(out is None && from.ledger == to.ledger ==> !lower(from, to));
+    assert(out is None && from.ledger != to.ledger && to.marker == 0 && to.epoch == 0
+        ==> !neighbours(from.ledger.0@, to.ledger.0@));
+}
+
+// LAW: a ledger begins at its first lineage.
+pub fn no_lineage_stands_before_the_first(asked: FenceLineage)
+{
+    let first = FenceLineage::first(asked.ledger);
+    proof { two_lineages(asked, asked); }
+    assert(!lower(asked, first));
+}
+
+}

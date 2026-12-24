@@ -12,11 +12,13 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 mod authority;
+mod lineage;
 mod mark;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod spans;
 use spans::{Stretch, sealed_runs};
 pub use authority::{FenceAuthority, FenceAuthorityRefusal, FenceIssuer, FenceWrite, LineageStamp};
+pub use lineage::{FenceLineage, FenceSpan, FenceUpper};
 
 /// Identifies the database incarnation even when a name has moved to a different history line.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
@@ -99,22 +101,7 @@ impl FenceLineageName {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-pub struct FenceLineage {
-    pub ledger: DatabaseId,
-    pub marker: u64,
-    pub epoch: u32,
-}
-
 impl FenceLineage {
-    pub const fn first(ledger: DatabaseId) -> Self {
-        Self {
-            ledger,
-            marker: 0,
-            epoch: 0,
-        }
-    }
-
     pub fn from_bytes(bytes: [u8; 28]) -> Self {
         let (mut ledger, mut marker, mut epoch) = ([0; 16], [0; 8], [0; 4]);
         ledger.copy_from_slice(&bytes[..16]);
@@ -129,21 +116,6 @@ impl FenceLineage {
         bytes[16..24].copy_from_slice(&self.marker.to_be_bytes());
         bytes[24..].copy_from_slice(&self.epoch.to_be_bytes());
         bytes
-    }
-
-    pub fn upper(self) -> FenceUpper {
-        let next = if let Some(epoch) = self.epoch.checked_add(1) {
-            Self { epoch, ..self }
-        } else if let Some(marker) = self.marker.checked_add(1) {
-            Self {
-                marker,
-                epoch: 0,
-                ..self
-            }
-        } else {
-            return FenceUpper::IdEnd;
-        };
-        FenceUpper::To(next)
     }
 }
 
@@ -206,60 +178,6 @@ pub struct FenceState {
     pub fence: FenceId,
     pub value: FenceValue,
     pub raised_at: Version,
-}
-
-/// The exclusive endpoint of a range on one ledger.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
-pub enum FenceUpper {
-    To(FenceLineage),
-    IdEnd,
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
-pub struct FenceSpan {
-    from: FenceLineage,
-    upper: FenceUpper,
-}
-
-impl FenceSpan {
-    pub fn new(from: FenceLineage, upper: FenceUpper) -> Option<Self> {
-        match upper {
-            FenceUpper::To(to) if to.ledger == from.ledger && to > from => {
-                Some(Self { from, upper })
-            }
-            FenceUpper::To(to)
-                if to == FenceLineage::first(to.ledger)
-                    && from.ledger.log_number().checked_add(1) == Some(to.ledger.log_number()) =>
-            {
-                Some(Self {
-                    from,
-                    upper: FenceUpper::IdEnd,
-                })
-            }
-            FenceUpper::To(_) => None,
-            FenceUpper::IdEnd => Some(Self { from, upper }),
-        }
-    }
-
-    pub fn lineage(lineage: FenceLineage) -> Self {
-        Self {
-            from: lineage,
-            upper: lineage.upper(),
-        }
-    }
-
-    pub const fn from(self) -> FenceLineage {
-        self.from
-    }
-    pub const fn upper(self) -> FenceUpper {
-        self.upper
-    }
-
-    pub fn contains(self, lineage: FenceLineage) -> bool {
-        lineage.ledger == self.from.ledger
-            && self.from <= lineage
-            && FenceUpper::To(lineage) < self.upper
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

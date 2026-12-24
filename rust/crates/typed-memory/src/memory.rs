@@ -1301,6 +1301,7 @@ impl MemoryDatabase {
         if !family.open(id) {
             return Err(Anomaly::gone("The memory database is sealed"));
         }
+        let cap_time = retained.time.unwrap_or(Timestamp::MIN);
         let mut state = retained.clone();
         state.keep_surviving(&self.state);
         state.generation_floors = self.state.generation_floors.clone();
@@ -1328,7 +1329,7 @@ impl MemoryDatabase {
         self.answers.get_mut().expect("memory answer holds").clear();
         self.reservations.clear();
         self.undo_receipts(cap);
-        self.retention.end_undone(cap);
+        self.retention.end_undone(cap, cap_time);
         if rtdb_effects::buggify!("typed_memory.restore.eager_receipt_reclaim", 150_000) {
             let _ = self.reclaim_expired_receipts();
         }

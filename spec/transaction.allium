@@ -2405,6 +2405,14 @@ rule RefuseIncompatibleDefinition {
 -- Recovery pages the same durable pending ranges, including after a feed gap.
 -- A counter's first wake is owed by its append and a retry wakes at its ordered deadline.
 --
+-- The successor of a declared loss takes over each counter that the lost database owed at the birth cut, and so does a regional replacement.
+-- It keeps the address, which names the lost database, and a counter that no attempt settled yet is due at once.
+-- The successor of a lost fork that never flushed takes over nothing from the fork's parent, which still delivers its own.
+-- A fork takes over no counter.
+-- The lost database can have delivered a counter before, and an add above the cut is lost, so the same address can come again with another revision and another amount.
+-- An address of another database than the serving one is therefore possibly delivered, and a receiver counts an address once.
+-- After a restore the address names the serving database, so nothing but the address tells the receiver of a repeat.
+--
 -- A settlement is its own decision and requires the exact pending revision and current incarnation.
 -- A settlement needs unrestricted read authority and Write over every label, because it ends the counter of any actor.
 -- A caller without them is refused Unauthorized before any counter is read, and a retained receipt still answers its retry.

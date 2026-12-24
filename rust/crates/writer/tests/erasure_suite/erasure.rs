@@ -3001,6 +3001,110 @@ async fn a_dropped_loss_successor_keeps_the_patches_an_older_fork_reads() {
     assert_eq!(visible_docs(&cell.reader(SIBLING).await).await, before);
 }
 
+/// Unrun. A dropped loss successor has only retired erases, and an older fork beside the loss still reads a patch of it. A new
+/// fork of that fork follows the successor's ledger as well and records there which punctures its log shows. So the mark that
+/// ends the ledger waits for the reader. In the control the older fork reads no patch, and the mark stands after the first
+/// sweep.
+#[tokio::test]
+async fn a_fork_of_a_fork_beside_a_loss_writes_into_the_ledger_until_nobody_reads_a_patch() {
+    use rtdb_erase_ledger::erase_ledger::{LoggingDatabase, record_logged_puncture, unlogged_punctures};
+    use rtdb_unit_store::publication::{UploadTag, ending::{WriterKind, require_open}};
+
+    for read in [true, false] {
+        let cell = Cell::new();
+        cell.at(1_000);
+        cell.create(DATABASE).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        parent.transact(put(1, 2, "the parent's row")).await.unwrap();
+        let (at, root) = parent.retained_root(None).await.unwrap();
+        cell.loss_successor(DATABASE, at, root).await;
+        cell.child_for(SIBLING, DATABASE, at, root).await;
+        drop(parent);
+        let mut fork = cell.writer(SIBLING, 1).await;
+        fork.transact(put(2, 3, "the fork's row")).await.unwrap();
+        if read { fork.transact(put(3, 1, "erased")).await.unwrap(); }
+        fork.retained_root(None).await.unwrap();
+
+        let mut successor = cell.writer(CHILD, 1).await;
+        cell.at(2_000);
+        cell.erase(&successor, erase(4, 1)).await.unwrap();
+        successor.retained_root(None).await.unwrap();
+        let (position, _) = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(CHILD).await.unwrap()
+            .into_iter().next().unwrap();
+        drop(successor);
+        assert_eq!(patches(&cell, CHILD).await > 0, read);
+
+        fork.transact(put(5, 4, "after the erase")).await.unwrap();
+        let (at, root) = fork.retained_root(None).await.unwrap();
+        cell.child_for(OTHER, SIBLING, at, root).await;
+        drop(fork);
+        // What an archived and retired erase leaves. Its patches and its puncture markers stay.
+        let [entries, ..] = rtdb_erase_ledger::erase_ledger::prefixes(cell.storage.domain_name(), CHILD).unwrap();
+        for entry in cell.store.list(Some(entries.key())).await.unwrap() { cell.lose(&entry.key).await; }
+
+        let log = cell.logs.observer(CHILD);
+        Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).dispose(&cell.key_retirement, &log, cell.end(CHILD).await).await.unwrap();
+        for _ in 0..4 {
+            cell.advance_by(60_000_000);
+            Reclamation::over(&cell.erasure(), cell.keeper_time(CHILD)).with_retirement(&cell.key_retirement).collect_disposed(&log).await.unwrap();
+        }
+        assert_eq!(patches(&cell, CHILD).await > 0, read);
+        assert_eq!(require_open(cell.store.as_ref(), CHILD, WriterKind::EraseLedger).await.is_ok(), read);
+
+        let logging = LoggingDatabase(OTHER);
+        let owed = async || unlogged_punctures(cell.units().as_ref(), "test", CHILD, logging).await.unwrap();
+        assert_eq!(owed().await.contains(position), read, "the new fork owes the record exactly while the ledger stands");
+        let uploads = UploadTag::writer(Arc::clone(&cell.store), OTHER, WriterEpoch(1));
+        let (keys, sealing) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(uploads);
+        let recorded = record_logged_puncture(sealing.as_ref(), "test", CHILD, position, logging).await.map_err(|refused| refused.code);
+        assert_eq!(recorded, if read { Ok(()) } else { Err(rtdb_unit_store::errors::CLAIMS_CLOSED) });
+        if read {
+            keys.publish().await.unwrap();
+            assert!(!owed().await.contains(position));
+        }
+    }
+}
+
+/// Unrun. A fork logs a puncture of its parent once, however many roots follow. Under the mark that ends the parent's ledger it
+/// logs none: the record would be refused, so each root would add the section to the log and to the head again.
+#[tokio::test]
+async fn a_puncture_is_logged_once_and_never_under_the_mark_of_its_issuer() {
+    use rtdb_erase_ledger::erase_ledger::{LoggingDatabase, unlogged_punctures};
+    use rtdb_unit_store::publication::ending::{EndMark, close};
+
+    for ended in [true, false] {
+        let cell = Cell::new();
+        cell.at(1_000);
+        cell.create(DATABASE).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        parent.transact(put_many(1, 1..=2)).await.unwrap();
+        parent.retained_root(None).await.unwrap();
+        cell.erase(&parent, erase(3, 1)).await.unwrap();
+        parent.retained_root(None).await.unwrap();
+        let (position, outcome) = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap()
+            .into_iter().next().unwrap();
+        assert!(outcome.punctured > 0, "{outcome:?}");
+        parent.transact(put(4, 3, "after the erase")).await.unwrap();
+        let (at, root) = parent.retained_root(None).await.unwrap();
+        cell.child(DATABASE, at, root).await;
+        drop(parent);
+        let unlogged = async || unlogged_punctures(cell.units().as_ref(), "test", DATABASE, LoggingDatabase(CHILD)).await.unwrap().contains(position);
+        assert!(unlogged().await);
+
+        let logged = async |fork: &WriterHandle| fork.applied_head().await.unwrap().meta.index().catalog().punctured().iter()
+            .filter(|puncture| puncture.issuer == DATABASE.into()).count();
+        let inherited = logged(&cell.reader(CHILD).await).await;
+        if ended { close(cell.store.as_ref(), DATABASE, EndMark::Erases).await.unwrap(); }
+        let mut fork = cell.writer(CHILD, 1).await;
+        for retry in 5..8 {
+            fork.transact(put(retry, i64::from(retry), "the fork's row")).await.unwrap();
+            fork.retained_root(None).await.unwrap();
+        }
+        assert_eq!(logged(&fork).await - inherited, usize::from(!ended), "ended: {ended}");
+        assert_eq!(unlogged().await, ended);
+    }
+}
+
 /// Unrun. The disposal of a loss's successor finds no reader of a patch, and a fork beside the loss reads the patch again
 /// before the disposal's probe of its name. The walk from the successor itself never arrives at that fork, so only the
 /// walk of the erase's scope after the probe keeps the patch. In the control nothing comes between, and the patch goes.

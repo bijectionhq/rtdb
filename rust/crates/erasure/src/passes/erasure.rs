@@ -1208,7 +1208,7 @@ impl Collector {
             let clean = std::mem::take(&mut prior.audited);
             let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, closed_units, clean, Some(record));
-            let erased = Erased { issuer, position, subjects: &subjects, closed_units };
+            let erased = Erased { issuer, position, subjects: &subjects, closed_units, rows_owed: entry.rows_owed };
             let facts = crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain);
             // A fork that joined between two passes is judged before this one walks it, so its own forks need no walk.
             let joins = walks::Joins::unwalked(self.storage.store().as_ref(), &scope, &prior).await?;

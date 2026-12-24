@@ -1,4 +1,4 @@
-use rtdb_erase_ledger::{erase_ledger, retirement};
+use rtdb_erase_ledger::{erase_ledger, retirement::{self, EnabledRetirement}, settled::{self, Review, Step}};
 use rtdb_lineage::lineage::{Ancestry, Birth, fence_forks};
 use rtdb_value::error::Result;
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,7 +9,7 @@ use super::{Collected, CollectionRecords, Reclamation};
 /// What the next erase in the order waits for.
 #[derive(Clone, Copy, Debug)]
 enum HeldBy {
-    /// Its purge receipt is not archived, or a review after it does not pass.
+    /// Its purge receipt is not archived or does not cover the entry, or a review after it does not pass.
     Receipt,
     /// It was recorded for another recovery region.
     RecoveryRegion,
@@ -17,7 +17,7 @@ enum HeldBy {
     NamedErase,
     /// A job or a member of the family that the receipt counts has changed since.
     Sources,
-    /// A window of the policy is not over, or the receipt does not cover the entry.
+    /// A window of the policy is not over.
     Window,
     /// A row of which the erase named a version still has a deadline in a database of the family. Whether that deadline ended
     /// is asked of the time at which the erase took the version ([`rtdb_history::row_deadline::ended_slot`]), and a retired
@@ -32,10 +32,20 @@ enum HeldBy {
 }
 
 impl Reclamation<'_> {
-    /// Retires the erases of `issuer` in their order, and tells the metrics of the first one that has to wait.
+    /// Raises through which erase the ledger of `issuer` is settled ([`settled`]). Where the policy lets the ledger forget, it
+    /// retires those erases too, and tells the metrics of the first one that has to wait.
+    ///
+    /// Without that policy no answer depends on the record: an erase that does not settle stays in memory whole. So a review
+    /// that fails is told and holds no collection up, and one that waits is asked for again by the timer of its archive.
     pub(super) async fn retire_erases(&self, issuer: Uuid) -> Result<Collected> {
         let mut held = None;
-        let retired = self.retire_in_order(issuer, &mut held).await;
+        let Some(enabled) = self.storage.retirement_windows() else {
+            if let Err(error) = self.review_in_order(issuer, None, &mut held).await {
+                tracing::warn!(%issuer, ?held, code = %error.code.name, "The review of a settled erase failed, and its ledger stays in memory whole");
+            }
+            return Ok(Collected::default());
+        };
+        let retired = self.review_in_order(issuer, Some(enabled), &mut held).await;
         match held {
             Some((position, by)) => self.retirement_waits(issuer, position, by).await,
             None if retired.is_ok() => self.storage.pending_retirements().settled(issuer),
@@ -57,22 +67,29 @@ impl Reclamation<'_> {
         }
     }
 
-    async fn retire_in_order(&self, issuer: Uuid, held: &mut Option<(u64, HeldBy)>) -> Result<Collected> {
+    /// Reviews the erases of `issuer` in their order, up to the first that waits. The readings and their order are those of
+    /// [`Review`], for the record of the settled erases as for the retirement, which `enabled` asks for and which needs more:
+    /// the windows of its policy, the named erases retired, and no new fork below the erase.
+    async fn review_in_order(
+        &self, issuer: Uuid, enabled: Option<EnabledRetirement>, held: &mut Option<(u64, HeldBy)>,
+    ) -> Result<Collected> {
         let Some(archive) = self.storage.purge_archive() else { return Ok(Collected::default()) };
         let store = self.storage.store().as_ref();
         let domain = self.storage.domain_name();
         let objects = self.storage.object_retirement();
         let mut result = Collected::default();
-        let Some(enabled) = self.storage.retirement_windows() else { return Ok(result) };
         let records = crate::settlement::ErasureRecords::new(store, domain, issuer, self.storage.masking_marks());
         let mut previous = retirement::frontier(store, domain, issuer).await?;
-        if let Some(record) = previous {
+        if enabled.is_some() && let Some(record) = previous {
             for position in erase_ledger::stored_positions(store, domain, issuer).await?.into_iter().take_while(|at| *at <= record.through) {
                 retirement::remove(store, objects, domain, issuer, position).await?;
                 result.deleted += 1;
             }
         }
-        let (positions, _) = self.storage.purge_positions(issuer).await?;
+        let (mut positions, _) = self.storage.purge_positions(issuer).await?;
+        if enabled.is_none() && let Some(standing) = settled::frontier(store, domain, issuer).await? {
+            positions.retain(|position| *position > standing.through);
+        }
         let collector = crate::Collector::over(self.storage, self.time.clone());
         // Exact invitations review later cuts independently of this ordered prefix.
         'positions: for position in positions {
@@ -88,28 +105,37 @@ impl Reclamation<'_> {
                 result.pending += 1;
                 break;
             }
-            *held = Some((position, HeldBy::NamedErase));
-            // The entry of an erase and its parts are found through each other, so none goes before the erase they name.
-            for &(ancestor, erase) in entry.resolves.iter().chain(&entry.part_of) {
-                if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none() {
-                    result.pending += 1;
-                    break 'positions;
+            if enabled.is_some() {
+                *held = Some((position, HeldBy::NamedErase));
+                // The entry of an erase and its parts are found through each other, so none goes before the erase they name.
+                for &(ancestor, erase) in entry.resolves.iter().chain(&entry.part_of) {
+                    if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none() {
+                        result.pending += 1;
+                        break 'positions;
+                    }
                 }
             }
             let now = self.time.witness_scope().await?;
             *held = Some((position, HeldBy::Receipt));
             let Some(receipt) = &archived else { result.pending += 1; break };
+            let covered = retirement::is_covered(issuer, position, &entry, &subjects, receipt);
+            let Some(review) = Review::of(position, entry.number).passed(Step::Receipt, covered) else { result.pending += 1; break };
             let scope = crate::passes::erasure::erase_scope(self.storage, issuer).await?;
             *held = Some((position, HeldBy::Sources));
             let Some(images) = records.sources_current(receipt, &entry, &scope, now.lower().0).await? else {
                 result.pending += 1;
                 break;
             };
-            *held = Some((position, HeldBy::Window));
-            let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, archived.as_ref(), enabled, now, previous) else {
-                result.pending += 1;
-                break;
-            };
+            let Some(review) = review.passed(Step::Sources, true) else { break };
+            let mut retiring = None;
+            if let Some(enabled) = enabled {
+                *held = Some((position, HeldBy::Window));
+                let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, archived.as_ref(), enabled, now, previous) else {
+                    result.pending += 1;
+                    break;
+                };
+                retiring = Some(eligible);
+            }
             *held = Some((position, HeldBy::Deadline));
             let versions = subjects.versions.iter().flat_map(|(table, rows)| rows.keys().map(|iid| (table.clone(), *iid)));
             let named = rtdb_keys::lineage::ErasedRows::of(self.storage.lineage_keys(issuer).await?, versions);
@@ -124,32 +150,46 @@ impl Reclamation<'_> {
                     }
                 }
             }
-            *held = Some((position, HeldBy::Family));
-            // A racing birth either acquired permanent custody before its parent's
-            // CAS (so the rescan must cover it), or inherited the new floor.
-            let mut origins = BTreeMap::from([(issuer, position)]);
-            let mut losses = Ancestry::of(store, issuer);
-            while let Some(inherited) = losses.parent().await? {
-                if inherited.birth.birth != Birth::DeclaredLoss { break; }
-                origins.insert(inherited.birth.database, position.min(inherited.through));
-            }
+            let Some(review) = review.passed(Step::Deadlines, true) else { break };
             let collection = CollectionRecords::new(store);
-            for &parent in &scope {
-                // A fork off a loss predecessor shares only the prefix up to
-                // both cuts. Its independent later history remains available.
-                let mut through = origins.get(&parent).copied();
-                let mut ancestry = Ancestry::of(store, parent);
-                while through.is_none() {
-                    let Some(inherited) = ancestry.parent().await? else { break };
-                    through = origins.get(&inherited.birth.database).map(|cut| inherited.through.min(*cut));
+            if retiring.is_some() {
+                *held = Some((position, HeldBy::Family));
+                // A racing birth either acquired permanent custody before its parent's
+                // CAS (so the rescan must cover it), or inherited the new floor.
+                let mut origins = BTreeMap::from([(issuer, position)]);
+                let mut losses = Ancestry::of(store, issuer);
+                while let Some(inherited) = losses.parent().await? {
+                    if inherited.birth.birth != Birth::DeclaredLoss { break; }
+                    origins.insert(inherited.birth.database, position.min(inherited.through));
                 }
-                if let Some(cut) = through {
-                    fence_forks(store, parent, cut + 1).await?;
-                } else if collection.disposal_settled(parent).await?.is_none() {
-                    // Permanent custody can precede the manifest. Without a shared
-                    // cut or terminal disposal there is no evidence this branch closed.
-                    result.pending += 1;
-                    break 'positions;
+                for &parent in &scope {
+                    // A fork off a loss predecessor shares only the prefix up to
+                    // both cuts. Its independent later history remains available.
+                    let mut through = origins.get(&parent).copied();
+                    let mut ancestry = Ancestry::of(store, parent);
+                    while through.is_none() {
+                        let Some(inherited) = ancestry.parent().await? else { break };
+                        through = origins.get(&inherited.birth.database).map(|cut| inherited.through.min(*cut));
+                    }
+                    if let Some(cut) = through {
+                        fence_forks(store, parent, cut + 1).await?;
+                    } else if collection.disposal_settled(parent).await?.is_none() {
+                        // Permanent custody can precede the manifest. Without a shared
+                        // cut or terminal disposal there is no evidence this branch closed.
+                        result.pending += 1;
+                        break 'positions;
+                    }
+                }
+            } else {
+                *held = Some((position, HeldBy::Images));
+                // Nothing is fenced for the record alone. A birth pins its root before it looks whether the root still stands. So
+                // an old root that it takes is among those read here, or it finds only roots that stand from here on, and each of
+                // them is clean. This holds only where the images of every relative are read, or the relative is gone.
+                for &member in &scope {
+                    if !images.values().any(|members| members.contains(&member)) && collection.disposal_settled(member).await?.is_none() {
+                        result.pending += 1;
+                        break 'positions;
+                    }
                 }
             }
             *held = Some((position, HeldBy::Images));
@@ -178,12 +218,19 @@ impl Reclamation<'_> {
                     }
                 }
             }
+            let Some(review) = review.passed(Step::Images, true) else { break };
             *held = Some((position, HeldBy::Family));
             // A fork that joined meanwhile is covered where it was born on a root the erase's passes proved.
             if !crate::passes::erasure::walks::Joins::since(self.storage, issuer, position, &scope).await?.unproven.is_empty() {
                 result.pending += 1;
                 break;
             }
+            let Some(review) = review.passed(Step::Family, true) else { break };
+            if settled::raise(store, domain, issuer, review).await?.is_none_or(|standing| standing.through < position) {
+                result.pending += 1;
+                break;
+            }
+            let Some(eligible) = retiring else { *held = None; continue };
             let record = retirement::publish(store, domain, eligible).await?;
             retirement::remove(store, objects, domain, issuer, position).await?;
             previous = Some(record);
