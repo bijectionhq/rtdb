@@ -1,7 +1,7 @@
 // What a view key relies on: the bytes of its overlay say what was written, and there are no other bytes for it.
 
 use crate::byte_reader::{Misread, Reader};
-use crate::overlay::{Entry, entry_bytes, one_entry, proper, read, texts, used, write};
+use crate::overlay::{Entry, distinct, entry_bytes, one_entry, proper, read, texts, used, write};
 use vstd::prelude::*;
 
 verus! {
@@ -52,6 +52,111 @@ proof fn used_grows(entries: Seq<Entry>, n: int)
     }
 }
 
+/// What two overlays that show the same have in common at entry `i`.
+proof fn same_shown(a: (Seq<Seq<u8>>, Seq<Entry>), b: (Seq<Seq<u8>>, Seq<Entry>), i: int)
+    requires shown(a.0, a.1) == shown(b.0, b.1), 0 <= i < a.1.len(),
+    ensures
+        i < b.1.len(),
+        a.1[i].page == b.1[i].page,
+        a.1[i].patch_page == b.1[i].patch_page,
+        a.0[a.1[i].patch as int] == b.0[b.1[i].patch as int],
+{
+    assert(shown(a.0, a.1).len() == a.1.len() && shown(b.0, b.1).len() == b.1.len());
+    assert(shown(a.0, a.1)[i] == (a.1[i].page, a.0[a.1[i].patch as int], a.1[i].patch_page));
+    assert(shown(b.0, b.1)[i] == (b.1[i].page, b.0[b.1[i].patch as int], b.1[i].patch_page));
+}
+
+proof fn as_many_shown(a: (Seq<Seq<u8>>, Seq<Entry>), b: (Seq<Seq<u8>>, Seq<Entry>))
+    requires shown(a.0, a.1) == shown(b.0, b.1),
+    ensures a.1.len() == b.1.len(),
+{
+    assert(shown(a.0, a.1).len() == a.1.len() && shown(b.0, b.1).len() == b.1.len());
+}
+
+proof fn nothing_used(entries: Seq<Entry>)
+    ensures used(entries.take(0)) == 0,
+{
+    assert(entries.take(0).len() == 0);
+}
+
+/// How entry `n` changes the number of the patches that are named.
+proof fn one_more_use(entries: Seq<Entry>, n: int)
+    requires 0 <= n < entries.len(),
+    ensures
+        used(entries.take(n + 1)) == if entries[n].patch == used(entries.take(n)) {
+            used(entries.take(n)) + 1
+        } else {
+            used(entries.take(n))
+        },
+{
+    let next = entries.take(n + 1);
+    assert(next.drop_last() =~= entries.take(n));
+    assert(next.last() == entries[n]);
+}
+
+/// Entry `n` of a proper overlay names a patch that was named before, or the next one, and that patch is there.
+proof fn in_turn(keys: Seq<Seq<u8>>, entries: Seq<Entry>, n: int)
+    requires proper(keys, entries), 0 <= n < entries.len(),
+    ensures
+        distinct(keys),
+        0 <= used(entries.take(n)),
+        entries[n].patch <= used(entries.take(n)),
+        entries[n].patch < keys.len(),
+{
+    hide(used);
+    used_grows(entries, n);
+    used_grows(entries, n + 1);
+    one_more_use(entries, n);
+}
+
+/// Two patches with one key have one number, where the keys before are the same.
+proof fn one_number(p: Seq<Seq<u8>>, q: Seq<Seq<u8>>, x: int, y: int, named: int)
+    requires
+        distinct(p), distinct(q), 0 <= x < p.len(), 0 <= y < q.len(), x <= named, y <= named, p[x] == q[y],
+        forall|j: int| 0 <= j < named ==> #[trigger] p[j] == q[j],
+    ensures x == y,
+{
+    if x < y {
+        assert(p[x] == q[x]);
+        assert(q[x] != q[y]);
+    }
+    if y < x {
+        assert(p[y] == q[y]);
+        assert(p[y] != p[x]);
+    }
+}
+
+/// Two overlays that show the same, and name the same keys before entry `n`, are the same at it.
+proof fn same_step(a: (Seq<Seq<u8>>, Seq<Entry>), b: (Seq<Seq<u8>>, Seq<Entry>), n: int)
+    requires
+        proper(a.0, a.1), proper(b.0, b.1), shown(a.0, a.1) == shown(b.0, b.1), 0 <= n < a.1.len(),
+        used(a.1.take(n)) == used(b.1.take(n)),
+        forall|j: int| 0 <= j < used(a.1.take(n)) ==> #[trigger] a.0[j] == b.0[j],
+    ensures
+        a.1.len() == b.1.len(),
+        a.1[n] == b.1[n],
+        used(a.1.take(n + 1)) == used(b.1.take(n + 1)),
+        forall|j: int| 0 <= j < used(a.1.take(n + 1)) ==> #[trigger] a.0[j] == b.0[j],
+{
+    hide(used);
+    hide(shown);
+    hide(proper);
+    hide(distinct);
+    let named = used(a.1.take(n));
+    let (x, y) = (a.1[n], b.1[n]);
+    as_many_shown(a, b);
+    same_shown(a, b, n);
+    in_turn(a.0, a.1, n);
+    in_turn(b.0, b.1, n);
+    one_number(a.0, b.0, x.patch as int, y.patch as int, named);
+    assert(x == y);
+    one_more_use(a.1, n);
+    one_more_use(b.1, n);
+    assert forall|j: int| 0 <= j < used(a.1.take(n + 1)) implies #[trigger] a.0[j] == b.0[j] by {
+        if j >= named { assert(j == x.patch); }
+    }
+}
+
 /// The first `n` entries of two overlays that show the same are the same, and so are the keys that they name.
 proof fn same_so_far(a: (Seq<Seq<u8>>, Seq<Entry>), b: (Seq<Seq<u8>>, Seq<Entry>), n: int)
     requires proper(a.0, a.1), proper(b.0, b.1), shown(a.0, a.1) == shown(b.0, b.1), 0 <= n <= a.1.len(),
@@ -62,29 +167,19 @@ proof fn same_so_far(a: (Seq<Seq<u8>>, Seq<Entry>), b: (Seq<Seq<u8>>, Seq<Entry>
         forall|i: int| 0 <= i < n ==> #[trigger] a.1[i] == b.1[i],
     decreases n,
 {
-    assert(shown(a.0, a.1).len() == shown(b.0, b.1).len());
-    if n > 0 {
-        let at = n - 1;
-        same_so_far(a, b, at);
-        let named = used(a.1.take(at));
-        let (x, y) = (a.1[at], b.1[at]);
-        assert(shown(a.0, a.1)[at] == shown(b.0, b.1)[at]);
-        assert(a.1.take(n).drop_last() =~= a.1.take(at) && a.1.take(n).last() == x);
-        assert(b.1.take(n).drop_last() =~= b.1.take(at) && b.1.take(n).last() == y);
-        used_grows(a.1, n);
-        used_grows(b.1, n);
-        used_grows(a.1, at);
-        assert(x.patch <= named && y.patch <= named);
-        assert(a.0[x.patch as int] == b.0[y.patch as int]);
-        if x.patch < y.patch {
-            assert(a.0[x.patch as int] == b.0[x.patch as int]);
-            assert(b.0[x.patch as int] != b.0[y.patch as int]);
+    hide(used);
+    hide(shown);
+    hide(proper);
+    as_many_shown(a, b);
+    if n == 0 {
+        nothing_used(a.1);
+        nothing_used(b.1);
+    } else {
+        same_so_far(a, b, n - 1);
+        same_step(a, b, n - 1);
+        assert forall|i: int| 0 <= i < n implies #[trigger] a.1[i] == b.1[i] by {
+            if i == n - 1 { assert(a.1[n - 1] == b.1[n - 1]); }
         }
-        if y.patch < x.patch {
-            assert(a.0[y.patch as int] == b.0[y.patch as int]);
-            assert(a.0[y.patch as int] != a.0[x.patch as int]);
-        }
-        assert(x == y);
     }
 }
 

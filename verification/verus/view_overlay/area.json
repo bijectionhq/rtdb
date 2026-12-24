@@ -21,6 +21,13 @@
     "proof::overlay::all_distinct": "rust/crates/unit-store/src/page_view/overlay.rs",
     "proof::overlay::in_order": "rust/crates/unit-store/src/page_view/overlay.rs",
     "proof::laws::used_grows": "verification/verus/view_overlay/laws.rs",
+    "proof::laws::same_shown": "verification/verus/view_overlay/laws.rs",
+    "proof::laws::as_many_shown": "verification/verus/view_overlay/laws.rs",
+    "proof::laws::nothing_used": "verification/verus/view_overlay/laws.rs",
+    "proof::laws::one_more_use": "verification/verus/view_overlay/laws.rs",
+    "proof::laws::in_turn": "verification/verus/view_overlay/laws.rs",
+    "proof::laws::one_number": "verification/verus/view_overlay/laws.rs",
+    "proof::laws::same_step": "verification/verus/view_overlay/laws.rs",
     "proof::laws::same_so_far": "verification/verus/view_overlay/laws.rs",
     "proof::laws::an_overlay_has_one_key": "verification/verus/view_overlay/laws.rs"
   },
