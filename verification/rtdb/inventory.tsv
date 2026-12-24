@@ -10205,3 +10205,14 @@ verification/verus/whole_walk/laws.rs	-	verus	keep	r-w1-core	A walk over every p
 verification/verus/whole_walk/laws.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	design	active
 verification/verus/whole_walk/proof.rs	-	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	design	active
 verification/verus/whole_walk/proof.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	design	active
+rust/crates/index-witness/src/witness/summary_stay.rs	summary_stay	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
+rust/crates/index/src/section/clock.rs	summary_stay	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
+rust/crates/index/src/section/blocks.rs	summary_stay	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
+rust/crates/value/src/algebra/cut.rs	summary_stay	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
+verification/verus/summary_stay/area.json	-	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
+verification/verus/summary_stay/area.json	summary_stay	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
+verification/verus/summary_stay/laws.rs	-	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
+verification/verus/summary_stay/laws.rs	summary_stay	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
+verification/verus/summary_stay/proof.rs	-	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
+verification/verus/summary_stay/proof.rs	summary_stay	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
+rust/crates/index-witness/src/witness.rs	summary_stay	verus	keep	r-w1-core	A row counts in a live total from the clock that admits it until its earlier end (summary_stay)	design	active

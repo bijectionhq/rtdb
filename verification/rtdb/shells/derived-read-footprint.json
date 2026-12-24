@@ -198,8 +198,8 @@
         "rust/crates/index-witness/src/witness.rs"
       ],
       "require": {
-        "a fixed-window clock nets expirations at a commit with the signed writes before comparing": "(?s)SummaryWindow::Fixed\\(window\\) => \\{\\s*if bounds\\.is_some_and\\(\\|\\(slice, _\\)\\| slice\\.within\\(window\\) == 0\\) \\{ return false; \\}.*?end <= time \\|\\| admission\\.is_some_and\\(\\|from\\| end <= from\\).*?inverse\\.sign = match entry\\.sign \\{ Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus \\};.*?SummaryBoundary::Row\\(entry\\) => entries\\.push\\(entry\\),.*?pub fn commit<A: SummaryMatch>\\(\\s*&mut self, time: Timestamp, mut writes: IndexDelta, kept: Vec<KeptCount>, matcher: &mut DerivedMatcher<A>.*?self\\.advance\\(Timestamp\\(before\\), matcher\\) == Effect::Recheck.*?entries\\.retain\\(\\|entry\\| self\\.schedule\\(entry, time\\)\\);.*?self\\.due\\(time, entries\\);\\s*matcher\\.commit_with_kept\\(&writes, Some\\(\\(&self\\.section, kept_rows\\)\\), \\|_,",
-        "a moving valid instant schedules both signed ends on the frame clock": "(?s)SummaryWindow::Moving\\(valid_at\\) => \\{.*?clock_at_valid_boundary\\(self\\.start\\.0, valid_at, slice\\.from\\).*?clock_at_valid_boundary\\(self\\.start\\.0, valid_at, slice\\.to\\).*?valid_end\\.into_iter\\(\\)\\.chain\\(expiry\\)\\.min\\(\\).*?self\\.pending\\.entry\\(at\\)\\.or_default\\(\\)\\.push\\(SummaryBoundary::Row\\(entry\\.clone\\(\\)\\)\\);.*?self\\.pending\\.entry\\(at\\)\\.or_default\\(\\)\\.push\\(SummaryBoundary::Row\\(inverse\\)\\);"
+        "a fixed-window clock nets expirations at a commit with the signed writes before comparing": "(?s)inverse\\.sign = match entry\\.sign \\{ Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus \\};.*?SummaryBoundary::Row\\(entry\\) => entries\\.push\\(entry\\),.*?pub fn commit<A: SummaryMatch>\\(\\s*&mut self, time: Timestamp, mut writes: IndexDelta, kept: Vec<KeptCount>, matcher: &mut DerivedMatcher<A>.*?self\\.advance\\(Timestamp\\(before\\), matcher\\) == Effect::Recheck.*?entries\\.retain\\(\\|entry\\| self\\.schedule\\(entry, time\\)\\);.*?self\\.due\\(time, entries\\);\\s*matcher\\.commit_with_kept\\(&writes, Some\\(\\(&self\\.section, kept_rows\\)\\), \\|_,",
+        "a moving valid instant schedules both signed ends on the frame clock": "let\\s+Some\\(stay\\)\\s+=\\s+stay\\(self\\.valid,\\s+self\\.start\\.0,\\s+entry\\.temporal_bounds\\(\\),\\s+entry\\.time,\\s+time\\.0\\)\\s+else\\s+\\{\\s+return\\s+false;\\s+\\};[\\s\\S]*?if\\s+let\\s+Some\\(at\\)\\s+=\\s+stay\\.from\\s+\\{\\s+self\\.pending\\.entry\\(Timestamp\\(at\\)\\)\\.or_default\\(\\)\\.push\\(SummaryBoundary::Row\\(entry\\.clone\\(\\)\\)\\);[\\s\\S]*?if\\s+let\\s+Some\\(at\\)\\s+=\\s+stay\\.until\\s+\\{[\\s\\S]*?self\\.pending\\.entry\\(Timestamp\\(at\\)\\)\\.or_default\\(\\)\\.push\\(SummaryBoundary::Row\\(inverse\\)\\);"
       }
     },
     {
@@ -324,6 +324,14 @@
       ],
       "require": {
         "witness progress is the judged version and advances separately from the row cursor (R43)": "(?s)let\\s+witnessed\\s+=\\s+interests\\.has_witnesses\\(\\)\\.then_some\\(witness_position\\);.*?let\\s+read\\s+=\\s+FeedRead\\s+\\{\\s+interests:\\s+\\&interests,\\s+after:\\s+position,\\s+after_event:\\s+after_event\\.as_ref\\(\\),\\s+open:\\s+\\&open,\\s+witness_after:\\s+witnessed,\\s+holds_nothing_at,\\s+drain_through,\\s+\\};.*?advanced\\s+=\\s+port\\.advanced\\(read,\\s+witnessed\\),\\s+if\\s+reading\\s+\\&\\&\\s+!owed\\s+=>\\s+Step::Advanced\\(advanced\\),.*?if\\s+let\\s+Some\\(observed\\)\\s+=\\s+advances\\.observed\\s+\\{\\s+witness_position\\s+=\\s+witness_position\\.max\\(observed\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index-witness/src/witness/summary_stay.rs"
+      ],
+      "require": {
+        "a row leaves a live total at the earlier of its two ends, and never after the commit that ends it": "let\\s+enters\\s+=\\s+clock_at_valid_boundary\\(start,\\s+valid_at,\\s+slice\\.from\\);[\\s\\S]*?\\(enters,\\s+clock_at_valid_boundary\\(start,\\s+valid_at,\\s+slice\\.to\\)\\)[\\s\\S]*?\\(Some\\(leaves\\),\\s+Some\\(expiry\\)\\)\\s+=>\\s+Some\\(if\\s+expiry\\s+<\\s+leaves\\s+\\{\\s+expiry\\s+\\}\\s+else\\s+\\{\\s+leaves\\s+\\}\\),[\\s\\S]*?if\\s+until\\s+<=\\s+time\\s+\\|\\|\\s+never_enters\\s+\\{\\s+return\\s+None;\\s+\\}"
       }
     }
   ]

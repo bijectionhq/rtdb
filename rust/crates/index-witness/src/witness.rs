@@ -17,6 +17,8 @@ use rtdb_text_epochs::epochs::{EpochSelection, TextEpochs};
 mod parts;
 pub use parts::DerivedFootprint;
 use parts::{ProjectionFootprint, Sections, census_alone};
+mod summary_stay;
+use summary_stay::{Stay, SummaryWindow, stay};
 
 /// The payload RTDB seals under the database's read-token key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -682,12 +684,6 @@ enum SummaryBoundary {
     KeptCount(u64),
 }
 
-#[derive(Clone, Copy)]
-enum SummaryWindow {
-    Fixed(ValidSlice),
-    Moving(i64),
-}
-
 impl SummaryClock {
     fn new(
         section: SectionKey, keys: Arc<Footprint>, frame: TotalFrame, valid: ValidSlice,
@@ -707,52 +703,30 @@ impl SummaryClock {
     /// Add the remaining temporal transitions of this signed contribution.
     /// At a commit the return value also says whether the contribution is visible immediately.
     fn schedule(&mut self, entry: &SignedEntry, time: Timestamp) -> bool {
-        use rtdb_index::section::clock_at_valid_boundary;
-
         if !self.keys.contains_candidate(&entry.key) { return false; }
-        let bounds = entry.temporal_bounds();
-        let (admission, removal) = match self.valid {
-            SummaryWindow::Fixed(window) => {
-                if bounds.is_some_and(|(slice, _)| slice.within(window) == 0) { return false; }
-                (None, bounds.and_then(|(_, expires)| (expires < i64::MAX).then_some(Timestamp(expires))))
-            }
-            SummaryWindow::Moving(valid_at) => {
-                let (slice, expires) = bounds.unwrap_or((ValidSlice { from: entry.time, to: i64::MAX }, i64::MAX));
-                if slice.to <= valid_at { return false; }
-                let admission = clock_at_valid_boundary(self.start.0, valid_at, slice.from).map(Timestamp);
-                if slice.from > valid_at && admission.is_none() { return false; }
-                let valid_end = clock_at_valid_boundary(self.start.0, valid_at, slice.to).map(Timestamp);
-                let expiry = (expires < i64::MAX).then_some(Timestamp(expires));
-                (admission, valid_end.into_iter().chain(expiry).min())
-            }
-        };
-        if removal.is_some_and(|end| end <= time || admission.is_some_and(|from| end <= from)) {
-            return false;
+        let Some(stay) = stay(self.valid, self.start.0, entry.temporal_bounds(), entry.time, time.0) else { return false; };
+        if let Some(at) = stay.from {
+            self.pending.entry(Timestamp(at)).or_default().push(SummaryBoundary::Row(entry.clone()));
         }
-        let future = admission.filter(|at| *at > time);
-        if let Some(at) = future {
-            self.pending.entry(at).or_default().push(SummaryBoundary::Row(entry.clone()));
-        }
-        if let Some(at) = removal {
+        if let Some(at) = stay.until {
             let mut inverse = entry.clone();
             inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };
-            self.pending.entry(at).or_default().push(SummaryBoundary::Row(inverse));
+            self.pending.entry(Timestamp(at)).or_default().push(SummaryBoundary::Row(inverse));
         }
-        future.is_none()
+        stay.from.is_none()
     }
 
+    /// The rows of `count` that count already. The others follow at the clock that admits them, and none of them leaves.
     fn admit_kept(&mut self, count: KeptCount, time: Timestamp) -> i128 {
         if count.rows == 0 || !self.keys.contains_candidate(&count.key) { return 0; }
-        if let SummaryWindow::Moving(valid_at) = self.valid && count.at.0 > valid_at {
-            if let Some(admission) = rtdb_index::section::clock_at_valid_boundary(self.start.0, valid_at, count.at.0).map(Timestamp) {
-                if admission <= time {
-                    return i128::from(count.rows);
-                }
-                self.pending.entry(admission).or_default().push(SummaryBoundary::KeptCount(count.rows));
+        match stay(self.valid, self.start.0, None, count.at.0, time.0) {
+            None => 0,
+            Some(Stay { from: None, .. }) => i128::from(count.rows),
+            Some(Stay { from: Some(at), .. }) => {
+                self.pending.entry(Timestamp(at)).or_default().push(SummaryBoundary::KeptCount(count.rows));
+                0
             }
-            return 0;
         }
-        i128::from(count.rows)
     }
 
     fn due(&mut self, time: Timestamp, entries: &mut Vec<SignedEntry>) -> i128 {

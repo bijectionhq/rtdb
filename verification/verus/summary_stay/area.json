@@ -1,0 +1,189 @@
+{
+  "summary": "From when until when a row counts in a live total. The answer agrees with the window and the expiry at every clock from the commit on, a retraction cancels what the row left scheduled, and nothing is scheduled at a clock that was folded already. The map of pending changes and the sums stay with SummaryClock.",
+  "caller_sources": [
+    "rust/crates/index-witness/src/witness.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::summary_stay::overlap": "rust/crates/index-witness/src/witness/summary_stay.rs",
+    "proof::summary_stay::stay": "rust/crates/index-witness/src/witness/summary_stay.rs",
+    "proof::laws::the_folded_total_is_right_at_every_clock": "verification/verus/summary_stay/laws.rs",
+    "proof::laws::a_retraction_leaves_nothing": "verification/verus/summary_stay/laws.rs",
+    "proof::laws::nothing_is_scheduled_in_the_past": "verification/verus/summary_stay/laws.rs",
+    "proof::laws::a_kept_count_never_leaves": "verification/verus/summary_stay/laws.rs"
+  },
+  "controls": {
+    "an_end_at_the_commit_is_scheduled": {
+      "defect": "A row that ends at the commit is folded in, and its end waits at a clock that was passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "if until <= time || never_enters { return None; }",
+          "replace": "if until < time || never_enters { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "function": "stay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_that_expires_before_it_enters_is_scheduled": {
+      "defect": "A row expires before the window reaches it, and its inverse is folded alone first.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "if until <= time || never_enters { return None; }",
+          "replace": "if until <= time { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "function": "stay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_end_wins": {
+      "defect": "A row stays in the total after it expired.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "Some(if expiry < leaves { expiry } else { leaves })",
+          "replace": "Some(if expiry < leaves { leaves } else { expiry })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "function": "stay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expiry_is_forgotten": {
+      "defect": "A row without another end never expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "        (None, expiry) => expiry,",
+          "replace": "        (None, _) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "function": "stay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_never_leaves_the_window": {
+      "defect": "The window moves past a row, and the total keeps it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "(enters, clock_at_valid_boundary(start, valid_at, slice.to))",
+          "replace": "(enters, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "function": "stay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_future_row_counts_now": {
+      "defect": "A row that the window has not reached is in the total.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "if enters > time { Some(enters) } else { None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "function": "stay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_passed_row_counts": {
+      "defect": "A row that ended before the read is in the total.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "if slice.to <= valid_at { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "function": "stay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_that_is_never_reached_counts": {
+      "defect": "A row that lies beyond the last clock is in the total.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "if slice.from > valid_at && enters.is_none() { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "function": "stay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_outside_the_window_counts": {
+      "defect": "A row of another month is in the total of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "if bounds.is_some() && !overlap(slice, window) { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "function": "stay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "touching_slices_overlap": {
+      "defect": "A row that starts where the window ends is counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "find": "one.from < one.to && other.from < other.to && one.from < other.to && other.from < one.to\n}",
+          "replace": "one.from < one.to && other.from < other.to && one.from <= other.to && other.from < one.to\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/summary_stay.rs",
+          "function": "overlap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

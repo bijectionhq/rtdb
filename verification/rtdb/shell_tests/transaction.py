@@ -1077,16 +1077,18 @@ class TransactionShellTests(ShellCase):
         fixed = "a fixed-window clock nets expirations at a commit with the signed writes before comparing"
         merged = "all owners' summary expirations and commits reach the same live clock fold"
         moving = "a moving valid instant schedules both signed ends on the frame clock"
+        ends = "a row leaves a live total at the earlier of its two ends, and never after the commit that ends it"
         seed = "moving totals seed only visible slices and retained kept counts at their captured cut"
         for law, original, mutants in (
-            (moving, "clock_at_valid_boundary(self.start.0, valid_at, slice.from)", ("None",)),
-            (moving, "clock_at_valid_boundary(self.start.0, valid_at, slice.to)", ("None",)),
+            (ends, "clock_at_valid_boundary(start, valid_at, slice.from)", ("None",)),
+            (ends, "clock_at_valid_boundary(start, valid_at, slice.to)", ("None",)),
+            (moving, "if let Some(at) = stay.until {", ("if let Some(at) = None {",)),
             (seed, "filter(|event| !event_after(event, at))", ("filter(|_| true)", "filter(|event| event.system_from <= at.system_time)")),
             (seed, "if access.admits(label.and_then(|column| row.visibility_label(column))) {", ("{",)),
             (seed, "places.iter().filter(|place| carries_at(place))",
              ("places.iter()",)),
             (seed, "meta.kept_count_timeline(section, place, (at.system_time, at.basis.position()))", ("meta.kept_count_timeline(section, place, view.cut.system_time)",)),
-            (fixed, "end <= time || admission.is_some_and(|from| end <= from)", ("end < time || admission.is_some_and(|from| end <= from)",)),
+            (ends, "until <= time || never_enters", ("until < time || never_enters",)),
             (fixed, "inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };", ("inverse.sign = entry.sign;",)),
             (fixed, "self.due(time, entries);", ("0;",)),
             (merged, "summary_slices.extend(part.summary_slices);", ("drop(part.summary_slices);",)),
