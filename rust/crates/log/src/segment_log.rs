@@ -168,7 +168,7 @@ pub enum SegmentLogError {
     Extension { at: Lsn, kind: ExtensionKind },
     /// Served data failed verification.
     Corrupted,
-    /// Never retried: two keepers signed two chains at one position of a segment, so one of them is wrong. The votes are the
+    /// Never retried: two signed votes name two chains at one position of a segment, so one of their keepers is wrong. The votes are the
     /// only evidence of which, and [`commitment::RecordProtection::split_history`] keeps them. It says nothing against the
     /// writer, which stays.
     SplitHistory(Box<rtdb_history::frame_header::SplitHistory>),
@@ -4575,12 +4575,17 @@ mod tests {
             let bytes = commitment::StoredFrame { opening: opening.clone(), ciphertext: b"sealed" }.encode().unwrap();
             (opening, KeeperRecord::plain(bytes, commit), batch)
         };
-        let whole = round(Lsn(5), None, votes(Lsn(5), [[7; 32]; 2], [0; 32]));
+        // The fresh round signs another chain than this one, at a later position: a longer history.
+        let whole = round(Lsn(5), None, votes(Lsn(5), [[6; 32]; 2], [0; 32]));
         let split = round(Lsn(5), None, votes(Lsn(5), [[7; 32], [6; 32]], [0; 32]));
         let mut unsigned = split.clone();
         unsigned.stamps.stamps[1].chain = [5; 32];
+        // Each round is on one history, and the two name one position.
+        let across = round(Lsn(5), None, votes(Lsn(8), [[6; 32]; 2], [0; 32]));
+        let in_one = [split.stamps.stamps[0].clone(), split.stamps.stamps[1].clone()];
+        let in_two = [across.stamps.stamps[0].clone(), fresh.stamps.stamps[0].clone()];
 
-        for (append, expected) in [(whole, Ok(())), (split.clone(), Err(true)), (unsigned, Err(false))] {
+        for (append, expected) in [(whole, Ok(())), (split, Err(Some(in_one))), (unsigned, Err(None)), (across, Err(Some(in_two)))] {
             let (opening, record, batch) = opened(append);
             let frame = commitment::StoredFrame { opening, ciphertext: b"sealed" };
             let answer = log.open_verified(
@@ -4589,18 +4594,18 @@ mod tests {
             match expected {
                 Ok(()) => assert!(answer.is_ok(), "{answer:?}"),
                 // Votes that no keeper signed prove nothing about a keeper.
-                Err(false) => assert_eq!(answer, Err(SegmentLogError::Corrupted)),
-                Err(true) => {
+                Err(None) => assert_eq!(answer, Err(SegmentLogError::Corrupted)),
+                Err(Some([one, other])) => {
                     let Err(SegmentLogError::SplitHistory(found)) = answer else { panic!("{answer:?}") };
-                    assert_eq!((&found.one, &found.other), (&split.stamps.stamps[0], &split.stamps.stamps[1]));
-                    assert_eq!(*protection.splits.lock().unwrap(), [(at, (*found).clone())]);
+                    assert_eq!((&found.one, &found.other), (&one, &other));
+                    assert_eq!(protection.splits.lock().unwrap().last(), Some(&(at, (*found).clone())));
                     let error = segment_log_error(SegmentLogError::SplitHistory(found));
                     assert_eq!((error.code, error.kind), (crate::errors::LOG_HISTORY_SPLIT, Kind::Fault(FaultKind::Internal)));
                 }
             }
             assert!(log.seat().unwrap().require_current().is_ok(), "the votes say nothing against the writer");
         }
-        assert_eq!(protection.splits.lock().unwrap().len(), 1);
+        assert_eq!(protection.splits.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]

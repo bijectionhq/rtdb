@@ -1,5 +1,5 @@
 {
-  "summary": "When an idle Beacon stands and which time it proves. Its fresh round was asked for this position before any of its keepers had accepted it, its append rounds each stand once, in order and on one history, and its time is the latest that one of the rounds proves. Whether signatures hold, and what a round's clocks prove, is Logkeeper's answer.",
+  "summary": "When an idle Beacon stands and which time it proves. Its fresh round was asked for this position before any of its keepers had accepted it, its append rounds each stand once and in order, all rounds together name one history of each segment, and its time is the latest that one of the rounds proves. Whether signatures hold, and what a round's clocks prove, is Logkeeper's answer.",
   "caller_sources": [
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/history/src/frame_header/idle.rs"
@@ -19,8 +19,6 @@
     "proof::idle_bound::signed_bounds": "rust/crates/history/src/frame_header/idle_bound.rs",
     "proof::laws::carries_over": "verification/verus/idle_bound/laws.rs",
     "proof::laws::the_order_of_the_votes_decides_nothing": "verification/verus/idle_bound/laws.rs",
-    "proof::laws::two_histories_are_refused": "verification/verus/idle_bound/laws.rs",
-    "proof::laws::a_split_history_is_named": "verification/verus/idle_bound/laws.rs",
     "proof::laws::a_replay_is_never_fresh": "verification/verus/idle_bound/laws.rs",
     "proof::laws::none_is_later": "verification/verus/idle_bound/laws.rs",
     "proof::laws::one_of_them_proves_it": "verification/verus/idle_bound/laws.rs",
@@ -29,60 +27,16 @@
     "proof::laws::no_append_is_folded_twice": "verification/verus/idle_bound/laws.rs",
     "proof::laws::votes_are_covered": "verification/verus/idle_bound/laws.rs",
     "proof::laws::rounds_are_covered": "verification/verus/idle_bound/laws.rs",
-    "proof::laws::no_signed_bound_shrinks": "verification/verus/idle_bound/laws.rs"
+    "proof::laws::no_signed_bound_shrinks": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::found": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::joined_carries_over": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::a_split_history_is_refused_and_named": "verification/verus/idle_bound/laws.rs",
+    "proof::laws::a_longer_history_is_no_split": "verification/verus/idle_bound/laws.rs",
+    "proof::idle_bound::joined_both_ways": "rust/crates/history/src/frame_header/idle_bound.rs",
+    "proof::idle_bound::crossing": "rust/crates/history/src/frame_header/idle_bound.rs",
+    "proof::idle_bound::is_whole": "rust/crates/history/src/frame_header/idle_bound.rs"
   },
   "controls": {
-    "only_neighbours_are_compared": {
-      "defect": "Votes 5A, 6C, 5B pass: two keepers signed two histories of one segment, and the order of the votes hides it.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
-          "find": "        let mut j = 0;\n        #[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(\n            invariant\n                j <= i,",
-          "replace": "        let mut j = if i > 0 { i - 1 } else { 0 };\n        #[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(\n            invariant\n                j <= i,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
-          "function": "two_histories",
-          "category": "invariant not satisfied before loop"
-        }
-      ]
-    },
-    "two_histories_are_told_as_none": {
-      "defect": "Two votes differ, and the refusal carries neither. Nobody learns that a keeper is wrong.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
-          "find": "return Some((j, i));",
-          "replace": "return None;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
-          "function": "two_histories",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_split_history_stands": {
-      "defect": "The votes of an append name two chains, and the Beacon folds it.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
-          "find": "two_histories(votes.as_slice()).is_none()",
-          "replace": "true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
-          "function": "is_append",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_keeper_had_accepted_the_beacon": {
       "defect": "A round that already saw a record at the position says that the log was idle.",
       "mutate": [
@@ -301,6 +255,142 @@
           "file": "rust/crates/history/src/frame_header/idle_bound.rs",
           "function": "signed_bounds",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_first_vote_is_compared": {
+      "defect": "Votes 5A, 6C, 5B pass: two keepers signed two histories of one segment, and the order of the votes hides it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "        i += 1;\n    }\n    None\n}\n\n/// Where a vote stands",
+          "replace": "        break;\n    }\n    None\n}\n\n/// Where a vote stands"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "crossing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_histories_are_told_as_none": {
+      "defect": "Two votes differ, and the refusal carries neither. Nobody learns that a keeper is wrong.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "return Some((i, j));",
+          "replace": "return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "crossing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_longer_history_is_a_split": {
+      "defect": "A later round carries more of the same history, and the database is reported as split and stops.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "if vote.accepted.0 == others[j].accepted.0 && !same(",
+          "replace": "if !same("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "crossing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_segments_are_one_history": {
+      "defect": "Two segments have the same position each, and a healthy roll is reported as a split.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "    if one.stamps.segment.0 != other.stamps.segment.0 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "crossing",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "each_round_is_compared_with_itself_alone": {
+      "defect": "One keeper names chain A in one round and another names chain B at the same position in the next, and the Beacon stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "        let mut b = 0;\n",
+          "replace": "        let mut b = a;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "two_histories",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_split_history_stands": {
+      "defect": "The votes of a Beacon name two chains, and it proves a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "two_histories(rounds).is_none()\n",
+          "replace": "true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_fresh_round_is_left_out": {
+      "defect": "The keepers that answered the Beacon itself signed two histories, and nobody compares them.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "    two_histories(rounds).is_none()\n",
+          "replace": "    two_histories(rounds.split_at(last).0).is_none()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_append_is_not_looked_at": {
+      "defect": "A replayed or fenced round before the fresh one is folded as an append.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "find": "        if !is_append(&rounds[i], at) { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle_bound.rs",
+          "function": "is_whole",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

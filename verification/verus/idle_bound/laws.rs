@@ -7,59 +7,123 @@ verus! {
 
 /// Two rounds with the same votes, each in an order of its own.
 pub open spec fn same_votes(one: IdleRound, other: IdleRound) -> bool {
-    &&& one.through == other.through && one.stamps.nonce == other.stamps.nonce
+    &&& one.through == other.through && one.stamps.nonce == other.stamps.nonce && one.stamps.segment == other.stamps.segment
     &&& forall|vote: SignedPosition| #[trigger] one.stamps.stamps@.contains(vote) <==> other.stamps.stamps@.contains(vote)
 }
 
-proof fn carries_over(one: IdleRound, other: IdleRound, at: Lsn)
-    requires same_votes(one, other), appended(one, at),
-    ensures appended(other, at),
+pub open spec fn same_rounds(one: Seq<IdleRound>, other: Seq<IdleRound>) -> bool {
+    one.len() == other.len() && forall|i: int| 0 <= i < one.len() ==> same_votes(#[trigger] one[i], other[i])
+}
+
+/// A vote of the one round is found in the other.
+proof fn found(one: IdleRound, other: IdleRound, i: int) -> (k: int)
+    requires same_votes(one, other), 0 <= i < other.stamps.stamps@.len(),
+    ensures 0 <= k < one.stamps.stamps@.len(), one.stamps.stamps@[k] == other.stamps.stamps@[i],
 {
     let (a, b) = (one.stamps.stamps@, other.stamps.stamps@);
-    assert forall|i: int| 0 <= i < b.len() implies holds(#[trigger] b[i], other.through, at) by {
-        assert(b.contains(b[i]) && a.contains(b[i]));
-        let k = choose|k: int| 0 <= k < a.len() && a[k] == b[i];
-        assert(holds(a[k], one.through, at));
-    }
-    assert forall|i: int, j: int| 0 <= i < b.len() && 0 <= j < b.len() implies agree(#[trigger] b[i], #[trigger] b[j]) by {
-        assert(b.contains(b[i]) && b.contains(b[j]));
-        assert(a.contains(b[i]) && a.contains(b[j]));
-        let k = choose|k: int| 0 <= k < a.len() && a[k] == b[i];
-        let m = choose|m: int| 0 <= m < a.len() && a[m] == b[j];
-        assert(agree(a[k], a[m]));
-    }
+    assert(b.contains(b[i]) && a.contains(b[i]));
+    choose|k: int| 0 <= k < a.len() && a[k] == b[i]
 }
 
-// LAW: the verdict on an append round does not depend on the order in which its votes stand.
-proof fn the_order_of_the_votes_decides_nothing(one: IdleRound, other: IdleRound, at: Lsn)
-    requires same_votes(one, other),
-    ensures appended(one, at) == appended(other, at),
+proof fn joined_carries_over(one: IdleRound, other: IdleRound, same_one: IdleRound, same_other: IdleRound)
+    requires same_votes(one, same_one), same_votes(other, same_other), joined(one, other),
+    ensures joined(same_one, same_other),
 {
-    if appended(one, at) { carries_over(one, other, at); }
-    if appended(other, at) { carries_over(other, one, at); }
-}
-
-// LAW: an append round that names two chains at one position is no evidence, wherever the two votes stand.
-fn two_histories_are_refused(round: &IdleRound, at: Lsn, i: usize, j: usize) {
-    let votes = &round.stamps.stamps;
-    if i >= votes.len() || j >= votes.len() || votes[i].accepted.0 != votes[j].accepted.0 { return; }
-    let accepted = is_append(round, at);
-    proof {
-        if votes@[i as int].chain@ != votes@[j as int].chain@ {
-            assert(!agree(round.stamps.stamps@[i as int], round.stamps.stamps@[j as int]));
+    if one.stamps.segment == other.stamps.segment {
+        assert forall|i: int, j: int| 0 <= i < same_one.stamps.stamps@.len() && 0 <= j < same_other.stamps.stamps@.len()
+            implies agree(#[trigger] same_one.stamps.stamps@[i], #[trigger] same_other.stamps.stamps@[j]) by {
+            let k = found(one, same_one, i);
+            let m = found(other, same_other, j);
+            assert(agree(one.stamps.stamps@[k], other.stamps.stamps@[m]));
         }
     }
-    assert(accepted ==> votes@[i as int].chain@ == votes@[j as int].chain@);
 }
 
-// LAW: where two votes of a round differ, two such votes are named. So a refusal can always carry its evidence.
-fn a_split_history_is_named(votes: &[SignedPosition], i: usize, j: usize) {
-    if i >= votes.len() || j >= votes.len() { return; }
-    let found = two_histories(votes);
-    assert(!agree(votes@[i as int], votes@[j as int]) ==> found is Some);
-    if let Some((one, other)) = found {
-        assert(votes@[one as int].accepted.0 == votes@[other as int].accepted.0);
-        assert(votes@[one as int].chain@ != votes@[other as int].chain@);
+proof fn carries_over(one: Seq<IdleRound>, other: Seq<IdleRound>, at: Lsn)
+    requires same_rounds(one, other), whole(one, at),
+    ensures whole(other, at),
+{
+    let last = one.len() - 1;
+    assert(same_votes(one[last], other[last]));
+    assert forall|i: int| 0 <= i < other[last].stamps.stamps@.len() implies before(#[trigger] other[last].stamps.stamps@[i], at) by {
+        let k = found(one[last], other[last], i);
+        assert(before(one[last].stamps.stamps@[k], at));
+    }
+    assert forall|a: int| 0 <= a < last implies appended(#[trigger] other[a], at) by {
+        assert(same_votes(one[a], other[a]) && appended(one[a], at));
+        assert forall|i: int| 0 <= i < other[a].stamps.stamps@.len()
+            implies holds(#[trigger] other[a].stamps.stamps@[i], other[a].through, at) by {
+            let k = found(one[a], other[a], i);
+            assert(holds(one[a].stamps.stamps@[k], one[a].through, at));
+        }
+    }
+    assert forall|a: int, b: int| 0 <= a < other.len() && 0 <= b < other.len() implies #[trigger] joined(other[a], other[b]) by {
+        assert(same_votes(one[a], other[a]) && same_votes(one[b], other[b]) && joined(one[a], one[b]));
+        joined_carries_over(one[a], one[b], other[a], other[b]);
+    }
+}
+
+// LAW: the verdict on the rounds of a Beacon does not depend on the order in which the votes of a round stand.
+proof fn the_order_of_the_votes_decides_nothing(one: Seq<IdleRound>, other: Seq<IdleRound>, at: Lsn)
+    requires same_rounds(one, other),
+    ensures whole(one, at) == whole(other, at),
+{
+    assert(same_rounds(other, one)) by {
+        assert forall|i: int| 0 <= i < other.len() implies same_votes(#[trigger] other[i], one[i]) by {
+            assert(same_votes(one[i], other[i]));
+        }
+    }
+    if whole(one, at) { carries_over(one, other, at); }
+    if whole(other, at) { carries_over(other, one, at); }
+}
+
+// LAW: two votes for one position of a segment that name two chains are a split history, whichever rounds they come from, the
+// fresh one too. Such a Beacon proves no time, and two such votes are named.
+fn a_split_history_is_refused_and_named(rounds: &[IdleRound], at: Lsn, a: usize, i: usize, b: usize, j: usize) {
+    if a >= rounds.len() || b >= rounds.len() { return; }
+    if i >= rounds[a].stamps.stamps.len() || j >= rounds[b].stamps.stamps.len() { return; }
+    let accepted = is_whole(rounds, at);
+    let named = two_histories(rounds);
+    proof {
+        let (one, other) = (rounds@[a as int], rounds@[b as int]);
+        let (vote, against) = (one.stamps.stamps@[i as int], other.stamps.stamps@[j as int]);
+        if one.stamps.segment == other.stamps.segment && vote.accepted.0 == against.accepted.0 && vote.chain@ != against.chain@ {
+            assert(!agree(vote, against));
+            assert(!joined(one, other));
+            assert(!accepted && named is Some);
+        }
+    }
+    if let Some((one, other)) = named {
+        assert(standing(one, rounds@).accepted.0 == standing(other, rounds@).accepted.0);
+        assert(standing(one, rounds@).chain@ != standing(other, rounds@).chain@);
+        assert(rounds@[one.round as int].stamps.segment == rounds@[other.round as int].stamps.segment);
+    }
+}
+
+/// Where two votes for one segment differ in their chain, they stand at two positions.
+pub open spec fn only_longer(rounds: Seq<IdleRound>) -> bool {
+    forall|a: int, b: int, i: int, j: int| 0 <= a < rounds.len() && 0 <= b < rounds.len()
+        && 0 <= i < rounds[a].stamps.stamps@.len() && 0 <= j < rounds[b].stamps.stamps@.len()
+        && rounds[a].stamps.segment == rounds[b].stamps.segment
+        && (#[trigger] rounds[a].stamps.stamps@[i]).chain@ != (#[trigger] rounds[b].stamps.stamps@[j]).chain@
+        ==> rounds[a].stamps.stamps@[i].accepted.0 != rounds[b].stamps.stamps@[j].accepted.0
+}
+
+// LAW: a later round that carries a longer history is no split. Neither are two segments, each with a history of its own.
+fn a_longer_history_is_no_split(rounds: &[IdleRound]) {
+    let named = two_histories(rounds);
+    proof {
+        if only_longer(rounds@) {
+            assert forall|a: int, b: int| 0 <= a < rounds@.len() && 0 <= b < rounds@.len()
+                implies #[trigger] joined(rounds@[a], rounds@[b]) by {
+                if rounds@[a].stamps.segment == rounds@[b].stamps.segment {
+                    assert forall|i: int, j: int|
+                        0 <= i < rounds@[a].stamps.stamps@.len() && 0 <= j < rounds@[b].stamps.stamps@.len()
+                        implies agree(#[trigger] rounds@[a].stamps.stamps@[i], #[trigger] rounds@[b].stamps.stamps@[j]) by {}
+                }
+            }
+            assert(named is None);
+        }
     }
 }
 

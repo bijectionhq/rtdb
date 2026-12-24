@@ -8,7 +8,7 @@ use rtdb_value::error::Code;
 
 /// Appends a keeper answered as equivocation (Logkeeper's `Refusal::Equivocated` or `UnknownCause::Equivocated`).
 pub const WRITER_EQUIVOCATED_TOTAL: &str = "rtdb_writer_equivocated_total";
-/// Beacons refused because two keepers signed two histories of one segment, once for each attempt to seal or to open one. The
+/// Beacons refused because two signed votes name two histories of one segment, once for each attempt to seal or to open one. The
 /// writer stays. Both votes are stored at `lineage/<database>/split-history/<segment>-<position>`.
 pub const LOG_HISTORY_SPLIT_TOTAL: &str = "rtdb_log_history_split_total";
 /// Records past a suspension's fence that commit more than erasure, which no write path admits.

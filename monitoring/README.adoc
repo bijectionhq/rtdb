@@ -316,7 +316,7 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |`RtdbWriterEquivocated`
 
 |`rtdb_log_history_split_total`
-|A Beacon was refused because two keepers signed two histories of one log segment. One of the two keepers is wrong. The writer is not withdrawn. Compare the chains of both keepers with the votes at `lineage/<database>/split-history/<segment>-<position>`, and remove that object only afterwards.
+|A Beacon was refused because two signed votes name two histories of one log segment. The keeper of one of them is wrong, and both can be of the same keeper. The writer is not withdrawn. Compare the chains of both keepers with the votes at `lineage/<database>/split-history/<segment>-<position>`, and remove that object only afterwards.
 |`RtdbLogHistorySplit`
 
 |`rtdb_suspension_non_erase_record_total`

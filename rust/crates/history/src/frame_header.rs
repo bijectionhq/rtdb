@@ -216,7 +216,7 @@ pub fn derive_idle_witness(
     floor: logkeeper_contract::ClockBounds,
 ) -> Option<logkeeper_contract::SafeLowerBound> {
     let (fresh, appends) = rounds.split_last()?;
-    if !floor.is_valid() || !idle_bound::is_fresh(fresh, at) || !fresh.check_members(genesis, judge) {
+    if !floor.is_valid() || !idle_bound::is_whole(rounds, at) || !fresh.check_members(genesis, judge) {
         return None;
     }
     let asked = judge.asked_bound(&fresh.stamps, genesis, floor)?;
@@ -224,7 +224,7 @@ pub fn derive_idle_witness(
     for round in appends {
         let segment = round.stamps.segment;
         let header = if segment == genesis.id() { genesis } else { tail?.get(&segment)? };
-        if !header.db.same_database(&genesis.db) || !idle_bound::is_append(round, at) || !round.check_members(header, judge) {
+        if !header.db.same_database(&genesis.db) || !round.check_members(header, judge) {
             return None;
         }
         let bound = judge.append_bound(&round.stamps, header, floor).ok()?;

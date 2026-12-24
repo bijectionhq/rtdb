@@ -241,7 +241,7 @@ impl RecordProtection for LogRecordProtection {
             segment = %record.segment, position = record.position,
             one = %record.votes[0].keeper, one_chain = %record.votes[0].chain, one_signed = %record.votes[0].signed,
             other = %record.votes[1].keeper, other_chain = %record.votes[1].chain, other_signed = %record.votes[1].signed,
-            "Two keepers signed two histories of one log segment, so one of them is wrong");
+            "Two signed votes name two histories of one log segment, so one of their keepers is wrong");
         if let Err(error) = stored {
             tracing::error!(target: "rtdb::incident", database = %db, code = %error.code.name,
                 "The votes of a split history are not stored; this log line has both, and the next attempt stores them");

@@ -92,7 +92,7 @@ mod votes {
         pub nonce: [u8; 32],
     }
 
-    pub struct Stamps { pub nonce: Option<[u8; 32]>, pub stamps: Vec<SignedPosition> }
+    pub struct Stamps { pub segment: SegmentId, pub nonce: Option<[u8; 32]>, pub stamps: Vec<SignedPosition> }
 
     pub struct IdleRound { pub through: Lsn, pub stamps: Stamps }
     }

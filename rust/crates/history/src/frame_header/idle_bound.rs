@@ -34,8 +34,29 @@ pub open spec fn agree(one: SignedPosition, other: SignedPosition) -> bool {
     one.accepted.0 == other.accepted.0 ==> one.chain@ == other.chain@
 }
 
-pub open spec fn one_history(votes: Seq<SignedPosition>) -> bool {
-    forall|i: int, j: int| 0 <= i < votes.len() && 0 <= j < votes.len() ==> agree(#[trigger] votes[i], #[trigger] votes[j])
+/// No vote of the one round contradicts a vote of the other. Votes for two positions do not: the later one is of a longer
+/// history.
+pub open spec fn joined(one: IdleRound, other: IdleRound) -> bool {
+    one.stamps.segment == other.stamps.segment ==>
+        forall|i: int, j: int| 0 <= i < one.stamps.stamps@.len() && 0 <= j < other.stamps.stamps@.len()
+            ==> agree(#[trigger] one.stamps.stamps@[i], #[trigger] other.stamps.stamps@[j])
+}
+
+/// Every segment has one history in all rounds of a Beacon together.
+pub open spec fn one_history(rounds: Seq<IdleRound>) -> bool {
+    forall|a: int, b: int| 0 <= a < rounds.len() && 0 <= b < rounds.len() ==> #[trigger] joined(rounds[a], rounds[b])
+}
+
+proof fn joined_both_ways(one: IdleRound, other: IdleRound)
+    requires joined(one, other),
+    ensures joined(other, one),
+{
+    if one.stamps.segment == other.stamps.segment {
+        assert forall|i: int, j: int| 0 <= i < other.stamps.stamps@.len() && 0 <= j < one.stamps.stamps@.len()
+            implies agree(#[trigger] other.stamps.stamps@[i], #[trigger] one.stamps.stamps@[j]) by {
+            assert(agree(one.stamps.stamps@[j], other.stamps.stamps@[i]));
+        }
+    }
 }
 
 pub open spec fn before(vote: SignedPosition, at: Lsn) -> bool { vote.accepted.0 < at.0 }
@@ -51,11 +72,16 @@ pub open spec fn fresh(round: IdleRound, at: Lsn) -> bool {
     &&& forall|i: int| 0 <= i < round.stamps.stamps@.len() ==> before(#[trigger] round.stamps.stamps@[i], at)
 }
 
-/// The acknowledgement of an append before the position `at`, on one history.
+/// The acknowledgement of an append before the position `at`.
 pub open spec fn appended(round: IdleRound, at: Lsn) -> bool {
     &&& round.through.0 < at.0 && unasked(round.stamps.nonce)
     &&& forall|i: int| 0 <= i < round.stamps.stamps@.len() ==> holds(#[trigger] round.stamps.stamps@[i], round.through, at)
-    &&& one_history(round.stamps.stamps@)
+}
+
+/// The rounds of a Beacon at `at`: the appends before it, and at the end the one that was asked for it.
+pub open spec fn whole(rounds: Seq<IdleRound>, at: Lsn) -> bool {
+    &&& rounds.len() > 0 && fresh(rounds.last(), at) && one_history(rounds)
+    &&& forall|i: int| 0 <= i < rounds.len() - 1 ==> appended(#[trigger] rounds[i], at)
 }
 
 /// The latest time that the fresh round and the first `n` append rounds prove.
@@ -133,7 +159,7 @@ fn is_unasked(nonce: &Option<[u8; 32]>) -> bool {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == fresh(*round, at)))]
-pub(super) fn is_fresh(round: &IdleRound, at: Lsn) -> bool {
+fn is_fresh(round: &IdleRound, at: Lsn) -> bool {
     if round.through.0 != at.0 || is_unasked(&round.stamps.nonce) { return false; }
     let votes = &round.stamps.stamps;
     let mut i = 0;
@@ -155,44 +181,8 @@ pub(super) fn is_fresh(round: &IdleRound, at: Lsn) -> bool {
     true
 }
 
-/// Two votes that name one position and not one chain. Every pair is compared, because a vote for another position may stand
-/// between the two.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    (out is None) == one_history(votes@),
-    out matches Some((one, other)) ==> one < other < votes@.len() && !agree(votes@[one as int], votes@[other as int]),
-))]
-pub(super) fn two_histories(votes: &[SignedPosition]) -> Option<(usize, usize)> {
-    let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-        invariant
-            i <= votes@.len(),
-            forall|k: int, m: int| 0 <= k < i && 0 <= m < i ==> agree(#[trigger] votes@[k], #[trigger] votes@[m]),
-        decreases votes@.len() - i,
-    ))]
-    while i < votes.len() {
-        let vote = &votes[i];
-        let mut j = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-            invariant
-                j <= i, i < votes@.len(), *vote == votes@[i as int],
-                forall|k: int| 0 <= k < j ==> agree(#[trigger] votes@[k], *vote),
-            decreases i - j,
-        ))]
-        while j < i {
-            if votes[j].accepted.0 == vote.accepted.0 && !same(&votes[j].chain, &vote.chain) {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                proof! { assert(!agree(votes@[j as int], votes@[i as int])); }
-                return Some((j, i));
-            }
-            j += 1;
-        }
-        i += 1;
-    }
-    None
-}
-
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == appended(*round, at)))]
-pub(super) fn is_append(round: &IdleRound, at: Lsn) -> bool {
+fn is_append(round: &IdleRound, at: Lsn) -> bool {
     if round.through.0 >= at.0 || !is_unasked(&round.stamps.nonce) { return false; }
     let votes = &round.stamps.stamps;
     let mut i = 0;
@@ -214,7 +204,138 @@ pub(super) fn is_append(round: &IdleRound, at: Lsn) -> bool {
         }
         i += 1;
     }
-    two_histories(votes.as_slice()).is_none()
+    true
+}
+
+/// A vote of each round that name one position and not one chain. Every pair is compared, because a vote for another position
+/// may stand between the two.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    (out is None) == joined(*one, *other),
+    out matches Some((i, j)) ==> {
+        &&& one.stamps.segment == other.stamps.segment && i < one.stamps.stamps@.len() && j < other.stamps.stamps@.len()
+        &&& !agree(one.stamps.stamps@[i as int], other.stamps.stamps@[j as int])
+    },
+))]
+fn crossing(one: &IdleRound, other: &IdleRound) -> Option<(usize, usize)> {
+    if one.stamps.segment.0 != other.stamps.segment.0 { return None; }
+    let (votes, others) = (&one.stamps.stamps, &other.stamps.stamps);
+    let mut i = 0;
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        invariant
+            i <= votes@.len(), votes@ == one.stamps.stamps@, others@ == other.stamps.stamps@,
+            one.stamps.segment == other.stamps.segment,
+            forall|k: int, m: int| 0 <= k < i && 0 <= m < others@.len() ==> agree(#[trigger] votes@[k], #[trigger] others@[m]),
+        decreases votes@.len() - i,
+    ))]
+    while i < votes.len() {
+        let vote = &votes[i];
+        let mut j = 0;
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+            invariant
+                j <= others@.len(), i < votes@.len(), *vote == votes@[i as int],
+                votes@ == one.stamps.stamps@, others@ == other.stamps.stamps@, one.stamps.segment == other.stamps.segment,
+                forall|m: int| 0 <= m < j ==> agree(*vote, #[trigger] others@[m]),
+            decreases others@.len() - j,
+        ))]
+        while j < others.len() {
+            if vote.accepted.0 == others[j].accepted.0 && !same(&vote.chain, &others[j].chain) {
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof! { assert(!agree(one.stamps.stamps@[i as int], other.stamps.stamps@[j as int])); }
+                return Some((i, j));
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Where a vote stands among the rounds of a Beacon.
+#[derive(Clone, Copy)]
+pub(super) struct Place {
+    pub round: usize,
+    pub vote: usize,
+}
+
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+verus! {
+
+pub(super) open spec fn stood(place: Place, rounds: Seq<IdleRound>) -> bool {
+    place.round < rounds.len() && place.vote < rounds[place.round as int].stamps.stamps@.len()
+}
+
+pub(super) open spec fn standing(place: Place, rounds: Seq<IdleRound>) -> SignedPosition {
+    rounds[place.round as int].stamps.stamps@[place.vote as int]
+}
+
+} // verus!
+
+/// Two votes, from whichever rounds, that name one position of one segment and not one chain there.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    (out is None) == one_history(rounds@),
+    out matches Some((one, other)) ==> {
+        &&& stood(one, rounds@) && stood(other, rounds@)
+        &&& rounds@[one.round as int].stamps.segment == rounds@[other.round as int].stamps.segment
+        &&& !agree(standing(one, rounds@), standing(other, rounds@))
+    },
+))]
+pub(super) fn two_histories(rounds: &[IdleRound]) -> Option<(Place, Place)> {
+    let mut a = 0;
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        invariant
+            a <= rounds@.len(),
+            forall|k: int, m: int| 0 <= k < a && 0 <= m < a ==> #[trigger] joined(rounds@[k], rounds@[m]),
+        decreases rounds@.len() - a,
+    ))]
+    while a < rounds.len() {
+        let mut b = 0;
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+            invariant
+                b <= a + 1, a < rounds@.len(),
+                forall|m: int| 0 <= m < b ==> #[trigger] joined(rounds@[m], rounds@[a as int]),
+            decreases a + 1 - b,
+        ))]
+        while b <= a {
+            if let Some((i, j)) = crossing(&rounds[b], &rounds[a]) {
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof! { assert(!joined(rounds@[b as int], rounds@[a as int])); }
+                return Some((Place { round: b, vote: i }, Place { round: a, vote: j }));
+            }
+            b += 1;
+        }
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof! {
+            assert forall|k: int, m: int| 0 <= k < a + 1 && 0 <= m < a + 1 implies #[trigger] joined(rounds@[k], rounds@[m]) by {
+                if m == a {
+                    assert(joined(rounds@[k], rounds@[a as int]));
+                } else if k == a {
+                    assert(joined(rounds@[m], rounds@[a as int]));
+                    joined_both_ways(rounds@[m], rounds@[a as int]);
+                }
+            }
+        }
+        a += 1;
+    }
+    None
+}
+
+/// Whether these are the rounds of a Beacon at `at`. Its signatures are not looked at here.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == whole(rounds@, at)))]
+pub(super) fn is_whole(rounds: &[IdleRound], at: Lsn) -> bool {
+    if rounds.len() == 0 { return false; }
+    let last = rounds.len() - 1;
+    if !is_fresh(&rounds[last], at) { return false; }
+    let mut i = 0;
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        invariant
+            i <= last, last == rounds@.len() - 1, forall|k: int| 0 <= k < i ==> appended(#[trigger] rounds@[k], at),
+        decreases last - i,
+    ))]
+    while i < last {
+        if !is_append(&rounds[i], at) { return false; }
+        i += 1;
+    }
+    two_histories(rounds).is_none()
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == among@.contains(segment)))]
@@ -381,23 +502,62 @@ mod tests {
         }
     }
 
-    fn append(votes: [(u64, u8); 3]) -> IdleRound {
-        let stamps = votes.into_iter().zip(1..).map(|((accepted, chain), keeper)| vote(keeper, accepted, chain)).collect();
-        IdleRound { through: Lsn(5), stamps: Stamps { segment: SegmentId(1), nonce: None, stamps } }
+    fn round(segment: u128, through: u64, nonce: Option<[u8; 32]>, votes: &[(u64, u8)]) -> IdleRound {
+        let stamps = votes.iter().zip(1..).map(|(&(accepted, chain), keeper)| {
+            SignedPosition { nonce: nonce.unwrap_or(ZERO_NONCE), ..vote(keeper, accepted, chain) }
+        }).collect();
+        IdleRound { through: Lsn(through), stamps: Stamps { segment: SegmentId(segment), nonce, stamps } }
+    }
+
+    fn append(votes: &[(u64, u8)]) -> IdleRound { round(1, 5, None, votes) }
+
+    fn asked(votes: &[(u64, u8)]) -> IdleRound { round(1, 9, Some([3; 32]), votes) }
+
+    fn named(rounds: &[IdleRound]) -> Option<[(u64, [u8; 32]); 2]> {
+        two_histories(rounds).map(|(one, other)| [one, other].map(|at| {
+            let vote = &rounds[at.round].stamps.stamps[at.vote];
+            (vote.accepted.0, vote.chain)
+        }))
     }
 
     #[test]
     fn two_histories_of_a_segment_are_refused_in_every_order_of_the_votes() {
-        let (a, b, c) = ((5, 0xa), (5, 0xb), (6, 0xc));
+        let (a, b, c, late) = ((5, 0xa), (5, 0xb), (6, 0xc), asked(&[(7, 0xd), (7, 0xd)]));
         for votes in [[a, c, b], [a, b, c], [c, a, b], [b, c, a], [b, a, c], [c, b, a]] {
-            assert!(!is_append(&append(votes), Lsn(9)), "{votes:?}");
-            let (one, other) = two_histories(&append(votes).stamps.stamps).expect("both votes are named");
-            assert_eq!((votes[one].0, votes[other].0), (5, 5), "{votes:?}");
-            assert_ne!(votes[one].1, votes[other].1, "{votes:?}");
+            let rounds = [append(&votes), late.clone()];
+            assert!(!is_whole(&rounds, Lsn(9)), "{votes:?}");
+            let [one, other] = named(&rounds).expect("both votes are named");
+            assert_eq!((one.0, other.0), (5, 5), "{votes:?}");
+            assert_ne!(one.1, other.1, "{votes:?}");
         }
         for votes in [[a, c, a], [a, a, c], [c, a, a]] {
-            assert!(is_append(&append(votes), Lsn(9)), "{votes:?}");
+            assert!(is_whole(&[append(&votes), late.clone()], Lsn(9)), "{votes:?}");
         }
-        assert!(!is_append(&append([a, c, a]), Lsn(6)));
+        assert!(!is_append(&append(&[a, c, a]), Lsn(6)));
+    }
+
+    #[test]
+    fn two_rounds_split_a_history_where_they_name_one_position_and_not_where_the_later_one_is_longer() {
+        let (a, b, c) = ((5, 0xa), (5, 0xb), (6, 0xc));
+        // The fresh round alone, the fresh one against an append, and two appends.
+        for rounds in [
+            vec![asked(&[a, b])],
+            vec![append(&[a, a]), asked(&[c, b])],
+            vec![append(&[a, a]), round(1, 6, None, &[c, c]), asked(&[(6, 0xd), (7, 0xe)])],
+            vec![round(1, 4, None, &[a, a]), append(&[c, b]), asked(&[c, c])],
+        ] {
+            assert!(!is_whole(&rounds, Lsn(9)), "{rounds:?}");
+            let [one, other] = named(&rounds).expect("both votes are named");
+            assert!(one.0 == other.0 && one.1 != other.1, "{rounds:?}");
+        }
+        for rounds in [
+            vec![append(&[a, a]), asked(&[c, c])],
+            vec![append(&[a, c]), asked(&[a, (8, 0xe)])],
+            // Another segment has a history of its own.
+            vec![round(2, 5, None, &[b, b]), asked(&[a, a])],
+        ] {
+            assert!(is_whole(&rounds, Lsn(9)), "{rounds:?}");
+            assert_eq!(named(&rounds), None);
+        }
     }
 }

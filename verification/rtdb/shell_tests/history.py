@@ -4231,7 +4231,7 @@ class HistoryShellTests(ShellCase):
             ("A reported idle time advances the HeadWitness and the current line time",
              "if !moves_witness(floor.0, projection.lower.0) { return Ok(None); }", "let _ = floor;"),
             ("the Beacon verifies its fresh segment round and the maximum of the signed minima",
-             "!idle_bound::is_fresh(fresh, at) || ", ""),
+             "!idle_bound::is_whole(rounds, at) || ", ""),
             ("an idle Beacon proves the latest time of its rounds",
              "if low > proven { proven = low; }", "proven = low;"),
             ("a stored Beacon with two histories is refused with both votes, never as an unreadable one",

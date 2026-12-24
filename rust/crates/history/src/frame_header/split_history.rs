@@ -1,6 +1,6 @@
-//! Two keepers that signed two histories of one segment.
+//! Two signed votes for two histories of one segment.
 //!
-//! One of them is wrong, and nothing but the two signed votes says which. So the votes are carried out of the refusal whole:
+//! One of their keepers is wrong, and nothing but the two signed votes says which. So the votes are carried out of the refusal whole:
 //! each names its keeper, a position and the digest of the chain there, and holds no content.
 
 use std::{collections::BTreeMap, fmt};
@@ -26,7 +26,7 @@ pub enum IdleRefusal {
 
 impl fmt::Display for SplitHistory {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Two keepers signed two histories of segment {:032x} at position {}: keeper {:032x} signed ",
+        write!(formatter, "Two signed votes name two histories of segment {:032x} at position {}: keeper {:032x} signed ",
             self.segment.0, self.one.accepted.0, self.one.keeper.0)?;
         for byte in self.one.chain { write!(formatter, "{byte:02x}")?; }
         write!(formatter, " and keeper {:032x} signed ", self.other.keeper.0)?;
@@ -35,16 +35,18 @@ impl fmt::Display for SplitHistory {
     }
 }
 
-/// The first round of a Beacon that proves a split history. A round whose signatures do not hold proves nothing.
+/// What the rounds of a Beacon prove about its keepers, the fresh round and each earlier one together. A round whose
+/// signatures do not hold proves nothing.
 pub fn split_history(
     genesis: &SegmentHeader, tail: Option<&BTreeMap<SegmentId, SegmentHeader>>, rounds: &[IdleRound], judge: RoundJudge<'_>,
 ) -> Option<SplitHistory> {
-    rounds.iter().find_map(|round| {
-        let votes = &round.stamps.stamps;
-        let (one, other) = idle_bound::two_histories(votes)?;
+    idle_bound::two_histories(rounds)?;
+    let signed: Vec<IdleRound> = rounds.iter().filter(|round| {
         let segment = round.stamps.segment;
-        let header = if segment == genesis.id() { genesis } else { tail?.get(&segment)? };
-        if !header.db.same_database(&genesis.db) || !round.check_members(header, judge) { return None; }
-        Some(SplitHistory { segment, one: votes.get(one)?.clone(), other: votes.get(other)?.clone() })
-    })
+        let header = if segment == genesis.id() { Some(genesis) } else { tail.and_then(|tail| tail.get(&segment)) };
+        header.is_some_and(|header| header.db.same_database(&genesis.db) && round.check_members(header, judge))
+    }).cloned().collect();
+    let (one, other) = idle_bound::two_histories(&signed)?;
+    let vote = |place: idle_bound::Place| signed.get(place.round)?.stamps.stamps.get(place.vote).cloned();
+    Some(SplitHistory { segment: signed.get(one.round)?.stamps.segment, one: vote(one)?, other: vote(other)? })
 }
