@@ -441,6 +441,210 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_opening_finds_no_settled_root": {
+      "defect": "An opening reads the rows of every erase again, although its root is known to be past them.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "find": "(Some(past), Some(root)) => past.through(database, &root),",
+          "replace": "(Some(_), Some(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "function": "left_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_review_begins_with_a_reading_done": {
+      "defect": "A review counts its first reading before anybody read.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "find": "number, steps: 0 } }",
+          "replace": "number, steps: 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/order.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_later_root_is_not_admitted": {
+      "defect": "A root at the very position from which later ones count is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "Some(from) => from <= root.at, None => false",
+          "replace": "Some(from) => from < root.at, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_that_no_marker_names_is_listed": {
+      "defect": "Each root counts as one that the marker lists.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "            read += 1;\n        }\n        false\n",
+          "replace": "            read += 1;\n        }\n        true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "lists",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_digests_are_the_same": {
+      "defect": "Any two digests count as the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "        if one[i] != other[i] { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "is_same",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_review_of_an_unsettled_erase_counts": {
+      "defect": "A finished review says nothing of its own erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "find": "        review.done() == 5 ==> done(review.at()),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "function": "raising_never_passes_an_unsettled_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_fork_that_nobody_read_lets_the_record_rise": {
+      "defect": "The record is said to rise although a fork that joined gave no answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "find": "        forall|i: int| 0 <= i < late@.len() ==> answered(#[trigger] late@[i]),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "function": "the_record_rises_once_each_fork_that_joined_was_read_or_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_that_stayed_out_are_not_told": {
+      "defect": "Nobody says that a settled entry hides the page and stayed in the ledger.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "find": "        left is Nothing ==> !explained(hides, 0, cut),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "function": "a_reader_before_x_sees_the_same_as_today",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_is_carried_without_its_own_review": {
+      "defect": "A marker speaks for its own erase although no root was found clean of it.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "find": "        forall|i: int| 0 <= i < read@.len() ==> clean(id(#[trigger] read@[i]), n),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "function": "a_marker_speaks_for_every_erase_up_to_its_own",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_birth_is_called_clean_without_proof": {
+      "defect": "A database counts as born clean although its roots hold what was erased.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "find": "    requires born ==> forall|root: (u64, Seq<u8>)| #[trigger] later(root) ==> clean_through(clean, root, n),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "function": "a_database_that_was_born_clean_starts_right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clean_root_still_holds_the_version": {
+      "defect": "An opening leaves an entry out that names a version of its root.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "find": "        forall|i: int| 0 <= i < names.len() && clean(id(opened), i) ==> !#[trigger] names[i],\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "function": "an_opening_hides_the_same_as_today",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_entry_that_was_left_out_is_not_named": {
+      "defect": "An answer is given although an entry that was asked about left its rows in the ledger.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "find": "        left is None ==> forall|i: int| 0 <= i < names.len() && #[trigger] out[i] ==> !asked[i],\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_erases/laws.rs",
+          "function": "an_answer_about_named_rows_lacks_no_entry_that_was_asked",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }
