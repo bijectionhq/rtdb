@@ -26,6 +26,7 @@ pub(crate) mod joins;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod line_step;
 mod member_due;
+mod pass_state;
 pub(crate) mod patch;
 pub(crate) mod plan;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -913,33 +914,10 @@ fn data_key(file: &publication::File) -> Result<Option<ObjectKey>> {
     Ok(Some(CatalogTrie::published(file)?.data_key()))
 }
 
-/// One slot per committed position. Loading a deadline does not finish the pass.
-/// Several blockers at the same position still require only one page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PassState {
-    Unread,
-    Loaded(Timestamp),
-    /// The deadline, and the code of what this erase itself waits for.
-    Blocked(Timestamp, &'static str),
-    Complete,
-}
+/// The state of one erase in a pass: its deadline, and the code of what it waits for.
+type PassState = pass_state::PassState<Timestamp, &'static str>;
 
-impl PassState {
-    fn finish(&mut self) {
-        if matches!(self, Self::Loaded(_)) { *self = Self::Complete; }
-    }
-
-    /// The position still owed, its deadline and its own reason, each where one was read.
-    fn outstanding(self, position: u64) -> Option<(u64, Option<Timestamp>, Option<&'static str>)> {
-        match self {
-            Self::Unread => Some((position, None, None)),
-            Self::Loaded(deadline) => Some((position, Some(deadline), None)),
-            Self::Blocked(deadline, reason) => Some((position, Some(deadline), Some(reason))),
-            Self::Complete => None,
-        }
-    }
-}
-
+#[cfg(test)]
 #[test]
 fn an_interruption_keeps_each_blocked_current_and_unread_position_once() {
     let mut pass = BTreeMap::from([(3, PassState::Loaded(Timestamp(30))), (5, PassState::Loaded(Timestamp(50))),

@@ -1026,7 +1026,8 @@ class ReclamationShellTests(ShellCase):
             self.check_rejected_replacements("page-successors", law, f"{reason}.push(position);", ("",),
                                              occurrences=2 if reason == "behind" else 1)
         self.check_rejected_replacements(
-            "page-successors", law, "if matches!(self, Self::Loaded(_))", ("if true",),
+            "page-successors", law, "type PassState = pass_state::PassState<Timestamp, &'static str>;",
+            ("type PassState = Option<Timestamp>;",),
         )
 
     def test_absence_cannot_end_erasure_work(self):

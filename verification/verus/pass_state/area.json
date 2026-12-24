@@ -1,0 +1,50 @@
+{
+  "summary": "How far one pass came with each erase of an issuer, and which erases it leaves owed. An erase that was never read, or that something blocked, is owed whatever happens later. The inventory and its deadlines stay with the caller.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::pass_state::PassState::finish": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
+    "proof::pass_state::PassState::outstanding": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
+    "proof::laws::only_a_loaded_erase_is_finished": "verification/verus/pass_state/laws.rs"
+  },
+  "controls": {
+    "a_blocked_erase_is_finished": {
+      "defect": "The end of the pass clears what blocked the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
+          "find": "if let Self::Loaded(_) = self { *self = Self::Complete; }",
+          "replace": "*self = Self::Complete;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_erase_is_not_owed": {
+      "defect": "An erase that the pass never read is left out of the owed ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
+          "find": "Self::Unread => Some((position, None, None)),",
+          "replace": "Self::Unread => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
+          "function": "outstanding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
