@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 use super::{
     AppendAuthority, WriterCore,
     flush::{CutRoot, Trigger},
-    seat::{FenceSent, SeatLifecycle, fence_follows, move_keeps_writer},
+    seat::{SeatLifecycle, fence_follows, fence_sent, move_keeps_writer},
 };
 
 fn tail_moving() -> Anomaly {
@@ -254,13 +254,8 @@ impl SeatLifecycle<'_> {
             }
             Ok(MoveCut { version, writer: segment.genesis.writer, end })
         }.await;
-        let sent = if fenced.is_ok() {
-            FenceSent::Confirmed
-        } else if self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen()) {
-            FenceSent::Unconfirmed
-        } else {
-            FenceSent::NotSent
-        };
+        let seen = self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen());
+        let sent = fence_sent(fenced.is_ok(), seen);
         let kept = move_keeps_writer(sent, self.database.seat.phase.writer().is_some());
         if !kept { self.database.writes().withdraw_writer(); }
         Ok(match fenced {

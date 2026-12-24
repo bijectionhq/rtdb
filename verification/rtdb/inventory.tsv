@@ -8194,3 +8194,15 @@ verification/verus/seat_view/laws.rs	-	verus	keep	r-w1-core	What the writer seat
 verification/verus/seat_view/laws.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	design	active
 verification/verus/seat_view/proof.rs	-	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	design	active
 verification/verus/seat_view/proof.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	design	active
+rust/crates/value/src/coord/line.rs	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	inferred	active
+rust/crates/writer/src/pipeline/park.rs	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	inferred	active
+rust/crates/writer/src/pipeline/seat.rs	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	inferred	active
+rust/crates/writer/src/pipeline/seat/occupancy.rs	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	inferred	active
+rust/crates/writer/src/pipeline/seat/recovery_cause.rs	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	inferred	active
+rust/crates/writer/src/pipeline/seat/tenure_step.rs	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	design	active
+verification/verus/seat_tenure/area.json	-	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	design	active
+verification/verus/seat_tenure/area.json	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	design	active
+verification/verus/seat_tenure/laws.rs	-	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	design	active
+verification/verus/seat_tenure/laws.rs	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	design	active
+verification/verus/seat_tenure/proof.rs	-	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	design	active
+verification/verus/seat_tenure/proof.rs	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	design	active

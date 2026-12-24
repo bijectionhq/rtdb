@@ -153,9 +153,11 @@ mod mode;
 mod recovery_cause;
 mod phase;
 mod roll_step;
+mod tenure_step;
 mod view;
 mod warm_prefix;
 use roll_step::{AfterFailure, after_failure};
+use tenure_step::{RollCause, next_cause, read_stands, reads_on, roll_starts};
 use view::Departure;
 use warm_prefix::{Branch, Warm, WonLog, reusable};
 pub(super) use mode::{ServesNow, WriterMode};
@@ -182,7 +184,10 @@ pub(super) type SeatPhase = phase::Phase<Committed, Anomaly, SeatOpened, super::
 
 mod occupancy;
 pub use occupancy::{SeatEpochs, SeatOccupancy};
-pub(super) use occupancy::{FenceSent, fence_follows, move_keeps_writer};
+pub(super) use occupancy::{fence_follows, move_keeps_writer};
+pub(super) use tenure_step::fence_sent;
+#[cfg(test)]
+pub(super) use tenure_step::roll_waits;
 
 impl SeatPhase {
     pub(super) fn ready_mut(&mut self) -> Option<&mut Committed> {
@@ -311,10 +316,9 @@ impl SeatPhase {
     /// Stops the writer on this seat deciding until a recovery forms it a new token. A reservation owed to the head stays
     /// the cause until then.
     pub(super) fn recover(&mut self, cause: RecoveryCause) {
-        if let Self::Writing { occupant, .. } = self
-            && !matches!(occupant.mode, WriterMode::Recovering(RecoveryCause::Reservation))
-        {
-            occupant.mode = WriterMode::Recovering(cause);
+        let held = self.recovery_cause();
+        if let Self::Writing { occupant, .. } = self {
+            occupant.mode = WriterMode::Recovering(next_cause(held, cause));
         }
     }
 
@@ -623,21 +627,17 @@ impl SeatLifecycle<'_> {
         database.seat.opening_root = Some(opening);
         database.install_committed(state, observed).await?;
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
-        if read_head == ReadHead::Recorded {
-            if database.db_log.seat().is_some() && database.require_prefix()?.head < through {
-                database.catch_up(through).await?;
-            }
-            if database.require_prefix()?.head != through {
-                return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
-            }
+        let (at_recorded, seated) = (read_head == ReadHead::Recorded, database.db_log.seat().is_some());
+        if reads_on(at_recorded, seated, database.require_prefix()?.head.0, through.0) {
+            database.catch_up(through).await?;
+        }
+        if !read_stands(at_recorded, database.require_prefix()?.head.0, through.0) {
+            return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
+        }
+        if at_recorded || !seated {
             database.erasure_work().refresh_ledgers_now().await?;
-        } else if database.db_log.seat().is_some() {
-            if database.require_prefix()?.head != through {
-                database.catch_up(through).await?;
-            }
-            database.erasure_work().refresh_ledgers().await?;
         } else {
-            database.erasure_work().refresh_ledgers_now().await?;
+            database.erasure_work().refresh_ledgers().await?;
         }
         Ok(())
     }
@@ -1172,11 +1172,8 @@ impl SeatLifecycle<'_> {
 
     async fn roll_for(&mut self, cause: RollCause) -> Result<Roll> {
         let status = self.database.seat_status();
-        if cause == RollCause::Segment && !status.needs_reseal() {
-            return Ok(Roll::NotDue);
-        }
         let cut_pending = self.database.seat.phase.prefix().is_some_and(|state| state.cut.is_some());
-        if roll_waits(cut_pending, status.reseal_forced() || cause == RollCause::Raise) {
+        if !roll_starts(cause, status.needs_reseal(), cut_pending, status.reseal_forced()) {
             return Ok(Roll::NotDue);
         }
         let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
@@ -1354,23 +1351,6 @@ fn take_reusable_prewarmed(
     let warm = Warm { image: prefix.replayed().map(|replayed| replayed.image()), head: prefix.head.0, epoch: prefix.epoch.0 };
     let won = WonLog { opened: opened.0, through: through.0, epoch: writer_epoch.0 };
     reusable(warm, won, root_matches, branch).then_some(prefix)
-}
-
-/// Why a writer rolls its segment in place.
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum RollCause {
-    /// The segment is at its lifetime or record count, or lost a member ([`SeatStatus::needs_reseal`]).
-    Segment,
-    /// The log must release bytes.
-    Space,
-    /// The root of the unpublished cut is too large to store, and a raise after the cut makes it smaller.
-    Raise,
-}
-
-/// Whether a due roll waits: only one the segment's age or the log's bytes call for, while a cut is unpublished, since the fresh
-/// segment's boundary cut would supersede that cut and discard its upload. A liveness rule; safety never rests on it.
-pub(super) fn roll_waits(cut_pending: bool, forced: bool) -> bool {
-    cut_pending && !forced
 }
 
 /// The head version a seal over `seat` expects: the head's, while it still matches `seat`'s active segment and tenure,

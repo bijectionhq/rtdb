@@ -1,0 +1,143 @@
+{
+  "summary": "The small judgements of a writer's tenure. A reservation that the head is owed stays the cause of a recovery. A roll starts only when it is due and never waits for the cut that it ends. A reader at a recorded cut answers at exactly that cut. A fence that may still land is never told as one that was not sent, so no writer stays behind it.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/park.rs",
+    "rust/crates/writer/src/pipeline/seat.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::tenure_step::next_cause": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+    "proof::tenure_step::roll_waits": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+    "proof::tenure_step::roll_starts": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+    "proof::tenure_step::reads_on": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+    "proof::tenure_step::read_stands": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+    "proof::tenure_step::fence_sent": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+    "proof::laws::a_marked_fence_leaves_no_writer": "verification/verus/seat_tenure/laws.rs",
+    "proof::laws::a_move_without_a_fence_keeps_its_writer": "verification/verus/seat_tenure/laws.rs",
+    "proof::laws::a_reservation_outlasts_later_failures": "verification/verus/seat_tenure/laws.rs",
+    "proof::laws::a_reader_past_its_cut_is_refused": "verification/verus/seat_tenure/laws.rs"
+  },
+  "controls": {
+    "a_later_failure_hides_a_reservation": {
+      "defect": "A failure after a lost reservation takes its place, so the recovery goes on without the roll that settles it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "Some(RecoveryCause::Reservation) => RecoveryCause::Reservation,",
+          "replace": "Some(RecoveryCause::Reservation) => cause,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "function": "next_cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_forced_roll_waits": {
+      "defect": "A segment that must be sealed waits for an unpublished cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "cut_pending && !forced\n",
+          "replace": "cut_pending\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "function": "roll_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_rolls_before_it_is_due": {
+      "defect": "A segment rolls although nothing asks for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "RollCause::Segment => due && !roll_waits(cut_pending, forced),",
+          "replace": "RollCause::Segment => !roll_waits(cut_pending, forced),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "function": "roll_starts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_waits_for_the_cut_it_ends": {
+      "defect": "The roll that ends an unpublished cut waits for that cut for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "RollCause::Raise => true,",
+          "replace": "RollCause::Raise => !roll_waits(cut_pending, forced),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "function": "roll_starts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_reader_reads_past_its_cut": {
+      "defect": "A reader at a recorded cut follows the log when it is past the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "seated && (head < through || !recorded && head != through)",
+          "replace": "seated && head != through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "function": "reads_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_reader_answers_past_its_cut": {
+      "defect": "A reader opened at a recorded cut answers from a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "!recorded || head == through",
+          "replace": "!recorded || head >= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "function": "read_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_marked_fence_is_told_as_not_sent": {
+      "defect": "A fence that may still land is told as one that was never sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "find": "        FenceSent::Unconfirmed\n",
+          "replace": "        FenceSent::NotSent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
+          "function": "fence_sent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
