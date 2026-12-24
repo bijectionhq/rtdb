@@ -429,47 +429,6 @@ impl IoRegion {
         Ok(operation)
     }
 
-    pub async fn read_async<T, O, A, F>(
-        &self,
-        ctx: &ReadContext,
-        owner: Arc<O>,
-        target: A,
-        work: impl FnOnce(Arc<O>, A) -> F + Send + 'static,
-    ) -> Result<T>
-    where
-        T: Send + 'static,
-        O: Send + Sync + ?Sized + 'static,
-        A: Clone + Send + Sync + 'static,
-        F: std::future::Future<Output = Result<T>> + Send + 'static,
-    {
-        self.read_async_sized(ctx, 0, owner, target, work).await
-    }
-
-    pub async fn read_async_sized<T, O, A, F>(
-        &self,
-        ctx: &ReadContext,
-        bytes: u64,
-        owner: Arc<O>,
-        target: A,
-        work: impl FnOnce(Arc<O>, A) -> F + Send + 'static,
-    ) -> Result<T>
-    where
-        T: Send + 'static,
-        O: Send + Sync + ?Sized + 'static,
-        A: Clone + Send + Sync + 'static,
-        F: std::future::Future<Output = Result<T>> + Send + 'static,
-    {
-        let selection = Arc::new((owner, target));
-        let view = HeldView::new(selection.clone());
-        let cancellations = ctx.cancellations.clone();
-        let ctx = ctx.clone().with_held_view(view);
-        self.run_async_sized(&ctx, bytes, async move {
-            let read = work(selection.0.clone(), selection.1.clone());
-            run_until_cancelled(&cancellations, read).await?
-        })
-        .await
-    }
-
     pub async fn run<T: Send + 'static>(
         &self,
         ctx: &ReadContext,

@@ -63,9 +63,6 @@ impl YamlFields {
     pub(crate) fn sequence(&mut self, key: &str) -> Result<Option<Vec<Yaml>>> {
         self.take(key).map(|value| match value { Yaml::Sequence(values) => Ok(values), _ => Err(invalid(format!("'{key}' must be a sequence"))) }).transpose()
     }
-    pub(crate) fn string_map(&mut self, key: &str) -> Result<Option<BTreeMap<String, String>>> {
-        self.take(key).map(|value| Self::new(value, key)?.fields.into_iter().map(|(name, value)| Ok((name, scalar_string(&value, key)?))).collect()).transpose()
-    }
     pub(crate) fn finish(self) -> Result<()> {
         if let Some(key) = self.fields.keys().next() { return Err(invalid(format!("Unknown field '{key}' in {}", self.context))); }
         Ok(())

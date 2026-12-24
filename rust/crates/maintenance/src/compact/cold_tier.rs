@@ -147,12 +147,6 @@ impl ColdTierPolicy {
         Ok(())
     }
 
-    pub fn with_warm_window(mut self, warm_window: Duration) -> Result<Self> {
-        self.warm_window = warm_window;
-        self.validate()?;
-        Ok(self)
-    }
-
     pub fn with_target_cold_file_bytes(mut self, bytes: u64) -> Result<Self> {
         self.target_cold_file_bytes = bytes;
         self.validate()?;

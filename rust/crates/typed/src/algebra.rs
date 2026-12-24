@@ -108,33 +108,6 @@ impl Properties {
         }
     }
 
-    /// Properties of a single point lookup (`by_id` or complete unique `by_key`).
-    pub const fn point_lookup(valid_time: ValidTime, disclosure: Disclosure) -> Self {
-        let clock_bound = valid_time.requires_clock_invalidation() || disclosure.expiry_enforced;
-        let identity = match valid_time {
-            ValidTime::Atemporal => Identity::FactId,
-            ValidTime::FixedInstant | ValidTime::MovingPresent | ValidTime::Interval { .. } => {
-                Identity::EntitySlice
-            },
-        };
-        Self {
-            order: Order::Unordered,
-            identity,
-            multiplicity: Multiplicity::AtMostOne,
-            valid_time,
-            disclosure,
-            dependency: Dependency::snapshot(clock_bound, disclosure.erasure_unit_sensitive),
-            approximation: Approximation::Exact,
-            continuation: Continuation::None,
-            bounds: Bounds {
-                logical_limit: Some(1),
-                work_charged: true,
-                workspace_charged: true,
-                reply_byte_split: false,
-            },
-        }
-    }
-
     /// Properties of a ranked read (text, vector, spatial, or fused).
     pub fn ranked(
         kind: RankOrder,
@@ -194,26 +167,6 @@ impl Properties {
             valid_time,
             disclosure,
             dependency: Dependency::snapshot(clock_bound, disclosure.erasure_unit_sensitive),
-            approximation: Approximation::Exact,
-            continuation: Continuation::None,
-            bounds: Bounds {
-                logical_limit,
-                work_charged: true,
-                workspace_charged: true,
-                reply_byte_split: false,
-            },
-        }
-    }
-
-    /// Properties of a native series bucket or resampling reduction.
-    pub const fn series_window(disclosure: Disclosure, logical_limit: Option<u64>) -> Self {
-        Self {
-            order: Order::ValidTime { ascending: true },
-            identity: Identity::EntitySlice,
-            multiplicity: Multiplicity::Unique,
-            valid_time: ValidTime::Interval { closed: true },
-            disclosure,
-            dependency: Dependency::snapshot(disclosure.expiry_enforced, disclosure.erasure_unit_sensitive),
             approximation: Approximation::Exact,
             continuation: Continuation::None,
             bounds: Bounds {

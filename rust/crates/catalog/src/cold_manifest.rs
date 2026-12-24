@@ -457,18 +457,6 @@ impl ColdManifest {
         Self::new(next)
     }
 
-    /// Returns a copy-on-write successor manifest replacing the run matching `target_trie_key`.
-    pub fn with_replaced_entry(&self, target_trie_key: &TrieKey, replacement: ColdRunEntry) -> Result<Self> {
-        replacement.validate()?;
-        let mut next = self.entries.clone();
-        let entry = next
-            .iter_mut()
-            .find(|entry| &entry.trie_key == target_trie_key)
-            .ok_or_else(|| corrupt(format!("cold manifest does not hold run {target_trie_key}")))?;
-        *entry = replacement;
-        Self::new(next)
-    }
-
     /// Returns a copy-on-write successor manifest whose entries have all settled at least through `version`.
     pub fn with_erase_settled_through(&self, version: Version) -> Self {
         Self {

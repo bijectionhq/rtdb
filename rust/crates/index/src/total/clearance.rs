@@ -112,19 +112,6 @@ struct Contribution {
 }
 
 impl ClearanceSection {
-    /// Remove the slices of one entity hidden by an exact or whole-row version mask.
-    pub fn mask_entity(&mut self, iid: [u8; 16], hides: impl Fn(VersionId) -> bool) -> Result<()> {
-        let start = SliceKey {
-            version: VersionId { iid, system_from: i64::MIN, version: 0, ordinal: 0 },
-            encoded: Arc::from(&[][..]),
-        };
-        let removed: Vec<_> = self.slices.range(start..).map(|(key, _)| key)
-            .take_while(|key| key.version.iid == iid)
-            .filter(|key| hides(key.version)).cloned().collect();
-        for key in removed { self.remove(&key)?; }
-        Ok(())
-    }
-
     /// One group lookup. Each selected counter crosses at most 64 expiry branches and opens no slice data.
     pub fn support(&self, scope: &[u8], token: ReaderScopeToken, at: Timestamp) -> GroupSupport {
         let Some(group) = self.groups.get(scope) else { return GroupSupport::default() };

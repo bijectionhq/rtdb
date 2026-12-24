@@ -47,15 +47,6 @@ impl TrafficLane {
             None
         }
     }
-
-    /// Lower numeric rank means higher scheduling priority.
-    pub const fn priority_rank(self) -> u8 {
-        match self {
-            Self::Interactive => 0,
-            Self::Bulk => 1,
-            Self::Background => 2,
-        }
-    }
 }
 
 impl fmt::Display for TrafficLane {

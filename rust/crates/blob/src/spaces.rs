@@ -786,18 +786,6 @@ impl RetirementHandle {
         let full = self.root.space_key(space, Some(key))?;
         self.retirement.erase(&full).await
     }
-
-    /// Tagged removal of an immutable record (such as a settled conclusion entry).
-    pub async fn remove_immutable_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
-        let full = self.root.space_key(FamilySpace::Immutable, Some(key))?;
-        self.retirement.delete_tagged(&full, tag).await
-    }
-
-    /// Tagged removal of a register entry.
-    pub async fn remove_register_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
-        let full = self.root.space_key(FamilySpace::Register, Some(key))?;
-        self.retirement.delete_tagged(&full, tag).await
-    }
 }
 
 /// The non-unit disjoint spaces returned alongside [`UnitStore`] after moving [`OpenedProvider`]'s

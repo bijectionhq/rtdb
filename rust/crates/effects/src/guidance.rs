@@ -959,41 +959,6 @@ impl FrontierCorpus {
         std::fs::write(path, self.to_json_string())
             .map_err(|e| format!("failed to write frontier corpus {}: {e}", path.display()))
     }
-
-    /// Loads an existing corpus from the path named by `env_var` if set and readable; returns an
-    /// empty corpus if unset or not yet created.
-    pub fn load_from_env(env_var: &str) -> Self {
-        let Ok(raw) = std::env::var(env_var) else {
-            return Self::new();
-        };
-        if raw.trim().is_empty() {
-            return Self::new();
-        }
-        let path = Path::new(&raw);
-        if !path.exists() {
-            return Self::new();
-        }
-        Self::load_from_path(path).unwrap_or_else(|_| Self::new())
-    }
-
-    /// Merges `self` with any existing file at `env_var` and saves back up to `max_entries`.
-    pub fn save_merged_to_env(&self, env_var: &str, max_entries: usize) -> Result<bool, String> {
-        let Ok(raw) = std::env::var(env_var) else {
-            return Ok(false);
-        };
-        if raw.trim().is_empty() {
-            return Ok(false);
-        }
-        let path = Path::new(&raw);
-        let mut merged = if path.exists() {
-            Self::load_from_path(path).unwrap_or_else(|_| Self::new())
-        } else {
-            Self::new()
-        };
-        merged.merge_bounded(self.clone(), max_entries);
-        merged.save_to_path(path)?;
-        Ok(true)
-    }
 }
 
 fn escape_json(s: &str) -> String {

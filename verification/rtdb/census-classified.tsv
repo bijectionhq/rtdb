@@ -204,7 +204,6 @@ rust/crates/auth/src/oidc.rs	principal	shell	authenticate_token and admit decide
 rust/crates/blob/src/io_region.rs	admit_read	shell	keeps the owner and the target with what admit grants; open callees: admit (this file)
 rust/crates/blob/src/io_region.rs	child	shell	passes the call to child_holding
 rust/crates/blob/src/io_region.rs	close_and_wait	shell	closes the region and waits for its tasks; open callees: close (this file)
-rust/crates/blob/src/io_region.rs	read_async_sized	shell	keeps the owner and the target in the context and runs the work through run_async_sized; open callees: with_held_view (this file)
 rust/crates/blob/src/io_region.rs	run_admitted	shell	runs the work and has the lease, if there is one, classify its result; open callees: run_admitted_unclassified (this file), classify (blob/src/read_lease.rs)
 rust/crates/blob/src/io_region.rs	run_async_admitted	shell	runs the work and has the lease, if there is one, classify its result; open callees: classify (blob/src/read_lease.rs)
 rust/crates/blob/src/io_region.rs	run_async_sized	shell	admits the work through admit_scheduled and runs it; open callees: run_async_admitted (this file), admit_scheduled (this file)
@@ -245,8 +244,6 @@ rust/crates/blob/src/spaces.rs	get_tagged	shell	one tagged read of the qualified
 rust/crates/blob/src/spaces.rs	head	shell	reads the metadata of the qualified key and names it by the caller's key
 rust/crates/blob/src/spaces.rs	open_units	shell	hands the four spaces to the caller's opener
 rust/crates/blob/src/spaces.rs	qualify	shell	passes the key to ObjectKey::join
-rust/crates/blob/src/spaces.rs	remove_immutable_tagged	shell	one conditional delete of the key in the immutable space; open callees: space_key (blob/src/key.rs)
-rust/crates/blob/src/spaces.rs	remove_register_tagged	shell	one conditional delete of the key in the register space; open callees: space_key (blob/src/key.rs)
 rust/crates/blob/src/spaces.rs	replace	shell	one conditional replace of the qualified key; open callees: replace (blob/src/memory.rs or blob/src/store.rs)
 rust/crates/blob/src/spaces.rs	reserve	shell	one conditional create of the marker
 rust/crates/blob/src/spaces.rs	stage	shell	qualifies the key and passes the payload to the store
@@ -642,7 +639,6 @@ rust/crates/cli/src/main.rs	due_signing_key	shell	opens the stores of the deploy
 rust/crates/cli/src/main.rs	operator_dialer	shell	opens the operator identity of the arguments and builds the dialer; open callees: operator (cli/src/arguments.rs), open_operator (deploy/src/providers.rs)
 rust/crates/cli/src/main.rs	print	shell	prints one JSON value
 rust/crates/cow-tree/src/lib.rs	apply	shell	passes the call to apply_edits; open callees: apply_edits (this file)
-rust/crates/cow-tree/src/lib.rs	apply_admitted	shell	passes the call to apply_edits; open callees: apply_edits (this file)
 rust/crates/cow-tree/src/lib.rs	reachable	shell	passes the root to reachable_many; open callees: reachable_many (this file)
 rust/crates/cow-tree/src/lib.rs	visit_all	shell	passes the call to visit_page; open callees: visit_page (this file)
 rust/crates/crypto/src/sign.rs	verify_der_signature	shell	verify decides under the algorithm of the key; open callees: verify (this file), der_signature (this file)
@@ -704,7 +700,6 @@ rust/crates/database/src/read.rs	require_follows	shell	passes the call to follow
 rust/crates/database/src/read_capture.rs	admit	shell	opens the cut and passes the cap of the selector to AdmittedCut::from_basis; open callees: open (this file)
 rust/crates/database/src/read_capture.rs	exact	shell	passes the basis to resolve as an exact selector; open callees: resolve (this file)
 rust/crates/database/src/read_capture.rs	into_capture	shell	passes the read to DatabaseCapture::from_read
-rust/crates/database/src/read_capture.rs	open_admitted	shell	passes the selector to admit
 rust/crates/database/src/read_capture.rs	opened	shell	passes the masks to for_readers, which decides
 rust/crates/database/src/read_capture.rs	opened_as_owner	shell	admit_lineage_erasures and for_readers decide; open callees: admit_lineage_erasures (fold-persisted/src/head.rs)
 rust/crates/database/src/read_capture.rs	order_time	shell	takes the order time of the row fold at the cut; open callees: row_fold (fold-persisted/src/read.rs)
@@ -734,7 +729,6 @@ rust/crates/database/src/read_tokens.rs	seal_family_subject_cursor	shell	seals t
 rust/crates/database/src/read_tokens.rs	seal_owner_counter_cursor	shell	seals the payload and returns it only after check_readable
 rust/crates/database/src/read_tokens.rs	seal_scoped_claim	shell	seals the claim with the current issuer
 rust/crates/database/src/replica.rs	applied_frontier	shell	takes the frontier of the head that head gives; open callees: head (this file)
-rust/crates/database/src/replica.rs	attach_push	shell	sends one command
 rust/crates/database/src/replica.rs	cut_evidence	shell	sends one command and waits for its reply
 rust/crates/database/src/replica.rs	promote	shell	sends one command and waits for its reply
 rust/crates/database/src/replica.rs	read_cut_opening	shell	sends one command and waits for its reply
@@ -1196,7 +1190,6 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	grant_predecessor	shell	gives b
 rust/crates/fold-persisted/src/meta/fold_meta.rs	group_count_epoch	shell	gives back what `group_count_epoch` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	has_visibility_history	shell	gives back what `has_visibility_history` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	index_mut	shell	gives back a field, or the same view of each entry of a field
-rust/crates/fold-persisted/src/meta/fold_meta.rs	instant_series_object_keys	shell	gives back what `object_keys` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	last_undo	shell	passes the call to the lineage and names the answer a Version; open callees: last_undo (fold-persisted/src/history/lineage.rs)
 rust/crates/fold-persisted/src/meta/fold_meta.rs	live_scoped_hold_floor	shell	gives back what `live_scoped_hold_floor` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	materialized_through	shell	makes the same change on a copy: `index_mut`, `materialize` with its own arguments
@@ -1686,7 +1679,6 @@ rust/crates/log/src/version_ceiling.rs	raise_version_ceiling	shell	passes the ca
 rust/crates/maintenance/src/compact/cold_tier.rs	publish_cold_manifest_offload	shell	offload_to_cold_manifest decides; then the manifest is put; open callees: offload_to_cold_manifest (catalog/src/trie_catalog.rs)
 rust/crates/maintenance/src/compact/cold_tier.rs	with_max_patch_ratio_bps	shell	validate decides; open callees: validate (this file)
 rust/crates/maintenance/src/compact/cold_tier.rs	with_target_cold_file_bytes	shell	validate decides; open callees: validate (this file)
-rust/crates/maintenance/src/compact/cold_tier.rs	with_warm_window	shell	validate decides; open callees: validate (this file)
 rust/crates/maintenance/src/derived_lane.rs	build_all	shell	takes one permit, sends one request and waits for its reply
 rust/crates/maintenance/src/driver.rs	await_cycle	shell	takes one permit, sends one request and waits for its reply
 rust/crates/maintenance/src/jobs.rs	answering	shell	check_request decides; open callees: check_request (this file)

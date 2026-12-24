@@ -26,10 +26,6 @@ impl Volatility {
         }
     }
 
-    pub const fn is_immutable(self) -> bool {
-        matches!(self, Self::Immutable)
-    }
-
     pub const fn is_stable_or_less(self) -> bool {
         !matches!(self, Self::Volatile)
     }

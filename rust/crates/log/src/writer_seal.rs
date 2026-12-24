@@ -22,13 +22,6 @@ impl WriterSeal {
         VerifiedSeal::for_checkpoint(seal, checkpoint, at)
     }
 
-    pub fn authenticates_exact(sealed: &[u8], database: [u8; 16], position: u64) -> bool {
-        position > 0 && Self::decode(sealed).is_some_and(|seal| {
-            crate::log_address::database(&seal.genesis.db).into_bytes() == database
-                && seal.seal.is_some_and(|batch| VerifiedSeal::verify(&seal.genesis, &batch).is_ok_and(|verified| verified.holds(Lsn(position))))
-        })
-    }
-
     /// The entire genesis followed by one fixed-width signed batch. No bytes represent an absent seal.
     pub fn bytes(&self) -> Option<Vec<u8>> {
         let seal = self.seal.as_ref()?;

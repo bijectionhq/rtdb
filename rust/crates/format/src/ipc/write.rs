@@ -1,7 +1,6 @@
 //! Arrow IPC file, stream, and schema message writers.
 
 use std::io::{BufWriter, Seek, SeekFrom, Write};
-use std::ops::Range;
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;
@@ -216,7 +215,6 @@ struct LimitedFile<W: Write> {
     position: u64,
     limit: u64,
     sha256: Option<sha2::Sha256>,
-    page_sha256: Option<sha2::Sha256>,
 }
 
 impl<W: Write> Write for LimitedFile<W> {
@@ -228,9 +226,6 @@ impl<W: Write> Write for LimitedFile<W> {
         let written = bytes.get(..count).ok_or_else(|| std::io::Error::other("Arrow output took more bytes than it was given"))?;
         self.position += count as u64;
         if let Some(hash) = &mut self.sha256 {
-            sha2::Digest::update(hash, written);
-        }
-        if let Some(hash) = &mut self.page_sha256 {
             sha2::Digest::update(hash, written);
         }
         Ok(count)
@@ -293,7 +288,7 @@ impl<W: Write> ArrowFileWriter<W> {
     ) -> Result<Self> {
         let capacity = buffer.as_ref().map_or(0, |buffer| buffer.bytes());
         let file = BufWriter::with_capacity(capacity, file);
-        let writer = CanonicalFile::new(LimitedFile { file, _buffer: buffer, position: 0, limit, sha256, page_sha256: None }, schema)?;
+        let writer = CanonicalFile::new(LimitedFile { file, _buffer: buffer, position: 0, limit, sha256 }, schema)?;
         Ok(Self { writer, allocation: WriterAllocation::CallerReserved })
     }
 
@@ -320,22 +315,6 @@ impl<W: Write> ArrowFileWriter<W> {
 
     pub fn write(&mut self, page: &RecordBatch) -> Result<()> {
         self.write_page(page)
-    }
-
-    /// Returns the exact file range and digest of a dictionary-free record page.
-    pub fn write_hashed_page(&mut self, page: &RecordBatch) -> Result<(Range<u64>, [u8; 32])> {
-        if dictionary_count(page.schema_ref())? != 0 {
-            return Err(invalid("Arrow page hashing requires a dictionary-free schema"));
-        }
-        let sink = self.writer.sink();
-        let start = sink.position;
-        sink.page_sha256 = Some(sha2::Digest::new());
-        let written = self.write(page);
-        let sink = self.writer.sink();
-        let hash = sink.page_sha256.take();
-        written?;
-        let hash = hash.ok_or_else(|| invalid("Arrow page hashing has stopped"))?;
-        Ok((start..sink.position, sha2::Digest::finalize(hash).into()))
     }
 
     /// Writes a compact event page, charging IPC scratch through the write.

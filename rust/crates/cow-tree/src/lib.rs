@@ -124,7 +124,6 @@ impl Run {
 struct Writer<'a> {
     memory: &'a Arc<MemoryBudget>,
     store: &'a dyn AllocatedPageStore,
-    admit_leaf_edits: bool,
 }
 
 impl Writer<'_> {
@@ -278,31 +277,6 @@ impl Writer<'_> {
         }
     }
 
-    fn merge_leaf(
-        &self,
-        rows: Vec<Row>,
-        edits: &[Edit],
-    ) -> Result<(Vec<Row>, Option<Arc<MemoryReservation>>)> {
-        let scratch = self
-            .admit_leaf_edits
-            .then(|| {
-                let bytes = edits.iter().fold(
-                    rows.len().saturating_mul(2 * size_of::<Row>()),
-                    |bytes, edit| {
-                        bytes
-                            .saturating_add(2 * size_of::<Row>())
-                            .saturating_add(match edit {
-                                Edit::Put(row) => row.key.len().saturating_add(row.value.len()),
-                                Edit::Delete(_) => 0,
-                            })
-                    },
-                );
-                self.memory.reserve(bytes)
-            })
-            .transpose()?;
-        Ok((merge(rows, edits), scratch))
-    }
-
     /// What `root`'s page holds after `edits`, uncut: its run at its own level, or, when everything under it is less
     /// than half a page, that short run at a lower level, for the parent to graft. In a branch every touched child is
     /// rewritten and placed by `split_step::placement`: a full run is cut, and a short one is carried into the next
@@ -318,8 +292,8 @@ impl Writer<'_> {
             let children = match page {
                 DecodedPage::Branch(children) => children.into_edges(None),
                 DecodedPage::Leaf(rows) => {
-                    let (rows, merged) = self.merge_leaf(rows.into_rows(None), edits)?;
-                    return Ok(Run::new(Items::Rows(rows), charge.into_iter().chain(merged)));
+                    let rows = merge(rows.into_rows(None), edits);
+                    return Ok(Run::new(Items::Rows(rows), charge));
                 }
             };
             let mut out = Vec::new();
@@ -390,77 +364,26 @@ pub async fn apply(
     edits: Vec<Edit>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<RootRef>> {
-    apply_edits(base, edits, None, memory, store).await
-}
-
-/// Applies sorted edits whose key, value and vector allocations are already admitted.
-pub async fn apply_admitted(
-    store: &dyn AllocatedPageStore,
-    base: Option<&RootRef>,
-    edits: Vec<Edit>,
-    input: Arc<MemoryReservation>,
-) -> Result<Option<RootRef>> {
-    let memory = Arc::clone(input.budget());
-    apply_edits(base, edits, Some(input), &memory, store).await
-}
-
-async fn apply_edits(
-    base: Option<&RootRef>,
-    edits: Vec<Edit>,
-    input: Option<Arc<MemoryReservation>>,
-    memory: &Arc<MemoryBudget>,
-    store: &dyn AllocatedPageStore,
-) -> Result<Option<RootRef>> {
     if edits.is_empty() {
         return Ok(base.cloned());
     }
     if !edits.is_sorted_by(|left, right| left.key() < right.key()) {
         return Err(invalid("Edits must be strictly ordered by key"));
     }
-    let admit_leaf_edits = input.is_some();
-    let workspace = if let Some(input) = &input {
-        let retained = edits.iter().fold(
-            edits.capacity().saturating_mul(size_of::<Edit>()),
-            |bytes, edit| {
-                bytes.saturating_add(match edit {
-                    Edit::Put(row) => row.key.capacity().saturating_add(row.value.capacity()),
-                    Edit::Delete(key) => key.capacity(),
-                })
-            },
-        );
-        if retained > input.bytes() {
-            return Err(invalid("Edits exceed their received allocation"));
-        }
-        edits.iter().fold(4096usize, |bytes, edit| {
+    let workspace = edits
+        .iter()
+        .fold(4096usize, |bytes, edit| {
             bytes
                 .saturating_add(128)
-                .saturating_add(edit.key().len().saturating_mul(2))
-                .saturating_add(if base.is_none() {
-                    2 * size_of::<Row>()
-                } else {
-                    0
+                .saturating_add(edit.key().len())
+                .saturating_add(match edit {
+                    Edit::Put(row) => row.value.len(),
+                    Edit::Delete(_) => 0,
                 })
         })
-    } else {
-        edits
-            .iter()
-            .fold(4096usize, |bytes, edit| {
-                bytes
-                    .saturating_add(128)
-                    .saturating_add(edit.key().len())
-                    .saturating_add(match edit {
-                        Edit::Put(row) => row.value.len(),
-                        Edit::Delete(_) => 0,
-                    })
-            })
-            .saturating_mul(2)
-    };
+        .saturating_mul(2);
     let _workspace = memory.reserve(workspace)?;
-    let mut writer = Writer {
-        memory,
-        store,
-        admit_leaf_edits,
-    };
+    let mut writer = Writer { memory, store };
     let run = if let Some(base) = base {
         let run = writer.rewrite(base, None, &edits).await?;
         drop(edits);
@@ -475,7 +398,6 @@ async fn apply_edits(
             .collect();
         Run::new(Items::Rows(rows), None)
     };
-    drop(input);
     Ok(writer.root(run).await?.map(|edge| edge.root))
 }
 
