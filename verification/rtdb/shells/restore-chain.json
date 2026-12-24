@@ -22,7 +22,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a segment drop first checks the head holds the newest restore": "if\\s+seat\\.log\\.scoped_heads\\.is_some\\(\\)\\s+\\{\\s+let\\s+observed\\s+=\\s+seat\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+self\\.database\\.require_settled_restore\\(\\&observed\\)\\?;\\s+\\}[\\s\\S]*?let\\s+result:\\s+std::result::Result<\\(\\),\\s+DropCoveredError>\\s+=\\s+\\{"
+        "a segment drop first checks the head holds the newest restore": "if\\s+seat\\.log\\.scoped_heads\\.is_some\\(\\)\\s+\\{\\s+let\\s+observed\\s+=\\s+seat\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+self\\.database\\.require_settled_restore\\(\\&observed\\)\\?;\\s+\\}[\\s\\S]*?let\\s+result:\\s+std::result::Result<\\(Pass, Option<ResidualSweep>\\),\\s+DropCoveredError>\\s+=\\s+\\{"
       }
     },
     {

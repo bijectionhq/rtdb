@@ -10,7 +10,7 @@ use vstd::prelude::*;
 /// What the key homes hold for a segment that the journal lists.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum JournalledKey {
+pub enum JournalledKey {
     /// No home holds a row for the key. The row may still be on its way.
     Missing,
     /// At least one home destroyed the key.
@@ -21,7 +21,7 @@ pub(super) enum JournalledKey {
 /// How the writer goes on with a segment that the journal lists.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum JournalledDrop {
+pub enum JournalledDrop {
     /// Leave this segment and every newer one to a later pass.
     Stop,
     /// Send nothing. Only follow the key that is already being destroyed.

@@ -1,0 +1,463 @@
+{
+  "summary": "The order in which a writer lets its older segments go. A drop is sent only for a segment of the journal whose key lives, whose description is its own and whose records nobody needs, after every older segment that the journal owed is gone, and the writer's own tail goes last. The walk below a purged segment writes each segment that it passes into the journal, and the older keys are deleted only below a segment whose key is destroyed. The first segment that does not go ends the pass. A pass rests on a root that the register calls published, or on the seal that it selects. That the homes, the journal and the head say the truth is the premise. Whether the older keys may be deleted is decided by authorize_pre_barrier_retirement of rtdb_log.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "segment_sweep",
+    "--verify-module",
+    "laws"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "required_functions": {
+    "proof::segment_sweep::begin": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::in_order": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::next_owed": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::SegmentSweep::step": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::rests_on": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::goes_on": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::describes": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::an_older_segment_goes_first": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::the_tail_goes_last": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::the_walk_forgets_no_segment": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::only_a_purged_segment_clears_what_is_below": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::laws::a_whole_pass_leaves_nothing_owed": "verification/verus/segment_sweep/laws.rs",
+    "proof::laws::a_pass_sends_no_drop_of_a_needed_record": "verification/verus/segment_sweep/laws.rs",
+    "proof::laws::an_unregistered_root_lets_nothing_go": "verification/verus/segment_sweep/laws.rs"
+  },
+  "controls": {
+    "a_stuck_segment_is_passed": {
+      "defect": "A segment that does not go is passed over, and newer ones go before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "if yes { next_owed(rows, at + 1, limit, tail) } else { over }",
+          "replace": "next_owed(rows, at + 1, limit, tail)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_left_out": {
+      "defect": "The pass goes two rows further after a drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "next_owed(rows, at + 1, limit, tail)",
+          "replace": "next_owed(rows, if at + 1 < rows.len() { at + 2 } else { at + 1 }, limit, tail)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_goes_with_the_description_of_another": {
+      "defect": "A drop is sent although the description names another segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "                if fits {\n",
+          "replace": "                if true {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dead_key_is_described": {
+      "defect": "A segment whose key is already destroyed is described and dropped anew.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "                    JournalledDrop::Follow =>\n                        Next::Ask(Ask::Follow(span), SegmentSweep { limit, tail, stage: Stage::Following { rows, at } }),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_settles_a_segment_that_it_does_not_know": {
+      "defect": "A tombstone is taken as the end of the walk for a segment whose key was not destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "                Below::Kept(span) =>\n                    Next::Ask(Ask::Descend(span), SegmentSweep { limit, tail, stage: Stage::Descending { spare, span } }),",
+          "replace": "                Below::Kept(span) =>\n                    Next::Ask(Ask::Tiled(span), SegmentSweep { limit, tail, stage: Stage::Tiling { barrier: span } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_is_passed_without_a_row": {
+      "defect": "The walk goes down before the journal has a row for the segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "Next::Ask(Ask::Journal(span), SegmentSweep { limit, tail, stage: Stage::Journalling { spare, below } })",
+          "replace": "Next::Ask(Ask::Descend(span), SegmentSweep { limit, tail, stage: Stage::Descending { spare, span } })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_has_no_end": {
+      "defect": "A step down is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "Stage::Looking { spare: spare - 1 }",
+          "replace": "Stage::Looking { spare }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_clearing_counts_as_begun": {
+      "defect": "The pass says that older keys are being deleted, although nothing allowed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "if yes { Next::Done(Ok(Pass::Clearing)) } else { over }",
+          "replace": "Next::Done(Ok(Pass::Clearing))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_disordered_journal_is_taken": {
+      "defect": "The rows are taken in any order.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "if in_order(&rows) { next_owed(rows, 0, limit, tail) } else { Next::Done(Err(Refusal::Disordered)) }",
+          "replace": "next_owed(rows, 0, limit, tail)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stopped_pass_calls_itself_whole": {
+      "defect": "A pass that a segment ended says that everything went.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "let over = Next::Done(Ok(Pass::Over { whole: false }));",
+          "replace": "let over = Next::Done(Ok(Pass::Over { whole: true }));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_row_is_skipped": {
+      "defect": "The search for the next segment starts one row too late.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "    let mut at = from;\n",
+          "replace": "    let mut at = if from < rows.len() { from + 1 } else { from };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "next_owed",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_segment_past_the_limit_is_taken": {
+      "defect": "The search takes a segment whose records are still needed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "if owed_outside(row.settled, row.in_tail, row.span.end, limit) {",
+          "replace": "if !row.settled && !row.in_tail {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "next_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_row_may_come_later": {
+      "defect": "The order of the rows is not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "if rows[at - 1].span.base > rows[at].span.base { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "in_order",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_pass_begins_past_its_limit": {
+      "defect": "The pass may drop one record more than it was told.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "Next::Ask(Ask::List, SegmentSweep { limit, tail, stage: Stage::Listing })\n    }\n}",
+          "replace": "Next::Ask(Ask::List, SegmentSweep { limit: if limit == u64::MAX { limit } else { limit + 1 }, tail, stage: Stage::Listing })\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unregistered_root_is_enough": {
+      "defect": "A root that the register does not call published lets segments go.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "(Some(true), _) => Rest::Root,",
+          "replace": "(Some(_), _) => Rest::Root,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "rests_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clearing_goes_on_under_another_root": {
+      "defect": "A deletion goes on although the root it was allowed under is not the newest.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "-> bool { same_writer && same_segment && same_root }",
+          "replace": "-> bool { same_writer && same_segment }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_description_of_another_place_fits": {
+      "defect": "The place where the described segment begins is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "    segment == span.segment && same_database && base == span.base\n",
+          "replace": "    segment == span.segment && same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "describes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_turn_forgets_the_order": {
+      "defect": "The turn of a row no longer says that the rows are in order.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "    &&& listed(rows) && oldest_first(rows) && went(rows, at, limit)\n",
+          "replace": "    &&& listed(rows) && went(rows, at, limit)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "an_older_segment_goes_first",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_tail_goes_without_the_rest": {
+      "defect": "The tail may go while the journal still owes older segments.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "                self.tail && listed(rows@) && went(rows@, rows@.len() as int, self.limit),",
+          "replace": "                self.tail,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "the_tail_goes_last",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_descent_knows_no_row": {
+      "defect": "A step down no longer rests on a row of the journal.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "Ask::Descend(asked)) => asked == span && journalled(span),",
+          "replace": "Ask::Descend(asked)) => asked == span,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "the_walk_forgets_no_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clearing_knows_no_tombstone": {
+      "defect": "The deletion of older keys no longer rests on a destroyed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "(Stage::Clearing { barrier }, Ask::Clear(span)) => span == barrier && gone(span.segment) && journalled(span),",
+          "replace": "(Stage::Clearing { barrier }, Ask::Clear(span)) => span == barrier && journalled(span),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "only_a_purged_segment_clears_what_is_below",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "whole_means_all_but_the_last": {
+      "defect": "A whole pass may leave the newest row of the journal behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "whole ==> exists|rows: Seq<Row>| #[trigger] listed(rows) && went(rows, rows.len() as int, limit),",
+          "replace": "whole ==> exists|rows: Seq<Row>| #[trigger] listed(rows) && went(rows, rows.len() - 1, limit),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_sweep/laws.rs",
+          "function": "a_whole_pass_leaves_nothing_owed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_limit_forgets_the_suspension": {
+      "defect": "The limit no longer waits for what a suspension has still to read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "    if covered < read { covered } else { read }",
+          "replace": "    covered"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "        needed_by_no_one(out, covered, read),\n        forall|end: u64| end <= out <==> #[trigger] needed_by_no_one(end, covered, read),",
+          "replace": "        out == covered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_sweep/laws.rs",
+          "function": "a_pass_sends_no_drop_of_a_needed_record",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_take_an_unregistered_root": {
+      "defect": "Code and contract let segments go under a root that the register does not call published.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "(Some(true), _) => Rest::Root,",
+          "replace": "(Some(_), _) => Rest::Root,"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "out is Root <==> published == Some(true),",
+          "replace": "out is Root <==> published is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_sweep/laws.rs",
+          "function": "an_unregistered_root_lets_nothing_go",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
