@@ -19,10 +19,9 @@ use sha2::{Digest, Sha256};
 use crate::{
     batch::EventBatch,
     event::{EncodedEvent, EventRef, StoredEvent, StoredOperation, encoded_units},
-    field,
     label_slots::{Dictionary, Slots, Stems, WIDTH},
     page_facts::{PageFold, Seen, facts_of, flags_of},
-    tag_marks::{Tag as Stem, joined, marks_of, meet, tag_mark},
+    tag_marks::{Tag as Stem, joined, meet, tag_mark},
     zone_skip::{Asked, PageFacts, UnitTag, decide},
 };
 
@@ -35,9 +34,14 @@ pub use crate::zone_skip::ZoneMapDecision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod entry;
 pub use entry::{PAGE_ZONE_MAP_LEN, PageZoneMap};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod lattice;
+pub(crate) use lattice::CompiledLabelLattice;
+use lattice::{read_lattice, write_lattice};
 
 const _: () = assert!(entry::EPOCH == FLAG_HAS_ALL_ERASED_BEFORE_EPOCH);
 const _: () = assert!(entry::EMPTY == FLAG_EMPTY_PAGE);
+const _: () = assert!(lattice::UNLABELED == FLAG_HAS_UNLABELED_OR_CONTROL);
 const _: () = assert!(entry::TAG == FLAG_SINGLE_UNIT_TAG);
 const _: () = assert!(
     entry::FREE == FLAG_HAS_UNLABELED_OR_CONTROL | FLAG_ALL_ROWS_UNIT_BOUND | FLAG_EXACT_UNIT_BITSET | FLAG_EMPTY_PAGE | FLAG_PLACE_LABELS
@@ -672,14 +676,6 @@ pub struct IndexedZoneMaps {
     pub(crate) lattice: CompiledLabelLattice,
 }
 
-/// Directory-local tag identities are full salted digests of opaque label bytes.
-/// A colon in an RTDB label has no special meaning.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum CompiledLabelLattice {
-    Compact { stems: Arc<Dictionary>, pages: Vec<Slots> },
-    Overflow(Vec<Stems>),
-}
-
 /// The slots of a clause are those of the dictionary beside them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum LabelClauseMask {
@@ -731,68 +727,11 @@ impl CompiledLabelLattice {
     }
 
     pub(crate) fn encode(&self, bytes: &mut Vec<u8>) -> Result<()> {
-        match self {
-            Self::Compact { stems, pages } => {
-                bytes.push(u8::try_from(stems.as_slice().len()).map_err(invalid)?);
-                bytes.extend_from_slice(stems.as_slice().as_flattened());
-                for slots in pages { bytes.extend_from_slice(&slots.bits().to_le_bytes()); }
-            }
-            Self::Overflow(pages) => {
-                bytes.push(129);
-                for tags in pages {
-                    bytes.extend_from_slice(&u32::try_from(tags.len()).map_err(invalid)?.to_le_bytes());
-                    bytes.extend_from_slice(tags.as_slice().as_flattened());
-                }
-            }
-        }
-        Ok(())
+        write_lattice(self, bytes).map_err(|why| invalid(why.reason()))
     }
 
     pub(crate) fn decode(rest: &mut &[u8], summaries: &[PageZoneMap]) -> Result<Self> {
-        // Agreement catches missing or misplaced slots. It cannot authenticate
-        // coverage: distinct full tags can still share a Bloom bit.
-        fn check(summary: &PageZoneMap, bloom: u64) -> Result<()> {
-            if !summary.is_empty() && summary.flags & FLAG_HAS_UNLABELED_OR_CONTROL == 0
-                && (bloom == 0 || bloom != summary.label_bloom_or_bitset)
-            {
-                return Err(damaged("Label lattice disagrees with page summary"));
-            }
-            Ok(())
-        }
-        fn truncated() -> Anomaly { damaged("Truncated label lattice") }
-        let count = summaries.len();
-        fn take<'a>(rest: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
-            field::take(rest, n).ok_or_else(truncated)
-        }
-        fn tags(rest: &mut &[u8], n: usize) -> Result<Stems> {
-            let bytes = take(rest, n.checked_mul(32).ok_or_else(|| damaged("Label lattice length overflow"))?)?;
-            Stems::admit(bytes.as_chunks::<32>().0.to_vec()).ok_or_else(|| damaged("Noncanonical label lattice"))
-        }
-        let [width] = field::array(rest).ok_or_else(truncated)?;
-        match width {
-            0..=128 => {
-                let stems = Dictionary::new(tags(rest, usize::from(width))?).ok_or_else(|| damaged("Invalid label lattice width"))?;
-                let mut pages = Vec::with_capacity(count);
-                for summary in summaries {
-                    let bits = field::array(rest).map(u128::from_le_bytes).ok_or_else(truncated)?;
-                    let slots = stems.admit(bits).ok_or_else(|| damaged("Unknown label slot"))?;
-                    check(summary, stems.marks(slots))?;
-                    pages.push(slots);
-                }
-                Ok(Self::Compact { stems: Arc::new(stems), pages })
-            }
-            129 => {
-                let mut pages = Vec::with_capacity(count);
-                for summary in summaries {
-                    let n = field::u32_le(rest).ok_or_else(truncated)?;
-                    let labels = tags(rest, n as usize)?;
-                    check(summary, marks_of(labels.as_slice()))?;
-                    pages.push(labels);
-                }
-                Ok(Self::Overflow(pages))
-            }
-            _ => Err(damaged("Invalid label lattice width")),
-        }
+        read_lattice(rest, summaries).map_err(|why| damaged(why.reason()))
     }
 }
 

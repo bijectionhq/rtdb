@@ -1,0 +1,142 @@
+{
+  "summary": "The labels of a page directory in their stored bytes. The reader gives back what the bytes say, with distinct tags in order, no slot without a tag, one entry for each page, and labels whose marks are those of the page. What is read is written back as the same bytes. Two tags can have the same mark, so a page that lost one of them is not found here. That the reader takes everything that the writer puts is not stated.",
+  "caller_sources": [
+    "rust/crates/format/src/zone_map.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::lattice::read_tags": "rust/crates/format/src/zone_map/lattice.rs",
+    "proof::lattice::read_slots": "rust/crates/format/src/zone_map/lattice.rs",
+    "proof::lattice::read_list": "rust/crates/format/src/zone_map/lattice.rs",
+    "proof::lattice::agrees": "rust/crates/format/src/zone_map/lattice.rs",
+    "proof::lattice::read_lattice": "rust/crates/format/src/zone_map/lattice.rs",
+    "proof::lattice::write_tags": "rust/crates/format/src/zone_map/lattice.rs",
+    "proof::lattice::write_lattice": "rust/crates/format/src/zone_map/lattice.rs",
+    "proof::laws::no_slot_has_no_mark": "verification/verus/label_lattice/laws.rs",
+    "proof::laws::a_labelled_page_keeps_a_label": "verification/verus/label_lattice/laws.rs",
+    "proof::laws::what_is_read_is_written_back": "verification/verus/label_lattice/laws.rs"
+  },
+  "controls": {
+    "a_list_is_one_tag_short": {
+      "defect": "A list is read without its last tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "while tags.len() < count {",
+          "replace": "while tags.len() + 1 < count {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "function": "read_tags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_high_slots_are_not_read": {
+      "defect": "The slots from the 65th on are left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "match stems.admit(bits) {",
+          "replace": "match stems.admit(low as u128) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "function": "read_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_ignores_its_length": {
+      "defect": "A page is read with an empty list.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "read_tags(input, count as usize)",
+          "replace": "read_tags(input, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "function": "read_list",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_without_labels_agrees": {
+      "defect": "A page without labels is taken where its summary has labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "fn agrees(summary: &PageZoneMap, marks: u64) -> bool {\n    summary.flags & EMPTY != 0 || summary.flags & UNLABELED != 0 || (marks != 0 && marks",
+          "replace": "fn agrees(summary: &PageZoneMap, marks: u64) -> bool {\n    summary.flags & EMPTY != 0 || summary.flags & UNLABELED != 0 || (marks == 0 || marks"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_contradiction_is_passed_over": {
+      "defect": "Labels that contradict the summary of their page are taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "if !agrees(&summaries[pages.len()], stems.marks(slots)) { return Err(Misread::Summary); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "function": "read_lattice",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_last_tag_is_not_written": {
+      "defect": "The last tag of a list is not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "while at < tags.len() {",
+          "replace": "while at + 1 < tags.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "function": "write_tags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_page_is_not_written": {
+      "defect": "The slots of the last page are not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "find": "            while at < pages.len() {\n                let bits",
+          "replace": "            while at + 1 < pages.len() {\n                let bits"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/lattice.rs",
+          "function": "write_lattice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

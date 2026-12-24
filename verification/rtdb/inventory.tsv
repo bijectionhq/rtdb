@@ -8451,3 +8451,18 @@ verification/verus/bitmap_layout/laws.rs	-	verus	keep	r-w1-core	Layout of a seri
 verification/verus/bitmap_layout/laws.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
 verification/verus/bitmap_layout/proof.rs	-	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
 verification/verus/bitmap_layout/proof.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
+rust/crates/format/src/zone_map/lattice.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/format/src/zone_map/entry.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/format/src/label_slots.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/format/src/tag_marks.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/format/src/field.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/value/src/algebra/cut.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/value/src/algebra/join.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/value/src/lex.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/value/src/lex_native.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+verification/verus/label_lattice/area.json	-	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+verification/verus/label_lattice/area.json	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+verification/verus/label_lattice/laws.rs	-	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+verification/verus/label_lattice/laws.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+verification/verus/label_lattice/proof.rs	-	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+verification/verus/label_lattice/proof.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
