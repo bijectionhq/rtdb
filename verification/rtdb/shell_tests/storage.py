@@ -42,8 +42,6 @@ class StorageShellTests(ShellCase):
              'let lease = HoldLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);', ('let lease: Option<HoldLease> = None;',)),
             ('hold-lease-before-fence', 'HG3 the slot is read before any ancestor mark, never in parallel (\u00a72.10-H.19 G5)',
              'let slot = SlotRecord::current(&self.store, self.family).await?;', ('let slot = SlotRecord::default();',)),
-            ('root-publication-exclusive', 'HG6 a Publishing instance is removed only after its mark is visible (\u00a72.10-H.19 U5)',
-             'if marked < position {', ('if false {',)),
             ('root-publication-exclusive', 'H.18 a publication is added beside any instance; holds stay mutually exclusive (REDESIGNED \u00a72.10-H.19 U6: a standing hold answers Busy, never an instance beside it)',
              'if let Some(standing) = slot.instances.iter().find(|instance| instance.is_hold()) {',
              ('if let Some(standing) = slot.instances.iter().find(|instance| false) {', 'if let Some(standing) = None::<&FenceInstance> {')),

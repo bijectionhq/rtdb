@@ -264,7 +264,7 @@ def recordOwed (store : LedgerStore) (position : Nat) : LedgerStore :=
 inductive PublicationCut where
   | beforeEntry | prepared | keys | marked
 
-/-- Durable prefixes of record_owed_entry and publish_mask_in, before any reader refresh.
+/-- Durable prefixes of publish_owed, before any reader refresh.
 A stop during key publication has no mark advance and must also re-drive publication. -/
 def interrupt (store : LedgerStore) (position : Nat) (cut : PublicationCut) : LedgerStore :=
   let written := recordOwed store position

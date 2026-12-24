@@ -1,6 +1,7 @@
-use std::sync::Arc;
+use std::{convert::Infallible, sync::Arc};
 
 use logkeeper_contract::effects::Tick;
+use rtdb_effects::plan::drive;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_erase_ledger::{erase_ledger::ErasureReader, masking_mark::decision::{self, ToldThrough}};
 use rtdb_lineage::lineage::hold_fence::HoldFence;
@@ -8,11 +9,13 @@ use rtdb_value::{coord::{DatabaseId, Lsn, Version}, error::{Anomaly, Result}, ti
 use uuid::Uuid;
 
 use super::{AppendAuthority, HeadState, WriterCore};
+use owed_run::{Ask, Refusal, Told};
 
 mod adoption;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
 mod held_copies;
 mod hold;
+mod owed_run;
 pub use hold::{FamilyCapture, RestoreHoldParty, SettledStream, StreamTakeover, capture_blocked, descendant_hold_gate, hold_arm_wait, hold_takeover_wait, settle_stream};
 
 /// The maximum lease of a framed Xact (§2.4-X X8).
@@ -43,6 +46,24 @@ impl HotTenure<'_> {
         }
         Err(Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING,
             "The database left the tenure its recovery observed; nothing was published for it"))
+    }
+}
+
+/// Passive: who tells the descendants of an erase. A publisher without a seat gives the tenure that it observed, when one
+/// can still take the database over, and wakes the owner of the erase's jobs, since no serving writer reports them.
+struct Publisher<'a> {
+    ledger: &'a rtdb_erase_ledger::erase_ledger::EraseLedger,
+    epoch: AppendAuthority,
+    hot: Option<&'a HotTenure<'a>>,
+    wakes: bool,
+}
+
+fn untold(refusal: Refusal<Anomaly>) -> Anomaly {
+    match refusal {
+        Refusal::Unpublished(error) | Refusal::Publishing(error) => error,
+        // H.19 U5: a publication is never removed unpublished.
+        Refusal::Behind => rtdb_lineage::lineage::hold_fence::fenced(),
+        Refusal::Stray => Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "A step of an erase's publication answered another one"),
     }
 }
 
@@ -508,20 +529,15 @@ impl ErasureWork<'_> {
             let ledger = erasure.ledger();
             hot.require_standing().await?;
             self.database.retire_staged_payload_keys_below(hot.epoch, &rtdb_log::KeeperTime::new(hot.log)).await?;
-            erasure.record_owed_entry(&ledger, hot.epoch, position).await?;
-            // No serving writer may remain to report this fold. An early fire sees a
-            // prepared suffix and must retry until publication succeeds.
-            if let Some(reporter) = &self.database.options.due_reporter {
-                reporter.arm_erase(self.database.options.database, self.database.options.database).await?;
-            }
-            if let Err(error) = erasure.publish_mask_in(&ledger, position, Some(hot)).await {
+            let publisher = Publisher { ledger: &ledger, epoch: hot.epoch, hot: Some(hot), wakes: true };
+            if let Err(refusal) = erasure.publish_owed(&publisher, position).await {
                 // A publication whose mark another publisher raised is released here: nothing else of an ended database
                 // would remove its instance.
-                if let Err(left) = erasure.unmarked_erasure().await {
+                if matches!(refusal, Refusal::Publishing(_) | Refusal::Behind) && let Err(left) = erasure.unmarked_erasure().await {
                     tracing::warn!(code = %left.code, database = %self.database.options.database,
                         "An interrupted erase publication was not released; the next attempt settles it");
                 }
-                return Err(error);
+                return Err(untold(refusal));
             }
         } else if let Some(reporter) = &self.database.options.due_reporter {
             // The writer may have stopped between the mark and its due report.
@@ -539,11 +555,7 @@ impl ErasureWork<'_> {
         let erasure = self.database.erasure();
         let ledger = erasure.ledger();
         self.database.retire_staged_payload_keys_below(epoch, &rtdb_log::KeeperTime::new(log)).await?;
-        erasure.record_owed_entry(&ledger, epoch, position).await?;
-        if let Some(reporter) = &self.database.options.due_reporter {
-            reporter.arm_erase(self.database.options.database, self.database.options.database).await?;
-        }
-        erasure.publish_mask_in(&ledger, position, None).await.map(drop)
+        erasure.publish_owed(&Publisher { ledger: &ledger, epoch, hot: None, wakes: true }, position).await.map(drop).map_err(untold)
     }
 
     /// Restarts this writer's reads over the files' successors: an erase pass punctured a file its view still names,
@@ -756,9 +768,7 @@ impl ErasureView<'_> {
             Some(_) => self.database.retire_staged_payload_keys().await?,
             None => self.database.retire_staged_payload_keys_below(epoch, &rtdb_log::KeeperTime::new(&seat.log)).await?,
         }
-        self.record_owed_entry(&ledger, epoch, position).await?;
-        if let Some(reporter) = &options.due_reporter { reporter.arm_erase(options.database, options.database).await?; }
-        self.publish_mask(&ledger, position).await?;
+        self.publish_owed(&Publisher { ledger: &ledger, epoch, hot: None, wakes: true }, position).await.map_err(untold)?;
         Ok(true)
     }
 
@@ -801,17 +811,49 @@ impl ErasureView<'_> {
     /// publishes its keys and advances and verifies its masking mark so recovery re-drives publication and marking.
     pub(super) async fn ensure_owed_ledger_entry(&self, position: u64) -> Result<()> {
         let ledger = self.database.erase_ledger();
-        self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;
-        self.publish_mask(&ledger, position).await?;
+        let publisher = Publisher { ledger: &ledger, epoch: self.seated_epoch()?, hot: None, wakes: false };
+        self.publish_owed(&publisher, position).await.map(drop).map_err(untold)
+    }
+
+    /// Enters the erase at `position`, unless it is entered, and tells the descendants ([`owed_run`]). Answers the mark.
+    ///
+    /// Every mask publication runs in its own `Publishing` instance gating every unit (§2.10-H.16.1, HG6). A stopped
+    /// publisher's instance is resumed by the next one.
+    async fn publish_owed(&self, publisher: &Publisher<'_>, position: u64) -> std::result::Result<u64, Refusal<Anomaly>> {
+        let done = |step: Result<()>| step.map_or_else(Told::Failed, |()| Told::Done);
+        let first = owed_run::begin(position, publisher.hot.is_some());
+        let Ok(end) = Box::pin(drive(first, |ask| async move {
+            Ok::<_, Infallible>(match ask {
+                Ask::Enter { at } => done(self.report_refused(at, self.write_ledger_entry(publisher.ledger, publisher.epoch, at).await)),
+                Ask::Arm { at } => done(self.arm_owed(at, publisher.wakes).await),
+                Ask::Settle { at } => self.settle_publication(at).await.map_or_else(Told::Failed, Told::Settled),
+                Ask::Stand => done(match publisher.hot {
+                    Some(hot) => hot.require_standing().await,
+                    None => Ok(()),
+                }),
+                Ask::Mark { at } => self.publish_mask(publisher.ledger, at).await.map_or_else(Told::Failed, Told::Marked),
+                Ask::Close(fence) => done(HoldFence::close(&fence, self.database.store.as_ref()).await),
+            })
+        })).await;
+        end
+    }
+
+    async fn arm_owed(&self, position: u64, wakes: bool) -> Result<()> {
+        self.arm_after_erase(position).await?;
+        // No serving writer may remain to report this fold. An early fire sees a
+        // prepared suffix and must retry until publication succeeds.
+        if wakes && let Some(reporter) = &self.database.options.due_reporter {
+            reporter.arm_erase(self.database.options.database, self.database.options.database).await?;
+        }
         Ok(())
     }
 
-    /// Writes the entry the erase at `position` owes under `epoch`, unless it is written, and arms what follows it.
-    async fn record_owed_entry(
-        &self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, epoch: AppendAuthority, position: u64,
-    ) -> Result<()> {
-        self.report_refused(position, self.write_ledger_entry(ledger, epoch, position).await)?;
-        self.arm_after_erase(position).await
+    async fn settle_publication(&self, position: u64) -> Result<HoldFence> {
+        let issuer = self.database.options.database;
+        let mut fence = HoldFence::publication(self.database.family_lineage(), issuer, position);
+        let instance = fence.open_publication(self.database.store.as_ref(), Vec::new()).await?;
+        self.database.family_capture().settle_subtree(issuer, &instance).await?;
+        Ok(fence)
     }
 
     /// Tells an operator of each attempt to publish the erase at `position` that its ledger, or an object of it or its recovery
@@ -841,25 +883,13 @@ impl ErasureView<'_> {
     /// retry adopts the create-only winner and resumes publication.
     pub(super) async fn write_owed_ledger_entry(&self, position: u64) -> Result<()> {
         if self.database.require_prefix()?.transactions.owed_notice().is_some_and(|owed| owed.at().0 == position) {
-            let ledger = self.database.erase_ledger();
-            self.record_owed_entry(&ledger, self.seated_epoch()?, position).await?;
-            self.publish_mask(&ledger, position).await?;
+            self.ensure_owed_ledger_entry(position).await?;
         }
         Ok(())
     }
 
-    /// Every mask publication runs in its own `Publishing` instance gating every unit (§2.10-H.16.1, HG6): the
-    /// instance is added, every stream of the issuer's subtree settles for it, the mask publishes and its mark is
-    /// verified, and only then is the instance removed. A stopped publisher's instance is resumed by the next one.
-    pub async fn publish_mask(&self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, position: u64) -> Result<u64> {
-        self.publish_mask_in(ledger, position, None).await
-    }
-
-    /// [`Self::publish_mask`] for a publisher that holds no writer seat: the mark rises only while the database is still
-    /// in the tenure `hot` once the subtree settled. A seated writer passes none.
-    async fn publish_mask_in(
-        &self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, position: u64, hot: Option<&HotTenure<'_>>,
-    ) -> Result<u64> {
+    /// Publishes the keys of the entry at `position` and raises the masking mark to it. Answers the mark that was read.
+    async fn publish_mask(&self, ledger: &rtdb_erase_ledger::erase_ledger::EraseLedger, position: u64) -> Result<u64> {
         let owed = self.owed_at(position)?;
         let after = self.entered_after(owed);
         let issued = rtdb_erase_ledger::erase_ledger::Issued {
@@ -867,19 +897,7 @@ impl ErasureView<'_> {
             rows_owed: owed.rows_owed(), part_of: owed.part_of(),
             rows: rtdb_erase_ledger::erase_ledger::Rows { erased: owed.erased(), versions: owed.versions(), places: owed.places() },
         };
-        let store = self.database.store.as_ref();
-        let issuer = self.database.options.database;
-        let mut fence = HoldFence::publication(self.database.family_lineage(), issuer, position);
-        let instance = fence.open_publication(store, Vec::new()).await?;
-        self.database.family_capture().settle_subtree(issuer, &instance).await?;
-        if let Some(hot) = hot { hot.require_standing().await?; }
-        let marked = self.report_refused(position, ledger.publish_and_mark(position, after, issued).await)?;
-        if marked < position {
-            // H.19 U5: a publication is never removed unpublished.
-            return Err(rtdb_lineage::lineage::hold_fence::fenced());
-        }
-        fence.close(store).await?;
-        Ok(marked)
+        self.report_refused(position, ledger.publish_and_mark(position, after, issued).await)
     }
 
     /// The database's one erase ledger for its installed writer.
