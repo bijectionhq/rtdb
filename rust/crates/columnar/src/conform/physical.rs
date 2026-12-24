@@ -470,10 +470,7 @@ impl<'a> ResultLeg<'a> {
 fn selected_runs(data: &ArrayData) -> Result<Range<usize>> {
     fn select<T: ArrowNativeType>(ends: &ArrayData, start: usize, end: usize) -> Result<Range<usize>> {
         let values = ends.buffer::<T>(0).get(..ends.len()).ok_or_else(incompatible)?;
-        let first = values.partition_point(|run_end| run_end.as_usize() <= start);
-        let last = values.partition_point(|run_end| run_end.as_usize() < end);
-        if last >= values.len() { return Err(incompatible()); }
-        Ok(first..last + 1)
+        crate::runs_of_rows(values, start, end, |run_end| run_end.as_usize()).ok_or_else(incompatible)
     }
 
     if data.is_empty() { return Ok(0..0); }
@@ -491,7 +488,7 @@ fn selected_runs(data: &ArrayData) -> Result<Range<usize>> {
 fn rebase_run_ends(data: &ArrayData, runs: Range<usize>) -> Result<Vec<usize>> {
     fn rebase<T: ArrowNativeType>(ends: &ArrayData, runs: Range<usize>, start: usize, end: usize) -> Result<Vec<usize>> {
         let ends = ends.buffer::<T>(0).get(runs).ok_or_else(incompatible)?;
-        Ok(ends.iter().map(|run_end| run_end.as_usize().min(end) - start).collect())
+        Ok(ends.iter().map(|run_end| crate::run_end_within(run_end.as_usize(), start, end)).collect())
     }
 
     let ends = child_at(data, 0)?;

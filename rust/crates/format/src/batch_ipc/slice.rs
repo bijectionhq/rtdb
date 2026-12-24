@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 use super::IPC_ALIGNMENT;
-use rtdb_columnar::nested_layout;
+use rtdb_columnar::{nested_layout, run_end_within, runs_of_rows};
 
 pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memory: &Arc<MemoryBudget>)
     -> Option<(ArrayRef, Arc<MemoryReservation>, usize)> {
@@ -147,13 +147,7 @@ fn run_ends<T: ArrowNativeType + Ord>(data: &ArrayData, rows: Range<usize>, buil
     let run_ends = ends.buffer::<T>(0).get(..ends.len())?;
     let start = data.offset().checked_add(rows.start)?;
     let end = data.offset().checked_add(rows.end)?;
-    let physical = if rows.is_empty() {
-        0..0
-    } else {
-        let first = run_ends.partition_point(|run_end| run_end.as_usize() <= start);
-        let last = run_ends.partition_point(|run_end| run_end.as_usize() < end);
-        first..last.checked_add(1)?
-    };
+    let physical = runs_of_rows(run_ends, start, end, |run_end| run_end.as_usize())?;
     let selected = run_ends.get(physical.clone())?;
     let child = slice(values, physical.clone(), work, depth)?;
     let ends = if selected.is_empty() || (start == 0 && selected.last()?.as_usize() == end) {
@@ -162,7 +156,7 @@ fn run_ends<T: ArrowNativeType + Ord>(data: &ArrayData, rows: Range<usize>, buil
         reserve(work, size_of_val(selected))?;
         let mut rebased = Vec::with_capacity(selected.len());
         for run_end in selected {
-            rebased.push(T::from_usize(run_end.as_usize().min(end) - start)?);
+            rebased.push(T::from_usize(run_end_within(run_end.as_usize(), start, end))?);
         }
         ArrayDataBuilder::new(ends.data_type().clone()).len(rebased.len()).add_buffer(Buffer::from_vec(rebased)).build().ok()?
     };

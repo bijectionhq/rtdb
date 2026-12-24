@@ -1,0 +1,104 @@
+{
+  "summary": "A slice of a run-end encoded column keeps exactly the runs that hold its rows, and each row keeps its run. The writers, the reader and the copy of a batch take the runs of a slice from here.",
+  "caller_sources": [
+    "rust/crates/columnar/src/conform/physical.rs",
+    "rust/crates/format/src/batch_ipc/slice.rs",
+    "rust/crates/format/src/ipc/canonical.rs",
+    "rust/crates/format/src/ipc/decoded_schema.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::run_slice::runs_of_rows": "rust/crates/columnar/src/run_slice.rs",
+    "proof::run_slice::run_end_within": "rust/crates/columnar/src/run_slice.rs",
+    "proof::laws::a_slice_keeps_the_run_of_each_row": "verification/verus/run_slice/laws.rs"
+  },
+  "controls": {
+    "a_run_that_ends_at_the_slice_is_kept": {
+      "defect": "The run that ends where the slice begins is kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "find": "{ end_of(run) <= start }",
+          "replace": "{ end_of(run) < start }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "function": "runs_of_rows",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "the_last_run_is_dropped": {
+      "defect": "The run that reaches the end of the slice is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "find": "Some(first..last + 1)",
+          "replace": "Some(first..last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "function": "runs_of_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "runs_that_end_too_early_are_taken": {
+      "defect": "A slice behind the last run gets the runs that there are.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "find": "if last >= ends.len() || first > last { return None; }",
+          "replace": "if first > last { return None; }\n    if last >= ends.len() { return Some(0..ends.len()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "function": "runs_of_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_rows_keep_a_run": {
+      "defect": "An empty slice keeps the first run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "find": "return Some(0..0); }",
+          "replace": "return if ends.len() > 0 { Some(0..1) } else { Some(0..0) }; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "function": "runs_of_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_ends_behind_its_slice": {
+      "defect": "The last run keeps the rows behind the slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "find": "{ run_end - start } else { end - start }",
+          "replace": "{ run_end - start } else { run_end - start }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "function": "run_end_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -18,6 +18,8 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> An
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod frames;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod fragment;
 mod slice;
 
 const COLUMN_KEY: &str = "rtdb.fragment.column";
@@ -28,6 +30,7 @@ const COMPACT_IPC_ALIGNMENT: usize = 8;
 const _: () = assert!(u32::from_le_bytes(*b"RTCS") == frames::MAGIC);
 const COMPACT_SCHEMA_DOMAIN: &[u8] = b"rtdb/batch-ipc-schema/v1\0";
 use rtdb_columnar::ipc::framing::END_OF_STREAM as IPC_END;
+const _: () = assert!(IPC_END.len() == fragment::END);
 
 /// Compact 128-bit content-addressed identifier for a canonical wire Arrow schema.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
@@ -567,12 +570,10 @@ fn for_each_frame_range(
             frame_rows = frame_rows.min(run_end_rows(field.data_type()));
         }
     }
-    let ends = boundaries.into_iter().enumerate().filter_map(|(index, boundary)| boundary.then_some(index));
     let mut start = 0;
-    for end in ends.chain(std::iter::once(batch.len)) {
-        for frame in (start..end).step_by(frame_rows) {
-            emit(frame..end.min(frame.saturating_add(frame_rows)))?;
-        }
+    while start < batch.len {
+        let end = fragment::frame_end(&boundaries, start, frame_rows);
+        emit(start..end)?;
         start = end;
     }
     Ok(())
@@ -706,8 +707,8 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
 /// Writes the length of the fragment that follows the eight bytes left open at `prefix`.
 fn close_fragment(out: &mut FragmentBytes, prefix: usize) -> Result<()> {
     let open = out.bytes.get_mut(prefix..).and_then(|rest| rest.split_first_chunk_mut::<8>());
-    let (length, fragment) = open.ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "The fragment has no length prefix"))?;
-    *length = u64::try_from(fragment.len()).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?.to_be_bytes();
+    let (length, frame) = open.ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "The fragment has no length prefix"))?;
+    *length = fragment::length_prefix(frame.len());
     Ok(())
 }
 
@@ -796,6 +797,14 @@ fn write_compact_record(
     close_fragment(out, prefix)
 }
 
+/// Makes room for a frame with these parts and the end of its stream, and writes its length.
+fn open_frame(out: &mut FragmentBytes, head: usize, metadata: usize, body: usize) -> Result<()> {
+    let (length, taken) = fragment::frame_size(head, metadata, body)
+        .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "Fragment byte length overflow"))?;
+    out.bytes.room_for(taken)?;
+    out.write_all(&fragment::length_prefix(length)).map_err(fragment_io)
+}
+
 fn try_write_compact_spanned_frame(
     record: &RecordBatch,
     id: SchemaId,
@@ -807,13 +816,7 @@ fn try_write_compact_spanned_frame(
     let (metadata, body) = spans.framed_metadata().map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
     let header_len = frames::head_length(inline_schema.map(<[u8]>::len))
         .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "Compact fragment header length overflow"))?;
-    let overflow = || invalid(crate::errors::FRAGMENT_ENCODE, "Fragment byte length overflow");
-    let length = header_len.checked_add(metadata.len())
-        .and_then(|length| length.checked_add(body))
-        .and_then(|length| length.checked_add(IPC_END.len())).ok_or_else(overflow)?;
-    let prefix = u64::try_from(length).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?.to_be_bytes();
-    out.bytes.room_for(length.checked_add(prefix.len()).ok_or_else(overflow)?)?;
-    out.write_all(&prefix).map_err(fragment_io)?;
+    open_frame(out, header_len, metadata.len(), body)?;
     write_compact_header(out, id, inline_schema).map_err(fragment_io)?;
     out.write_all(&metadata).map_err(fragment_io)?;
     spans.write_body(out).map_err(fragment_io)?;
@@ -832,13 +835,7 @@ fn try_write_spanned_frame(record: &RecordBatch, options: &IpcWriteOptions, memo
     )?;
     write_message(&mut schema, message, options).map_err(fragment_arrow_error)?;
 
-    let overflow = || invalid(crate::errors::FRAGMENT_ENCODE, "Fragment byte length overflow");
-    let length = schema.len().checked_add(metadata.len())
-        .and_then(|length| length.checked_add(body))
-        .and_then(|length| length.checked_add(IPC_END.len())).ok_or_else(overflow)?;
-    let prefix = u64::try_from(length).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?.to_be_bytes();
-    out.bytes.room_for(length.checked_add(prefix.len()).ok_or_else(overflow)?)?;
-    out.write_all(&prefix).map_err(fragment_io)?;
+    open_frame(out, schema.len(), metadata.len(), body)?;
     out.write_all(&schema).map_err(fragment_io)?;
     out.write_all(&metadata).map_err(fragment_io)?;
     spans.write_body(out).map_err(fragment_io)?;

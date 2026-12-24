@@ -4,6 +4,7 @@ use arrow_array::{RecordBatch, RecordBatchOptions, make_array};
 use arrow_buffer::{ArrowNativeType, Buffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode};
+use rtdb_columnar::{run_end_within, runs_of_rows};
 use rtdb_value::error::Result;
 
 use super::{buffer_of, child_of, invalid};
@@ -170,19 +171,17 @@ fn rebase_runs<T: ArrowNativeType + Ord>(data: ArrayData) -> Result<ArrayData> {
     let run_ends = ends.buffer::<T>(0).get(..ends.len()).ok_or_else(|| invalid("Arrow run ends do not cover their slice"))?;
     let start = data.offset();
     let end = super::allocation_add(start, data.len())?;
-    let (first, count) = if data.is_empty() { (0, 0) } else {
-        let first = run_ends.partition_point(|run_end| run_end.as_usize() <= start);
-        let last = run_ends.partition_point(|run_end| run_end.as_usize() < end);
-        (first, last + 1 - first)
-    };
-    let selected = run_ends.get(first..first + count).ok_or_else(|| invalid("Arrow run ends do not cover their slice"))?;
-    let values = rebase_stream_array(values.slice(first, count))?;
+    let uncovered = || invalid("Arrow run ends do not cover their slice");
+    let runs = runs_of_rows(run_ends, start, end, |run_end| run_end.as_usize()).ok_or_else(uncovered)?;
+    let count = runs.len();
+    let selected = run_ends.get(runs.clone()).ok_or_else(uncovered)?;
+    let values = rebase_stream_array(values.slice(runs.start, count))?;
     let ends = if start == 0 && count == run_ends.len()
         && selected.last().map_or(0, |last| last.as_usize()) == end
     {
         ends.clone()
     } else {
-        let ends_buffer = stream_offsets::<T>(count, selected.iter().map(|run_end| run_end.as_usize().min(end) - start))?;
+        let ends_buffer = stream_offsets::<T>(count, selected.iter().map(|run_end| run_end_within(run_end.as_usize(), start, end)))?;
         ArrayData::builder(ends.data_type().clone()).len(count).add_buffer(ends_buffer).build().map_err(invalid)?
     };
     data.into_builder().offset(0).child_data(vec![ends, values]).build().map_err(invalid)

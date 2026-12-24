@@ -26,6 +26,8 @@ pub mod picks;
 mod read_allocation;
 mod read_check;
 mod run_ends;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod run_slice;
 mod probe_rows;
 mod row_runs;
 pub mod arguments;
@@ -46,6 +48,7 @@ pub use read_allocation::{estimate_copy_cell_bytes, estimate_event_copy_cell_byt
     estimate_read_cell_bytes, estimate_read_schema_bytes, estimate_read_value_bytes};
 pub use read_check::{CellReadCheck, ColumnPresence, validate_readable_cell, validate_readable_column};
 pub use run_ends::RunEnds;
+pub use run_slice::{run_end_within, runs_of_rows};
 pub use union_places::UnionPlaces;
 pub use iid::{IidView, build_iids, iid_data_type};
 pub use interleave::{copy_event_cells, copy_nullable_cells, copy_selected_cells, interleave};

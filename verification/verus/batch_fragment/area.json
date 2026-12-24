@@ -1,0 +1,103 @@
+{
+  "summary": "A batch is cut into frames that hold each row once, and the length in front of a frame is the one that its reader takes.",
+  "caller_sources": [
+    "rust/crates/format/src/batch_ipc.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fragment::frame_end": "rust/crates/format/src/batch_ipc/fragment.rs",
+    "proof::fragment::frame_size": "rust/crates/format/src/batch_ipc/fragment.rs",
+    "proof::fragment::length_prefix": "rust/crates/format/src/batch_ipc/fragment.rs",
+    "proof::laws::a_written_length_is_read": "verification/verus/batch_fragment/laws.rs",
+    "proof::laws::every_row_is_in_one_frame": "verification/verus/batch_fragment/laws.rs"
+  },
+  "controls": {
+    "a_frame_holds_two_schemas": {
+      "defect": "A frame goes on over a row that begins a new schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": " && !begins[end] { end",
+          "replace": " { end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "function": "frame_end",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_frame_has_a_row_too_many": {
+      "defect": "A frame takes one row more than its run ends can count.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "end - start < most",
+          "replace": "end - start <= most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "function": "frame_end",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_frame_ends_early": {
+      "defect": "Every frame holds one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "    let mut end = start + 1;\n",
+          "replace": "    if most > 1 { return start + 1; }\n    let mut end = start + 1;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "function": "frame_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_of_the_stream_is_not_counted": {
+      "defect": "The length leaves out the bytes that end the stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "+ body as u128 + END as u128 + 8;",
+          "replace": "+ body as u128 + 8;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "function": "frame_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_length_is_written_low_part_first": {
+      "defect": "The two halves of the length change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "    let high = (length as u64 / 0x1_0000_0000) as u32;\n    let low = (length as u64 % 0x1_0000_0000) as u32;",
+          "replace": "    let low = (length as u64 / 0x1_0000_0000) as u32;\n    let high = (length as u64 % 0x1_0000_0000) as u32;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "function": "length_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
