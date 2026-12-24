@@ -9868,3 +9868,23 @@ rust/crates/format/src/bloom/run_step.rs	bloom_container	verus	keep	r-w1-core	Sh
 rust/crates/format/src/bloom/low_values.rs	bloom_container	verus	keep	r-w1-core	Shared input of bloom_container	design	active
 rust/crates/format/src/bloom/place_walk.rs	bloom_container	verus	keep	r-w1-core	Shared input of bloom_container	design	active
 rust/crates/value/src/algebra/cut.rs	bloom_container	verus	keep	r-w1-core	Shared input of bloom_container	design	active
+rust/crates/history/src/lineage/birth_image.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/history/src/lineage/birth.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+verification/verus/birth_image/area.json	-	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+verification/verus/birth_image/area.json	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+verification/verus/birth_image/laws.rs	-	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+verification/verus/birth_image/laws.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+verification/verus/birth_image/proof.rs	-	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+verification/verus/birth_image/proof.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/history/src/frame_header.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/history/src/frame_header/coordinates.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/history/src/frame_header/version_line.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/history/src/lineage.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/history/src/lineage/imported.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/history/src/lineage/statement.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/value/src/coord/cut.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/value/src/coord/line.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/value/src/proto_field.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/value/src/submessage.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/value/src/timestamp.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/value/src/varint.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
