@@ -772,30 +772,31 @@ message TransactionRecord {
 }
 
 // The holds' copies and losses by one erase (rtdb_typed::held_losses).
+// Every number is required, zero as well: these are the last trace of what a hold lost.
 message HeldErasureLosses {
   message Line {
-    bytes hold = 1;
+    optional bytes hold = 1;
     // 1: a version closed without a copy. 2: a standing copy ended. 3 is reserved and never recorded.
-    uint32 kind = 2;
+    optional uint32 kind = 2;
     // Above zero.
-    uint64 versions = 3;
+    optional uint64 versions = 3;
   }
   // The erase's index in the applied arm.
-  uint32 ordinal = 1;
+  optional uint32 ordinal = 1;
   // The kinds the decision counted, strictly ascending. A missing kind was not counted.
   repeated uint32 counted = 2;
   // Strictly ascending by kind and hold.
   repeated Line lines = 3;
   // How many lines the bound left out.
-  uint64 omitted = 4;
+  optional uint64 omitted = 4;
   // The copies the erase made in the hold table, those of the records ahead of it included.
-  uint64 copies = 5;
+  optional uint64 copies = 5;
   // The versions closed without a copy, because they carry no unit that the hold is on.
-  uint64 outside = 6;
+  optional uint64 outside = 6;
   // The units of the hold that no closed version carries, as places in LegalHold.on. Strictly ascending.
   repeated uint32 unfound = 7;
   // How many units the bound left out of them.
-  uint64 unfound_omitted = 8;
+  optional uint64 unfound_omitted = 8;
 }
 
 // Original mint facts in the receipt's integrity-covered transaction batch.
@@ -1172,6 +1173,15 @@ message Instant {
   }
 }
 
+// One end of the stretch of history that a removal takes.
+message RetractBound {
+  oneof kind {
+    sint64 at = 1;
+    sint64 commit_time_plus_micros = 2;
+    Empty unbounded = 3;
+  }
+}
+
 message Term {
   oneof kind {
     TypedValue value = 1;
@@ -1338,6 +1348,8 @@ message ReactionEdit {
     oneof members {
       Places places = 3;
       bytes family = 4;
+      // Every place, said and never assumed: a record without members is refused.
+      Empty every_place = 6;
     }
     optional KeyHashRange range = 5;
   }
@@ -1494,8 +1506,10 @@ message Mutation {
     optional TypedTable table = 1;
     optional bytes place = 2;
     optional bytes id = 3;
-    optional Instant from = 4;
-    optional Instant to = 5;
+    reserved 4, 5;
+    // Both are required. A bound that is lost never makes a removal of the whole history.
+    optional RetractBound from = 7;
+    optional RetractBound to = 8;
     repeated bytes units = 6;
   }
   // The writer's bounded page of expiry-index entries (transaction.allium SweepExpiredRows).

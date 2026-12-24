@@ -12,7 +12,8 @@ use rtdb_index::projection::RouterScheme;
 use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{array, each_once, invalid, narrow, proto, required, table_of, table_ref, unboxed};
+use super::{array, each_once, invalid, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, PutTimes}, narrow, proto, required, table_of, table_ref, unboxed};
+use rtdb_wire::told::reach::{limit_of, reach, Reach};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
@@ -677,6 +678,7 @@ fn put_row(row: &PutRow) -> proto::PutRow {
 fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
     use proto::term::Kind;
     let row = required(row, "a put's row")?;
+    let PutTimes { valid_from, valid_to, expires } = kept_fields::put_times(&row);
     let columns = each_once(row.columns, |column| {
         let term = match required(required(column.term, "a column's term")?.kind, "a term's kind")? {
             Kind::Value(literal) => Term::Value(value_of(Some(literal))?),
@@ -690,9 +692,9 @@ fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
         id: required(row.id, "a put's id")?,
         place: required(row.place, "a put's place")?,
         units: set_of(row.units, "a put's units")?,
-        valid_from: row.valid_from.map(instant_of).transpose()?,
-        valid_to: row.valid_to.map(instant_of).transpose()?,
-        expires: row.expires.map(instant_of).transpose()?,
+        valid_from: valid_from.map(instant_of).transpose()?,
+        valid_to: valid_to.map(instant_of).transpose()?,
+        expires: expires.map(instant_of).transpose()?,
         columns,
     })
 }
@@ -730,34 +732,36 @@ fn binding_ref(binding: &rtdb_typed::erase::binding::BindingRef) -> proto::mutat
 fn binding_refs_of(bindings: Vec<proto::mutation::BindingRef>) -> Result<Vec<rtdb_typed::erase::binding::BindingRef>> {
     use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
     bindings.into_iter().map(|binding| {
+        let BindingFlags { must_exist, attach_only } = kept_fields::binding_flags(&binding);
         let unit = BoundUnit::from_bytes(&required(binding.proposed_unit, "a binding proposal")?)
             .ok_or_else(|| invalid("A binding proposal must be a dated RTDBIND2 unit"))?;
         Ok::<_, rtdb_value::error::Anomaly>(BindingRef {
             place: required(binding.place, "a binding place")?,
             subject: array(required(binding.subject, "a binding subject")?, "binding subject")?,
-            intent: BindingIntent::from_unit(unit, required(binding.must_exist, "whether a binding must exist")?,
+            intent: BindingIntent::from_unit(unit, required(must_exist, "whether a binding must exist")?,
                 binding.descendant.map(|id| array(id, "a binding descendant").map(rtdb_value::coord::DatabaseId)).transpose()?,
-                required(binding.attach_only, "whether a binding only attaches")?,
+                required(attach_only, "whether a binding only attaches")?,
             ).ok_or_else(|| invalid("A binding reference has incompatible intent fields"))?,
         })
     }).collect()
 }
 
 pub(crate) fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
+    let AddFields { delta, min, max, expires } = kept_fields::add(&add);
     Ok(BoundedAdd {
         table: table_name_of(add.table)?,
         place: required(add.place, "an add's place")?,
         id: required(add.id, "an add's id")?,
         column: required(add.column, "an add's column")?,
-        delta: required(add.delta, "an add's delta")?,
-        min: required(add.min, "an add's lower bound")?,
-        max: required(add.max, "an add's upper bound")?,
+        delta: required(delta, "an add's delta")?,
+        min: required(min, "an add's lower bound")?,
+        max: required(max, "an add's upper bound")?,
         overflow: match proto::Overflow::try_from(required(add.overflow, "an add's overflow")?) {
             Ok(proto::Overflow::Refuse) => Overflow::Refuse,
             Ok(proto::Overflow::Clamp) => Overflow::Clamp,
             Ok(proto::Overflow::Unspecified) | Err(_) => return Err(invalid("A tx outcome record names no overflow")),
         },
-        expires: add.expires,
+        expires,
         units_on_create: set_of(add.units_on_create, "a counter's creation units")?,
         bound_debits: bound_debits_of(add.bound_debits)?,
         bindings: binding_refs_of(add.bindings)?,
@@ -853,9 +857,10 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
             let range = |range: rtdb_domain::cell::KeyHashRange| KeyHashRange { start: Some(range.start()), end: Some(range.end()) };
             let enrollment = Enroll {
                 id: Some(interest.id.as_bytes().to_vec()), table: Some(table(&interest.table)),
-                members: interest.members.as_ref().map(|members| match members {
-                    Selector::Places(places) => Members::Places(Places { place: places.iter().cloned().collect() }),
-                    Selector::Family(family) => Members::Family(family.clone()),
+                members: Some(match reach(interest.members.as_ref()) {
+                    Reach::Everything => Members::EveryPlace(proto::Empty {}),
+                    Reach::To(Selector::Places(places)) => Members::Places(Places { place: places.iter().cloned().collect() }),
+                    Reach::To(Selector::Family(family)) => Members::Family(family.clone()),
                 }),
                 range: interest.range.map(range),
             };
@@ -896,10 +901,10 @@ fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction
     use rtdb_value::{coord::Version, place::Selector};
 
     let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?));
-    let members = |members| -> Result<Option<Selector>> { match members {
-        Some(Members::Places(places)) => Ok(Some(Selector::Places(set_of(places.place, "reaction member places")?))),
-        Some(Members::Family(family)) => Ok(Some(Selector::Family(family))),
-        None => Ok(None),
+    let members = |members| -> Result<Option<Selector>> { match required(members, "a reaction's members")? {
+        Members::Places(places) => Ok(Some(Selector::Places(set_of(places.place, "reaction member places")?))),
+        Members::Family(family) => Ok(Some(Selector::Family(family))),
+        Members::EveryPlace(_) => Ok(None),
     } };
     let range = |range: proto::reaction_edit::KeyHashRange| {
         KeyHashRange::new(required(range.start, "hash range start")?, required(range.end, "hash range end")?)
@@ -1089,7 +1094,7 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
         }),
         Mutation::Retract { table: retracted, place, id, from, to, units } => Kind::Retract(Retract {
             table: Some(table(retracted)), place: Some(place.clone()), id: Some(id.clone()),
-            from: from.map(instant), to: to.map(instant), units: set(units),
+            from: Some(kept_fields::bound_message(*from)), to: Some(kept_fields::bound_message(*to)), units: set(units),
         }),
         Mutation::Delta(d) => Kind::Delta(proto::FieldDelta {
             table: Some(table(&d.table)), place: Some(d.place.clone()), id: Some(d.id.clone()),
@@ -1195,19 +1200,25 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             id: required(delete.id, "a delete's id")?,
             units: removal_units(delete.units)?,
         },
-        Kind::Retract(retract) => Mutation::Retract {
-            table: table_name_of(retract.table)?,
-            place: required(retract.place, "a retract's place")?,
-            id: required(retract.id, "a retract's id")?,
-            from: retract.from.map(instant_of).transpose()?,
-            to: retract.to.map(instant_of).transpose()?,
-            units: removal_units(retract.units)?,
-        },
-        Kind::Delta(d) => Mutation::Delta(rtdb_typed::submit::FieldDelta {
-            table: table_name_of(d.table)?, place: required(d.place, "delta place")?, id: required(d.id, "delta id")?,
-            column: required(d.column, "delta column")?, delta: required(d.delta, "delta amount")?,
-            min_bound: d.min_bound, max_bound: d.max_bound,
-        }),
+        Kind::Retract(retract) => {
+            let Ends { from, to } = kept_fields::retract(&retract);
+            let limit = |field, told| limit_of(field, told).map_err(|refused| invalid(refused.to_string()));
+            Mutation::Retract {
+                table: table_name_of(retract.table)?,
+                place: required(retract.place, "a retract's place")?,
+                id: required(retract.id, "a retract's id")?,
+                from: limit("a retract's start", from)?,
+                to: limit("a retract's end", to)?,
+                units: removal_units(retract.units)?,
+            }
+        }
+        Kind::Delta(d) => {
+            let DeltaFields { delta, min_bound, max_bound } = kept_fields::delta(&d);
+            Mutation::Delta(rtdb_typed::submit::FieldDelta {
+                table: table_name_of(d.table)?, place: required(d.place, "delta place")?, id: required(d.id, "delta id")?,
+                column: required(d.column, "delta column")?, delta: required(delta, "delta amount")?, min_bound, max_bound,
+            })
+        }
         Kind::Add(add) => Mutation::Add(bounded_add_of(add)?),
         Kind::InstantSeries(edit) => Mutation::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::decode_edit(edit)?),
         Kind::SetGlobal(wire) => Mutation::SetGlobal {
@@ -2228,6 +2239,32 @@ mod tests {
         for edit in edits {
             let input = Mutation::Reaction(edit);
             assert_eq!(mutation_of(mutation(&input)).unwrap(), input);
+        }
+        let everywhere = Mutation::Reaction(ReactionMutation::Enroll(
+            ReactionInterest::new(id, TableName::new("app", "jobs").unwrap(), None, None).unwrap()));
+        let mut stored = mutation(&everywhere);
+        assert_eq!(mutation_of(stored.clone()).unwrap(), everywhere);
+        let Some(proto::mutation::Kind::Reaction(proto::ReactionEdit { edit: Some(proto::reaction_edit::Edit::Enroll(enroll)) })) =
+            stored.kind.as_mut() else { panic!("an enrollment") };
+        enroll.members = None;
+        assert_eq!(mutation_of(stored).unwrap_err().code, invalid("").code, "lost members are not every place");
+    }
+
+    #[test]
+    fn a_stored_removal_says_where_it_has_no_limit() {
+        let removal = |from, to| Mutation::Retract {
+            table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::new(), from, to,
+        };
+        let (start, end) = (Instant::At(6), Instant::CommitTime { plus_micros: 10 });
+        for (from, to) in [(None, None), (Some(start), None), (None, Some(end)), (Some(start), Some(end)), (Some(end), Some(start))] {
+            let sent = removal(from, to);
+            assert_eq!(mutation_of(mutation(&sent)).unwrap(), sent);
+        }
+        for first in [true, false] {
+            let mut stored = mutation(&removal(Some(start), Some(end)));
+            let Some(proto::mutation::Kind::Retract(retract)) = stored.kind.as_mut() else { panic!("a removal") };
+            if first { retract.from = None } else { retract.to = None }
+            assert_eq!(mutation_of(stored).unwrap_err().code, invalid("").code, "a lost end is not the whole history");
         }
     }
 

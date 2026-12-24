@@ -12,7 +12,7 @@ use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
 use {
     rtdb_typed::held_losses::{HeldLosses, LossRecord},
     rtdb_typed::submit::{Evidence, Head},
-    crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, placement, placement_of, proto, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
+    crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, kept_fields::{self, LossCounts}, placement, placement_of, proto, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
 use super::*;
@@ -110,23 +110,35 @@ impl TransactionRecord {
 fn held_losses_message(ordinal: u32, losses: &HeldLosses) -> proto::HeldErasureLosses {
     let LossRecord { counted, lines, omitted, copies, outside, unfound, unfound_omitted, digested: _ } = losses.clone().into();
     proto::HeldErasureLosses {
-        ordinal, counted, omitted, copies, outside, unfound, unfound_omitted,
-        lines: lines.into_iter().map(|(hold, kind, versions)| proto::held_erasure_losses::Line { hold, kind, versions }).collect(),
+        ordinal: Some(ordinal), counted, unfound,
+        omitted: Some(omitted), copies: Some(copies), outside: Some(outside), unfound_omitted: Some(unfound_omitted),
+        lines: lines.into_iter().map(|(hold, kind, versions)| proto::held_erasure_losses::Line {
+            hold: Some(hold), kind: Some(kind), versions: Some(versions),
+        }).collect(),
     }
 }
 
 /// One encoding per map, as for the units: strictly ascending operations, each with its losses in their one form.
 fn held_losses_of(messages: Vec<proto::HeldErasureLosses>) -> Result<BTreeMap<u32, HeldLosses>> {
+    // One without an ordinal sorts below the first operation, and is refused below.
     if !messages.is_sorted_by(|left, right| left.ordinal < right.ordinal) { return Err(invalid_record()); }
     messages.into_iter().map(|message| {
+        let LossCounts { omitted, copies, outside, unfound_omitted } = kept_fields::losses(&message);
         let record = LossRecord {
-            counted: message.counted, omitted: message.omitted, copies: message.copies,
-            outside: message.outside, unfound: message.unfound, unfound_omitted: message.unfound_omitted,
+            counted: message.counted,
+            omitted: required(omitted, "how many lines of an erase's losses are left out")?,
+            copies: required(copies, "the copies of an erase")?,
+            outside: required(outside, "the versions outside a hold")?,
+            unfound: message.unfound,
+            unfound_omitted: required(unfound_omitted, "how many unfound units are left out")?,
             // Its own log names each hold itself.
             digested: false,
-            lines: message.lines.into_iter().map(|line| (line.hold, line.kind, line.versions)).collect(),
+            lines: message.lines.into_iter().map(|line| Ok((
+                required(line.hold, "the hold of a loss")?, required(line.kind, "the kind of a loss")?,
+                required(line.versions, "the versions of a loss")?,
+            ))).collect::<Result<_>>()?,
         };
-        Ok((message.ordinal, HeldLosses::try_from(record).map_err(|_| invalid_record())?))
+        Ok((required(message.ordinal, "the operation of an erase's losses")?, HeldLosses::try_from(record).map_err(|_| invalid_record())?))
     }).collect()
 }
 
