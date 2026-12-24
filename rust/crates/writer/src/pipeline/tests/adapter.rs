@@ -6756,6 +6756,51 @@ async fn a_rebuild_keeps_the_deadline_of_a_row_whose_valid_time_ended() {
     assert_eq!(rebuilt.rows.get(&row).unwrap()["expire"].at_micros, 90_000);
 }
 
+/// A slice of valid time that an erase took can begin after the erase. When the row comes to show it, its deadline has ended,
+/// and a birth or a restore from then on reads none back.
+#[tokio::test]
+async fn a_rebuild_ends_the_deadline_of_a_row_that_came_to_show_an_erased_version() {
+    use rtdb_history::row_deadline::{Edit, RowAddress};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.options.due_reporter = Some(Arc::new(SilentTimers));
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.valid_mode = (true).into();
+    let within = |put, from, to| {
+        let adapter::Mutation::Put { table, mut row } = put else { unreachable!() };
+        row.valid_from = Some(adapter::Instant::At(from));
+        row.valid_to = Some(adapter::Instant::At(to));
+        adapter::Mutation::Put { table, row }
+    };
+    let row_key = deadline_key(b"seat");
+    let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
+    let arm = adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress { key: row_key, role: "expire".into() },
+        edit: Edit::Set { at_micros: 90_000 },
+    });
+    let steps = [
+        (10_000, vec![adapter::Mutation::Define(definition), within(put_value(b"seat", b"now"), 0, 45_000), arm]),
+        (20_000, vec![within(put_unit(b"seat", b"later", b"subject"), 50_000, 80_000)]),
+        (30_000, vec![erase_unit(b"subject")]),
+        (40_000, vec![within(put_value(b"other", b"value"), 0, 80_000)]),
+        (60_000, vec![within(put_value(b"other", b"again"), 0, 80_000)]),
+    ];
+    for (step, (time, mutations)) in steps.into_iter().enumerate() {
+        cell.at(time);
+        let request = submission(&cell, &writer, step as u128 + 1, vec![], mutations);
+        let written = submit(&mut writer, epoch, request).await;
+        assert!(matches!(written.adapter, Some(Evidence::Applied { .. })), "{written:?}");
+        let head = writer.head();
+        let rebuilt = rtdb_fold_persisted::persisted::folded_row_deadlines(
+            &writer.erasure().masked(head).unwrap(), &writer.buffers(), &writer.options.memory, head.cut(),
+        ).await.unwrap();
+        assert_eq!(rebuilt.rows.contains_key(&row), time < 50_000, "at {time}");
+    }
+}
+
 /// The record of a restore and its rewound row deadlines settle together, so a writer lost right after the record leaves
 /// no deadline of the undone history armed.
 #[tokio::test]

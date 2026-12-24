@@ -8,11 +8,13 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_format::event::StoredOperation;
+use rtdb_fold_core::erasure::Slot;
+use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_history::row_deadline::{armings::FoldedRow, ended_slot::Slice};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{ error::{FaultKind, Kind, Result}, id::{EntityId, Iid, TableRef}, logical::TimeUnit, timestamp::Timestamp, value::Value,
 };
-use rtdb_value::cell::{Cell};
+use rtdb_value::{cell::Cell, coord::Cut, time::EventOp};
 
 use crate::{history::{MaskedGroup, MaskedRow}, persisted::{ReadKey, read_with_limit}};
 
@@ -70,6 +72,46 @@ pub struct RowLookup {
 }
 
 impl HeadState {
+    /// The valid time of each version of one row of `table`, the oldest commit first, with the time from which an erase takes it:
+    /// what [`rtdb_history::row_deadline::ended_slot::has_ended`] asks about at `cut`. `events` are the versions of the row at
+    /// or below `cut`, in any order, as they are stored or as the masks leave them. A version that an erase of the whole row or
+    /// a drop of its table took is left out, since each of them is a removal of its own.
+    pub fn row_slices(&self, table: &TableRef, events: &[StoredEvent], cut: Cut) -> Vec<Slice> {
+        let masks = self.snapshot().lineage_erasures().table(table);
+        let shown_from = self.meta.shown_from(table, cut.basis.version());
+        let mut events: Vec<&StoredEvent> = events.iter().collect();
+        events.sort_by_key(|event| event.header().precedence());
+        let mut slices = Vec::with_capacity(events.len());
+        for event in events {
+            let header = event.header();
+            if header.op == EventOp::Erase {
+                slices.clear();
+                continue;
+            }
+            let (at, ordinal) = (header.version().transaction_version().0, header.version().ordinal());
+            if at < shown_from || masks.is_some_and(|masks| masks.slot(event.iid, event.system_from, at, ordinal) == Some(Slot::Erased)) {
+                continue;
+            }
+            let taken = match header.op {
+                EventOp::Delete | EventOp::Erase => None,
+                EventOp::Put | EventOp::Redacted => masks.and_then(|masks| masks.tombstoned_at(event.iid, event.system_from, at, ordinal))
+                    .map(|(time, _)| time.0).or_else(|| (header.op == EventOp::Redacted).then_some(i64::MIN)),
+            };
+            slices.push(Slice {
+                from: event.valid_time.lower().0, until: event.valid_time.upper().0, written: event.system_from.0, taken,
+            });
+        }
+        slices
+    }
+
+    /// The row of an application's deadline as the folded deadline table names it, if an erase names a version of it. Of any
+    /// other row, no version is erased, so none of its deadlines has ended by the clock.
+    pub fn erased_deadline_row(&self, row: &rtdb_history::row_deadline::RowAddress) -> Result<Option<FoldedRow>> {
+        let Some(masks) = self.snapshot().lineage_erasures().table(&row.table) else { return Ok(None) };
+        let (_, iid) = self.deadline_row_ids(row)?;
+        Ok(masks.names_version_of(iid).then(|| FoldedRow { table: row.table.clone(), iid }))
+    }
+
     /// The row `iid` of `table`, which an erase at `erased_at` ends. The read is made under no lineage mask, so a row a mask will
     /// end is still found, and returns no content: `groups` derives each grouped projection's payload-free group from the
     /// fields the table leaves uncovered. A row alive at the erase stays in the totals that keep erased rows, and one that had

@@ -1,0 +1,115 @@
+{
+  "summary": "A deadline has ended once its row showed an erased version at an instant since the arm, also one that no record wrote (has_ended). The due feed, a restore and a birth ask the one function. No deadline stands on a row that shows an erased version (none_on_an_erased_version), an erase of a version that the row showed only before the erase ends nothing (an_erase_after_it_was_shown_ends_nothing), an ended deadline never comes back (an_ended_deadline_never_comes_back), and a slice may go once a record asked (a_slice_may_go_after_a_record_asked). Read in the source: that the slices are all versions of the row that the head holds, with the time of the erase that names each.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/history/src/row_deadline/armings.rs",
+    "rust/crates/fold-persisted/src/head/row_lookup.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/scan.rs",
+    "rust/crates/cell/src/head_access/row_deadlines.rs",
+    "rust/crates/cell/src/head_access/listed_deadlines.rs"
+  ],
+  "required_functions": {
+    "proof::ended_slot::has_ended": "rust/crates/history/src/row_deadline/ended_slot.rs",
+    "proof::ended_slot::shown_erased": "rust/crates/history/src/row_deadline/ended_slot.rs",
+    "proof::ended_slot::hidden_until": "rust/crates/history/src/row_deadline/ended_slot.rs",
+    "proof::ended_slot::later": "rust/crates/history/src/row_deadline/ended_slot.rs",
+    "proof::laws::none_on_an_erased_version": "verification/verus/ended_slot/laws.rs",
+    "proof::laws::a_row_without_an_erase_keeps_its_deadlines": "verification/verus/ended_slot/laws.rs",
+    "proof::laws::an_erase_after_it_was_shown_ends_nothing": "verification/verus/ended_slot/laws.rs",
+    "proof::laws::an_ended_deadline_never_comes_back": "verification/verus/ended_slot/laws.rs",
+    "proof::laws::a_slice_may_go_after_a_record_asked": "verification/verus/ended_slot/laws.rs"
+  },
+  "controls": {
+    "the_time_before_the_erase_counts": {
+      "defect": "An erase of an old version ends the deadline of a row that showed it long before the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "find": "later(later(armed, taken), later(slice.from, slice.written))",
+          "replace": "later(armed, later(slice.from, slice.written))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "function": "shown_erased",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "an_erase_above_the_cut_does_not_count": {
+      "defect": "A restore to a cut before an erase arms the deadline of the erased version again.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "find": "let taken = if taken < now { taken } else { now };",
+          "replace": "let taken = taken;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "function": "shown_erased",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "an_older_version_never_comes_back": {
+      "defect": "The row shows an older, erased version again once the newer one no longer holds, and the deadline stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "find": "            Some(until) => at = until,",
+          "replace": "            Some(_) => return false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "function": "shown_erased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hidden_version_counts_as_shown": {
+      "defect": "An erased version that a newer one hides ends the deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "find": "match hidden_until(slices, v + 1, at) {",
+          "replace": "match hidden_until(slices, slices.len(), at) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "function": "shown_erased",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_newer_version_hides_before_it_was_written": {
+      "defect": "A version that was put after the row showed the erased one hides that, and the deadline comes back.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "find": "if slice.written <= at && slice.from <= at && at < slice.until {",
+          "replace": "if slice.from <= at && at < slice.until {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "function": "hidden_until",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

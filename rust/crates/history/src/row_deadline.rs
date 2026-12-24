@@ -1,4 +1,5 @@
 pub mod armings;
+pub mod ended_slot;
 pub mod removal;
 pub mod restored_wake;
 mod stored;

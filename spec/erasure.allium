@@ -364,6 +364,8 @@ rule LedgerCarriesExactVersions {
     -- Every write decided under inherited masks therefore takes a time strictly after the latest admission time they hold, so no whole-subject mask covers a write acknowledged after it.
     -- A restore reads every ancestor's masking afresh under its family party. Its marker takes a time after those erases, awake or parked, and the census and row deadlines it rebuilds count no row they mask.
     -- Of a row's deadlines a restore or a birth brings back none where an erase takes the version that the row shows at the cut, whatever older version still names its key. The live index ends them by the same rule (row_deadline::removal, area deadline_rebuild).
+    -- A row can also come to show an erased version by the clock alone: its slice of valid time begins after the erase, or a newer version stops holding. From then on its deadlines have ended (row_deadline::ended_slot, area ended_slot), although no record says so.
+    -- The reads of pending dues, a restore and a birth ask for that. Only a row of which an erase names a version costs such a read more: the versions of the row, and its entries of the folded deadline table.
     -- The reflected prefixes survive checkpoint and retain the prefix already applied below a raised version floor.
     when: UnitEraseCommitted(erase)
     ensures:

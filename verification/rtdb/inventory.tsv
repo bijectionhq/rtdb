@@ -9524,3 +9524,15 @@ verification/verus/key_reading/laws.rs	-	verus	keep	r-w1-core	Keys are read back
 verification/verus/key_reading/laws.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
 verification/verus/key_reading/proof.rs	-	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
 verification/verus/key_reading/proof.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/history/src/row_deadline/armings.rs	ended_slot	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+rust/crates/fold-persisted/src/head/row_lookup.rs	ended_slot	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	ended_slot	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+rust/crates/cell/src/head_access/row_deadlines.rs	ended_slot	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+rust/crates/cell/src/head_access/listed_deadlines.rs	ended_slot	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+rust/crates/history/src/row_deadline/ended_slot.rs	ended_slot	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+verification/verus/ended_slot/area.json	-	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+verification/verus/ended_slot/area.json	ended_slot	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+verification/verus/ended_slot/laws.rs	-	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+verification/verus/ended_slot/laws.rs	ended_slot	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+verification/verus/ended_slot/proof.rs	-	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+verification/verus/ended_slot/proof.rs	ended_slot	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active

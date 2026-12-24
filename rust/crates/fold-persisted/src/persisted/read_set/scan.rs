@@ -3,7 +3,7 @@
 use super::*;
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_fold_core::erasure::Slot;
-use rtdb_history::row_deadline::{removal::ShownRow, restored_wake::may_have_consumed};
+use rtdb_history::row_deadline::{ended_slot::{Slice, has_ended}, removal::ShownRow, restored_wake::may_have_consumed};
 use rtdb_value::{coord::Version, error::FaultKind};
 
 /// A table whose rows a census counts.
@@ -168,7 +168,8 @@ impl NewestVersions {
 /// Reads the folded row-deadline slots live at `cut`, applying every restore cap and lineage erasure. It visits every stored
 /// version and holds one of each slot, so a slot that was set again and again takes no more memory than one. The slots name their
 /// rows by iid, so each row's key is read from the row. A row whose version at the cut is erased keeps none, as the erase
-/// ended them in the live index ([`ShownRow::keeps_deadlines`]). The index itself holds which arms the mask of an ancestor ended.
+/// ended them in the live index ([`ShownRow::keeps_deadlines`]), and a slot whose row showed an erased version since its arm
+/// is left out as well ([`has_ended`]). The index itself holds which arms the mask of an ancestor ended.
 pub async fn folded_row_deadlines(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
 ) -> Result<WrittenArmings> {
@@ -210,6 +211,7 @@ pub async fn folded_row_deadlines(
         FoldedRowDeadline::Armed { armed, .. } => Some((armed.event_id, Version(at.coordinate().1))),
         _ => None,
     }).collect();
+    let armed_at = armed_times(&entries);
     let mut folded: BTreeMap<TableRef, BTreeMap<Iid, BTreeMap<String, Armed>>> = BTreeMap::new();
     for (row, slots) in live_folded_slots(entries) {
         if head.catalog().retirement(&row.table).is_some()
@@ -224,11 +226,13 @@ pub async fn folded_row_deadlines(
         let resident = head.make_resident(std::slice::from_ref(&table)).await?;
         let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
         let iids: Vec<Iid> = slots.keys().copied().collect();
-        for row in rows_at_cut_of(&reader, memory, &table, &iids, cut).await? {
+        for row in rows_at_cut_of(head, &reader, memory, &table, &iids, cut).await? {
             if !ShownRow::of_masked(row.shown).keeps_deadlines() { continue; }
             // A row with no version left that names its key is erased whole, or this history no longer holds it.
             let Some(row_key) = row.key else { continue; };
-            if let Some(slots) = slots.remove(&row.iid) { rows.insert(RowAddress { table: table.clone(), row_key }, slots); }
+            let Some(mut slots) = slots.remove(&row.iid) else { continue };
+            slots.retain(|_, armed| !armed_at.get(&armed.event_id).is_some_and(|at| has_ended(*at, cut.system_time.0, &row.slices)));
+            if !slots.is_empty() { rows.insert(RowAddress { table: table.clone(), row_key }, slots); }
         }
     }
     Ok(WrittenArmings::new(rows, written))
@@ -241,13 +245,15 @@ struct RowAtCut {
     shown: Option<EventOp>,
     /// Whether the reactions of its place may have consumed one of its versions at or below the cut.
     consumed: bool,
+    /// The valid time of its versions, for the question whether a deadline of it has ended.
+    slices: Vec<Slice>,
     /// The storage key, from the newest version at the cut that still names it.
     key: Option<Vec<u8>>,
 }
 
 /// Each of `iids`, which are distinct and increasing, that `reader` holds a version of at `cut`. Only the key column is read.
 async fn rows_at_cut_of(
-    reader: &Reader<'_>, memory: &Arc<MemoryBudget>, table: &TableRef, iids: &[Iid], cut: Cut,
+    head: &crate::HeadState, reader: &Reader<'_>, memory: &Arc<MemoryBudget>, table: &TableRef, iids: &[Iid], cut: Cut,
 ) -> Result<Vec<RowAtCut>> {
     let key_column = ["_id".to_owned()];
     let mut found = Vec::new();
@@ -273,7 +279,8 @@ async fn rows_at_cut_of(
             newest_first(&mut events);
             let shown = visible::selected_event(&events, cut.system_time, None).map(|event| event.header().op);
             let consumed = events.iter().any(|event| may_have_consumed(event.header().op));
-            found.push(RowAtCut { iid, shown, consumed, key: stored_row_key(&events) });
+            let slices = head.row_slices(table, &events, cut);
+            found.push(RowAtCut { iid, shown, consumed, slices, key: stored_row_key(&events) });
         }
     }
     Ok(found)
@@ -290,7 +297,7 @@ pub async fn consumed_row_keys(
     let resident = open.make_resident(std::slice::from_ref(table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
     let iids: Vec<Iid> = iids.iter().copied().collect();
-    let rows = rows_at_cut_of(&reader, memory, table, &iids, cut).await?;
+    let rows = rows_at_cut_of(&open, &reader, memory, table, &iids, cut).await?;
     Ok(rows.into_iter().filter(|row| row.consumed).filter_map(|row| row.key).collect())
 }
 

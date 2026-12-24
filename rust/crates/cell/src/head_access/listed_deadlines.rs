@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_records::standing::Standing;
 use rtdb_database::{delivery::cleared::Judged, read_progress::InflightBasis};
-use rtdb_history::row_deadline::RowAddress;
+use rtdb_history::row_deadline::{RowAddress, Slot};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_row_deadlines::{NamedSlot, RowDeadlineIndex, TimerId};
 use rtdb_value::error::Kind;
@@ -84,7 +84,9 @@ impl HeadAccess {
     /// Keeps the deadlines of `listed` whose rows stand at their databases' current heads and pass `admits`, for delivery.
     ///
     /// Each distinct database is judged once for the whole page. Its head is read once and each listed slot looked up in
-    /// it: an erase of its own cancels the row's slots in the commit that erases (Lean `RTDB.Erase.StandingSlot`). A member of a fork family other than
+    /// it: an erase of its own cancels the row's slots in the commit that erases (Lean `RTDB.Erase.StandingSlot`). A deadline
+    /// that ended by the clock alone, because its row came to show an erased version, stays listed for a founder, whose rows are
+    /// not read here. The reads of its pending dues leave it out ([`row_deadlines::deadline_has_ended`]). A member of a fork family other than
     /// its founder also inherits its ancestors' erases, which its slots may not show yet. Its rows are read at that head
     /// or a later one under the family mask in force, and the family is rechecked last. They come from the replica this
     /// node's pool reads follow, which every page shares, or where the process keeps none, from one cut view that is
@@ -185,7 +187,14 @@ impl HeadAccess {
         };
         let mut unmasked = BTreeMap::new();
         for (at, slot) in standing {
-            if row_deadlines::row_event_stands(&head, &source.handle().files(), &slot.row, |_| true).await? {
+            let files = source.handle().files();
+            let seen_at = match slot.slot {
+                Slot::FiredPending(fired) => fired.fired_at_micros,
+                Slot::Armed(_) => i64::MIN,
+            };
+            if row_deadlines::row_event_stands(&head, &files, &slot.row, |_| true).await?
+                && !row_deadlines::deadline_has_ended(&head, &files, &slot.row, &slot.role, seen_at).await?
+            {
                 unmasked.insert(at, slot);
             }
         }

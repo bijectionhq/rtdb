@@ -364,6 +364,12 @@ impl ErasedIids {
         self.versions.get(&(iid, EraseMark { time: system_from, version, ordinal })).copied()
     }
 
+    /// Whether an erase named a version of `iid` exactly.
+    pub fn names_version_of(&self, iid: Iid) -> bool {
+        let first = EraseMark { time: Timestamp::MIN, version: 0, ordinal: 0 };
+        self.versions.range((iid, first)..).next().is_some_and(|((named, _), _)| *named == iid)
+    }
+
     /// The exactly erased versions of each iid, each with its erase's admission time.
     pub fn exact(&self) -> impl Iterator<Item = (Iid, EraseMark, (Timestamp, u64))> + '_ {
         self.versions.iter().map(|(&(iid, version), &t_e)| (iid, version, t_e))

@@ -46,7 +46,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a pending due shares its declared cell with deadline owner routing (M13)": "scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.row_visible\\(&row\\.row\\)\\.await\\?"
+        "a pending due shares its declared cell with deadline owner routing (M13)": "scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.due_stands\\(&row\\)\\.await\\?"
       }
     },
     {
@@ -78,7 +78,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a due outside the scope's coordinate window is skipped before it is judged (R78)": "if scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.row_visible\\(&row\\.row\\)\\.await\\? \\{\\s*rows\\.push\\(list\\(row\\)\\);"
+        "a due outside the scope's coordinate window is skipped before it is judged (R78)": "if scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.due_stands\\(&row\\)\\.await\\? \\{\\s*rows\\.push\\(list\\(row\\)\\);"
       }
     },
     {
@@ -94,7 +94,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a snapshot checks the visibility of each pending home slot before keeping it": "(?s)let home_roots = scope\\.admits_home\\(\\)\\.then_some\\(read\\.roots\\);.*?if let Some\\(roots\\) = home_roots\\.filter\\(.*?index\\.visit_fired\\(roots\\.fired, selection, fired_after\\.as_ref\\(\\).*?scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.row_visible\\(&row\\.row\\)\\.await\\?"
+        "a snapshot checks the visibility of each pending home slot before keeping it": "(?s)let home_roots = scope\\.admits_home\\(\\)\\.then_some\\(read\\.roots\\);.*?if let Some\\(roots\\) = home_roots\\.filter\\(.*?index\\.visit_fired\\(roots\\.fired, selection, fired_after\\.as_ref\\(\\).*?scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.due_stands\\(&row\\)\\.await\\?"
       }
     },
     {
@@ -102,7 +102,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "pending dues authorize the captured row before collecting a page": "if scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.row_visible\\(&row\\.row\\)\\.await\\? \\{\\s*rows\\.push\\(list\\(row\\)\\);"
+        "pending dues authorize the captured row before collecting a page": "if scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.due_stands\\(&row\\)\\.await\\? \\{\\s*rows\\.push\\(list\\(row\\)\\);"
       }
     },
     {
@@ -110,7 +110,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "suspended pending dues authorize the captured row before collecting a page": "deferred\\.sort_by_key\\(FiredRow::key\\);\\s*let mut visible_deferred = Vec::new\\(\\);\\s*for row in deferred \\{\\s*if self\\.row_visible\\(&row\\.row\\)\\.await\\? \\{\\s*visible_deferred\\.push\\(list\\(row\\)\\);"
+        "suspended pending dues authorize the captured row before collecting a page": "deferred\\.sort_by_key\\(FiredRow::key\\);\\s*let mut visible_deferred = Vec::new\\(\\);\\s*for row in deferred \\{\\s*if self\\.due_stands\\(&row\\)\\.await\\? \\{\\s*visible_deferred\\.push\\(list\\(row\\)\\);"
       }
     }
   ]
