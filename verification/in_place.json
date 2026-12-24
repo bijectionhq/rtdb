@@ -892,6 +892,7 @@
         "rtdb_value::whole_part::whole_part": "rust/crates/value/src/whole_part.rs",
         "rtdb_value::word_bits::no_bit_of_zero": "rust/crates/value/src/word_bits.rs",
         "rtdb_value::word_bits::same_value": "rust/crates/value/src/word_bits.rs",
+        "rtdb_value::widening::widens": "rust/crates/value/src/widening.rs",
         "rtdb_value::zone::FixedOffset::from_seconds": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::FixedOffset::seconds": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs"

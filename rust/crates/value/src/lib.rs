@@ -41,6 +41,8 @@ pub mod canonical_size;
 pub mod comparison;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod coercion;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod widening;
 pub mod compat;
 pub mod claim;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

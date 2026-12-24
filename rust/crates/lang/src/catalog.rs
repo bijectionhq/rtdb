@@ -532,6 +532,8 @@ pub struct ComputeHandle {
     pub scalar: ScalarId,
     pub overload: OverloadIndex,
     pub volatility: Volatility,
+    /// Whether the overload has a value for every argument that it admits ([`Kernel::is_total`]).
+    pub total: bool,
 }
 
 /// Plan-stored handle identifying a selected effect overload for a hoisted plan `Effect` node.
@@ -556,6 +558,14 @@ impl ComputeDispatch {
             Self::PerLeg(legs) => legs
                 .iter()
                 .fold(Volatility::Immutable, |acc, (_, h)| acc.combine(h.volatility)),
+        }
+    }
+
+    /// Whether each overload that a row can select has a value for every argument that it admits.
+    pub fn is_total(&self) -> bool {
+        match self {
+            Self::Single(handle) => handle.total,
+            Self::PerLeg(legs) => legs.iter().all(|(_, handle)| handle.total),
         }
     }
 
@@ -713,6 +723,7 @@ impl FunctionCatalog {
                             scalar: id,
                             overload: OverloadIndex(idx as u16),
                             volatility: ov.volatility,
+                            total: ov.kernel.is_total(),
                         }),
                         result_type,
                     });
@@ -729,6 +740,7 @@ impl FunctionCatalog {
                             scalar: id,
                             overload: OverloadIndex(idx as u16),
                             volatility: ov.volatility,
+                            total: ov.kernel.is_total(),
                         },
                     ));
                 }

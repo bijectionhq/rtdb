@@ -16,6 +16,7 @@ use num_bigint::BigInt;
 use rtdb_columnar::{ChargedColumn, FundedColumnBuilder, FundedStringBuilder};
 use rtdb_value::{
     coercion::{Width, narrowed},
+    widening::widens,
     calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
     cut_tick::{Cut, cut_tick},
     decimal_float::decimal_bytes_to_f64,
@@ -101,6 +102,15 @@ impl CastPlan {
 
     pub fn result_type(&self) -> &LogicalType {
         &self.result_type
+    }
+
+    /// Whether the cast has a value for every value of `source`. False where that is not known.
+    pub fn is_total_for(&self, source: &LogicalType) -> bool {
+        source.all_legs_match(|leg| match leg {
+            LogicalType::Null => true,
+            LogicalType::Scalar(from) => has_a_cast_for_each_value(from, &self.target),
+            _ => false,
+        })
     }
 
     /// Applies this cast plan to one [`Value`] under `ctx`.
@@ -223,6 +233,26 @@ fn numeric_text_column(operand: Operand<'_>, len: usize, ctx: &EvalContext<'_>) 
     ArrowInput::<BooleanArray, bool>::new(operand, |_| None).map(|input| {
         display_column(len, ctx, |row| input.get(row, BooleanArray::value))
     }).transpose()
+}
+
+fn has_a_cast_for_each_value(from: &ScalarType, target: &CastTarget) -> bool {
+    let width = |scalar: &ScalarType| match scalar {
+        ScalarType::I8 => Some(Width::W8),
+        ScalarType::I16 => Some(Width::W16),
+        ScalarType::I32 => Some(Width::W32),
+        ScalarType::I64 => Some(Width::W64),
+        _ => None,
+    };
+    let to = match target {
+        CastTarget::SqlInteger(integer) => integer.scalar_type(),
+        CastTarget::SqlText | CastTarget::Varchar { .. } | CastTarget::Char { .. } => ScalarType::Utf8,
+        CastTarget::Logical(LogicalType::Scalar(to)) => to.clone(),
+        _ => return false,
+    };
+    match (width(from), width(&to)) {
+        (Some(narrow), Some(wide)) => widens(narrow, wide),
+        _ => to == ScalarType::Utf8 && (width(from).is_some() || matches!(from, ScalarType::Bool | ScalarType::Utf8 | ScalarType::Uuid)),
+    }
 }
 
 fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatility> {
@@ -641,20 +671,29 @@ pub(crate) fn cast_to_text(value: &Value, ctx: &EvalContext<'_>) -> Result<Strin
     text_form(value, ctx)?.ok_or_else(|| cast_err("Cannot cast value to text"))
 }
 
+/// The text of a kind whose every value has one. [`has_a_cast_for_each_value`] names these kinds.
+fn plain_text(value: &Value) -> Option<String> {
+    Some(match value {
+        Value::Utf8(text) => text.clone(),
+        Value::Bool(value) => value.to_string(),
+        Value::I8(value) => value.to_string(),
+        Value::I16(value) => value.to_string(),
+        Value::I32(value) => value.to_string(),
+        Value::I64(value) => value.to_string(),
+        Value::Uuid(value) => uuid::Uuid::from_bytes(*value).to_string(),
+        _ => return None,
+    })
+}
+
 /// The text a value is cast to, or `None` for a kind that no cast takes to text.
 pub(crate) fn text_form(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<String>> {
+    if let Some(text) = plain_text(value) { return Ok(Some(text)); }
     Ok(Some(match value {
-        Value::Utf8(s) => s.clone(),
         Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => {
             let mut text = String::from(r"\x");
             text.push_str(&rtdb_value::ordered_hex::hex_bytes(bytes));
             text
         }
-        Value::Bool(b) => b.to_string(),
-        Value::I8(v) => v.to_string(),
-        Value::I16(v) => v.to_string(),
-        Value::I32(v) => v.to_string(),
-        Value::I64(v) => v.to_string(),
         Value::U8(v) => v.to_string(),
         Value::U16(v) => v.to_string(),
         Value::U32(v) => v.to_string(),
@@ -662,7 +701,6 @@ pub(crate) fn text_form(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<S
         Value::F32(v) => v.to_string(),
         Value::F64(v) => v.to_string(),
         Value::Decimal(d) => decimal_text(d),
-        Value::Uuid(u) => uuid::Uuid::from_bytes(*u).to_string(),
         Value::Uri(u) => u.clone(),
         Value::Keyword(k) => k.as_str().to_owned(),
         Value::Oid(o) => o.to_string(),

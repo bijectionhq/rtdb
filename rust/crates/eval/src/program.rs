@@ -41,7 +41,7 @@ impl<const N: usize> BoundOperator<N> {
             Ok(Selected::Compute { dispatch: ComputeDispatch::Single(handle), .. })
                 if !declared.contains(&LogicalType::Nothing)
                     && catalog.compute_overload(*handle).is_ok_and(|overload| {
-                    matches!(overload.kernel, rtdb_lang::Kernel::Column { .. })
+                    overload.kernel.is_columnar()
                 }) => Some(*handle),
             _ => None,
         };

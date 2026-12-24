@@ -1,0 +1,48 @@
+{
+  "summary": "A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type.",
+  "caller_sources": [
+    "rust/crates/lang/src/cast.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::widening::widens": "rust/crates/value/src/widening.rs"
+  },
+  "controls": {
+    "a_narrowing_cast_counts_as_one_that_cannot_fail": {
+      "defect": "A cast of BIGINT to INTEGER runs for a row that a join leaves out, and the query fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/widening.rs",
+          "find": "Width::W64 => matches!(wide, Width::W64)",
+          "replace": "Width::W64 => matches!(wide, Width::W32 | Width::W64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/widening.rs",
+          "function": "widens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_widening_cast_counts_as_one_that_can_fail": {
+      "defect": "A cast of INTEGER to BIGINT keeps its predicate above the join.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/widening.rs",
+          "find": "Width::W32 => matches!(wide, Width::W32 | Width::W64)",
+          "replace": "Width::W32 => matches!(wide, Width::W32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/widening.rs",
+          "function": "widens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

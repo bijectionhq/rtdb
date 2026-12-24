@@ -30,6 +30,7 @@ pub mod like;
 pub mod pg_catalog;
 pub mod regex;
 pub mod series;
+pub mod text_kernel;
 pub mod types;
 pub mod value_ops;
 pub mod volatility;

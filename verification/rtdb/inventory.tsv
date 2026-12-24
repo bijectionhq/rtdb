@@ -10250,3 +10250,12 @@ verification/verus/erase_last_word/laws.rs	-	verus	keep	r-w1-core	the last word 
 verification/verus/erase_last_word/laws.rs	erase_last_word	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
 verification/verus/erase_last_word/proof.rs	-	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
 verification/verus/erase_last_word/proof.rs	erase_last_word	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
+rust/crates/value/src/widening.rs	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
+rust/crates/value/src/coercion.rs	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
+rust/crates/value/src/calendar/civil_date.rs	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
+rust/crates/value/src/logical/time_unit.rs	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
+rust/crates/lang/src/cast.rs	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
+verification/verus/widening/area.json	-	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
+verification/verus/widening/area.json	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
+verification/verus/widening/proof.rs	-	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active
+verification/verus/widening/proof.rs	widening	verus	keep	r-w4-query	A cast of an integer that a plan takes to refuse nothing refuses no integer of its source type (widening)	design	active

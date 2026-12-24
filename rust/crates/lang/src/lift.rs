@@ -9,12 +9,12 @@ use rtdb_columnar::ChargedColumn;
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 
 use crate::context::EvalContext;
-use crate::kernel::{ColumnFn, Operand, RowFn};
+use crate::kernel::{ColumnFn, Operand};
 
-/// Generically lifts an elementwise [`RowFn`] into a batch [`ChargedColumn`] over `len` rows.
+/// Generically lifts an elementwise [`RowFn`](crate::kernel::RowFn) into a batch [`ChargedColumn`] over `len` rows.
 /// Checks cancellation periodically and charges the resulting Arrow array to `ctx.budget`.
 pub fn lift_elementwise_column(
-    func: RowFn,
+    func: impl Fn(&[Value], &EvalContext<'_>) -> Result<Value>,
     args: &[Operand<'_>],
     len: usize,
     result_type: &LogicalType,

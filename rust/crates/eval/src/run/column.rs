@@ -3,7 +3,7 @@
 use arrow_array::{Array, ArrayRef, BooleanArray, Datum, Scalar, UInt32Array};
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::{ChargedColumn, FundedColumn, kernel};
-use rtdb_lang::{CastPlan, CastTarget, Kernel, Operand, kernel::EvaluationPolicy};
+use rtdb_lang::{CastPlan, CastTarget, Operand, kernel::EvaluationPolicy};
 
 use super::*;
 
@@ -535,7 +535,7 @@ impl ProgramRun<'_> {
     ) -> Result<BatchValue> {
         if let ComputeDispatch::Single(handle) = dispatch {
             let kernel = self.catalog.compute_overload(*handle)?.kernel;
-            if let Kernel::Column { .. } = kernel {
+            if kernel.is_columnar() {
                 let operands = inputs.iter().map(BatchValue::operand).collect::<Vec<_>>();
                 let result = kernel.eval_column(&operands, len, ty, ctx)?;
                 let logical = ty_for_field(result.array(), ty)?;

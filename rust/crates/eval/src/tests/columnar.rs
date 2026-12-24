@@ -469,7 +469,7 @@ fn assert_arrow_row_parity(
 #[test]
 fn builtin_arrow_kernels_preserve_nullable_math_and_text_values() {
     use arrow_schema::DataType as D;
-    use rtdb_lang::{Kernel, ScalarId as S, Selected};
+    use rtdb_lang::{ScalarId as S, Selected};
     use rtdb_plan::UnaryOp;
 
     let effects = DeterministicEffects::new(Seed(14), FaultPlan::empty())
@@ -564,10 +564,7 @@ fn builtin_arrow_kernels_preserve_nullable_math_and_text_values() {
         else {
             panic!("expected a monomorphic overload of {id:?}");
         };
-        assert!(matches!(
-            catalog.compute_overload(handle).unwrap().kernel,
-            Kernel::Column { .. }
-        ));
+        assert!(catalog.compute_overload(handle).unwrap().kernel.is_columnar());
         assert_eq!(
             assert_arrow_row_parity(&builtin_call(id, args), &schema, &batch, &ctx),
             physical
