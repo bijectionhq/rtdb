@@ -40,7 +40,7 @@ pub enum Found<P, D> {
 }
 
 /// What came of an act.
-pub enum Told<P, D> {
+pub enum Told<P, D, F> {
     /// The register says that the fork expired.
     Taken,
     /// Another write came first.
@@ -49,10 +49,16 @@ pub enum Told<P, D> {
     Ended,
     /// The act left the fork as it stands.
     Left,
+    /// The act failed, and nothing says that it did not land.
+    Failed(F),
 }
 
-/// The register moved under the expiry, or the answer belongs to another act. The timer comes again.
-pub struct Unsettled;
+/// The run knows no end of the fork. The timer comes again.
+pub enum Unfinished<F> {
+    /// The register moved under the expiry, or the answer belongs to another act.
+    Unsettled,
+    Failed(F),
+}
 
 #[derive(Clone, Copy)]
 pub enum Stage {
@@ -70,7 +76,7 @@ pub struct ExpireRun {
 }
 
 /// It ends with whether this run ended the fork.
-pub type Turn<P, D> = Next<Act<P, D>, ExpireRun, Result<bool, Unsettled>>;
+pub type Turn<P, D, F> = Next<Act<P, D>, ExpireRun, Result<bool, Unfinished<F>>>;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -88,8 +94,9 @@ pub uninterp spec fn discarding<D>(discard: D) -> bool;
 /// The fork ended, or its id was fenced.
 pub uninterp spec fn ended() -> bool;
 
-pub open spec fn answered<P, D>(act: Act<P, D>, told: Told<P, D>) -> bool {
+pub open spec fn answered<P, D, F>(act: Act<P, D>, told: Told<P, D, F>) -> bool {
     match (act, told) {
+        (_, Told::Failed(_)) => true,
         (Act::Take, Told::Taken) | (Act::TakeFrom(_), Told::Taken) => expired(),
         (Act::Take, Told::Moved) | (Act::TakeFrom(_), Told::Moved) => true,
         (Act::Look, Told::Found(Found::Claimed(claim))) => claimed(claim),
@@ -103,17 +110,18 @@ pub open spec fn answered<P, D>(act: Act<P, D>, told: Told<P, D>) -> bool {
     }
 }
 
-pub open spec fn next<P, D>(act: Act<P, D>, stage: Stage) -> Turn<P, D> { Next::Ask(act, ExpireRun { stage }) }
+pub open spec fn next<P, D, F>(act: Act<P, D>, stage: Stage) -> Turn<P, D, F> { Next::Ask(act, ExpireRun { stage }) }
 
-pub open spec fn ends<P, D>(end: Result<bool, Unsettled>) -> Turn<P, D> { Next::Done(end) }
+pub open spec fn ends<P, D, F>(end: Result<bool, Unfinished<F>>) -> Turn<P, D, F> { Next::Done(end) }
 
 /// What follows an answer.
-pub open spec fn follows<P, D>(stage: Stage, told: Told<P, D>) -> Turn<P, D> {
+pub open spec fn follows<P, D, F>(stage: Stage, told: Told<P, D, F>) -> Turn<P, D, F> {
     match (stage, told) {
+        (_, Told::Failed(why)) => ends(Err(Unfinished::Failed(why))),
         (Stage::Taking, Told::Taken) | (Stage::TakingFrom, Told::Taken) => next(Act::End, Stage::Ending),
         (Stage::Taking, Told::Moved) => next(Act::Look, Stage::Looking),
         (Stage::Looking, Told::Found(found)) => match found {
-            Found::Missing => ends(Err(Unsettled)),
+            Found::Missing => ends(Err(Unfinished::Unsettled)),
             Found::Claimed(claim) => next(Act::TakeFrom(claim), Stage::TakingFrom),
             Found::Attaching => next(Act::EndUnplaced, Stage::Unplacing),
             Found::Expired => next(Act::End, Stage::Ending),
@@ -122,7 +130,7 @@ pub open spec fn follows<P, D>(stage: Stage, told: Told<P, D>) -> Turn<P, D> {
         },
         (Stage::Ending, Told::Ended) | (Stage::Unplacing, Told::Ended) | (Stage::Discarding, Told::Ended) => ends(Ok(true)),
         (Stage::Ending, Told::Left) | (Stage::Unplacing, Told::Left) => ends(Ok(false)),
-        _ => ends(Err(Unsettled)),
+        _ => ends(Err(Unfinished::Unsettled)),
     }
 }
 
@@ -150,17 +158,17 @@ impl ExpireRun {
     }
 }
 
-impl<P, D> Law<Act<P, D>, Told<P, D>, Result<bool, Unsettled>> for ExpireRun {
+impl<P, D, F> Law<Act<P, D>, Told<P, D, F>, Result<bool, Unfinished<F>>> for ExpireRun {
     type Goal = ();
 
     open spec fn goal(&self) -> () { () }
 
     open spec fn awaits(&self, request: Act<P, D>) -> bool { self.asks(request) }
 
-    open spec fn answers(request: Act<P, D>, answer: Told<P, D>) -> bool { answered(request, answer) }
+    open spec fn answers(request: Act<P, D>, answer: Told<P, D, F>) -> bool { answered(request, answer) }
 
     /// The timer is told "done" only of a fork that ended.
-    open spec fn meets(goal: (), end: Result<bool, Unsettled>) -> bool { end matches Ok(done) && done ==> ended() }
+    open spec fn meets(goal: (), end: Result<bool, Unfinished<F>>) -> bool { end matches Ok(done) && done ==> ended() }
 
     open spec fn left(&self) -> (nat, nat) { self.rest() }
 }
@@ -169,10 +177,10 @@ impl<P, D> Law<Act<P, D>, Told<P, D>, Result<bool, Unsettled>> for ExpireRun {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        leads::<Act<P, D>, Told<P, D>, Result<bool, Unsettled>, ExpireRun>(out, ()),
-        out == next::<P, D>(Act::Take, Stage::Taking),
+        leads::<Act<P, D>, Told<P, D, F>, Result<bool, Unfinished<F>>, ExpireRun>(out, ()),
+        out == next::<P, D, F>(Act::Take, Stage::Taking),
 ))]
-pub fn begin<P, D>() -> Turn<P, D> {
+pub fn begin<P, D, F>() -> Turn<P, D, F> {
     Next::Ask(Act::Take, ExpireRun { stage: Stage::Taking })
 }
 
@@ -182,16 +190,17 @@ impl ExpireRun {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             forall|act: Act<P, D>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
-                ==> leads::<Act<P, D>, Told<P, D>, Result<bool, Unsettled>, ExpireRun>(out, ()),
+                ==> leads::<Act<P, D>, Told<P, D, F>, Result<bool, Unfinished<F>>, ExpireRun>(out, ()),
             out matches Next::Ask(_, run) ==> fewer(run.rest(), self.rest()),
             out == follows(self.stage, told),
     ))]
-    pub fn on<P, D>(self, told: Told<P, D>) -> Turn<P, D> {
+    pub fn on<P, D, F>(self, told: Told<P, D, F>) -> Turn<P, D, F> {
         match (self.stage, told) {
+            (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),
             (Stage::Taking | Stage::TakingFrom, Told::Taken) => Next::Ask(Act::End, ExpireRun { stage: Stage::Ending }),
             (Stage::Taking, Told::Moved) => Next::Ask(Act::Look, ExpireRun { stage: Stage::Looking }),
             (Stage::Looking, Told::Found(found)) => match found {
-                Found::Missing => Next::Done(Err(Unsettled)),
+                Found::Missing => Next::Done(Err(Unfinished::Unsettled)),
                 Found::Claimed(claim) => Next::Ask(Act::TakeFrom(claim), ExpireRun { stage: Stage::TakingFrom }),
                 Found::Attaching => Next::Ask(Act::EndUnplaced, ExpireRun { stage: Stage::Unplacing }),
                 Found::Expired => Next::Ask(Act::End, ExpireRun { stage: Stage::Ending }),
@@ -200,14 +209,14 @@ impl ExpireRun {
             },
             (Stage::Ending | Stage::Unplacing | Stage::Discarding, Told::Ended) => Next::Done(Ok(true)),
             (Stage::Ending | Stage::Unplacing, Told::Left) => Next::Done(Ok(false)),
-            _ => Next::Done(Err(Unsettled)),
+            _ => Next::Done(Err(Unfinished::Unsettled)),
         }
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<P, D> Plan<Act<P, D>, Told<P, D>, Result<bool, Unsettled>> for ExpireRun {
-    fn step(self, answer: Told<P, D>) -> Turn<P, D> {
+impl<P, D, F> Plan<Act<P, D>, Told<P, D, F>, Result<bool, Unfinished<F>>> for ExpireRun {
+    fn step(self, answer: Told<P, D, F>) -> Turn<P, D, F> {
         self.on(answer)
     }
 }

@@ -773,13 +773,19 @@ impl LifecycleActs {
     /// the claim records (`ControlPlane::recover_attaches`), so this timer has nothing more to wait for.
     /// It answers whether it ended the fork ([`expire_run`]).
     pub async fn expire_fork(&self, db: Db) -> Result<bool> {
-        let done = drive(expire_run::begin(), |act| self.expiry_act(db, act)).await?;
-        done.map_err(|expire_run::Unsettled| terminal_unsettled(db))
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.expiry_act(db, act).await.unwrap_or_else(expire_run::Told::Failed))
+        };
+        let Ok(end) = drive(expire_run::begin(), port).await;
+        end.map_err(|why| match why {
+            expire_run::Unfinished::Failed(error) => error,
+            expire_run::Unfinished::Unsettled => terminal_unsettled(db),
+        })
     }
 
     async fn expiry_act(
         &self, db: Db, act: expire_run::Act<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget)>,
-    ) -> Result<expire_run::Told<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget)>> {
+    ) -> Result<expire_run::Told<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget), Anomaly>> {
         use expire_run::{Act, Found, Told};
         Ok(match act {
             Act::Take => self.write_expiry(db, None).await?,
@@ -809,7 +815,7 @@ impl LifecycleActs {
 
     async fn write_expiry(
         &self, db: Db, over: Option<&Tagged<ForkDisposition>>,
-    ) -> Result<expire_run::Told<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget)>> {
+    ) -> Result<expire_run::Told<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget), Anomaly>> {
         Ok(match self.records.put_fork_disposition(&self.pool, db, over, &ForkDisposition::Expired).await? {
             CasOutcome::Applied(_) => expire_run::Told::Taken,
             CasOutcome::Conflict => expire_run::Told::Moved,

@@ -186,7 +186,7 @@ fn end(world: &mut World) -> (ended: bool)
     true
 }
 
-fn carry_out(world: &mut World, act: Act<u64, ()>, unplaceable: bool) -> (told: Told<u64, ()>)
+fn carry_out(world: &mut World, act: Act<u64, ()>, unplaceable: bool) -> (told: Told<u64, (), ()>)
     requires
         old(world).version < u64::MAX,
         holds(*old(world)),
@@ -198,12 +198,12 @@ fn carry_out(world: &mut World, act: Act<u64, ()>, unplaceable: bool) -> (told: 
             Act::Take | Act::TakeFrom(_) =>
                 told is Moved || (told is Taken && final(world).phase == Some(Phase::Expired)),
             Act::Look => *final(world) == *old(world) && match old(world).phase {
-                None => told == Told::<u64, ()>::Found(Found::Missing),
-                Some(Phase::Claimed) => told == Told::<u64, ()>::Found(Found::Claimed(old(world).version)),
-                Some(Phase::Attaching) => told == Told::<u64, ()>::Found(Found::Attaching),
-                Some(Phase::Expired) => told == Told::<u64, ()>::Found(Found::Expired),
-                Some(Phase::Discarding) => told == Told::<u64, ()>::Found(Found::Discarding(())),
-                _ => told == Told::<u64, ()>::Found(Found::Over),
+                None => told == Told::<u64, (), ()>::Found(Found::Missing),
+                Some(Phase::Claimed) => told == Told::<u64, (), ()>::Found(Found::Claimed(old(world).version)),
+                Some(Phase::Attaching) => told == Told::<u64, (), ()>::Found(Found::Attaching),
+                Some(Phase::Expired) => told == Told::<u64, (), ()>::Found(Found::Expired),
+                Some(Phase::Discarding) => told == Told::<u64, (), ()>::Found(Found::Discarding(())),
+                _ => told == Told::<u64, (), ()>::Found(Found::Over),
             },
             Act::End | Act::EndUnplaced | Act::Discard(_) => told is Left || (told is Ended && final(world).ended),
         },
@@ -372,11 +372,18 @@ fn the_timer_and_an_attach_have_one_winner(orders: &Vec<Who>) -> (out: Outcome)
     Outcome { world, timer, attach, other }
 }
 
+/// **An unknown answer is never taken as an end.** The caller hears the failure, and the timer comes again.
+fn a_failure_is_told_as_it_came<P, D, F>(run: ExpireRun, why: F) -> (out: Turn<P, D, F>)
+    ensures out == ends::<P, D, F>(Err(Unfinished::Failed(why))),
+{
+    run.on(Told::Failed(why))
+}
+
 /// **An attach that holds its name is not ended by its expiry**, unless it cannot place its fork.
-fn an_expiry_leaves_an_attach_that_goes_on() -> (out: (Turn<u64, ()>, Turn<u64, ()>))
+fn an_expiry_leaves_an_attach_that_goes_on() -> (out: (Turn<u64, (), ()>, Turn<u64, (), ()>))
     ensures
-        out.0 == next::<u64, ()>(Act::EndUnplaced, Stage::Unplacing),
-        out.1 == ends::<u64, ()>(Ok(false)),
+        out.0 == next::<u64, (), ()>(Act::EndUnplaced, Stage::Unplacing),
+        out.1 == ends::<u64, (), ()>(Ok(false)),
 {
     let looks = ExpireRun { stage: Stage::Looking };
     let unplaces = ExpireRun { stage: Stage::Unplacing };
