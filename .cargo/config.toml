@@ -17,3 +17,8 @@ RUST_MIN_STACK = "16777216"
 
 [net]
 git-fetch-with-cli = true
+
+[build]
+# sccache cannot share an incremental compile, so an incremental build of one
+# checkout is a full build of each other.
+incremental = false
