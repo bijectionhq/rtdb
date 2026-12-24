@@ -39,22 +39,14 @@ pub enum Order {
 #[cfg(not(verus_keep_ghost))]
 impl From<std::cmp::Ordering> for Order {
     fn from(order: std::cmp::Ordering) -> Self {
-        match order {
-            std::cmp::Ordering::Less => Self::Less,
-            std::cmp::Ordering::Equal => Self::Equal,
-            std::cmp::Ordering::Greater => Self::Greater,
-        }
+        crate::native_order::read(order)
     }
 }
 
 #[cfg(not(verus_keep_ghost))]
 impl From<Order> for std::cmp::Ordering {
     fn from(order: Order) -> Self {
-        match order {
-            Order::Less => Self::Less,
-            Order::Equal => Self::Equal,
-            Order::Greater => Self::Greater,
-        }
+        crate::native_order::native(order)
     }
 }
 

@@ -16,8 +16,6 @@ impl Instant {
         }
         Ok(Self { seconds, nanos })
     }
-    pub fn seconds(self) -> i64 { self.seconds }
-    pub fn nanos(self) -> u32 { self.nanos }
     pub fn as_micros(self) -> Result<Timestamp> { Timestamp::from_epoch_parts(self.seconds, self.nanos as i32) }
 }
 

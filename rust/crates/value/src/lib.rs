@@ -96,6 +96,7 @@ pub mod numeric;
 #[cfg(feature = "arrow")]
 pub mod numeric_list;
 pub mod object;
+pub mod native_order;
 pub mod order;
 pub mod order_time;
 pub mod ordered;

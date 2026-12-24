@@ -233,6 +233,23 @@ pub const fn retained(bits: u64) -> u64 { if bits & SIGN == 0 { bits ^ SIGN } el
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bits_of(word)))]
 pub const fn from_retained(word: u64) -> u64 { if word & SIGN == 0 { !word } else { word ^ SIGN } }
 
+/// The bits of the value that has this [`key`]. The word of the NaNs gives the quiet NaN.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|bits: u64| #[trigger] key_of(bits) == word ==> out == canonical_of(bits),
+))]
+pub fn from_key(word: u64) -> u64 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(0x7ff8_0000_0000_0000u64 & 0x7fff_ffff_ffff_ffff > 0x7ff0_0000_0000_0000) by (bit_vector);
+        assert forall|bits: u64| #[trigger] key_of(bits) == word implies
+            canonical_of(bits) == if word == u64::MAX { 0x7ff8_0000_0000_0000 } else { bits_of(word) } by {
+            retained_words(bits);
+            classes(bits, 0x7ff8_0000_0000_0000);
+        }
+    }
+    if word == u64::MAX { QUIET_NAN } else { from_retained(word) }
+}
+
 /// The bits one value is stored under when its encoding is an identity.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == canonical_of(bits)))]
 pub const fn canonical(bits: u64) -> u64 { if is_nan(bits) { QUIET_NAN } else { bits } }
