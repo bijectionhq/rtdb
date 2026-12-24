@@ -20,15 +20,23 @@ use crate::{
     },
 };
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod parts;
 mod sections;
 
-use sections::{EntriesFault, Format, Sections, entries, file_length, flags_of, format_of, stated};
+use parts::{Misread, Salted, read_head, read_parts};
+use sections::{Format, Sections, flags_of, format_of};
 
 const MAGIC: &[u8; 8] = b"RTDBDIR1";
 const MAGIC_V2: &[u8; 8] = b"RTDBDIR2";
 const MAGIC_V3: &[u8; 8] = b"RTDBDIR3";
 const HEADER_LEN: usize = 20;
 const PAGE_AUDIT_ENTRY_LEN: usize = 32 + 40;
+
+const _: () = assert!(u64::from_le_bytes(*MAGIC) == parts::FIRST);
+const _: () = assert!(u64::from_le_bytes(*MAGIC_V2) == parts::SECOND);
+const _: () = assert!(u64::from_le_bytes(*MAGIC_V3) == parts::THIRD);
+const _: () = assert!(parts::DIGEST == DIGEST_LEN && parts::ROOT == PAGE_AUDIT_ENTRY_LEN && parts::SUMMARY == PAGE_ZONE_MAP_LEN);
 
 /// The salted root over the rows of one page, as a directory may store it. No build writes one, and nothing checks a row
 /// against it.
@@ -308,79 +316,37 @@ impl PageDirectory {
 
     pub(crate) fn decode_bytes(bytes: &[u8], charge: Arc<MemoryReservation>) -> Result<(Self, PageDecoder)> {
         let mut rest = bytes;
-        let header = (field::array::<8>(&mut rest), field::u64_le(&mut rest), field::u32_le(&mut rest));
-        let (Some(magic), Some(footer_start), Some(footer_length)) = header else {
-            return Err(damaged("Unknown page directory format"));
-        };
-        let format = match &magic {
-            MAGIC => Format::V1,
-            MAGIC_V2 => Format::V2,
-            MAGIC_V3 => Format::V3,
-            _ => return Err(damaged("Unknown page directory format")),
-        };
-        let footer = field::take(&mut rest, footer_length as usize).ok_or_else(|| damaged("Run directory is truncated"))?;
-        let decoder = decoder(footer, footer_start, damaged).map_err(|error| crate::errors::CORRUPT_PAGE_DIRECTORY.stored(error))?;
-        let digest_slice = entries(&mut rest, decoder.page_count(), DIGEST_LEN).map_err(|fault| damaged(match fault {
-            EntriesFault::Overflow => "Frame digest length overflow",
-            EntriesFault::Short => "Frame digest count differs from page count",
-        }))?;
-
-        let flags = match format {
-            Format::V1 | Format::V2 => None,
-            Format::V3 => {
-                let [flags] = field::array(&mut rest)
-                    .ok_or_else(|| damaged("V3 page directory section flags truncated"))?;
-                Some(flags)
+        let head = read_head(&mut rest).map_err(misread)?;
+        let decoder = decoder(head.footer, head.footer_start, damaged).map_err(|error| crate::errors::CORRUPT_PAGE_DIRECTORY.stored(error))?;
+        let parts = read_parts(&mut rest, head.format, decoder.page_count()).map_err(misread)?;
+        let audit = match parts.audit {
+            Some(Salted { salt: dir_salt, mut entries }) => {
+                let mut pages = Vec::with_capacity(decoder.page_count());
+                for _ in 0..decoder.page_count() {
+                    let page_salt = field::array(&mut entries)
+                        .ok_or_else(|| damaged("Audit page entry is truncated"))?;
+                    let row_root = TreeRoot::take(&mut entries)
+                        .ok_or_else(|| damaged("Audit page row root is invalid"))?;
+                    pages.push(PageAuditEntry { page_salt, row_root });
+                }
+                Some(PageDirectoryAudit { dir_salt, pages })
             }
+            None => None,
         };
-        let sections = stated(format, flags).ok_or_else(|| damaged("Unknown V3 page directory section flags"))?;
-
-        let audit = if sections.audit {
-            let dir_salt = field::array(&mut rest)
-                .ok_or_else(|| damaged("Audit page directory is truncated"))?;
-            let mut entries = entries(&mut rest, decoder.page_count(), PAGE_AUDIT_ENTRY_LEN).map_err(|fault| damaged(match fault {
-                EntriesFault::Overflow => "Audit page directory length overflow",
-                EntriesFault::Short => "Audit page entry count differs from page count",
-            }))?;
-            let mut pages = Vec::with_capacity(decoder.page_count());
-            for _ in 0..decoder.page_count() {
-                let page_salt = field::array(&mut entries)
-                    .ok_or_else(|| damaged("Audit page entry is truncated"))?;
-                let row_root = TreeRoot::take(&mut entries)
-                    .ok_or_else(|| damaged("Audit page row root is invalid"))?;
-                pages.push(PageAuditEntry { page_salt, row_root });
+        let zone_maps = match parts.zone_maps {
+            Some(Salted { salt: zone_map_salt, mut entries }) => {
+                let pages = PageZoneMap::decode_all(&mut entries, decoder.page_count())?;
+                let lattice = CompiledLabelLattice::decode(&mut rest, &pages)?;
+                Some(IndexedZoneMaps { maps: PageDirectoryZoneMaps { zone_map_salt, pages }, lattice })
             }
-            Some(PageDirectoryAudit { dir_salt, pages })
-        } else {
-            None
+            None => None,
         };
-
-        let zone_maps = if sections.zone_maps {
-            let zone_map_salt = field::array(&mut rest)
-                .ok_or_else(|| damaged("Zone map page directory is truncated"))?;
-            let mut entries = entries(&mut rest, decoder.page_count(), PAGE_ZONE_MAP_LEN).map_err(|fault| damaged(match fault {
-                EntriesFault::Overflow => "Zone map page directory length overflow",
-                EntriesFault::Short => "Zone map page count differs from page count",
-            }))?;
-            let mut pages = Vec::with_capacity(decoder.page_count());
-            for _ in 0..decoder.page_count() {
-                let entry = field::array(&mut entries)
-                    .ok_or_else(|| damaged("Zone map page entry is truncated"))?;
-                pages.push(PageZoneMap::decode(&entry)?);
-            }
-            let lattice = CompiledLabelLattice::decode(&mut rest, &pages)?;
-            Some(IndexedZoneMaps { maps: PageDirectoryZoneMaps { zone_map_salt, pages }, lattice })
-        } else {
-            None
-        };
-
         if !rest.is_empty() {
             return Err(damaged("Trailing bytes in page directory"));
         }
-        file_length(footer_start, footer_length).ok_or_else(|| damaged("Run file length overflow"))?;
         Ok((Self {
-            footer_start, footer: footer.to_vec(),
-            digests: digest_slice.as_chunks::<DIGEST_LEN>().0.to_vec(),
+            footer_start: head.footer_start, footer: head.footer.to_vec(),
+            digests: parts.digests.as_chunks::<DIGEST_LEN>().0.to_vec(),
             audit,
             zone_maps,
             charge,
@@ -457,6 +423,8 @@ fn allocation_bound(encoded_bytes: usize) -> Result<usize> {
     encoded_bytes.checked_mul(16).and_then(|bytes| bytes.checked_add(65_536))
         .ok_or_else(|| invalid("Page directory allocation exceeds addressable memory"))
 }
+
+fn misread(why: Misread) -> Anomaly { damaged(why.reason()) }
 
 fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_PAGE_DIRECTORY.says(message) }
 

@@ -1,0 +1,88 @@
+{
+  "summary": "A stored page directory cut into its parts. The head is taken exactly where its format is known, its footer is whole and the Arrow file has an end. Behind it stand the digests and the sections that the format states, each with one entry for each page of the footer, and a part that is cut off refuses the directory. The summaries of the pages are read in page order, each in its one stored form. The labels at the end are the area label_lattice. How the footer names its pages, and that nothing follows the labels, are read off the caller.",
+  "caller_sources": [
+    "rust/crates/format/src/page_directory.rs",
+    "rust/crates/format/src/zone_map.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::parts::read_head": "rust/crates/format/src/page_directory/parts.rs",
+    "proof::parts::read_salted": "rust/crates/format/src/page_directory/parts.rs",
+    "proof::parts::read_parts": "rust/crates/format/src/page_directory/parts.rs",
+    "proof::summaries::read_summaries": "rust/crates/format/src/zone_map/summaries.rs",
+    "proof::laws::a_written_head_reads_back": "verification/verus/directory_parts/laws.rs",
+    "proof::laws::each_page_has_its_entries": "verification/verus/directory_parts/laws.rs"
+  },
+  "controls": {
+    "the_end_of_the_file_is_not_checked": {
+      "defect": "A footer whose file ends past the last offset is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "find": "    if file_length(footer_start, length).is_none() { return Err(Misread::FileLength); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "function": "read_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_entries_of_one_page_are_left": {
+      "defect": "A salted section is read without the entries of its last page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "find": "match entries(input, pages, width) {",
+          "replace": "match entries(input, if pages > 0 { pages - 1 } else { 0 }, width) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "function": "read_salted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_roots_are_passed_over": {
+      "defect": "A directory with row roots and zone maps is read as one without row roots.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "find": "let audit = if sections.audit {",
+          "replace": "let audit = if sections.audit && !sections.zone_maps {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/parts.rs",
+          "function": "read_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_summary_of_the_last_page_is_missing": {
+      "defect": "The summary of the last page is not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/summaries.rs",
+          "find": "while pages.len() < count {",
+          "replace": "while pages.len() + 1 < count {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/summaries.rs",
+          "function": "read_summaries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
