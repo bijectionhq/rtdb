@@ -690,6 +690,10 @@ class LogkeeperShellTests(ShellCase):
              "Location::Retired => Kept::Retired(reply),", "Location::Retired => { record(entries, 0, reply); Kept::Foreign }"),
             ("a reply is recorded only at the open entry that it answers",
              "if reply.lane >= queue::asked(&entries[index]) {", "if false {"),
+            ("a member that failed a batch which a quorum decided costs the writer that member",
+             "standing.decided(lacks_member(&told));", "standing.decided(false);"),
+            ("a lost answer to a decided batch costs the writer that member",
+             "if degrades(answer, Lsn(0)) {", "if false {"),
             (member, "if !digest_eq(&self.nonce, nonce)", "if false"),
             (member, "member.zone.same(&zone)", "true"),
         ):

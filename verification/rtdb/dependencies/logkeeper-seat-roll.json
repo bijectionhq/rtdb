@@ -256,6 +256,22 @@
     },
     {
       "paths": [
+        "src/writer/pipeline.rs"
+      ],
+      "require": {
+        "a member that failed a batch which a quorum decided costs the writer that member": "let\\s+told:\\s+Vec<_>\\s+=\\s+sent\\.answers\\.iter\\(\\)\\.flatten\\(\\)\\s+\\.map\\(\\|reply\\|\\s+law::break_on\\(member_answer\\(&reply\\.answer,\\s+entry\\.expected\\.last\\(\\)\\)\\)\\)\\s+\\.collect\\(\\);\\s+if\\s+let\\s+Some\\(reason\\)\\s+=\\s+ends_writer\\(strongest\\(&told\\)\\)\\s+\\{\\s+standing\\.break_with\\(reason\\);\\s+\\}\\s+standing\\.decided\\(lacks_member\\(&told\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "src/writer/append.rs"
+      ],
+      "require": {
+        "a lost answer to a decided batch costs the writer that member": "fn\\s+heed\\(&self,\\s+answer:\\s+&Answer\\)\\s+\\{\\s+if\\s+let\\s+Some\\(reason\\)\\s+=\\s+ends_writer\\(law::break_on\\(member_answer\\(answer,\\s+Lsn\\(0\\)\\)\\)\\)\\s+\\{\\s+self\\.mark\\(reason\\);\\s+\\}\\s+if\\s+degrades\\(answer,\\s+Lsn\\(0\\)\\)\\s+\\{\\s+self\\.state\\.lock\\(\\)\\.standing\\.decided\\(true\\);\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
         "src/writer/reply.rs"
       ],
       "require": {
