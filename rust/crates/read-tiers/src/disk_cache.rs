@@ -383,7 +383,7 @@ impl DiskWriter {
 
     fn seal(active: &mut Option<ActiveRegion>) {
         if let Some(region) = active.take() {
-            let _ = region.file.sync_data();
+            let _ = flush(&region.file);
         }
     }
 
@@ -1023,6 +1023,19 @@ fn hash_skipped_bytes(
     Ok(())
 }
 
+/// Waits until the medium holds `file`.
+#[cfg(not(feature = "sim"))]
+fn flush(file: &File) -> io::Result<()> {
+    file.sync_data()
+}
+
+/// A simulated crash ends a node and never the host, so it loses nothing that the host still has to write. The flush
+/// would only wait for the real disk. `CacheIo::Sync` injects its failure.
+#[cfg(feature = "sim")]
+fn flush(_: &File) -> io::Result<()> {
+    Ok(())
+}
+
 fn append_tombstone(shared: &Shared, key: &ObjectKey, seq: u64) -> Result<()> {
     let path = &shared.tombstones_path;
     let key_bytes = key.as_str().as_bytes();
@@ -1048,7 +1061,7 @@ fn append_tombstone(shared: &Shared, key: &ObjectKey, seq: u64) -> Result<()> {
     }
     #[cfg(feature = "sim")]
     shared.check_io(key, CacheIo::Sync).map_err(|error| Error::io(path, error))?;
-    file.sync_data().map_err(|error| Error::io(path, error))?;
+    flush(&file).map_err(|error| Error::io(path, error))?;
     Ok(())
 }
 
