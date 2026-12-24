@@ -178,7 +178,7 @@ impl Retention {
                 && settling.on == SettlesOn::Refusal
                 && past_fence(settling, witnessed_lo)
             {
-                self.settle_refused(&settling.request, witnessed_lo);
+                self.settle_refused(&settling.request);
                 let fence = self.refused.entry(settling.request).or_insert(pin.expires);
                 *fence = (*fence).max(pin.expires);
                 return Ok(());
@@ -218,14 +218,12 @@ impl Retention {
     /// the placements it freed (RTDB.Core.PinSettlement `step` on `refuse`).
     pub(crate) fn refuse_request(&mut self, request: &[u8; 32], witnessed_lo: Option<Timestamp>) {
         self.expire_pins(witnessed_lo);
-        self.settle_refused(request, witnessed_lo);
+        self.settle_refused(request);
     }
 
     /// Settles `request` as definitely refused: frees its placements, keeps (disarmed) the recorded pins it would have
     /// released, and fences its key until the latest expiry among the placements it freed.
-    fn settle_refused(&mut self, request: &[u8; 32], witnessed_lo: Option<Timestamp>) {
-        self.refused = self.refused.iter().filter(|(_, until)| !rtdb_value::lapse::lapsed(**until, witnessed_lo))
-            .map(|(request, until)| (*request, *until)).collect();
+    fn settle_refused(&mut self, request: &[u8; 32]) {
         let freed = self.pins.values()
             .filter(|pin| pin.settling.is_some_and(|settling| settling.places_for(request)))
             .map(|pin| pin.expires).max();
@@ -241,11 +239,15 @@ impl Retention {
     /// is at or past the bound), and every earlier grant's receipt is already folded and disarmed the pin. So the
     /// register settles it as a definite refusal from that evidence: decided released, never left to the pin's expiry.
     /// Judged only at the folded bound, never at one a caller fetched.
+    /// The fences that the bound has passed go first. So the register that a series of witnesses leaves is the one that the
+    /// greatest of them leaves, and it does not depend on how many of them a frame carried or a node folded.
     fn settle_past_fence(&mut self, witnessed_lo: Option<Timestamp>) {
+        self.refused = self.refused.iter().filter(|(_, until)| !rtdb_value::lapse::lapsed(**until, witnessed_lo))
+            .map(|(request, until)| (*request, *until)).collect();
         let past: std::collections::BTreeSet<[u8; 32]> = self.pins.values().filter_map(|pin| pin.settling)
             .filter(|settling| past_fence(*settling, witnessed_lo)).map(|settling| settling.request).collect();
         for request in past {
-            self.settle_refused(&request, witnessed_lo);
+            self.settle_refused(&request);
         }
     }
 
@@ -416,6 +418,29 @@ mod tests {
         let late = settled.settle_pins(b"append", true).err().map(|error| error.code);
         assert_eq!(late, Some(crate::errors::TRANSACTION_ORDER), "a commit after its fence settled it contradicts the log");
         assert_eq!(settled.settle_pins(b"append", false)?.snapshots()?, settled.snapshots()?, "a refusal agrees with it");
+        Ok(())
+    }
+
+    #[test]
+    fn a_series_of_witnesses_leaves_what_the_greatest_of_them_leaves() -> Result<()> {
+        use rtdb_history::history_pin::{PinClass, PinSettling, SettlesOn, settling_key};
+        let armed = |meta: &DbHead, name: &str, key: &[u8], fence, expires, on| meta.fold_control(&control_section(&HistoryPin {
+            name: name.into(), time: 5, expires, after: None, original_at: None, cursor_started: None, class: PinClass::Durable,
+            settling: Some(PinSettling { request: settling_key(key), on, fence: Timestamp(fence) }), account: None,
+        }), 1);
+        let meta = armed(&DbHead::genesis([1; 16]), "early", b"append", 40, 60, SettlesOn::Refusal)?;
+        let meta = armed(&meta, "late", b"append", 40, 80, SettlesOn::Refusal)?;
+        let meta = armed(&meta, "released", b"append", 40, 90, SettlesOn::Commit)?;
+        let meta = armed(&meta, "other", b"another append", 50, 70, SettlesOn::Refusal)?;
+        let meta = pin(&release(&meta, "closed")?, "closed", 5, 65)?;
+        assert!(meta.witnessed(Timestamp(45)).retention().refused.len() == 1);
+        assert!(meta.witnessed(Timestamp(45)).witnessed(Timestamp(100)).retention().refused.is_empty(), "a lapsed fence is dropped");
+        for first in 35..=100 {
+            for last in first..=100 {
+                let (whole, parts) = (meta.witnessed(Timestamp(last)), meta.witnessed(Timestamp(first)).witnessed(Timestamp(last)));
+                assert_eq!(whole.snapshots()?, parts.snapshots()?, "witnesses {first} and {last}");
+            }
+        }
         Ok(())
     }
 

@@ -1888,6 +1888,44 @@ mod tests {
         assert!(writer.head().meta.pin("f15-p8-3").is_some(), "deterministic fold agrees with writer prediction");
     }
 
+    /// Two appends are in flight and are acknowledged at two times, one past the fence of an armed pin and one past its expiry.
+    /// The next frame carries both witnesses. A replay folds each of them, and the writer folds the greater one.
+    #[tokio::test]
+    async fn a_frame_that_carries_two_witnesses_leaves_the_writer_and_a_replay_alike() {
+        use crate::pipeline::{test_support::replayed::assert_replay_agrees, tests::put};
+        use rtdb_history::history_pin::{PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
+
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        cell.at(10_000_000);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "pin basis")).await.unwrap();
+        let cut = writer.head().cut();
+        let (fence, expires) = (cut.system_time.0 + 10_000_000, cut.system_time.0 + 20_000_000);
+        let settling = PinSettling { request: settling_key(b"never sent"), on: SettlesOn::Refusal, fence: Timestamp(fence) };
+        writer.forks().pin_feed("placed", cut.basis.position(), Timestamp(expires), PinClass::Durable,
+            PinTerms { settling: Some(settling), account: None }).await.unwrap();
+
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let mut batches = Vec::new();
+        for _ in 0..2 {
+            let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+            let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
+            batches.push(batch);
+        }
+        for (batch, now) in batches.into_iter().zip([fence + 2_000_000, expires + 2_000_000]) {
+            cell.at(now);
+            let Sending::Sent(sent) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
+            let Ok(Appended { accepted, .. }) = sent.await else { panic!("append") };
+            writer.writes().publish_staged(epoch, accepted).await.unwrap();
+        }
+        assert_eq!(authority.db_log.seat().unwrap().witnessed.unfolded(Lsn(0)).len(), 2, "the next frame carries both");
+        writer.apply_transaction(&put(2, 2, "carrier")).await.unwrap();
+        assert!(writer.head().meta.pin("placed").is_none());
+        assert_replay_agrees(&writer).await;
+    }
+
     #[tokio::test]
     async fn cancelling_submitted_claim_marks_stand_unknown_synchronously() {
         cancel_submitted_claim(false).await;

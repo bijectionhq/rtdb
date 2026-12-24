@@ -1051,6 +1051,7 @@ rule PinFenceSettlement {
     -- So the frame of a submission with an armed pin is sealed only while the newest witness is below the earliest fence.
     -- Otherwise the submission and the writes of its group are withdrawn unsent, and a repeat of the submission is refused rtdb.writer/pin-request-outside-fence.
     -- Folding that bound settles every submission still armed past its fence as a definite refusal with no receipt: it frees the placements armed on its refusal, keeps the pins armed on its commit, disarmed, and fences the key until the latest expiry among the placements it freed.
+    -- A witness drops every key fence that it has passed, so the register that some witnesses leave is the one that the greatest of them leaves, however many a frame carries.
     -- The settlement is judged only at the folded bound, on the writer, its followers and every replay alike, never at a bound a caller fetched: a fresh bound may pass the fence while a grant below it is still unfolded.
     -- Both engines check the fence even on an unchanged renewal before returning its original cut.
     -- The writer checks again after resolving the history floor, and replay cannot recreate a release target lost at the header witness.
