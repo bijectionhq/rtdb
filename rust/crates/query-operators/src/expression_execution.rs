@@ -12,7 +12,7 @@ use rtdb_lang::{
 use rtdb_plan::{ColumnId, Expr, Schema, parameters::ParameterIndex};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch, PredicateSelection, expression_value};
 use rtdb_value::{
-    error::{Anomaly, Result},
+    error::{Anomaly, IncorrectKind, Kind, LimitKind, Result},
     instant_text::Instant,
     logical::LogicalType,
     value::Value,
@@ -77,7 +77,8 @@ fn eval_context<'a>(
     ctx
 }
 
-/// Whether each of `constants`, which read no row, has a value in this execution. Fails only where the query is cancelled.
+/// Whether each of `constants`, which read no row, has a value in this execution. Fails only where the query is cancelled or
+/// has no memory left, which say nothing of a constant.
 pub fn constants_have_values(
     context: &dyn ExpressionContext, parameters: rtdb_eval::Parameters<'_>, constants: &[Expr],
 ) -> Result<bool> {
@@ -92,9 +93,9 @@ pub fn constants_have_values(
             let program = Program::bind_builtin(constant, &schema)?;
             ProgramRun::new(&program, context.functions(), &parameters).eval_row(ExpressionRow::Values(&[]), &ctx)
         })();
-        if value.is_err() {
+        if let Err(error) = value {
             context.check_cancelled()?;
-            return Ok(false);
+            return if matches!(error.kind, Kind::Busy(_) | Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget))) { Err(error) } else { Ok(false) };
         }
     }
     Ok(true)
