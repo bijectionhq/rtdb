@@ -1630,6 +1630,12 @@ async fn past_restore(
         Follows::Rows(request) => request.start().is_empty(),
         Follows::Every(_) => after == 0,
     };
+    // Below their floor the series have let go of their marks, so an erase of the interval can be missing from the list.
+    // A feed that names no rows meets that floor here alone.
+    let series = order.meta.instant_series();
+    if matches!(follows, Follows::Every(_)) && !starts_empty && !series.registered_tables.is_empty() && after < series.retained_floor().0 {
+        return Ok(None);
+    }
     let (head, _rows) = head.telling(storage, |table| follows.follows(table), mark.position.saturating_add(1)).await?;
     let erases = interval_erases(&head, order, storage, mark, follows, cells).await?;
     Ok(PastRestore::new(starts_empty, &erases))
