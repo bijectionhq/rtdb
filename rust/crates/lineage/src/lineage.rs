@@ -232,6 +232,16 @@ impl Lineage {
         Some((root.at, root.digest))
     }
 
+    /// The root of `parent` on which a birth of this database was admitted that an attempt may still finish. The register takes
+    /// no other root for it, so every retry has to take this one.
+    pub fn unfinished_birth_on(&self, parent: Uuid) -> Option<NamedRoot> {
+        let born = self.born_of.filter(|born| born.database == parent && is_open(&self.birth) && !self.unlinked)?;
+        match born.born_on.source {
+            Inherits::Root(root) if root.owner == parent => Some(root),
+            _ => None,
+        }
+    }
+
     fn membership(&self) -> Membership<Parent, ChildEdit> {
         Membership {
             born: self.born_of, spent: self.unlinked, children: self.live_children,
@@ -875,8 +885,9 @@ pub async fn withdraw_birth_root(store: &UnitStore, owner: Uuid, child: Uuid) ->
 }
 
 /// The catalog of `parent` that `child` was or may be born on, while its reference stands. The register of an admitted child
-/// decides which root. Where it names no catalog of `parent`, the reference counts as written, which keeps too much and never
-/// too little.
+/// decides which root. Where it names no catalog of `parent`, the reference counts as written, which keeps too much for a child
+/// that no attempt bore. For a child whose register was lost it can keep the wrong root: the one of a late attempt that was
+/// refused but wrote the reference again first. That takes both faults.
 pub async fn birth_root_reference(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<Option<(u64, [u8; 32])>> {
     let Some(written) = written_reference(store, parent, child).await? else { return Ok(None) };
     Ok(Some(lineage(store, child).await?.borrows_from(parent).unwrap_or(written)))
@@ -2613,6 +2624,9 @@ mod tests {
         assert_eq!(late.code, crate::errors::FORK_PARENT_CONFLICT);
         assert!(!refuse_birth(&store, parent, child).await.unwrap());
         let stands = (7, [2; 32]);
+        let unfinished = |lineage: Lineage| lineage.unfinished_birth_on(parent).map(|root| (root.at, root.digest));
+        assert_eq!(unfinished(lineage(&store, child).await.unwrap()), Some(stands), "a retry takes this root");
+        assert_eq!(unfinished(lineage(&store, parent).await.unwrap()), None);
         assert_eq!(birth_root_reference(&store, parent, child).await.unwrap(), Some(stands));
         assert_eq!(birth_root_references(&store, parent).await.unwrap().into_value(), BTreeMap::from([(child, stands)]));
         assert_eq!(live_birth_catalogs(&store, parent).await.unwrap().into_value(), [(child, stands)]);

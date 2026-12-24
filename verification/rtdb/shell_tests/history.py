@@ -174,10 +174,20 @@ class HistoryShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "registered-retained-roots", "declared loss verifies the registered checkpoint before inheriting the durable root",
-            ("let registered = RegisteredRetainedRoot::require_published(\n"
+            ("let mut registered = RegisteredRetainedRoot::require_published(\n"
              "                self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,\n"
              "            ).await?;"),
-            ("let registered = unverified_checkpoint;",),
+            ("let mut registered = unverified_checkpoint;",),
+        )
+        self.check_rejected_replacements(
+            "registered-retained-roots", "declared loss verifies the registered checkpoint before inheriting the durable root",
+            "if source.root_publish.frontier == root.root_publish.frontier {", ("if source.root_publish.frontier <= root.root_publish.frontier {",),
+        )
+        law = "a retry takes the root on which the birth was admitted before the newest one"
+        self.check_rejected_replacements("registered-retained-roots", law, "(Some(admitted), _) => admitted,", ("(Some(admitted), None) => admitted,",))
+        self.check_rejected_replacements(
+            "registered-retained-roots", law,
+            "let registered = match RegisteredRetainedRoot::of_unfinished_birth(store, database, child).await? {", ("let registered = match None {",),
         )
 
     def test_exact_unit_closure(self):

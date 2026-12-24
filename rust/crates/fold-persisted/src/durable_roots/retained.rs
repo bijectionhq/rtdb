@@ -66,6 +66,14 @@ impl RegisteredRetainedRoot {
         Self::on_edge(store, database, through, digest).await
     }
 
+    /// The root of `database` on which an earlier attempt had the birth of `child` admitted and did not finish it. The register of
+    /// the child refuses any other root, so a retry takes this one and not the newest. The edge to `child` keeps every root that
+    /// an attempt read, for as long as an attempt may bear it.
+    pub async fn of_unfinished_birth(store: &UnitStore, database: Uuid, child: Uuid) -> Result<Option<Self>> {
+        let Some(root) = lineage::lineage(store, child).await?.unfinished_birth_on(database) else { return Ok(None) };
+        Self::require_published(store, database, Lsn(root.at), root.digest).await.map(Some)
+    }
+
     async fn on_edge(store: &UnitStore, database: Uuid, through: Lsn, digest: [u8; 32]) -> Result<Self> {
         let target = (through.0, digest);
         if lineage::lineage(store, database).await?.edges.values().any(|edge| edge.roots.contains(&target)) {
