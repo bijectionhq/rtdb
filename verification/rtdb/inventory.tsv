@@ -8788,3 +8788,13 @@ verification/verus/retire_run/laws.rs	-	verus	keep	r-w1-core	A Move is taken off
 verification/verus/retire_run/laws.rs	retire_run	verus	keep	r-w1-core	A Move is taken off the head only after the source's copies are gone, and a release without an answer is read for (retire_run)	design	active
 verification/verus/retire_run/proof.rs	-	verus	keep	r-w1-core	A Move is taken off the head only after the source's copies are gone, and a release without an answer is read for (retire_run)	design	active
 verification/verus/retire_run/proof.rs	retire_run	verus	keep	r-w1-core	A Move is taken off the head only after the source's copies are gone, and a release without an answer is read for (retire_run)	design	active
+rust/crates/value/src/page.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/value/src/page_merge.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/effects/src/page_read.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/effects/src/plan/contract.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+verification/verus/paging/area.json	-	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+verification/verus/paging/area.json	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+verification/verus/paging/laws.rs	-	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+verification/verus/paging/laws.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+verification/verus/paging/proof.rs	-	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+verification/verus/paging/proof.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active

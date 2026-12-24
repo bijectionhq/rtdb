@@ -128,8 +128,7 @@ impl MemoryDatabase {
             let kind = Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable);
             return Err(Anomaly::from_code(kind.code(), "The family erase mask moved during the subject scan"));
         }
-        let rows = SubjectRows::merge(parts, limit);
-        Ok(rows.into_page(ceiling, report.evidence().cover))
+        Ok(SubjectPage::of_parts(parts, limit, ceiling, report.evidence().cover))
     }
 
     async fn read_subject_rows(
@@ -152,7 +151,7 @@ impl MemoryDatabase {
             ).await?;
             let (rows, section) = match read.result.answers.pop().ok_or_else(malformed)?.answer {
                 Answer::Rows { rows, resume } => {
-                    page.next = resume;
+                    page.stop = resume;
                     (rows, None)
                 }
                 Answer::SectionRows { rows, resume } => (rows, Some(resume)),
@@ -164,7 +163,7 @@ impl MemoryDatabase {
                 let hit = SubjectHit::from_row(member, row, read.cut.system_time).ok_or_else(malformed)?;
                 page.rows.push((key.clone(), hit));
                 if page.rows.len() == effective_limit(*limit) {
-                    page.next = Some(key);
+                    page.stop = Some(key);
                     return Ok(page);
                 }
             }

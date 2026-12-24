@@ -10,6 +10,7 @@ use logkeeper_contract::{
 };
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::{Version, WriterEpoch};
+use rtdb_value::page::{Page, PageSize};
 use rtdb_value::tighter_limit::tighter_limit;
 use uuid::Uuid;
 
@@ -523,16 +524,12 @@ pub trait SegmentKeyReconciliation: Send + Sync {
             let mut all = self.unretired(db).await?;
             all.sort_unstable();
             all.dedup();
-            let mut filtered: Vec<_> = all
-                .into_iter()
-                .filter(|seg| after.is_none_or(|cursor| *seg > cursor))
-                .collect();
-            let truncated = filtered.len() > limit;
-            if truncated {
-                filtered.truncate(limit);
-            }
-            let next_after = if truncated { filtered.last().copied() } else { None };
-            Ok(UnretiredSegmentPage { segments: filtered, next_after })
+            let size = PageSize(limit);
+            let page = Page::cut(
+                all.into_iter().filter(|seg| after.is_none_or(|cursor| *seg > cursor)).take(size.ask()).collect(), size,
+            );
+            let next_after = page.resume().copied();
+            Ok(UnretiredSegmentPage { segments: page.into_items(), next_after })
         })
     }
 }

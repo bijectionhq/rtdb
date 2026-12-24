@@ -1,0 +1,214 @@
+{
+  "summary": "A page of an ordered listing. All pages together are the listing, each item once and in order, whatever the limit. A page before the end gets further. A cursor opens for its own question only. A page merged from two listings goes no further than the first position at which one of them stopped, so no row is passed over, and rows of one position stay on one page.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/typed/src/erase/binding.rs",
+    "rust/crates/cell-records/src/fences/census.rs",
+    "rust/crates/identity/src/issuer_records/accounts.rs",
+    "rust/crates/adapter-server/src/data/service/fences.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/route_feed.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
+    "rust/crates/log/src/database_scope.rs",
+    "rust/crates/store-fs/src/blob_store.rs",
+    "rust/crates/blob/src/memory.rs"
+  ],
+  "required_functions": {
+    "proof::page::PageSize::most": "rust/crates/value/src/page.rs",
+    "proof::page::PageSize::ask": "rust/crates/value/src/page.rs",
+    "proof::page::Page::cut": "rust/crates/value/src/page.rs",
+    "proof::page::Page::resume": "rust/crates/value/src/page.rs",
+    "proof::page::Page::into_items": "rust/crates/value/src/page.rs",
+    "proof::page::Cursor::open": "rust/crates/value/src/page.rs",
+    "proof::page_merge::comes_first": "rust/crates/value/src/page_merge.rs",
+    "proof::page_merge::first_stop": "rust/crates/value/src/page_merge.rs",
+    "proof::page_merge::is_behind": "rust/crates/value/src/page_merge.rs",
+    "proof::page_merge::full_before": "rust/crates/value/src/page_merge.rs",
+    "proof::page_merge::Part::merge": "rust/crates/value/src/page_merge.rs",
+    "proof::page_read::begin": "rust/crates/effects/src/page_read.rs",
+    "proof::laws::all_pages_are_the_listing": "verification/verus/paging/laws.rs",
+    "proof::laws::a_page_is_its_part_of_the_listing": "verification/verus/paging/laws.rs",
+    "proof::laws::a_read_page_is_the_start_of_what_was_found": "verification/verus/paging/laws.rs",
+    "proof::laws::a_merged_page_leaves_no_gap": "verification/verus/paging/laws.rs",
+    "proof::laws::a_cursor_of_another_question_or_reader_is_refused": "verification/verus/paging/laws.rs",
+    "proof::laws::two_listings_that_go_up": "verification/verus/paging/laws.rs",
+    "proof::laws::two_listings_that_go_down": "verification/verus/paging/laws.rs"
+  },
+  "controls": {
+    "a_merged_page_passes_the_first_stop": {
+      "defect": "The merged page tells rows behind the stop of one part and resumes after its own last row, so the rows between are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "find": "            let behind = is_behind(&stop, &row.0, &before);",
+          "replace": "            let behind = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "function": "merge",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_merge_drops_the_stop_of_one_part": {
+      "defect": "The merged page does not know that the second listing goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "find": "first_stop(left_stop, right_stop, &before)",
+          "replace": "first_stop(left_stop, None, &before)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "function": "merge",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_later_stop_wins": {
+      "defect": "Of two stops the merged page takes the later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "find": "if is_right { Some(right) } else { Some(left) }",
+          "replace": "if is_right { Some(left) } else { Some(right) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "function": "first_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_page_splits_one_position": {
+      "defect": "A full page ends between two rows of one position, and the next page passes over the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "find": "if is_past { Some(last.0.clone()) } else { None }",
+          "replace": "Some(last.0.clone())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "function": "full_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_page_has_no_end": {
+      "defect": "A page that holds the last item says that more follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "find": "items.len() > size.most();",
+          "replace": "items.len() >= size.most();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "function": "cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_forgets_that_more_follow": {
+      "defect": "The item past the page is dropped without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "find": "Self { items, more }",
+          "replace": "Self { items, more: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "function": "cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_limit_of_zero_never_advances": {
+      "defect": "A request for zero items gets an empty page before the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "find": "        if self.0 == 0 { 1 } else if self.0 == usize::MAX { usize::MAX - 1 } else { self.0 }\n",
+          "replace": "        if self.0 == usize::MAX { usize::MAX - 1 } else { self.0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "function": "most",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_has_a_resume": {
+      "defect": "The last page names a position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "find": "if self.more { self.items.as_slice().last() }",
+          "replace": "if true { self.items.as_slice().last() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_opens_for_any_question": {
+      "defect": "A cursor of another question gives its position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "find": "if self.question == *asked {",
+          "replace": "if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_does_not_look_past_the_page": {
+      "defect": "The reader asks for the page alone, so a full page looks like the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/page_read.rs",
+          "find": "count: size.ask()",
+          "replace": "count: size.most()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/page_read.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
