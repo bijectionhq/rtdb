@@ -23,6 +23,10 @@ pub struct Rotation {
 
 impl Rotation {
     pub const MAX_SIGNATURE_BYTES: usize = 256;
+    /// The largest request that carries a rotation: its rule and ceiling as JSON, which is less than eight times as long as
+    /// their part of the signed statement, a signature by each key, and the root id and version.
+    pub const MAX_REQUEST_BYTES: usize =
+        8 * RotationStatement::MAX_PAYLOAD_BYTES + MAX_KEYS * (Self::MAX_SIGNATURE_BYTES + 8) + 1024;
 
     pub fn statement(&self, cell: &CellName) -> Option<RotationStatement> {
         if self.from_version == 0 || !self.ceiling.valid() {
