@@ -15,7 +15,7 @@ mod support;
 use std::time::Instant;
 
 use cluster::{DEPTH, DISKS, MUST, start};
-use dst_engine::{Budget, Recording, Report, Strategy, Taken, search, tell};
+use dst_engine::{Allowed, Budget, Recording, Report, Strategy, Taken, search, tell};
 
 fn number<T: std::str::FromStr>(name: &str, otherwise: T) -> T {
     std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(otherwise)
@@ -32,7 +32,7 @@ fn the_same_choices_give_the_same_cluster() {
     let choices = [
         taken(0, "fault", 1), taken(0, "seed", 11), taken(1, "fault", 2), taken(1, "zone", 1), taken(1, "seed", 12),
     ];
-    let [first, second] = [(); 2].map(|()| tell(&start, &choices, 3));
+    let [first, second] = [(); 2].map(|()| tell(&start, &choices, 3, &Allowed::default()));
     assert_eq!(first.broken, None);
     // The story names the version and time of the last commit after each step.
     assert_eq!(first.story, second.story);
