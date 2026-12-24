@@ -100,7 +100,8 @@
         "rust/crates/s3/src/blob_store.rs"
       ],
       "require": {
-        "S3 allocation records only an upload ID before the parts worker runs": "async fn allocate_fork\\([^{]*\\{[^{}]*self\\.io\\.run_async\\(&ctx, async move \\{\\s*let upload_id = allocate_multipart\\(\\s*&client, &bucket, &physical, &key, UploadOperationId::from_uuid\\(id\\.0\\),\\s*\\)\\.await[\\s\\S]*?Ok\\(ForkUploadToken::mint\\(id, namespace, key, FORK_UPLOAD, upload_id\\.as_bytes\\(\\)\\)\\)\\s*\\}\\)\\.await\\s*\\}\\s*async fn transfer_fork\\([^{]*\\{\\s*let upload_id = fork_multipart_id\\(token, &self\\.namespace\\)\\?\\.to_owned\\(\\);[^{}]*async move \\{\\s*let \\(parts, digest, size\\) = upload_parts\\(&client, &bucket, &physical, &key, &upload_id, payload\\)"
+        "S3 allocation records only an upload ID before the parts worker runs": "async fn allocate_fork\\([^{]*\\{[^{}]*self\\.io\\.run_async\\(&ctx, async move \\{\\s*let upload_id = allocate_multipart\\(\\s*&client, &bucket, &physical, &key, UploadOperationId::from_uuid\\(id\\.0\\),\\s*\\)\\.await[\\s\\S]*?Ok\\(ForkUploadToken::mint\\(id, namespace, key, FORK_UPLOAD, upload_id\\.as_bytes\\(\\)\\)\\)\\s*\\}\\)\\.await\\s*\\}\\s*async fn transfer_fork\\([^{]*\\{\\s*let upload_id = fork_multipart_id\\(token, &self\\.namespace\\)\\?\\.to_owned\\(\\);[^{}]*async move \\{\\s*let \\(parts, digest, size\\) = upload_parts\\(&client, &bucket, &physical, &key, &upload_id, payload\\)",
+        "S3 cancels the upload that its own token names": "async fn cancel_fork\\([^{]*\\{\\s*let upload_id = fork_multipart_id\\(token, &self\\.namespace\\)\\?\\.to_owned\\(\\);\\s*let key = token\\.key\\(\\)\\.clone\\(\\);[^{}]*async move \\{\\s*abort_multipart\\(&client, &bucket, &physical, &key, &upload_id\\)"
       }
     },
     {

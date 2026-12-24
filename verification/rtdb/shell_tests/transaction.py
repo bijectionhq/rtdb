@@ -3928,13 +3928,16 @@ class TransactionShellTests(ShellCase):
 
     def test_a_bound_lives_as_long_as_the_definition_that_declares_it(self):
         shell = "bound-judge"
-        self.check_rejected_replacements(
-            shell,
-            "an ended bound leaves one row naming its generation, and none of its ledger rows is read or deleted (SHARD-v2 R59)",
-            "ends.push(bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?.into());",
-            ("",),
-            occurrences=2,
-        )
+        end = "ends.push(bound::end_row(table, index, generation).ok_or(Refusal::EvidenceUnavailable)?.into());"
+        for before in (
+            "let generation = *committed.bounds.get(index).ok_or(Refusal::EvidenceUnavailable)?;\n            ",
+            "for (index, generation) in abandoned(&committed.staged, &evolved) {\n            ",
+        ):
+            self.check_rejected_replacements(
+                shell,
+                "an ended bound leaves one row naming its generation, and none of its ledger rows is read or deleted (SHARD-v2 R59)",
+                before + end, (before,),
+            )
         for law, original, mutants in (
             ("a definition records every bound generation it ends in its own commit (SHARD-v2 R59)",
              "let ended = bounds::ended(judged, &overlay, &writes)?;", ("let ended: Vec<Write> = Vec::new();",)),
@@ -5448,12 +5451,15 @@ class TransactionShellTests(ShellCase):
             "raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;\n            }\n            unerased(view, &closing, &write, mutation)?;",
             ("Ok(())?;\n            }\n            unerased(view, &closing, &write, mutation)?;",),
         )
-        self.check_rejected_replacements(
-            shell, "the selected arm checks new wrapping units before staging a put",
-            "if let Write::Put { table, row } = &write && !table.is_legal_hold() {",
-            ("if let Write::Put { table, row } = &write {", "if let Write::Put { table, row } = &write && false {"),
-            occurrences=2,
-        )
+        for before in (
+            "for (mutation, write) in initial.into_iter().enumerate() {\n        ",
+            "// Held images carry the original generations as exact purge attachments.\n            ",
+        ):
+            self.check_rejected_replacements(
+                shell, "the selected arm checks new wrapping units before staging a put",
+                before + "if let Write::Put { table, row } = &write && !table.is_legal_hold() {",
+                (before + "if let Write::Put { table, row } = &write {", before + "if let Write::Put { table, row } = &write && false {"),
+            )
         append = "an accepted selected reaction appends even without row writes or results"
         requires_append = (
             "Mutation::Reaction(_) | Mutation::Fence(_) | "
