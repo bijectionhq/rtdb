@@ -121,12 +121,15 @@ pub trait Keyed<R: Running>: Digest {
     fn begin(&self) -> R;
 }
 
+/// Believed of the HMAC of `aws-lc-rs`, which has no proof here: a context signs all the bytes that it was given, in order and
+/// however they were cut, under the key that it was made with. `the_pieces_of_a_message_do_not_change_its_digest` tests it.
 #[cfg(not(verus_keep_ghost))]
 impl Running for HmacSha256Context {
     fn take(&mut self, bytes: &[u8]) { self.update(bytes); }
     fn end(self) -> [u8; 32] { self.sign() }
 }
 
+/// Believed of the same HMAC: a new context was given nothing, and two contexts of one key do not see each other.
 #[cfg(not(verus_keep_ghost))]
 impl Keyed<HmacSha256Context> for HmacSha256 {
     fn begin(&self) -> HmacSha256Context { self.context() }
@@ -244,6 +247,29 @@ pub fn first_four(digest: [u8; 32]) -> [u8; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pieces_of_a_message_do_not_change_its_digest() {
+        // RFC 4231, test case 2.
+        let (key, message) = (HmacSha256::new(b"Jefe"), b"what do ya want for nothing?");
+        let digest = "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843";
+        let hex = |digest: [u8; 32]| digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        for cut in 0..=message.len() {
+            let (mut one, mut other) = (key.begin(), key.begin());
+            one.take(&message[..cut]);
+            other.take(b"another message");
+            one.take(b"");
+            one.take(&message[cut..]);
+            assert_eq!(hex(one.end()), digest, "{cut}");
+            assert_eq!(other.end(), key.sign(b"another message"));
+        }
+        let long: Vec<u8> = (0..300u32).map(|i| i as u8).collect();
+        for size in [1, 63, 64, 65, 128] {
+            let mut run = key.begin();
+            for piece in long.chunks(size) { run.take(piece); }
+            assert_eq!(run.end(), key.sign(&long), "{size}");
+        }
+    }
 
     #[test]
     fn a_message_is_the_lengths_and_the_names_in_order() {
