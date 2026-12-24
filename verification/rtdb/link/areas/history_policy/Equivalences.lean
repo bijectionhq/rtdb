@@ -14,7 +14,7 @@ theorem link_within (shortest longest window : Nat) :
 
 theorem link_holds (shortest most default longest : Nat) :
     holds shortest most default longest ↔ KeyHorizon.policyHolds shortest most default longest := by
-  simp [holds, within, KeyHorizon.policyHolds, KeyHorizon.windowWithin]
+  simp [holds, link_within, KeyHorizon.policyHolds]
 
 #print axioms link_within
 #print axioms link_holds
