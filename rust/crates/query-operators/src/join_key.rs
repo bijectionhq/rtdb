@@ -145,7 +145,7 @@ impl FailedRows {
     /// Whether the key in column `position` failed for `row`.
     pub(crate) fn has_failed(&self, row: usize, position: usize) -> bool {
         let computed = self.rows.columns.len() - self.width;
-        position.checked_sub(self.width).is_some_and(|key| self.keys[row * computed + key])
+        position.checked_sub(self.width).is_some_and(|key| self.keys.chunks_exact(computed.max(1)).nth(row).and_then(|keys| keys.get(key)) == Some(&true))
     }
 }
 
@@ -175,10 +175,11 @@ impl KeyedBatches {
         first_failures.fill_to(batch.len, None)?;
         let mut failing = PaidVec::<bool>::new(memory);
         failing.fill_to(batch.len.checked_mul(keys.len()).ok_or_else(size_error)?, false)?;
+        let row_width = keys.len().max(1);
         for (index, key) in keys.iter().enumerate() {
             let scope = self.execution.scope()?;
             let mut values = PaidVec::with_capacity(memory, batch.len)?;
-            for (row, failure) in first_failures.iter_mut().enumerate() {
+            for (row, (failure, failing)) in first_failures.iter_mut().zip(failing.chunks_exact_mut(row_width)).enumerate() {
                 context.check_cancelled_at(row)?;
                 let input = BatchRow { batch, row, admit_dates: true };
                 let value = match self.execution.evaluate_invocation_row(&scope, key, rtdb_eval::ExpressionRow::Borrowed(&input)).await {
@@ -187,7 +188,7 @@ impl KeyedBatches {
                     Err(error) => {
                         context.check_cancelled()?;
                         if failure.is_none() { *failure = Some(error); }
-                        failing[row * keys.len() + index] = true;
+                        if let Some(failing) = failing.get_mut(index) { *failing = true; }
                         Value::Null
                     }
                 };
@@ -198,9 +199,9 @@ impl KeyedBatches {
             keyed.append_column(column, reservation, memory)?;
         }
         let mut of_failed = PaidVec::new(memory);
-        for (row, failure) in first_failures.into_iter().enumerate() {
+        for (row, (failure, failing)) in first_failures.into_iter().zip(failing.chunks_exact(row_width)).enumerate() {
             if let Some(error) = failure {
-                for key in 0..keys.len() { of_failed.push(failing[row * keys.len() + key])?; }
+                for failed in failing { of_failed.push(*failed)?; }
                 failed.push((0, row))?;
                 errors.push(error)?;
             }

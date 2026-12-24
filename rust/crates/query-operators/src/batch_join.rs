@@ -955,8 +955,8 @@ impl Spec {
             for other_row in 0..other.len {
                 self.work.check_cancelled_at(other_row)?;
                 let (build, build_row, probe, probe_row) = if on_build { (&failed.rows, row, other, other_row) } else { (other, other_row, &failed.rows, row) };
-                let without_value = |key: usize| failed.has_failed(row, own_keys[key])
-                    || other_failed.is_some_and(|other| other.has_failed(other_row, other_keys[key]));
+                let without_value = |key: usize| own_keys.get(key).is_some_and(|key| failed.has_failed(row, *key))
+                    || other_failed.zip(other_keys.get(key)).is_some_and(|(other, key)| other.has_failed(other_row, *key));
                 let keys = self.residual_keys(build, build_row, probe, probe_row, None, &scratch, without_value);
                 let truth = match (keys, &beside) {
                     (Ok(Some(true)), Some(residual)) => self.residual_truth(residual, build, build_row, probe, probe_row, &scratch).await,
