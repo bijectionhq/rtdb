@@ -638,7 +638,6 @@ rust/crates/cli/src/main.rs	destroyed_region	shell	parses the arguments, makes o
 rust/crates/cli/src/main.rs	due_signing_key	shell	opens the stores of the deployment and passes the version to GrantRoots::activate_signer after confirm_pool_domain; open callees: required (cli/src/arguments.rs), own_pool (cell/src/peer.rs), register_store (deploy/src/providers.rs), confirm_pool_domain (cell-records/src/records/domain_media.rs)
 rust/crates/cli/src/main.rs	operator_dialer	shell	opens the operator identity of the arguments and builds the dialer; open callees: operator (cli/src/arguments.rs), open_operator (deploy/src/providers.rs)
 rust/crates/cli/src/main.rs	print	shell	prints one JSON value
-rust/crates/cow-tree/src/lib.rs	apply	shell	passes the call to apply_edits; open callees: apply_edits (this file)
 rust/crates/cow-tree/src/lib.rs	reachable	shell	passes the root to reachable_many; open callees: reachable_many (this file)
 rust/crates/cow-tree/src/lib.rs	visit_all	shell	passes the call to visit_page; open callees: visit_page (this file)
 rust/crates/crypto/src/sign.rs	verify_der_signature	shell	verify decides under the algorithm of the key; open callees: verify (this file), der_signature (this file)
