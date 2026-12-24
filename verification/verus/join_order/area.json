@@ -1,0 +1,85 @@
+{
+  "summary": "A join order that the search gives is taken only where it joins the same inputs, each as often, and asks each test of the query as often. The tests that it asks besides are told to the caller.",
+  "caller_sources": [
+    "rust/crates/plan/src/rules.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::join_order::run_of": "rust/crates/plan/src/join_order.rs",
+    "proof::join_order::place_of": "rust/crates/plan/src/join_order.rs",
+    "proof::join_order::besides": "rust/crates/plan/src/join_order.rs",
+    "proof::join_order::further_tests": "rust/crates/plan/src/join_order.rs"
+  },
+  "controls": {
+    "a_lost_condition_is_accepted": {
+      "defect": "A join order that lost a condition passes, and the query gives rows that it leaves out.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_order.rs",
+          "find": "    if wanted.len() != 0 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_order.rs",
+          "function": "besides",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_further_input_is_accepted": {
+      "defect": "A join order that joins one input twice passes, and each row comes several times.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_order.rs",
+          "find": "    if other_inputs.len() != 0 { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_order.rs",
+          "function": "further_tests",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_tests_of_a_selection_are_not_read": {
+      "defect": "A test that stands in a selection is not counted, so nobody sees that it was lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_order.rs",
+          "find": "                tests.append(&mut found);\n                pending.push(input);\n",
+          "replace": "                pending.push(input);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_order.rs",
+          "function": "run_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "any_test_is_the_same": {
+      "defect": "Each test counts as the first one of the query.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_order.rs",
+          "find": "        if items[at].alike(one) { return Some(at); }\n",
+          "replace": "        if true { return Some(at); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_order.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "summary": "Each test of a selection or a condition goes to one place: the input that it reads or the operator above. The plan keeps the columns of each input, asks each test once and binds what the test reads.",
+  "caller_sources": [
+    "rust/crates/plan/src/rules/decorrelate.rs",
+    "rust/crates/plan/src/rules.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::test_places::placed": "rust/crates/plan/src/test_places.rs",
+    "proof::test_places::stacked": "rust/crates/plan/src/test_places.rs"
+  },
+  "controls": {
+    "a_test_is_lost_on_the_right": {
+      "defect": "A predicate that reads the right input is in no place, and the query gives rows that it leaves out.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_places.rs",
+          "find": "            Place::Right => right = right.select(test)?,\n",
+          "replace": "            Place::Right => {}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_places.rs",
+          "function": "placed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_test_goes_to_the_other_input": {
+      "defect": "A predicate of the left input is put over the right one, which does not have its columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_places.rs",
+          "find": "            Place::Left => left = left.select(test)?,\n",
+          "replace": "            Place::Left => right = right.select(test)?,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_places.rs",
+          "function": "placed",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_selection_is_not_put": {
+      "defect": "A conjunct of a WHERE that is taken apart is asked nowhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_places.rs",
+          "find": "        plan = plan.select(test)?;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_places.rs",
+          "function": "stacked",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

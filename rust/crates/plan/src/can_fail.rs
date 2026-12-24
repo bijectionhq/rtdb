@@ -1,7 +1,7 @@
 //! Which expressions can fail for a row, and predicates that keep one from failing for a row that another left out.
 
 use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
-use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp};
+use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, test_stages::{by_stage, held_before}};
 
 /// Whether `expression` has a value for every row. False where that is not known.
 ///
@@ -166,14 +166,8 @@ impl Tests {
     /// reads the same stages back, so a condition that is lifted again and again does not grow.
     pub(crate) fn condition(mut self) -> Option<Expr> {
         self.0.sort_by_key(|(stage, _)| *stage);
-        let mut stages: Vec<(usize, Expr)> = Vec::new();
-        for (stage, conjunct) in self.0 {
-            match stages.pop() {
-                Some((last, tests)) if last == stage => stages.push((stage, Expr::binary(BinaryOp::And, tests, conjunct))),
-                earlier => stages.extend(earlier.into_iter().chain([(stage, conjunct)])),
-            }
-        }
-        tested_in_order(stages.into_iter().map(|(_, tests)| tests))
+        tested_in_order(by_stage(self.0).into_iter().filter_map(|(_, tests)|
+            tests.into_iter().reduce(|first, next| Expr::binary(BinaryOp::And, first, next))))
     }
 
     /// Whether one of the tests must run after another.
@@ -184,11 +178,11 @@ impl Tests {
     /// only the last step of decorrelation writes them, and nothing reads them back into stages.
     pub(crate) fn into_conjuncts(mut self) -> Vec<Expr> {
         self.0.sort_by_key(|(stage, _)| *stage);
-        self.0.iter().flat_map(|(stage, conjunct)| {
-            let alone = infallible(conjunct);
-            let before: Vec<Expr> = self.0.iter().take_while(|(earlier, _)| !alone && earlier < stage).map(|(_, test)| test.clone()).collect();
-            if before.is_empty() { return Some(conjunct.clone()); }
-            tested_in_order(before.into_iter().chain([conjunct.clone()])).map(|tested| Expr::unary(UnaryOp::IsTrue, tested))
+        let kinds: Vec<_> = self.0.iter().map(|(stage, conjunct)| (*stage, !infallible(conjunct))).collect();
+        self.0.iter().zip(held_before(&kinds)).filter_map(|((_, conjunct), held)| {
+            if held == 0 { return Some(conjunct.clone()); }
+            let before = self.0.iter().take(held).map(|(_, test)| test.clone());
+            tested_in_order(before.chain([conjunct.clone()])).map(|tested| Expr::unary(UnaryOp::IsTrue, tested))
         }).collect()
     }
 }

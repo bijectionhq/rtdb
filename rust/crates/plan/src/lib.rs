@@ -50,8 +50,11 @@ mod apply_push;
 mod constants;
 mod equal_columns;
 mod group_filter;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod join_order;
 mod join_push;
 mod node_walk;
+mod one_page;
 mod optimize;
 pub mod pushdown;
 mod rewrite;
@@ -59,6 +62,9 @@ mod row_estimate;
 mod row_need;
 mod rules;
 mod selection_step;
+mod test_places;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod test_stages;
 pub mod errors;
 
 pub use join_push::{condition_moves, extends_side};

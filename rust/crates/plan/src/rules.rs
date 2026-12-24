@@ -13,7 +13,9 @@
 //! them over predicates that can fail (`Step`), with the conditions that a rule here checks, and proves that the plan fails
 //! only if its query could (`step_faithful`, `steps_faithful`). Each rule here names its Lean law. `without_unused_columns`
 //! holds a whole pass and has no single law.
-//! That a rule here builds the plan of its Lean namesake is by reading and by test.
+//! The rules that move tests, reorder joins and fuse bounds build their plans through `test_places`, `join_order` and
+//! `one_page`, whose contracts say that no test, column or input is lost or added. That a rule here builds the plan of its
+//! Lean namesake is otherwise by reading and by test.
 
 mod columns;
 mod decorrelate;
@@ -23,8 +25,11 @@ mod presence;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_value::{error::{Anomaly, Result}, value::Value};
-use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, Relation, RelationNode, join_push, row_need, with_children};
+use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, Relation, RelationNode, join_push, with_children};
 use crate::backfill::{beneath_backfill, passes_rows};
+use crate::join_order::{Alike, Joins, Part, further_tests, run_of};
+use crate::one_page::{Page, one_page};
+use crate::test_places::{Place, Placed, Selects, placed, stacked};
 use crate::can_fail::{Tests, infallible, staged_conjuncts, tested_in_order};
 use crate::selection_step::moves_below;
 use equalities::{constant_equality, equality_constants, input_equalities};
@@ -103,8 +108,32 @@ fn reads_only(predicate: &Expr, side: &Relation) -> bool {
     !columns.is_empty() && columns.iter().all(|id| side.schema().get(*id).is_some())
 }
 
-fn stacked(input: Arc<Relation>, predicates: impl IntoIterator<Item = Expr>) -> Result<Arc<Relation>> {
-    predicates.into_iter().try_fold(input, |input, predicate| Ok(Arc::new(input.filter(predicate)?)))
+impl Selects<Expr> for Arc<Relation> {
+    type Failure = Anomaly;
+
+    fn select(self, predicate: Expr) -> Result<Self> { Ok(Arc::new(self.filter(predicate)?)) }
+}
+
+impl Joins<Expr> for Arc<Relation> {
+    /// A selection that can fail or that is volatile stays where it is, so it is an input.
+    fn part(self) -> Part<Expr, Self> {
+        match self.node() {
+            RelationNode::Join { left, right, condition, .. } if reorderable_join(&self) =>
+                Part::Join(Arc::clone(left), Arc::clone(right), condition.clone().map_or_else(Vec::new, conjuncts)),
+            RelationNode::Filter { input, predicate } if !predicate.volatility().is_volatile() && infallible(predicate) =>
+                Part::Select(Arc::clone(input), conjuncts(predicate.clone())),
+            _ => Part::Input(self),
+        }
+    }
+}
+
+/// A shared input is the same one wherever it stands.
+impl Alike for Arc<Relation> {
+    fn alike(&self, other: &Self) -> bool { Arc::ptr_eq(self, other) }
+}
+
+impl Alike for Expr {
+    fn alike(&self, other: &Self) -> bool { written_alike(self, other) }
 }
 
 fn all_of(conjuncts: impl IntoIterator<Item = Expr>) -> Option<Expr> {
@@ -132,7 +161,7 @@ pub(crate) fn split_selection<K: Ord>(query: &Arc<Relation>, mut order: impl FnM
     let known: Vec<_> = staged.iter().map(|(_, conjunct)| conjunct.clone()).collect();
     staged.extend(equality_constants(&known, input.schema()).into_iter().map(|implied| (0, implied)));
     staged.sort_by_cached_key(|(stage, conjunct)| (*stage, order(conjunct)));
-    Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), staged.into_iter().map(|(_, conjunct)| conjunct))?)))
+    Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), staged.into_iter().map(|(_, conjunct)| conjunct).collect())?)))
 }
 
 /// `Rule.mergeSelections`.
@@ -148,7 +177,7 @@ pub(crate) fn swap_selections(query: &Arc<Relation>) -> Result<Option<Rewrite>> 
     let Some((lower, predicate)) = selection(query) else { return Ok(None) };
     let Some((input, existing)) = selection(lower) else { return Ok(None) };
     if !moves_below(!infallible(predicate), true) { return Ok(None); }
-    Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), [predicate.clone(), existing.clone()])?)))
+    Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), vec![predicate.clone(), existing.clone()])?)))
 }
 
 /// `Rule.selectBelowProject`: every output that the predicate reads is a copy of an input column. `lower` rewrites the
@@ -200,11 +229,10 @@ pub(crate) fn select_constants_below_join(query: &Arc<Relation>) -> Result<Optio
     let mut known = conjuncts(condition.clone());
     known.push(predicate.clone());
     let implied = equality_constants(&known, input.schema());
-    let (of_left, of_right) = std::iter::once(predicate.clone()).chain(implied).partition::<Vec<_>, _>(|atom| reads_only(atom, left));
-    let node = RelationNode::Join {
-        left: stacked(Arc::clone(left), of_left)?, right: stacked(Arc::clone(right), of_right)?,
-        kind: JoinKind::Inner, condition: Some(condition.clone()),
-    };
+    let tests = std::iter::once(predicate.clone()).chain(implied)
+        .map(|atom| (if reads_only(&atom, left) { Place::Left } else { Place::Right }, atom)).collect();
+    let Placed { left, right, .. } = placed(Arc::clone(left), Arc::clone(right), tests)?;
+    let node = RelationNode::Join { left, right, kind: JoinKind::Inner, condition: Some(condition.clone()) };
     Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
 }
 
@@ -216,14 +244,14 @@ pub(crate) fn select_below_join(query: &Arc<Relation>) -> Result<Option<Rewrite>
     if condition.as_ref().is_some_and(|condition| condition.volatility().is_volatile()) { return Ok(None); }
     let leaves_out = !matches!(kind, JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single);
     if !moves_below(!infallible(predicate), leaves_out) { return Ok(None); }
-    let select = |side: &Arc<Relation>| Ok::<_, Anomaly>(Arc::new(Arc::clone(side).filter(predicate.clone())?));
-    let (left, right) = if reads_only(predicate, left) && join_push::selection_moves(*kind, true) {
-        (select(left)?, Arc::clone(right))
+    let place = if reads_only(predicate, left) && join_push::selection_moves(*kind, true) {
+        Place::Left
     } else if reads_only(predicate, right) && join_push::selection_moves(*kind, false) {
-        (Arc::clone(left), select(right)?)
+        Place::Right
     } else {
         return Ok(None);
     };
+    let Placed { left, right, .. } = placed(Arc::clone(left), Arc::clone(right), vec![(place, predicate.clone())])?;
     let node = RelationNode::Join { left, right, kind: *kind, condition: condition.clone() };
     Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
 }
@@ -299,16 +327,16 @@ pub(crate) fn condition_below_join(query: &Arc<Relation>) -> Result<Option<Rewri
         input_equalities(right, &mut known);
         atoms.extend(equality_constants(&known, &left.schema().concat(right.schema())?));
     }
-    let (mut of_left, mut of_right, mut kept) = (Vec::new(), Vec::new(), Vec::new());
-    for atom in atoms {
-        if !moves_below(!infallible(&atom), true) { kept.push(atom); }
-        else if join_push::condition_moves(*kind, true) && reads_only(&atom, left) { of_left.push(atom); }
-        else if join_push::condition_moves(*kind, false) && reads_only(&atom, right) { of_right.push(atom); }
-        else { kept.push(atom); }
-    }
-    let condition = all_of(kept);
+    let tests = atoms.into_iter().map(|atom| {
+        let place = if !moves_below(!infallible(&atom), true) { Place::Above }
+            else if join_push::condition_moves(*kind, true) && reads_only(&atom, left) { Place::Left }
+            else if join_push::condition_moves(*kind, false) && reads_only(&atom, right) { Place::Right }
+            else { Place::Above };
+        (place, atom)
+    }).collect();
+    let Placed { left, right, above } = placed(Arc::clone(left), Arc::clone(right), tests)?;
+    let condition = all_of(above);
     let kind = if *kind == JoinKind::Inner && condition.is_none() { JoinKind::Cross } else { *kind };
-    let (left, right) = (stacked(Arc::clone(left), of_left)?, stacked(Arc::clone(right), of_right)?);
     Ok(Some(Rewrite::to(query, Arc::new(Relation::join(left, right, kind, condition)?))))
 }
 
@@ -320,55 +348,21 @@ fn written_alike(first: &Expr, second: &Expr) -> bool {
 
 /// `Rule.joinComm`, `Rule.joinAssoc`: a run of inner joins in another order.
 ///
-/// The order comes from a search that this function does not trust. It checks that `plan` joins the same inputs under the
-/// same conditions, that each further condition is an equality that those imply, and that `plan` returns the query's
+/// The order comes from a search that this function does not trust. `further_tests` holds `plan` to the same inputs and the
+/// same tests, each as often. Each further test must be an equality that those imply, and `plan` must return the query's
 /// columns.
 pub(crate) fn joins_reordered(query: &Arc<Relation>, plan: &Arc<Relation>) -> Result<Rewrite> {
     if Arc::ptr_eq(query, plan) { return Ok(Rewrite::same(query)); }
     let wrong = || broken("A join order lost an input or a condition");
-    let (mut inputs, mut conditions) = (Vec::new(), Vec::new());
-    let mut pending = vec![query];
-    while let Some(relation) = pending.pop() {
-        match relation.node() {
-            RelationNode::Join { left, right, condition, .. } if reorderable_join(relation) => {
-                conditions.extend(condition.iter().cloned().flat_map(conjuncts));
-                pending.extend([left, right]);
-            }
-            _ => inputs.push(relation),
-        }
-    }
-    let classes = EqualityClasses::new(&conditions, query.schema());
-    let mut joined = plan;
-    if let RelationNode::Project { input, expressions } = plan.node() && !inputs.iter().any(|input| Arc::ptr_eq(input, plan)) {
-        if !expressions.iter().all(|named| named.expr == named.field.expression()) { return Err(wrong()); }
-        joined = input;
-    }
-    let mut pending = vec![joined];
-    while let Some(relation) = pending.pop() {
-        if let Some(at) = inputs.iter().position(|input| Arc::ptr_eq(input, relation)) {
-            inputs.swap_remove(at);
-            continue;
-        }
-        let tested = match relation.node() {
-            RelationNode::Join { left, right, condition, .. } if reorderable_join(relation) => {
-                pending.extend([left, right]);
-                condition.clone()
-            }
-            RelationNode::Filter { input, predicate } => {
-                pending.push(input);
-                Some(predicate.clone())
-            }
-            _ => return Err(wrong()),
-        };
-        for condition in tested.into_iter().flat_map(conjuncts) {
-            match conditions.iter().position(|known| written_alike(known, &condition)) {
-                Some(at) => { conditions.swap_remove(at); }
-                None if classes.imply(&condition) => {}
-                None => return Err(wrong()),
-            }
-        }
-    }
-    if !inputs.is_empty() || !conditions.is_empty() || plan.schema() != query.schema() { return Err(wrong()); }
+    // A projection that only puts the columns back in their order.
+    let joined = match plan.node() {
+        RelationNode::Project { input, expressions } if expressions.iter().all(|named| named.expr == named.field.expression()) => input,
+        _ => plan,
+    };
+    let run = run_of(Arc::clone(query));
+    let classes = EqualityClasses::new(&run.tests, query.schema());
+    let further = further_tests(run, Arc::clone(joined)).ok_or_else(wrong)?;
+    if !further.iter().all(|test| classes.imply(test)) || plan.schema() != query.schema() { return Err(wrong()); }
     Ok(Rewrite::to(query, Arc::clone(plan)))
 }
 
@@ -398,10 +392,9 @@ pub(crate) fn bound_with_no_sort(query: &Arc<Relation>) -> Result<Option<Rewrite
 pub(crate) fn fuse_bounds(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let RelationNode::Limit { input, offset, fetch } = query.node() else { return Ok(None) };
     let RelationNode::SortLimit { input, order_by, offset: inner, fetch: counted } = input.node() else { return Ok(None) };
-    if !row_need::bounds_fuse(offset.is_some(), inner.is_some(), counted.is_some()) { return Ok(None); }
-    let node = RelationNode::SortLimit {
-        input: Arc::clone(input), order_by: order_by.clone(), offset: offset.as_ref().or(inner.as_ref()).cloned(), fetch: fetch.clone(),
-    };
+    let page = Page { input: Arc::clone(input), order_by: order_by.clone(), offset: inner.clone(), fetch: counted.clone() };
+    let Some(Page { input, order_by, offset, fetch }) = one_page(offset.clone(), fetch.clone(), page) else { return Ok(None) };
+    let node = RelationNode::SortLimit { input, order_by, offset, fetch };
     Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
 }
 

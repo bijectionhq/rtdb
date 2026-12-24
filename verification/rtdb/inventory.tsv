@@ -4727,6 +4727,32 @@ verification/verus/selection_step/area.json	-	verus	keep	r-w4-query	A selection 
 verification/verus/selection_step/area.json	selection_step	verus	keep	r-w4-query	A selection beneath an operator gives the rows, number and order that it gave above it, and fails for no query that had an answer (selection_step).	design	active
 verification/verus/selection_step/proof.rs	-	verus	keep	r-w4-query	A selection beneath an operator gives the rows, number and order that it gave above it, and fails for no query that had an answer (selection_step).	design	active
 verification/verus/selection_step/proof.rs	selection_step	verus	keep	r-w4-query	A selection beneath an operator gives the rows, number and order that it gave above it, and fails for no query that had an answer (selection_step).	design	active
+rust/crates/plan/src/test_places.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
+rust/crates/plan/src/rules/decorrelate.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
+rust/crates/plan/src/rules.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
+verification/verus/test_places/area.json	-	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
+verification/verus/test_places/area.json	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
+verification/verus/test_places/proof.rs	-	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
+verification/verus/test_places/proof.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
+rust/crates/plan/src/join_order.rs	join_order	verus	keep	r-w4-query	A reordered run of joins has the inputs and the tests of the query, each as often (join_order).	design	active
+rust/crates/plan/src/rules.rs	join_order	verus	keep	r-w4-query	A reordered run of joins has the inputs and the tests of the query, each as often (join_order).	design	active
+verification/verus/join_order/area.json	-	verus	keep	r-w4-query	A reordered run of joins has the inputs and the tests of the query, each as often (join_order).	design	active
+verification/verus/join_order/area.json	join_order	verus	keep	r-w4-query	A reordered run of joins has the inputs and the tests of the query, each as often (join_order).	design	active
+verification/verus/join_order/proof.rs	-	verus	keep	r-w4-query	A reordered run of joins has the inputs and the tests of the query, each as often (join_order).	design	active
+verification/verus/join_order/proof.rs	join_order	verus	keep	r-w4-query	A reordered run of joins has the inputs and the tests of the query, each as often (join_order).	design	active
+rust/crates/plan/src/one_page.rs	one_page	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
+rust/crates/plan/src/row_need.rs	one_page	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
+rust/crates/plan/src/rules.rs	one_page	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
+verification/verus/one_page/area.json	-	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
+verification/verus/one_page/area.json	one_page	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
+verification/verus/one_page/proof.rs	-	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
+verification/verus/one_page/proof.rs	one_page	verus	keep	r-w4-query	A bound over a bounded sort is one bounded sort of the same input (one_page).	design	active
+rust/crates/plan/src/test_stages.rs	test_stages	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
+rust/crates/plan/src/can_fail.rs	test_stages	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
+verification/verus/test_stages/area.json	-	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
+verification/verus/test_stages/area.json	test_stages	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
+verification/verus/test_stages/proof.rs	-	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
+verification/verus/test_stages/proof.rs	test_stages	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
 rust/crates/plan/src/node_walk.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
 rust/crates/plan/src/rules/decorrelate.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active
 rust/crates/plan/src/relation.rs	node_walk	verus	keep	r-w4-query	The list of a plan's nodes is the tree in its written order, so that a check over a plan misses none (node_walk).	design	active

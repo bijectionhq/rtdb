@@ -1,0 +1,83 @@
+{
+  "summary": "Tests that run one after another are written once each in one condition, stage by stage. Where each stands on its own, one that can fail holds the tests of the earlier stages, and n tests are written at most n * n times.",
+  "caller_sources": [
+    "rust/crates/plan/src/can_fail.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::test_stages::by_stage": "rust/crates/plan/src/test_stages.rs",
+    "proof::test_stages::held_before": "rust/crates/plan/src/test_stages.rs"
+  },
+  "controls": {
+    "the_last_stage_is_lost": {
+      "defect": "The tests of the last stage are asked nowhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "    if together.len() != 0 { stages.push((current, together)); }\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(all.take(all.len() as int) =~= all);\n",
+          "replace": "    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(all.take(all.len() as int) =~= all);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "function": "by_stage",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "all_tests_are_one_stage": {
+      "defect": "1 / b runs beside b <> 0 and not behind it, and the query fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "        if stage != current {\n",
+          "replace": "        if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "function": "by_stage",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_test_holds_its_neighbours": {
+      "defect": "A test holds those of its own stage, which grows with each conjunct of one WHERE.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "        held.push(if tests[at].1 { first } else { 0 });\n",
+          "replace": "        held.push(if tests[at].1 { at } else { 0 });\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "function": "held_before",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_earlier_stage_is_forgotten": {
+      "defect": "A test that can fail runs without the ones that guard it.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "        if at > 0 && tests[at - 1].0 != tests[at].0 { first = at; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "function": "held_before",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

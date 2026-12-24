@@ -1,0 +1,65 @@
+{
+  "summary": "A row bound over a bounded sort is one bounded sort of the same input in the same order, with the offset that either of them has and the outer count.",
+  "caller_sources": [
+    "rust/crates/plan/src/rules.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::one_page::one_page": "rust/crates/plan/src/one_page.rs"
+  },
+  "controls": {
+    "the_inner_count_is_kept": {
+      "defect": "The page takes no count, and LIMIT 10 gives every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/one_page.rs",
+          "find": "    Some(Page { input: inner.input, order_by: inner.order_by, offset, fetch })\n",
+          "replace": "    Some(Page { input: inner.input, order_by: inner.order_by, offset, fetch: inner.fetch })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/one_page.rs",
+          "function": "one_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_outer_offset_is_lost": {
+      "defect": "OFFSET 5 over a sort gives the first rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/one_page.rs",
+          "find": "        Some(offset) => Some(offset),\n",
+          "replace": "        Some(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/one_page.rs",
+          "function": "one_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_offsets_become_one": {
+      "defect": "A page of a page skips only the rows of the outer offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/one_page.rs",
+          "find": "    if !crate::row_need::bounds_fuse(offset.is_some(), inner.offset.is_some(), inner.fetch.is_some()) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/one_page.rs",
+          "function": "one_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

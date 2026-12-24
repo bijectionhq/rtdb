@@ -1,0 +1,209 @@
+//! Tests that must run one after another, written as one condition or each on its own.
+//!
+//! A test that can fail must run after those of an earlier stage. [`by_stage`] gives the stages for one condition and
+//! holds each test once, so a condition does not grow when it is taken apart and written again. [`held_before`] says how
+//! many earlier tests one must hold when it stands on its own, and bounds what that costs: `n` tests are written at most
+//! `n * n` times. Verus area `test_stages` checks the code.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::{prelude::*, std_specs::iter::IteratorSpec};
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn in_stage<T>(stage: usize, tests: Seq<T>) -> Seq<(usize, T)> {
+    tests.map_values(|test: T| (stage, test))
+}
+
+/// The tests of all stages in order, each with its stage.
+pub open spec fn flat<T>(stages: Seq<(usize, Vec<T>)>) -> Seq<(usize, T)>
+    decreases stages.len(),
+{
+    if stages.len() == 0 {
+        Seq::empty()
+    } else {
+        flat(stages.drop_last()) + in_stage(stages.last().0, stages.last().1@)
+    }
+}
+
+/// How often the first `count` tests are written, each with the ones that it holds.
+pub open spec fn written(held: Seq<usize>, count: nat) -> nat
+    decreases count,
+{
+    if count == 0 { 0 } else { written(held, (count - 1) as nat) + held[count - 1] as nat + 1 }
+}
+
+proof fn written_at_most_squared(held: Seq<usize>, count: nat)
+    requires
+        count <= held.len(),
+        forall|at: int| 0 <= at < held.len() ==> #[trigger] held[at] <= at,
+    ensures
+        written(held, count) <= count * count,
+    decreases count,
+{
+    if count > 0 {
+        let less = (count - 1) as nat;
+        written_at_most_squared(held, less);
+        assert(held[count - 1] <= less);
+        assert(count * count == less * less + 2 * less + 1) by (nonlinear_arith)
+            requires count == less + 1;
+    }
+}
+
+} // verus!
+
+/// The tests by stage: neighbours of one stage are together, and nothing is lost, added or moved.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        flat(out@) == tests@,
+))]
+pub fn by_stage<T>(tests: Vec<(usize, T)>) -> Vec<(usize, Vec<T>)> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost all = tests@;
+        let ghost mut count: int = 0;
+    }
+    let mut stages: Vec<(usize, Vec<T>)> = Vec::new();
+    let mut current: usize = 0;
+    let mut together: Vec<T> = Vec::new();
+    let mut waiting = tests.into_iter();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(all.skip(0) =~= all);
+        assert(flat(stages@) + in_stage(current, together@) =~= all.take(0));
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            0 <= count <= all.len(),
+            IteratorSpec::remaining(&waiting) == all.skip(count),
+            flat(stages@) + in_stage(current, together@) == all.take(count),
+        ensures
+            count == all.len(),
+        decreases all.len() - count,
+    ))]
+    loop {
+        let Some((stage, test)) = waiting.next() else { break };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(all.skip(count)[0] == all[count]);
+            assert((stage, test) == all[count]);
+            assert(all.skip(count).skip(1) =~= all.skip(count + 1));
+        }
+        if stage != current {
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost before = stages@;
+                let ghost closed = together;
+                let ghost its = current;
+            }
+            if together.len() != 0 { stages.push((current, together)); }
+            together = Vec::new();
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if closed@.len() != 0 {
+                    assert(stages@.drop_last() =~= before);
+                    assert(stages@.last() == (its, closed));
+                } else {
+                    assert(in_stage(its, closed@) =~= Seq::<(usize, T)>::empty());
+                }
+                assert(flat(stages@) =~= flat(before) + in_stage(its, closed@));
+            }
+            current = stage;
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(flat(stages@) + in_stage(current, together@) =~= all.take(count)); }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost earlier = together@; }
+        together.push(test);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(in_stage(current, together@) =~= in_stage(current, earlier).push((stage, test)));
+            assert(all.take(count + 1) =~= all.take(count).push(all[count]));
+            assert(flat(stages@) + in_stage(current, together@) =~= all.take(count + 1));
+            count = count + 1;
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost before = stages@;
+        let ghost closed = together;
+    }
+    if together.len() != 0 { stages.push((current, together)); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(all.take(all.len() as int) =~= all);
+        if closed@.len() != 0 {
+            assert(stages@.drop_last() =~= before);
+            assert(stages@.last() == (current, closed));
+        } else {
+            assert(in_stage(current, closed@) =~= Seq::<(usize, T)>::empty());
+        }
+        assert(flat(stages@) =~= all);
+    }
+    stages
+}
+
+/// For each test how many of those before it, from the first on, it must hold when it stands on its own. `tests` says of
+/// each its stage, in rising order, and whether it can fail. One that cannot holds none, and one that can holds each test
+/// of an earlier stage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        forall|low: int, high: int| 0 <= low <= high < tests@.len() ==> (#[trigger] tests@[low]).0 <= (#[trigger] tests@[high]).0,
+    ensures
+        out@.len() == tests@.len(),
+        forall|at: int| 0 <= at < out@.len() ==> #[trigger] out@[at] <= at,
+        forall|at: int, earlier: int| 0 <= earlier < at < tests@.len() && tests@[at].1 ==>
+            ((earlier < #[trigger] out@[at]) <==> (#[trigger] tests@[earlier]).0 < tests@[at].0),
+        forall|at: int| 0 <= at < tests@.len() && !tests@[at].1 ==> #[trigger] out@[at] == 0,
+        written(out@, out@.len()) <= out@.len() * out@.len(),
+))]
+pub fn held_before(tests: &[(usize, bool)]) -> Vec<usize> {
+    let mut held: Vec<usize> = Vec::new();
+    // The first test of the stage that `at` stands in.
+    let mut first = 0;
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            first <= at <= tests@.len(),
+            held@.len() == at,
+            forall|low: int, high: int| 0 <= low <= high < tests@.len() ==> (#[trigger] tests@[low]).0 <= (#[trigger] tests@[high]).0,
+            forall|other: int| first <= other < at ==> (#[trigger] tests@[other]).0 == tests@[at - 1].0,
+            forall|other: int| 0 <= other < first ==> (#[trigger] tests@[other]).0 < tests@[at - 1].0,
+            at > 0 ==> first < at,
+            forall|k: int| 0 <= k < at ==> #[trigger] held@[k] <= k,
+            forall|k: int, earlier: int| 0 <= earlier < k < at && tests@[k].1 ==>
+                ((earlier < #[trigger] held@[k]) <==> (#[trigger] tests@[earlier]).0 < tests@[k].0),
+            forall|k: int| 0 <= k < at && !tests@[k].1 ==> #[trigger] held@[k] == 0,
+        decreases tests@.len() - at,
+    ))]
+    while at < tests.len() {
+        if at > 0 && tests[at - 1].0 != tests[at].0 { first = at; }
+        held.push(if tests[at].1 { first } else { 0 });
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { written_at_most_squared(held@, held@.len()); }
+    held
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_test_stands_in_its_stage_once() {
+        assert_eq!(by_stage(vec![(0, 'a'), (0, 'b'), (2, 'c'), (3, 'd'), (3, 'e')]),
+            [(0, vec!['a', 'b']), (2, vec!['c']), (3, vec!['d', 'e'])]);
+        assert_eq!(by_stage(vec![(1, 'a')]), [(1, vec!['a'])]);
+        assert!(by_stage(Vec::<(usize, char)>::new()).is_empty());
+    }
+
+    #[test]
+    fn a_test_that_can_fail_holds_those_of_the_earlier_stages() {
+        let tests = [(0, true), (0, false), (1, true), (1, true), (4, false), (4, true)];
+        assert_eq!(held_before(&tests), [0, 0, 2, 2, 0, 4]);
+        assert!(held_before(&[]).is_empty());
+    }
+}

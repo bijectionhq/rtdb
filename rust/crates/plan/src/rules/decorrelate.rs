@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, Ids, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 use crate::{apply_push, can_fail::{Tests, aggregates_infallibly, infallible, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
-    selection_step::moves_below};
+    selection_step::moves_below, test_places::{Place, Placed, Selects, placed}};
 use super::{Rewrite, all_of, conjuncts, selection, stacked};
 
 /// An apply whose dependent plan may be evaluated once rather than for each input row.
@@ -57,17 +57,39 @@ pub(crate) fn select_beneath_apply(query: &Arc<Relation>) -> Result<Option<Rewri
         RelationNode::Mark { input, dependent, .. } => (input, dependent, true, false, false),
         _ => return Ok(None),
     };
-    let (free, guarded) = behind_a_test(conjuncts(predicate.clone()));
-    let (movable, staying) = free.into_iter().partition::<Vec<_>, _>(|conjunct| moves_below(!infallible(conjunct), leaves_out));
-    let (input_only, mut kept) = split_pushable(movable, input.schema(), of_input);
-    kept.extend(staying);
-    let (dependent_only, mut kept) = split_pushable(kept, dependent.schema(), of_dependent);
-    kept.extend(guarded);
-    if input_only.is_empty() && dependent_only.is_empty() { return Ok(None); }
-    *input = stacked(Arc::clone(input), all_of(input_only))?;
-    *dependent = stacked(Arc::clone(dependent), all_of(dependent_only))?;
+    let mut tested = false;
+    let tests: Vec<_> = conjuncts(predicate.clone()).into_iter().map(|conjunct| {
+        let can_fail = !infallible(&conjunct);
+        // One that can fail behind a test for true is kept from rows by it, and the test need not move with it.
+        let moves = !(tested && can_fail) && moves_below(can_fail, leaves_out);
+        tested |= matches!(conjunct, Expr::Unary { op: UnaryOp::IsTrue, .. });
+        let place = if moves && of_input && moves_into(&conjunct, input.schema()) { Place::Left }
+            else if moves && of_dependent && moves_into(&conjunct, dependent.schema()) { Place::Right }
+            else { Place::Above };
+        (place, conjunct)
+    }).collect();
+    if tests.iter().all(|(place, _)| matches!(place, Place::Above)) { return Ok(None); }
+    let Placed { left, right, above } = placed(Beneath::of(input), Beneath::of(dependent), tests)?;
+    (*input, *dependent) = (left.selected()?, right.selected()?);
     let applied = Arc::new(Relation::new(applied.schema().clone(), node)?);
-    Ok(Some(Rewrite::to(query, stacked(applied, all_of(kept))?)))
+    Ok(Some(Rewrite::to(query, stacked(applied, all_of(above).into_iter().collect())?)))
+}
+
+/// An input with the conjuncts that move into it as one selection, so that the next apply finds all of them above it.
+struct Beneath { input: Arc<Relation>, predicate: Option<Expr> }
+
+impl Beneath {
+    fn of(input: &Arc<Relation>) -> Self { Self { input: Arc::clone(input), predicate: None } }
+
+    fn selected(self) -> Result<Arc<Relation>> { stacked(self.input, self.predicate.into_iter().collect()) }
+}
+
+impl Selects<Expr> for Beneath {
+    type Failure = Anomaly;
+
+    fn select(self, test: Expr) -> Result<Self> {
+        Ok(Self { input: self.input, predicate: all_of(self.predicate.into_iter().chain([test])) })
+    }
 }
 
 /// Whether `query` selects on the mark of the apply `input`, which `select_applied_mark` then reads as it is written.
@@ -1214,26 +1236,11 @@ pub(crate) fn select_mark(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     Ok(restore(plan, query.schema())?.map(|plan| Rewrite::to(query, plan)))
 }
 
-/// The conjuncts of a selection, and those among them that can fail behind a test for true, which keeps them from rows.
-/// Such a one moves beneath no operator, because the test need not move with it.
-fn behind_a_test(conjuncts: Vec<Expr>) -> (Vec<Expr>, Vec<Expr>) {
-    let mut tested = false;
-    conjuncts.into_iter().partition(|conjunct| {
-        let free = !tested || infallible(conjunct);
-        tested |= matches!(conjunct, Expr::Unary { op: UnaryOp::IsTrue, .. });
-        free
-    })
-}
-
-/// The conjuncts that read only `schema`, which may move beneath the operator appending to it, and the rest.
-/// A volatile conjunct stays where it is evaluated once per output row.
-fn split_pushable(conjuncts: Vec<Expr>, schema: &Schema, pushable: bool) -> (Vec<Expr>, Vec<Expr>) {
-    if !pushable { return (Vec::new(), conjuncts); }
-    let ids = schema.ids();
-    conjuncts.into_iter().partition(|conjunct| {
-        let columns = conjunct.referenced_columns();
-        !columns.is_empty() && columns.is_subset(&ids) && !conjunct.volatility().is_volatile()
-    })
+/// Whether a conjunct reads only `schema`, so that it may move beneath the operator appending to it. A volatile one stays
+/// where it is evaluated once per output row.
+fn moves_into(conjunct: &Expr, schema: &Schema) -> bool {
+    let columns = conjunct.referenced_columns();
+    !columns.is_empty() && columns.is_subset(&schema.ids()) && !conjunct.volatility().is_volatile()
 }
 
 fn selected(relation: Arc<Relation>, tests: Tests) -> Result<Arc<Relation>> {
