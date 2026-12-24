@@ -6,6 +6,7 @@
 //! This shell only pulls the next entry of the range the step emitted.
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod keyset;
 pub(crate) mod observed;
 pub(crate) mod page;
 pub(crate) mod position;

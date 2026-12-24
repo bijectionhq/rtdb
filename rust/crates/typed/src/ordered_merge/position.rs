@@ -67,7 +67,7 @@ pub(crate) open spec fn settled(steps: Steps, len: int) -> Ordering
     if len <= 0 { Ordering::Equal } else { refined(settled(steps, len - 1), steps(len - 1).0, steps(len - 1).1) }
 }
 
-proof fn a_difference_stays(steps: Steps, at: int, len: int)
+pub(crate) proof fn a_difference_stays(steps: Steps, at: int, len: int)
     requires 0 <= at <= len, settled(steps, at) != Ordering::Equal,
     ensures settled(steps, len) == settled(steps, at),
     decreases len - at,
@@ -111,7 +111,7 @@ pub(crate) open spec fn follows<V>(keys: Keys<V>, ties: Ties, row: Point<V>, at:
     )
 }
 
-proof fn a_mirrored_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, len: int)
+pub(crate) proof fn a_mirrored_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, len: int)
     requires lawful(keys.ord),
     ensures settled(beside(keys, a, b), len) == reversed(settled(beside(keys, b, a), len)),
     decreases len,
@@ -122,7 +122,7 @@ proof fn a_mirrored_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, len: int)
     }
 }
 
-proof fn a_chained_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, c: Seq<V>, len: int)
+pub(crate) proof fn a_chained_comparison<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, c: Seq<V>, len: int)
     requires
         lawful(keys.ord),
         settled(beside(keys, a, b), len) != Ordering::Less,

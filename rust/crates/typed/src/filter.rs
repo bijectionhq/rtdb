@@ -16,7 +16,7 @@ use rtdb_value::place::{family_of, row_key};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::truth::Relation;
 
-use super::ordered_merge::{page, position::{Ties, settle}};
+use super::ordered_merge::{keyset, page, position::{Ties, settle}};
 use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, ValidTime, Value};
 
 pub(crate) mod instants;
@@ -191,15 +191,18 @@ impl Keyset {
     }
 
     fn compare_values<V: Borrow<Value>>(order: &[OrderKey], len: usize, left: impl Fn(usize) -> V, right: &Self) -> Ordering {
-        Self::compare_prefix(order, len, left, right).then_with(|| len.cmp(&right.0.len()))
+        keyset::compare(len, right.0.len(), |index| Self::compare_pair(order, index, left(index).borrow(), right))
     }
 
     /// Compares the first `len` values. Values past the order's keys ascend.
-    #[allow(clippy::indexing_slicing, reason = "`settle` asks only for places below the shorter length.")]
     fn compare_prefix<V: Borrow<Value>>(order: &[OrderKey], len: usize, left: impl Fn(usize) -> V, right: &Self) -> Ordering {
-        settle(len.min(right.0.len()), |index| {
-            (leaf::compare(left(index).borrow(), &right.0[index]), order.get(index).is_some_and(|key| key.descending))
-        })
+        settle(len.min(right.0.len()), |index| Self::compare_pair(order, index, left(index).borrow(), right))
+    }
+
+    /// Compares one value with the one that `right` has at its place, and says whether the key there descends.
+    #[allow(clippy::indexing_slicing, reason = "`settle` asks only for places below the shorter length.")]
+    fn compare_pair(order: &[OrderKey], index: usize, left: &Value, right: &Self) -> (Ordering, bool) {
+        (leaf::compare(left, &right.0[index]), order.get(index).is_some_and(|key| key.descending))
     }
 }
 
