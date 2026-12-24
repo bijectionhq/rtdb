@@ -85,8 +85,12 @@ fn truth(operand: &Expr) -> bool {
 fn text(operand: &Expr) -> bool { typed(operand, &ScalarType::Utf8) }
 
 fn typed(operand: &Expr, scalar: &ScalarType) -> bool {
-    !open(operand) && infallible(operand)
-        && operand.data_type().all_legs_match(|leg| matches!(leg, LogicalType::Null) || matches!(leg, LogicalType::Scalar(ty) if ty == scalar))
+    infallible(operand) && of_type(operand, scalar)
+}
+
+/// Whether each value that `operand` has is a `scalar` or NULL.
+fn of_type(operand: &Expr, scalar: &ScalarType) -> bool {
+    !open(operand) && operand.data_type().all_legs_match(|leg| matches!(leg, LogicalType::Null) || matches!(leg, LogicalType::Scalar(ty) if ty == scalar))
 }
 
 /// Whether a LIKE pattern ends with an escape that escapes nothing, which LIKE refuses.
@@ -199,9 +203,10 @@ pub(crate) fn staged_conjuncts(predicate: Expr) -> Vec<(usize, Expr)> {
         match step {
             Step::NextStage => stage += 1,
             Step::Test(Expr::Binary { op: BinaryOp::And, left, right }) => pending.extend([Step::Test(*right), Step::Test(*left)]),
-            // A selection passes the same rows with the test for true and without it.
+            // A selection passes the same rows with the test for true and without it, where the operand is a truth value. So
+            // an equality comes back as itself, and a join can take it for a key.
             Step::Test(Expr::Unary { op: UnaryOp::IsTrue, expr })
-                if matches!(expr.as_ref(), Expr::Binary { op: BinaryOp::And, .. }) || infallible(&expr) =>
+                if matches!(expr.as_ref(), Expr::Binary { op: BinaryOp::And, .. }) || of_type(&expr, &ScalarType::Bool) =>
                 pending.extend([Step::NextStage, Step::Test(*expr)]),
             Step::Test(conjunct) => {
                 let after = if infallible(&conjunct) { 0 } else { stage };
@@ -282,6 +287,10 @@ mod tests {
         assert_eq!(stacked(positive(0), positive(1)), [positive(0), positive(1)]);
         let both = Expr::binary(BinaryOp::And, positive(0), divides(1));
         assert_eq!(Tests::of(both).into_conjuncts(), [positive(0), divides(1)]);
+        // One test that can fail comes back as itself from behind another one.
+        let key = Expr::binary(BinaryOp::Eq, column(0, ScalarType::I64), Expr::binary(BinaryOp::Divide, one(), column(1, ScalarType::I64)));
+        let staged = Tests::of(key.clone()).then(Tests::of(divides(2)));
+        assert_eq!(staged_conjuncts(staged.condition().unwrap()), [(0, key), (1, divides(2))]);
         // What can fail rises with a test below it, and what cannot stays.
         let (above, below) = Tests::of(positive(0)).then(Tests::of(divides(1))).then(Tests::of(positive(2))).split(|test| *test == positive(0));
         assert_eq!((above.into_conjuncts().len(), below.into_conjuncts()), (2, vec![positive(2)]));

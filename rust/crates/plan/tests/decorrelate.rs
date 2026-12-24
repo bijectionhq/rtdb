@@ -484,3 +484,28 @@ fn a_condition_does_not_grow_with_each_lateral_around_it() {
     // The equality, and the division behind it.
     assert!((LEVELS as usize..5 * LEVELS as usize).contains(&nodes), "{nodes}");
 }
+
+#[test]
+fn a_test_that_can_fail_and_reads_no_outer_row_meets_no_row_that_a_filter_beneath_the_join_leaves_out() {
+    // FROM a, LATERAL (SELECT * FROM (SELECT * FROM b WHERE b.k = a.k) x, LATERAL (SELECT * FROM
+    //   (SELECT * FROM c WHERE c.k = a.k AND 1 / (c.v - x.v) > 0) s WHERE 1 / (s.w - a.w) > 0) t) u
+    let [ak, aw, bk, bv, ck, cv, cw] = [(0, "ak"), (1, "aw"), (2, "bk"), (3, "bv"), (4, "ck"), (5, "cv"), (6, "cw")].map(|(id, name)| integer(id, name));
+    let inverse = |left: Expr, right: Expr| Expr::binary(BinaryOp::Gt,
+        Expr::binary(BinaryOp::Divide, literal(1), Expr::binary(BinaryOp::Subtract, left, right)), literal(0));
+    let fails = inverse(cv.expression(), parameter(2, &bv));
+    let matching = select(values(vec![ck.clone(), cv.clone(), cw.clone()], &[&[Some(1), Some(1), Some(1)]]),
+        Expr::binary(BinaryOp::And, equals(ck.expression(), parameter(0, &ak)), fails));
+    let innermost = select(matching, inverse(cw.expression(), parameter(1, &aw)));
+    let kept = select(values(vec![bk.clone(), bv.clone()], &[&[Some(1), Some(0)], &[Some(2), Some(1)]]), equals(bk.expression(), parameter(0, &ak)));
+    let inner = apply(&kept, innermost, vec![(2, bv.expression())], ApplyKind::Inner, None);
+    let outer = values(vec![ak.clone(), aw.clone()], &[&[Some(1), Some(0)]]);
+    let prepared = prepare(apply(&outer, inner, vec![(0, ak.expression()), (1, aw.expression())], ApplyKind::Inner, None)).unwrap();
+    // No join of b and c alone tests the division: the selection on b.k would run after it.
+    for relation in prepared.nodes() {
+        let RelationNode::Join { left, right, condition: Some(condition), .. } = relation.node() else { continue };
+        let mut divides = false;
+        condition.visit(&mut |expression| divides |= matches!(expression, Expr::Binary { op: BinaryOp::Divide, .. }));
+        let reads = |field: &Field| left.schema().get(field.id).or(right.schema().get(field.id)).is_some();
+        assert!(!divides || reads(&ak) || prepared.nodes().iter().any(|node| matches!(node.node(), RelationNode::Apply { .. })));
+    }
+}

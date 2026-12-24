@@ -1433,11 +1433,9 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
             let mut kept = Tests::default();
             if let Some(condition) = condition {
                 let Some(condition) = inline(condition.clone(), &computed) else { return Ok(None) };
-                // Kept in the join, it would meet the rows that the filters leave out.
-                if !filters.is_empty() && conjuncts(&condition).iter().any(|conjunct| !correlation.in_expression(conjunct) && !infallible(conjunct)) {
-                    return Ok(None);
-                }
                 let (correlated, uncorrelated) = Tests::of(condition).split(|conjunct| correlation.in_expression(conjunct));
+                // Kept in the join, it would meet the rows that the filters leave out.
+                if !filters.is_empty() && uncorrelated.any(|conjunct| !infallible(conjunct)) { return Ok(None); }
                 filters = filters.then(correlated);
                 kept = uncorrelated;
             }
