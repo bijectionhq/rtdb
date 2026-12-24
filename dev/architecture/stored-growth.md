@@ -63,6 +63,7 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `collection/tombstone` | deleted | Mark of a disposal under way | One per disposal | `forget_tombstones`, once the disposal is ready |
 | `collection/retired-key-leases` | overwritten | Lease deadlines of punctured keys, merged | One per database | Stays after the disposal, sealed |
 | `collection/held-answer-floor` | overwritten | Floor of the recorded answers | One per database | Stays, or the fence would start at generation zero |
+| `collection/claims-closed` | stays | Mark after which no writer of the database claims | One per disposed database | Never |
 | `collection/loss-holds` | stays | Decision about the holds on a declared loss | One per lost database | Never |
 | `collection/disposal-ready` | overwritten | Proof that a disposal was prepared | One per disposed database | Never |
 | `collection/disposal-settled` | stays | Receipt of a disposal | One per disposed database | Never |

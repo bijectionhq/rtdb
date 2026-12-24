@@ -9,7 +9,7 @@ use rtdb_value::{
 use uuid::Uuid;
 
 use super::{CollectionKey, CollectionRecords, LeaseScope, bad_key};
-use rtdb_unit_store::{collection_kind::CollectionKind, passthrough::delete_missing_ok};
+use rtdb_unit_store::{collection_kind::CollectionKind, passthrough::delete_missing_ok, publication::claims::require_open_claims};
 
 mod stored;
 
@@ -54,10 +54,12 @@ impl StagedPayloadKey {
 }
 
 impl CollectionRecords<'_> {
+    /// Records the custody first and asks then whether the claims of `database` are closed, as an upload does. The disposal lists
+    /// this custody after it closed them, so it finds each payload that is stored.
     pub async fn claim_staged_payload(&self, database: Uuid, payload: StagedPayloadKey) -> Result<()> {
         let key = CollectionKey::StagedPayload { database, address: payload.address }.encode()?;
         self.store.put(&key, payload.encode()).await?;
-        Ok(())
+        Ok(require_open_claims(self.store, database).await?)
     }
 
     /// Returns one provider page of custody records. Settled records may disappear between list and get.

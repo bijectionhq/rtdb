@@ -319,8 +319,8 @@ impl CollectionRecords<'_> {
         }))
     }
 
-    /// Ends the wait of `lost` because the caller found nothing of its remains. The record permits no deletion, so nothing is
-    /// lost where a slow writer claims a file after the caller read the claims.
+    /// Ends the wait of `lost` because the caller found nothing of its remains. The claims of the lost database were closed
+    /// before the caller read them, so no writer stores a file after that. The record permits no deletion all the same.
     pub async fn close_empty_loss(&self, lost: LostEnd, now: i64) -> Result<()> {
         let Some((held, tag)) = self.tagged_loss_holds(lost.db()).await? else { return Ok(()) };
         if !held.is_of(lost)? { return Err(malformed_retirement()); }

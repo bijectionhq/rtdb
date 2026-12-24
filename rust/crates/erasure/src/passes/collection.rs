@@ -3373,9 +3373,11 @@ impl Reclamation<'_> {
     }
 
     /// Writes `db_id`'s create-only [`FinalRetirement`] before its tombstone: everything its own current roots reach
-    /// and every object its log tail claims beyond them.
+    /// and every object its log tail claims beyond them. It closes the claims of `db_id` first. Every reading of them from here
+    /// on, also the one that finds nothing left of a lost database, then has each upload that a writer was given a claim for.
     pub(super) async fn record_disposal(&self, db_id: Uuid, ending: DisposalEnd, include_root_objects: bool) -> Result<()> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
+        rtdb_unit_store::publication::claims::close_claims(self.storage.store().as_ref(), db_id).await?;
         if !records.has_final_retirement(db_id).await? {
             let store = self.storage.store().as_ref();
             refuse_owner_references(store, db_id).await?;

@@ -6,7 +6,9 @@
 //! be lost before the deletion.
 //!
 //! The next root that is published ends the wait, or the end of the database, which releases every claim. A database that
-//! nobody writes to or opens keeps the upload, and after [`UNROOTED_MARGIN`] each pass tells the operator.
+//! nobody writes to or opens keeps the upload, and after [`UNROOTED_MARGIN`] each pass tells the operator. An erase that is owed
+//! doesn't wait for somebody: its follow-up opens the writer, also of a suspended database, and the root of its park covers the
+//! upload.
 
 use super::*;
 use rtdb_reclaim::kernel_step::{RootReach, TenuresEnded, UploadContent, UploadStep, upload_covered_step};

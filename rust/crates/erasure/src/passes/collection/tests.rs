@@ -2495,9 +2495,9 @@ async fn a_file_of_a_flush_that_never_ended_waits_for_the_hold_decision_and_goes
 }
 
 /// A writer stands still before it claims a file, and meanwhile a pass finds nothing left of the lost log and closes the wait.
-/// The file that the writer then stores can be the only copy of a lost commit, so the closed wait does not free it.
+/// The writer is then refused, so it stores nothing. If a file came all the same, the closed wait would not free it.
 #[tokio::test]
-async fn a_file_that_a_slow_writer_claims_after_the_loss_was_closed_as_empty_still_waits_for_a_decision() {
+async fn a_writer_that_comes_after_the_loss_was_closed_as_empty_is_refused_and_no_file_goes_without_a_decision() {
     use rtdb_reclaim_ledger::collection::{LossHoldDecision, LossHoldState};
     use rtdb_unit_store::publication::claims::Claimant;
     use rtdb_value::coord::{Version, WriterEpoch};
@@ -2515,7 +2515,9 @@ async fn a_file_that_a_slow_writer_claims_after_the_loss_was_closed_as_empty_sti
 
     let late = ObjectKey::new(format!("~objects/{}/late", CHILD.simple())).unwrap();
     let upload = Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(2), expires: 5 };
-    records.claim(CHILD, upload, None, late.clone()).await.unwrap();
+    let refused = records.claim(CHILD, upload, None, late.clone()).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_unit_store::errors::CLAIMS_CLOSED);
+    assert!(records.claims(CHILD).await.unwrap().contains_key(&late), "a refused claim stays, and a pass sees it");
     cell.publish_unit(CHILD, CHILD, &late, Bytes::from_static(b"lost rows")).await;
     let alerts = || cell.incidents.count(crate::incidents::DISPOSAL_WAITS_TOTAL);
     for _ in 0..3 {

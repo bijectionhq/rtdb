@@ -29,7 +29,8 @@ impl CollectionRecords<'_> {
     /// names it. No lease is recorded: only the writer held such a key, and `settled` counts its leases. The stored bytes stay,
     /// and nothing opens them.
     ///
-    /// The wait before this is likely enough and not certain: a writer that slept can claim an upload later still.
+    /// A writer that slept longer still gets no claim, because the disposal closed them, so it stores nothing. What stands
+    /// here is a claim that was refused, or an upload whose claim is older than that mark.
     pub async fn destroy_late_writes(&self, database: Uuid, settled: &DisposalSettled, now: Witnessed) -> Result<LateWrites> {
         let Some(unread) = settled.unread(database, now) else { return Ok(LateWrites::Awaited) };
         let (mut damaged, mut failed) = (BTreeSet::new(), None);

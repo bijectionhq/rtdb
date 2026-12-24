@@ -79,10 +79,36 @@
     },
     {
       "paths": [
+        "rust/crates/reclaim-ledger/src/collection/staged_payload.rs"
+      ],
+      "require": {
+        "the custody of a staged payload is written before it asks whether claims are closed": "self\\.store\\.put\\(&key, payload\\.encode\\(\\)\\)\\.await\\?;\\s*Ok\\(require_open_claims\\(self\\.store, database\\)\\.await\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "a disposal closes the claims before it reads one": "async fn record_disposal\\([^{]*\\{\\s*let records = CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\);\\s*rtdb_unit_store::publication::claims::close_claims\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), db_id\\)\\.await\\?;\\s*if !records\\.has_final_retirement\\(db_id\\)\\.await\\? \\{[\\s\\S]*?let mut retired = self\\.ended_reach\\(db_id\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/collection_kind.rs"
+      ],
+      "require": {
+        "the mark that closes the claims stays for ever": "ClaimsClosed = \"claims-closed\" => Kept \\{"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/unit-store/src/publication/claims.rs"
       ],
       "require": {
-        "durable claim precedes admission and ticket release": "(?s)store\\.put\\(&claim_key, Bytes::from_static\\(&\\[1\\]\\)\\)\\.await\\?;\\s*store\\.admit_object\\(&self\\.object\\)\\.await\\?;\\s*Ok\\(Claimed"
+        "durable claim precedes admission and ticket release": "(?s)store\\.put\\(&claim_key, Bytes::from_static\\(&\\[1\\]\\)\\)\\.await\\?;\\s*if self\\.claimant\\.ends_with_its_database\\(\\) \\{ require_open_claims\\(store, self\\.database\\)\\.await\\?; \\}\\s*store\\.admit_object\\(&self\\.object\\)\\.await\\?;\\s*Ok\\(Claimed",
+        "only an erase job claims for a database whose claims are closed": "fn ends_with_its_database\\(self\\) -> bool \\{ !matches!\\(self, Self::EraseJob \\{ \\.\\. \\}\\) \\}",
+        "a claim asks the provider for the mark that the disposal wrote, and an unread mark refuses": "store\\.put\\(&CollectionKind::ClaimsClosed\\.of\\(database\\)\\?\\.into_key\\(\\), Bytes::from_static\\(&\\[1\\]\\)\\)\\.await\\s*\\}[\\s\\S]*?match store\\.read_object\\(&CollectionKind::ClaimsClosed\\.of\\(database\\)\\?\\.into_key\\(\\), ObjectRead::Fresh\\)\\.await \\{\\s*Err\\(Error::MissingObject\\(_\\)\\) => Ok\\(\\(\\)\\),\\s*Ok\\(_\\) => Err\\(Anomaly::from_code\\(crate::errors::CLAIMS_CLOSED,[\\s\\S]*?Err\\(error\\) => Err\\(error\\),\\s*\\}"
       }
     },
     {

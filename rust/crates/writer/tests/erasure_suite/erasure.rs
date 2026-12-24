@@ -1917,7 +1917,7 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
 }
 
 #[tokio::test]
-async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
+async fn unborn_fork_disposal_keeps_the_tag_and_refuses_a_late_staging_write() {
     use logkeeper_contract::{CellId, FeedKey, RetireUnborn, Scope};
     use rtdb_log::ended::LogEnded;
     use rtdb_store::register::Db;
@@ -1954,11 +1954,12 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     let units = store.with_fork_staging(writer.clone());
     let uploads = UploadTag::writer(Arc::new(units.clone()), CHILD, WriterEpoch::GENESIS);
     let (keys, sealing) = units.confined_to(rtdb_keys::names::LineageId(CHILD.into_bytes())).publication(uploads);
-    sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_layout::FIXED,
-        bytes::Bytes::from_static(b"delayed staging object")).await.unwrap();
-    keys.publish().await.unwrap();
+    let refused = sealing.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_layout::FIXED,
+        bytes::Bytes::from_static(b"delayed staging object")).await.map(drop).unwrap_err();
+    assert_eq!(rtdb_value::error::Anomaly::from(refused).code, rtdb_unit_store::errors::CLAIMS_CLOSED);
+    drop(keys);
     assert!(matches!(reclamation.collect_disposed(&cell.logs.observer(CHILD)).await.unwrap(), DisposalProgress::Remaining { .. }));
-    assert!(cell.stored(&object).await);
+    assert!(!cell.stored(&object).await);
     assert!(collection.claims(CHILD).await.unwrap().contains_key(&object));
 
     drop(writer);

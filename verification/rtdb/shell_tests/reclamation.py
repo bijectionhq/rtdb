@@ -168,6 +168,32 @@ class ReclamationShellTests(ShellCase):
             ("let descriptor = &file.descriptor;\n                        let source = sources.bind(catalog.database_id())?;",),
         )
 
+    def test_no_claim_is_admitted_beside_a_closed_disposal(self):
+        ask = "        if self.claimant.ends_with_its_database() { require_open_claims(store, self.database).await?; }\n"
+        put = "        store.put(&claim_key, Bytes::from_static(&[1])).await?;\n"
+        close = "        rtdb_unit_store::publication::claims::close_claims(self.storage.store().as_ref(), db_id).await?;\n"
+        for law, original, mutant in (
+            ("durable claim precedes admission and ticket release", ask, ""),
+            ("durable claim precedes admission and ticket release", put + ask, ask + put),
+            ("only an erase job claims for a database whose claims are closed",
+             "!matches!(self, Self::EraseJob { .. })", "matches!(self, Self::WriterEpoch { .. })"),
+            ("a claim asks the provider for the mark that the disposal wrote, and an unread mark refuses",
+             "ClaimsClosed.of(database)?.into_key(), ObjectRead::Fresh)", "ClaimsClosed.of(database)?.into_key(), ObjectRead::Whole)"),
+            ("a claim asks the provider for the mark that the disposal wrote, and an unread mark refuses",
+             "        Err(error) => Err(error),\n", "        Err(_) => Ok(()),\n"),
+            ("the custody of a staged payload is written before it asks whether claims are closed",
+             "        self.store.put(&key, payload.encode()).await?;\n        Ok(require_open_claims(self.store, database).await?)",
+             "        require_open_claims(self.store, database).await?;\n        Ok(self.store.put(&key, payload.encode()).await?)"),
+            ("a disposal closes the claims before it reads one", close, ""),
+            ("a disposal closes the claims before it reads one",
+             close + "        if !records.has_final_retirement(db_id).await? {\n",
+             "        if !records.has_final_retirement(db_id).await? {\n"),
+            ("the mark that closes the claims stays for ever",
+             'ClaimsClosed = "claims-closed" => Kept { because: "a writer that wakes after the disposal has to find it" }',
+             'ClaimsClosed = "claims-closed" => Swept'),
+        ):
+            self.check_rejected_replacements("shared-reach", law, original, (mutant,))
+
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
         record = "reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;"
         mark = "records.write_tombstone(plan.database, parent, log_end).await?;"
