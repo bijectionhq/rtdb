@@ -14,7 +14,6 @@ use super::*;
 use crate::decide::LossEvidence;
 use rtdb_cell_due::due::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim};
-use crate::lifecycle::succession::{LossCall, LossRecord, LostHead, loss_call};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{DropRecord, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
 use crate::seat::SeatKind;
@@ -22,12 +21,48 @@ use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;
 use super::clear_run::{self, Act, Told, Unfinished};
-use super::verbs::{ended, over, quarantined_during};
+use super::loss_run;
+use super::verbs::{over, quarantined_during};
 
 /// The incident that a clearance ends, and the standing that marks it.
 struct Clearance {
     evidence: rtdb_cell_records::records::QuarantineEvidenceRecord,
     current: Standing,
+}
+
+/// What one call declares about a lost database, and the standing that it was read in.
+struct Declaration<'a> {
+    name: &'a DatabaseName,
+    successor_name: DatabaseName,
+    successor: Db,
+    window: Duration,
+    evidence: LossEvidence,
+    stated: rtdb_cell_records::records::LossStated,
+    custody_edep: Option<u64>,
+    end_position: u64,
+    current: Standing,
+}
+
+impl Declaration<'_> {
+    /// Whether an End selects this declaration's own order. Two calls under one retry key can state different times.
+    fn is_of(&self, original: &LossOrder) -> bool {
+        &original.name == self.name && original.successor_name == self.successor_name && original.successor == self.successor
+            && original.window == self.window && original.custody_edep == self.custody_edep && original.evidence == self.evidence
+            && original.stated.holds == self.stated.holds
+    }
+}
+
+/// What the birth and the seal of a declared loss take from its check.
+struct LossChecked {
+    /// The dues of the ended head.
+    after: DueSet,
+    source: Rebuildable,
+}
+
+/// The born successor of a declared loss, and the dues of the head that ends for it.
+struct LossBorn {
+    after: DueSet,
+    born: super::Born,
 }
 
 /// What the end of an unnamed database came to.
@@ -113,6 +148,16 @@ fn loss_outcome(pool: &Pool, database: Db, successor: Db, end_position: u64, bor
     LifecycleOutcome::Lost {
         database, successor, writer_epoch: born.writer_epoch, pool: pool.clone(), end_position,
         birth_bytes: born.birth_bytes, cut, undone: None, cause: None,
+    }
+}
+
+/// What the `standing` of `db`, read at `version`, says to a call that declares its loss.
+fn found_lost(db: Db, version: u64, standing: &Standing) -> loss_run::Found<Anomaly> {
+    match standing {
+        Standing::Ended(TerminalDecision::Lost { successor, end_position }) =>
+            loss_run::Found::Lost { version, end: *end_position, named: successor.as_u128() },
+        Standing::Ended(decision) => loss_run::Found::Ended(over(db, decision)),
+        Standing::Live { .. } => loss_run::Found::Open { version },
     }
 }
 
@@ -356,72 +401,94 @@ impl LifecycleActs {
     ) -> Result<LifecycleOutcome> {
         let (successor_name, successor) = successor;
         let (version, lsn, current) = self.loss_standing(db, name, &evidence).await?;
-        let holds = stated.holds;
-        let declared = |original: &LossOrder| {
-            &original.name == name && original.successor_name == successor_name && original.successor == successor
-                && original.window == window && original.custody_edep == custody_edep && original.evidence == evidence
-                && original.stated.holds == holds
+        let found = found_lost(db, version, &current);
+        let declaration = &Declaration {
+            name, successor_name, successor, window, evidence, stated, custody_edep, end_position: lsn, current,
         };
-        if let Some(outcome) = self.finish_declared_loss(db, version, &current, successor, expected_version, &declared).await? {
-            return Ok(outcome);
-        }
-        let attempt: Result<LifecycleOutcome> = async {
-            let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
-            let decision = TerminalDecision::Lost { successor: successor.0, end_position: lsn };
-            current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
-            let source = self.records.require_rebuildable(&self.cell, db).await?;
-            self.retain_completed_resume(db, &current).await?;
-            self.heads.admit_loss(db, version, successor, &evidence).await?;
-            self.heads.await_quiet(db).await?;
-            let ordering = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value.ordering;
-            let statement = self.records.birth_terms(&self.cell, db).await?.statement;
-            let named = NamedRecord {
-                succeeds: Some(db),
-                succeeds_at: Some(version),
-                ordering,
-                birth_access: Some(self.inherited_tenant_access(db).await?),
-                ..NamedRecord::new(successor_name.as_str(), statement)
-            };
-            let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, evidence: evidence.clone(), window, custody_edep }, named, IdClaim::Again).await?;
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.loss_act(db, declaration, act).await.unwrap_or_else(|why| {
+                let unsealed = why.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted))
+                    || why.code == rtdb_cell_records::errors::LOSS_DURABLE
+                    || why.code == rtdb_log::errors::HEAD_MOVED;
+                loss_run::Told::Failed { why, unsealed }
+            }))
+        };
+        let Ok(end) = drive(loss_run::begin(expected_version, successor.0.as_u128(), found), port).await;
+        end.map_err(|unfinished| match unfinished {
+            loss_run::Unfinished::Superseded { found } => crate::decide::loss_superseded(db, expected_version, found),
+            loss_run::Unfinished::Decided => crate::decide::loss_decided(db),
+            loss_run::Unfinished::Unsettled => crate::lifecycle::pool_heads::seal_unsettled(db),
+            loss_run::Unfinished::Over(error) | loss_run::Unfinished::Failed(error) => error,
+        })
+    }
+
+    /// Carries out one act of the loss of `db` that `declaration` states. An error says nothing of whether a write landed.
+    async fn loss_act(
+        &self, db: Db, declaration: &Declaration<'_>, act: loss_run::Act<LossChecked, LossBorn>,
+    ) -> Result<loss_run::Told<LossChecked, LossBorn, LifecycleOutcome, Anomaly>> {
+        use loss_run::{Act, Told};
+        let Declaration { name, successor_name, successor, window, evidence, stated, custody_edep, end_position, current } = declaration;
+        let (successor, window, custody_edep, end_position) = (*successor, *window, *custody_edep, *end_position);
+        Ok(match act {
+            Act::Finish { version, end, .. } => {
+                let order = self.finish_sealed_loss(db, version, end).await?;
+                let same_order = declaration.is_of(&order);
+                Told::Finished { same_order, outcome: loss_outcome(&self.pool, db, order.successor, end, order.born) }
+            }
+            Act::Check { over } => {
+                let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
+                let decision = TerminalDecision::Lost { successor: successor.0, end_position };
+                current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
+                let source = self.records.require_rebuildable(&self.cell, db).await?;
+                self.retain_completed_resume(db, current).await?;
+                self.heads.admit_loss(db, over, successor, evidence).await?;
+                Told::Checked(LossChecked { after, source })
+            }
+            Act::Wait => {
+                self.heads.await_quiet(db).await?;
+                Told::Waited
+            }
+            Act::Birth { over, checked: LossChecked { after, source }, .. } => {
+                let ordering = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value.ordering;
+                let statement = self.records.birth_terms(&self.cell, db).await?.statement;
+                let named = NamedRecord {
+                    succeeds: Some(db),
+                    succeeds_at: Some(over),
+                    ordering,
+                    birth_access: Some(self.inherited_tenant_access(db).await?),
+                    ..NamedRecord::new(successor_name.as_str(), statement)
+                };
+                let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, evidence: evidence.clone(), window, custody_edep }, named, IdClaim::Again).await?;
+                Told::Born(LossBorn { after, born })
+            }
             // A declared loss introduces no predecessor dues. Its previous report remains
             // in force until End, so planning the seal needs no read from the lost segment.
-            let plan = SealPlan::unbracketed(
-                SealOp::DeclareLost {
-                    expected_version: version, end_position: lsn,
-                    order: Box::new(LossOrder {
-                        name: name.clone(), successor_name: successor_name.clone(), successor, window, custody_edep,
-                        evidence: evidence.clone(), stated, born: born.clone(),
-                    }),
-                },
-                after,
-                version + 1,
-            );
-            match self.execute_seal_plan(db, plan, succession_records(name, db, successor, &born)).await? {
-                SealOutcome::Sealed { lsn, .. } => Ok(loss_outcome(&self.pool, db, successor, lsn, born)),
-                SealOutcome::Equivocated(_) => Err(quarantined_during("declared loss")),
+            Act::Seal { over, born: LossBorn { after, born }, .. } => {
+                let plan = SealPlan::unbracketed(
+                    SealOp::DeclareLost {
+                        expected_version: over, end_position,
+                        order: Box::new(LossOrder {
+                            name: (*name).clone(), successor_name: successor_name.clone(), successor, window, custody_edep,
+                            evidence: evidence.clone(), stated: stated.clone(), born: born.clone(),
+                        }),
+                    },
+                    after,
+                    next_u64(over, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
+                );
+                match self.execute_seal_plan(db, plan, succession_records(name, db, successor, &born)).await? {
+                    SealOutcome::Sealed { lsn, .. } => Told::Sealed(loss_outcome(&self.pool, db, successor, lsn, born)),
+                    SealOutcome::Equivocated(_) => return Err(quarantined_during("declared loss")),
+                }
             }
-        }.await;
-        let error = match attempt {
-            Ok(outcome) => return Ok(outcome),
-            Err(error) => error,
-        };
-        // A concurrent call under the same retry key can have sealed this very loss at any point since the head was read, and
-        // the steps above then fail in their own ways: the successor's birth, for one, finds the lost database gone. What the
-        // head says now goes before what this call met, so both calls answer the same end.
-        let Ok((found, _, standing)) = self.heads.read_standing(db).await else { return Err(error) };
-        let unsealed = error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted))
-            || error.code == rtdb_cell_records::errors::LOSS_DURABLE
-            || error.code == rtdb_log::errors::HEAD_MOVED;
-        let refusal = match self.finish_declared_loss(db, found, &standing, successor, expected_version, &declared).await {
-            Ok(Some(outcome)) => return Ok(outcome),
-            Ok(None) => error,
-            Err(judged) => judged,
-        };
-        if unsealed {
-            // Ends the successor only if no seal to it can land any more. Otherwise its timer does that later.
-            let _ = self.end_unbound(successor).await;
-        }
-        Err(refusal)
+            Act::Read => {
+                let (version, _, standing) = self.heads.read_standing(db).await?;
+                Told::Stands(found_lost(db, version, &standing))
+            }
+            Act::GiveUp => {
+                let _ = self.end_unbound(successor).await;
+                Told::GivenUp
+            }
+        })
     }
 
     /// The standing a declared loss is judged over. Only a head that a pending restore hides costs the call the database's
@@ -478,36 +545,6 @@ impl LifecycleActs {
             self.finish_sealed_loss(lost, view.version, end_position).await?;
         }
         Ok(())
-    }
-
-    /// Judges a call that declares the loss of `db` to `successor` at the head version `planned`, over the `current`
-    /// standing read at `version` ([`loss_call`]). A loss that already ended `db` is finished first, whoever declared it,
-    /// and answers this call when it is the caller's. `None` when the call is to act. `declared` says whether an order is
-    /// the caller's.
-    async fn finish_declared_loss(
-        &self, db: Db, version: u64, current: &Standing, successor: Db, planned: u64,
-        declared: &(dyn Fn(&LossOrder) -> bool + Send + Sync),
-    ) -> Result<Option<LifecycleOutcome>> {
-        let (head, sealed) = match current {
-            Standing::Ended(TerminalDecision::Lost { successor: named, end_position }) => {
-                let order = self.finish_sealed_loss(db, version, *end_position).await?;
-                (LostHead::Lost { successor: named.as_u128(), same_order: declared(&order) }, Some((*end_position, order.born)))
-            }
-            Standing::Ended(_) => (LostHead::Ended, None),
-            Standing::Live { .. } => (LostHead::Open { version }, None),
-        };
-        match (loss_call(LossRecord::Planned { successor: successor.0.as_u128(), version: planned }, head), sealed) {
-            (LossCall::Act, _) => Ok(None),
-            (LossCall::Superseded, _) => Err(crate::decide::loss_superseded(db, planned, version)),
-            (LossCall::Answer, Some((end_position, born))) => {
-                Ok(Some(loss_outcome(&self.pool, db, successor, end_position, born)))
-            }
-            _ => Err(match current {
-                Standing::Ended(TerminalDecision::Lost { .. }) => crate::decide::loss_decided(db),
-                Standing::Ended(decision) => over(db, decision),
-                Standing::Live { .. } => ended(db),
-            }),
-        }
     }
 
     /// Accepts the history bounded by the held batch `seal` of a quarantined database and clears

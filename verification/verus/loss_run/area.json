@@ -1,0 +1,165 @@
+{
+  "summary": "A declared loss on the node of the lost database. The successor is born and the loss is sealed only over the version that the retry key records, after the evidence was checked and this call waited the whole quiet window. A caller is told a loss only if the End selects its own order to the recorded successor. After a failure the head is read, and a loss that stands answers before the failure. Two seals over one version never both land. A successor is not given up while the head is silent.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/terminal.rs"
+  ],
+  "required_functions": {
+    "proof::loss_run::begin": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+    "proof::loss_run::refuse": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+    "proof::loss_run::LossRun::on": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+    "proof::loss_run::LossRun::step": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+    "proof::succession::loss_call": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::laws::a_head_never_goes_back": "verification/verus/loss_run/laws.rs",
+    "proof::laws::a_second_seal_changes_nothing": "verification/verus/loss_run/laws.rs",
+    "proof::laws::a_late_seal_ends_no_head_that_went_on": "verification/verus/loss_run/laws.rs",
+    "proof::laws::a_repeat_is_told_the_loss": "verification/verus/loss_run/laws.rs",
+    "proof::laws::a_repeat_waits_the_whole_window": "verification/verus/loss_run/laws.rs",
+    "proof::laws::a_seal_without_an_answer_is_read_for": "verification/verus/loss_run/laws.rs",
+    "proof::laws::a_silent_head_gives_up_no_successor": "verification/verus/loss_run/laws.rs"
+  },
+  "controls": {
+    "the_successor_is_born_without_the_wait": {
+      "defect": "The successor is born right after the check, while the lost writer can still acknowledge.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "Next::Ask(Act::Wait, LossRun { planned, successor, stage: Stage::Waiting { checked } }),",
+          "replace": "Next::Ask(Act::Birth { over: planned, named: successor, checked }, LossRun { planned, successor, stage: Stage::Birthing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_head_that_was_found_is_judged_in_place_of_the_recorded_one": {
+      "defect": "A call goes on over any version that it finds, so a key declares a head that nobody stated as lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "Found::Open { version } => {\n            match loss_call(LossRecord::Planned { successor, version: planned }, LostHead::Open { version }) {\n                LossCall::Act => Next::Ask(",
+          "replace": "Found::Open { version } => {\n            match loss_call(LossRecord::Planned { successor, version }, LostHead::Open { version }) {\n                LossCall::Act => Next::Ask("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_loss_of_another_order_answers": {
+      "defect": "The End selects another statement, and the caller is told its loss as its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "    _ => refuse(planned, successor, Unfinished::Decided, unsealed),",
+          "replace": "    _ => Next::Done(Ok(outcome)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_hides_the_loss_that_stands": {
+      "defect": "Another call sealed this loss, and the caller hears the failure of its own birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "Next::Ask(Act::Read, LossRun { planned, successor, stage: Stage::Reading { why, unsealed } }),",
+          "replace": "refuse(planned, successor, Unfinished::Failed(why), unsealed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_silent_head_gives_the_successor_up": {
+      "defect": "The head does not answer, and the successor that it may name is ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "(Stage::Reading { why, .. }, Told::Failed { .. }) => Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "(Stage::Reading { why, .. }, Told::Failed { .. }) => refuse(planned, successor, Unfinished::Failed(why), true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_failure_gives_the_successor_up": {
+      "defect": "A seal without an answer is taken as not landed, and its successor is ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "    if unsealed {\n        Next::Ask(Act::GiveUp",
+          "replace": "    if !unsealed {\n        Next::Ask(Act::GiveUp"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "function": "refuse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_seal_names_another_successor": {
+      "defect": "The seal names no born successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "find": "Act::Seal { over: planned, named: successor, born }, LossRun { planned",
+          "replace": "Act::Seal { over: planned, named: 0, born }, LossRun { planned"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_register_ignores_the_version": {
+      "defect": "The head takes a loss over any later version, so a late seal ends a database that went on.",
+      "mutate": [
+        {
+          "file": "verification/verus/loss_run/laws.rs",
+          "find": "                if head.version == over { Head",
+          "replace": "                if head.version >= over { Head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/loss_run/laws.rs",
+          "function": "a_late_seal_ends_no_head_that_went_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
