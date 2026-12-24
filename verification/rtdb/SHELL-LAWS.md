@@ -37,7 +37,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-copy-export-actor`](shells/authz-copy-export-actor.json) | 4 | 0 | - | `cell`, `trust` |
 | [`authz-copy-export-authority`](shells/authz-copy-export-authority.json) | 4 | 0 | - | `trust` |
 | [`authz-copy-publication`](shells/authz-copy-publication.json) | 15 | 0 | - | `adapter-server`, `cell`, `trust` |
-| [`authz-deny-by-default`](shells/authz-deny-by-default.json) | 61 | 4 | - | `adapter-server`, `auth`, `cell-records`, `cell`, `database`, `domain`, `ffi`, `host`, `observe`, `query`, `session`, `sql`, `trust` |
+| [`authz-deny-by-default`](shells/authz-deny-by-default.json) | 63 | 4 | - | `adapter-server`, `auth`, `cell-records`, `cell`, `database`, `domain`, `ffi`, `host`, `observe`, `query`, `session`, `sql`, `trust` |
 | [`authz-embedded-work-classes`](shells/authz-embedded-work-classes.json) | 6 | 0 | - | `ffi`, `session` |
 | [`authz-erasure`](shells/authz-erasure.json) | 21 | 0 | - | `adapter-server`, `auth`, `cell`, `session`, `sql`, `trust` |
 | [`authz-event-custody`](shells/authz-event-custody.json) | 8 | 0 | - | `fold-persisted`, `format`, `maintenance` |
@@ -51,7 +51,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 8 | 1 | - | `domain`, `trust` |
 | [`authz-release-notes`](shells/authz-release-notes.json) | 2 | 0 | - | `rust/release` |
 | [`authz-root-observation-cell`](shells/authz-root-observation-cell.json) | 4 | 0 | - | `cell-records`, `trust` |
-| [`authz-signed-pools`](shells/authz-signed-pools.json) | 6 | 0 | - | `adapter-server`, `trust` |
+| [`authz-signed-pools`](shells/authz-signed-pools.json) | 8 | 0 | - | `adapter-server`, `trust` |
 | [`authz-write-admission-evidence`](shells/authz-write-admission-evidence.json) | 8 | 0 | - | `domain`, `wire` |
 | [`automatic-expiry`](shells/automatic-expiry.json) | 4 | 1 | - | `row-deadlines`, `writer` |
 | [`aws-credential-composition`](shells/aws-credential-composition.json) | 3 | 3 | - | `**`, `identity-aws` |

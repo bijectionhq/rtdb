@@ -975,7 +975,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	birth_object	shell	gives back wh
 rust/crates/fold-persisted/src/durable_roots.rs	birth_object_path	shell	gives back what `birth_root` answers for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots.rs	chain	shell	gives back what `basis_chain` answers for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots.rs	check_catalog	shell	gives back what `judge`, `catalog_facts` answer for its own arguments and fields
-rust/crates/fold-persisted/src/durable_roots.rs	line	shell	gives back what `aligned_at` answers for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots.rs	newest_cold	shell	gives back what `newest_readable` answers for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots.rs	newest_owned_checkpoint	shell	reads the newest owned root and passes it to checkpoint_since; open callees: checkpoint_since (this file)
 rust/crates/fold-persisted/src/durable_roots.rs	newest_owned_root	shell	reads the register and the lineage and passes both to owned_roots and newest_owned; open callees: owned_roots (this file)
@@ -1611,7 +1610,6 @@ rust/crates/log/src/scoped_head/annex_records.rs	prepare_resume_seal	shell	open_
 rust/crates/log/src/scoped_head/installed_keepers.rs	provision_installed_keepers	shell	one create of the empty record, if it is absent; open callees: provision_if_absent (log/src/scoped_head/annex_records.rs)
 rust/crates/log/src/scoped_head/replaced.rs	head_object	shell	one tagged read of the key
 rust/crates/log/src/sealed_frame.rs	branch	shell	takes the branch of the fork, if there is one
-rust/crates/log/src/sealed_frame.rs	created	shell	takes the creation of the birth, if the header has one
 rust/crates/log/src/sealed_frame.rs	forked	shell	takes the fork of the birth that opened_birth gives; open callees: opened_birth (this file)
 rust/crates/log/src/sealed_frame.rs	from_frame	shell	verify decides
 rust/crates/log/src/sealed_frame.rs	open	shell	packs the batch and passes it to from_validated; open callees: from_validated (this file)
@@ -2119,8 +2117,6 @@ rust/crates/tx/src/record_effect.rs	row_change	shell	asks the kind of the effect
 rust/crates/tx/src/record_effect.rs	stages_row	shell	asks the kind of the effect; open callees: kind (this file)
 rust/crates/tx/src/replay.rs	chain_seed	shell	asks the seed of the chain about the database
 rust/crates/tx/src/replay.rs	consumed	shell	passes its head to consumed_at; open callees: consumed_at (this file)
-rust/crates/tx/src/replay.rs	version_at	shell	asks the stream for the version
-rust/crates/tx/src/replay.rs	version_of	shell	asks the stream for the version
 rust/crates/tx/src/request.rs	held_copies_admission	shell	encodes its arguments, each in its own field
 rust/crates/tx/src/resolution.rs	fingerprint	shell	passes its operations and options to intent_fingerprint; open callees: intent_fingerprint (this file)
 rust/crates/tx/src/time_window.rs	check_not_before	shell	asks opening_wait about the two times
