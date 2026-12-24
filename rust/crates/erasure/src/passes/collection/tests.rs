@@ -4026,7 +4026,7 @@ mod erase_retirement {
             // An erase that the image of a lost issuer brought waits for the same regions, and only for them.
             let lost_issuer = Uuid::from_u128(0xf0);
             let brought = rtdb_erase_ledger::carried::CarriedErase {
-                position: 5, t_e: ERASED, requested_at: None, erase_by: ERASE_BY, erase_ordinals: [0].into(), held_losses: Default::default(), units: [6; 32],
+                position: 5, t_e: ERASED, requested_at: None, erase_by: ERASE_BY, erase_ordinals: [0].into(), held_losses: Default::default(),
             };
             cell.erasure.masking_marks().unwrap().carried().record(lost_issuer, &brought).await.unwrap();
             let of_lost = ErasureRecords::new(&cell.store, DOMAIN, lost_issuer, cell.erasure.masking_marks());

@@ -167,14 +167,14 @@ impl Entry {
     /// stop the writes of its database at once. An entry that resolves an erase, or names a part of its rows, takes the
     /// deadline of that erase and leaves the same day. The entry's own `erase_by` still drives its passes and raises its
     /// incidents.
-    fn removal_due(&self) -> Timestamp {
+    pub(crate) fn removal_due(&self) -> Timestamp {
         let earlier = self.requested_at.is_some_and(|requested| requested < self.t_e) || !self.resolves.is_empty() || self.part_of.is_some();
         let window = rtdb_value::lapse::arm(self.t_e, rtdb_fold_core::erasure::ERASE_WINDOW);
         Timestamp(limits::removal_due(self.erase_by.0, earlier, window.map(|end| end.0)))
     }
 
     /// Projects only the effect other members owe from an issuer's erase by unit.
-    fn family_erase(&self, position: Version) -> Result<Option<FamilyErase>> {
+    pub(crate) fn family_erase(&self, position: Version) -> Result<Option<FamilyErase>> {
         if self.units.is_empty() || !self.resolves.is_empty() {
             return Ok(None);
         }

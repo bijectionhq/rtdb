@@ -5,8 +5,9 @@
 //! from the holds with each hold as a digest. No unit in clear, no name and no asker is in it. The base object holds the
 //! list, so the certificate covers it.
 //!
-//! The import records each of them that the replacement was born masked under ([`CarriedErases`]). The receipt then rests on
-//! the statement that the lost region is destroyed. Without that statement the erase stays pending.
+//! A replacement is born only where it masks every one of them ([`ImagedErase::masked`]), and the import then records them
+//! ([`CarriedErases`]). The receipt rests on the statement that the lost region is destroyed. Without that statement the
+//! erase stays pending. The record outlives the image, so it holds no digest of a unit.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,11 +40,21 @@ pub struct CarriedErase {
     pub erase_ordinals: BTreeSet<u32>,
     /// Each hold is a digest ([`HeldLosses::digested`]).
     pub held_losses: BTreeMap<u32, HeldLosses>,
-    /// [`units_digest`] of the units that the erase closed.
+}
+
+/// An open erase as the image names it, with what tells whether a replacement masks it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImagedErase {
+    pub erase: CarriedErase,
+    /// By when its files are due to be rewritten, as its family effect states it. A late request leaves this after `erase_by`.
+    pub removal_due: Timestamp,
+    /// [`units_digest`] of the units that the erase closed. Whoever guesses the units can confirm them by it, so it ends with
+    /// the image.
     pub units: [u8; 32],
 }
 
-/// One digest over a set of unit digests, so that the record names no unit that a reader could look for.
+/// One digest over a set of unit digests.
 pub fn units_digest(units: &BTreeSet<[u8; 32]>) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(b"rtdb.carried-erase.units.v1\0");
@@ -52,23 +63,6 @@ pub fn units_digest(units: &BTreeSet<[u8; 32]>) -> [u8; 32] {
 }
 
 impl CarriedErase {
-    fn of(issuer: Uuid, position: u64, entry: Entry) -> Self {
-        Self {
-            position, t_e: entry.t_e, requested_at: entry.requested_at, erase_by: entry.erase_by, erase_ordinals: entry.erase_ordinals,
-            held_losses: entry.held_losses.into_iter().map(|(ordinal, losses)| (ordinal, losses.digested(issuer.into_bytes()))).collect(),
-            units: units_digest(&entry.units.into_iter().collect()),
-        }
-    }
-
-    /// Whether `closures`, under which a replacement was born, hold this erase of `issuer` with every unit it closed. Without
-    /// that the replacement's own files can hold its rows, and no statement about the lost region says anything of them.
-    pub fn is_masked_by(&self, issuer: Uuid, closures: &[AppliedClosure]) -> bool {
-        closures.iter().any(|closure| {
-            closure.issuer == issuer && closure.position == self.position && closure.erase.t_e == self.t_e
-                && closure.erase.erase_by == self.erase_by && units_digest(&closure.erase.units) == self.units
-        })
-    }
-
     fn check(&self) -> Result<()> {
         if self.erase_ordinals.is_empty() || !self.held_losses.values().all(HeldLosses::holds_digested) {
             return Err(malformed("A carried erase names no operation or a hold in clear"));
@@ -77,19 +71,44 @@ impl CarriedErase {
     }
 }
 
+impl ImagedErase {
+    fn of(issuer: Uuid, position: u64, entry: Entry) -> Self {
+        let removal_due = entry.removal_due();
+        Self {
+            erase: CarriedErase {
+                position, t_e: entry.t_e, requested_at: entry.requested_at, erase_by: entry.erase_by, erase_ordinals: entry.erase_ordinals,
+                held_losses: entry.held_losses.into_iter().map(|(ordinal, losses)| (ordinal, losses.digested(issuer.into_bytes()))).collect(),
+            },
+            removal_due, units: units_digest(&entry.units.into_iter().collect()),
+        }
+    }
+
+    /// The erase that a replacement can answer for, where `closures`, under which it is born, hold this erase of `issuer` with
+    /// every unit it closed. Otherwise the replacement's own files can hold its rows, and no statement about the lost region
+    /// says anything of them. An erase of whole rows closes no unit, so no closure holds it.
+    pub fn masked(self, issuer: Uuid, closures: &[AppliedClosure]) -> Option<CarriedErase> {
+        closures.iter().any(|closure| {
+            closure.issuer == issuer && closure.position == self.erase.position && closure.erase.t_e == self.erase.t_e
+                && closure.erase.erase_by == self.removal_due && !closure.erase.units.is_empty()
+                && units_digest(&closure.erase.units) == self.units
+        }).then_some(self.erase)
+    }
+}
+
 /// Reads the list of an image, ascending by position.
-pub fn decode(bytes: &[u8]) -> Result<Vec<CarriedErase>> {
-    let erases: Vec<CarriedErase> = decode_value(FORMAT, bytes)?;
-    if !erases.is_sorted_by(|a, b| a.position < b.position) { return Err(malformed("The erases of an image are not in order")); }
-    for erase in &erases { erase.check()?; }
+pub fn decode(bytes: &[u8]) -> Result<Vec<ImagedErase>> {
+    let erases: Vec<ImagedErase> = decode_value(FORMAT, bytes)?;
+    if !erases.is_sorted_by(|a, b| a.erase.position < b.erase.position) { return Err(malformed("The erases of an image are not in order")); }
+    for open in &erases { open.erase.check()?; }
     Ok(erases)
 }
 
-fn encode(erases: &[CarriedErase]) -> Result<Vec<u8>> { encode_value(FORMAT, &erases) }
+fn encode(erases: &[ImagedErase]) -> Result<Vec<u8>> { encode_value(FORMAT, &erases) }
 
 /// The erases that `issuer` committed at or below `through` and that have no receipt, encoded for its image. An image that
 /// cannot name them all is not made: a ledger that lost an entry is an error, and so is a list of more than `room` bytes.
-/// An erase above the mark was not acknowledged yet, and the next image carries it.
+/// An erase above the mark was not acknowledged yet, and the next image carries it. If the region is lost before that image,
+/// nothing names it.
 pub async fn open_erases(
     store: &UnitStore, domain: &str, marks: Option<&MaskingMarks>, issuer: Uuid, through: Version, room: u64,
 ) -> Result<Vec<u8>> {
@@ -113,11 +132,13 @@ pub async fn open_erases(
         };
         // An entry for another member's erase has no receipt of its own.
         if entry.erase_ordinals.is_empty() || !entry.resolves.is_empty() || entry.part_of.is_some() { continue; }
-        open.push(CarriedErase::of(issuer, position, entry));
+        open.push(ImagedErase::of(issuer, position, entry));
     }
     let encoded = encode(&open)?;
     if encoded.len() as u64 > room {
-        return Err(Anomaly::from_code(crate::errors::ERASE_LEDGER_BUDGET, "The open erases of a database do not fit into its recovery image"));
+        return Err(Anomaly::from_code(crate::errors::ERASE_LEDGER_BUDGET, format!(
+            "The open erases of {issuer} take {} bytes in its recovery image and {room} are allowed. Raise domainStorage.eraseLedgerBytes", encoded.len(),
+        )));
     }
     Ok(encoded)
 }
@@ -166,38 +187,52 @@ mod tests {
 
     const ISSUER: Uuid = Uuid::from_u128(7);
 
-    fn carried(position: u64) -> CarriedErase {
+    const DAY: i64 = 86_400_000_000;
+
+    fn imaged(position: u64) -> ImagedErase {
         let mut entry = crate::purge_archive::tests::entry(ISSUER);
         entry.units = vec![[1; 32], [2; 32]];
-        CarriedErase::of(ISSUER, position, entry)
+        ImagedErase::of(ISSUER, position, entry)
     }
+
+    fn carried(position: u64) -> CarriedErase { imaged(position).erase }
 
     /// Unrun.
     #[test]
     fn the_list_of_an_image_reads_back_and_is_refused_out_of_order_or_without_an_operation() {
-        let list = vec![carried(3), carried(8)];
+        let list = vec![imaged(3), imaged(8)];
         assert_eq!(decode(&encode(&list).unwrap()).unwrap(), list);
         assert_eq!(decode(&encode(&[]).unwrap()).unwrap(), Vec::new());
-        assert!(decode(&encode(&[carried(8), carried(3)]).unwrap()).is_err());
-        assert!(decode(&encode(&[carried(3), carried(3)]).unwrap()).is_err());
-        assert!(decode(&encode(&[CarriedErase { erase_ordinals: BTreeSet::new(), ..carried(3) }]).unwrap()).is_err());
+        assert!(decode(&encode(&[imaged(8), imaged(3)]).unwrap()).is_err());
+        assert!(decode(&encode(&[imaged(3), imaged(3)]).unwrap()).is_err());
+        let nothing = CarriedErase { erase_ordinals: BTreeSet::new(), ..carried(3) };
+        assert!(decode(&encode(&[ImagedErase { erase: nothing, ..imaged(3) }]).unwrap()).is_err());
         assert!(decode(b"").is_err());
     }
 
-    /// Unrun.
+    /// Unrun. The second erase was asked for 30 days before its commit, so its files are due a day after its legal deadline.
     #[test]
     fn a_replacement_answers_only_for_the_exact_erase_that_it_was_born_masked_under() {
-        let erase = carried(3);
-        let closure = AppliedClosure {
-            issuer: ISSUER, position: 3,
-            erase: FamilyEraseEffect { t_e: erase.t_e, erase_by: erase.erase_by, inflight_micros: 1, units: [[1; 32], [2; 32]].into() },
-        };
-        assert!(erase.is_masked_by(ISSUER, std::slice::from_ref(&closure)));
-        assert!(!erase.is_masked_by(ISSUER, &[]));
-        assert!(!erase.is_masked_by(Uuid::from_u128(8), std::slice::from_ref(&closure)));
-        assert!(!carried(4).is_masked_by(ISSUER, std::slice::from_ref(&closure)));
-        let short = AppliedClosure { erase: FamilyEraseEffect { units: [[1; 32]].into(), ..closure.erase.clone() }, ..closure };
-        assert!(!erase.is_masked_by(ISSUER, &[short]), "a unit that the replacement does not mask");
+        for (requested_at, erase_by, late) in [(None, 60 * DAY, false), (Some(Timestamp(DAY)), 31 * DAY, true)] {
+            let mut entry = crate::purge_archive::tests::entry(ISSUER);
+            (entry.t_e, entry.requested_at, entry.erase_by) = (Timestamp(31 * DAY), requested_at, Timestamp(erase_by));
+            entry.units = vec![[1; 32], [2; 32]];
+            let effect = entry.family_erase(Version(3)).unwrap().expect("an erase by unit has a family effect").effect;
+            assert_eq!(effect.erase_by != entry.erase_by, late);
+            let erase = |position| ImagedErase::of(ISSUER, position, entry.clone());
+            let closure = AppliedClosure { issuer: ISSUER, position: 3, erase: effect };
+            assert_eq!(erase(3).masked(ISSUER, std::slice::from_ref(&closure)), Some(erase(3).erase));
+            assert_eq!(erase(3).masked(ISSUER, &[]), None);
+            assert_eq!(erase(3).masked(Uuid::from_u128(8), std::slice::from_ref(&closure)), None);
+            assert_eq!(erase(4).masked(ISSUER, std::slice::from_ref(&closure)), None);
+            let short = AppliedClosure { erase: FamilyEraseEffect { units: [[1; 32]].into(), ..closure.erase.clone() }, ..closure };
+            assert_eq!(erase(3).masked(ISSUER, &[short]), None, "a unit that the replacement does not mask");
+        }
+        let rows = ImagedErase::of(ISSUER, 3, crate::purge_archive::tests::entry(ISSUER));
+        let empty = AppliedClosure { issuer: ISSUER, position: 3, erase: FamilyEraseEffect {
+            t_e: rows.erase.t_e, erase_by: rows.removal_due, inflight_micros: 1, units: BTreeSet::new(),
+        } };
+        assert_eq!(rows.masked(ISSUER, &[empty]), None, "an erase of whole rows");
     }
 
     /// Unrun.

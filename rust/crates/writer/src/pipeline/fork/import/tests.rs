@@ -1181,10 +1181,11 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let above = committed_cut(&source_cell).await;
     let (_, objects) = image_objects(&source_cell, above, committed).await;
     let named = open(&ImageBase::decode(&objects[0]).unwrap());
-    let [erase] = named.as_slice() else { panic!("the image names the open erase") };
+    let [open] = named.as_slice() else { panic!("the image names the open erase") };
+    let erase = &open.erase;
     assert_eq!((erase.position, erase.t_e, erase.erase_by), (position.0, recorded.t_e, recorded.erase_by));
     assert_eq!(erase.erase_ordinals, recorded.erase_ordinals);
-    assert!(erase.is_masked_by(DATABASE, image.closures()));
+    assert_eq!(open.clone().masked(DATABASE, image.closures()).as_ref(), Some(erase));
     assert!([&b"unit/erase-seal"[..], &unit].iter().all(|secret| !objects[0].windows(secret.len()).any(|bytes| bytes == *secret)),
         "the base object names no unit of the erase, in clear or as its digest");
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
@@ -1217,7 +1218,8 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
 }
 
 /// The source commits an erase by unit and is lost before the family head holds it. No replacement is born.
-/// An image whose family head holds the erase at another version, or without one of its units, is refused too.
+/// An image whose family head holds the erase at another version, or without one of its units, is refused too. A newer base
+/// root that covers the erase changes nothing, because the image names it as open.
 #[tokio::test]
 async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_replacement() {
     use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Submit};
@@ -1237,20 +1239,28 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
     }, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     let at = *issuer.erasure().ledger().listed().await.unwrap().last().unwrap();
-    let cut = committed_cut(&source_cell).await;
+    let recorded = rtdb_erase_ledger::erase_ledger::entry(
+        source_cell.store.as_ref(), source_cell.storage.domain_name(), DATABASE, at,
+    ).await.unwrap();
     let effect = |units: &[[u8; 32]]| FamilyEraseEffect {
-        t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: units.iter().copied().collect(),
+        t_e: recorded.t_e, erase_by: recorded.erase_by, inflight_micros: recorded.inflight_micros, units: units.iter().copied().collect(),
     }.encode().unwrap();
+    let sealed = |issuer, position, units: &[[u8; 32]]| Some((issuer, position, effect(units)));
+    let above = committed_cut(&source_cell).await;
+    issuer.forks().retained_root(None).await.unwrap();
+    let covered = committed_cut(&source_cell).await;
 
-    for (sealed, admitted) in [
-        (None, false),
-        (Some((DATABASE, at, effect(&units[..1]))), false),
-        (Some((DATABASE, at - 1, effect(&units))), false),
-        (Some((Uuid::from_u128(0x5eed), at, effect(&units))), false),
-        (Some((DATABASE, at, effect(&units))), true),
+    for (cut, sealed, admitted) in [
+        (above, None, false),
+        (above, sealed(DATABASE, at, &units[..1]), false),
+        (above, sealed(DATABASE, at - 1, &units), false),
+        (above, sealed(Uuid::from_u128(0x5eed), at, &units), false),
+        (above, sealed(DATABASE, at, &units), true),
+        (covered, None, false),
+        (covered, sealed(DATABASE, at, &units), true),
     ] {
         let mut image = certified(&source_cell, cut).await;
-        assert!(image.suffix().iter().any(|record| record.version == at), "the erase stands above the base root");
+        assert_eq!(image.suffix().iter().any(|record| record.version == at), cut == above, "whether the erase stands above the base root");
         if let Some((issuer, position, effect)) = &sealed { image.apply_closure(*issuer, *position, effect).unwrap(); }
         let cell = partner().await;
         let born = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await;

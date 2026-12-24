@@ -123,6 +123,22 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/fork/import.rs"
+      ],
+      "require": {
+        "an import refuses an open erase that its family head does not hold, before it writes": "\\n        answered_erases\\(image\\)\\?;[\\s\\S]*?stage_recovery_image\\([\\s\\S]*?projection\\.rebuild\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/image_export.rs"
+      ],
+      "require": {
+        "an open erase is answered for only where the closures of the image hold it": "open\\.masked\\(source, image\\.closures\\(\\)\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::RECOVERY_ERASE_UNSEALED,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erase-ledger/src/carried.rs"
       ],
       "require": {
@@ -134,7 +150,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/root.rs"
       ],
       "require": {
-        "an import keeps an open erase only where its replacement masks it, and before the birth root": "if erase\\.is_masked_by\\(source, image\\.closures\\(\\)\\) \\{\\s*marks\\.carried\\(\\)\\.record\\(source, &erase\\)\\.await\\?;[\\s\\S]*?self\\.keep_open_erases\\(\\*source, image\\)\\.await\\?;[\\s\\S]*?put_birth_root\\("
+        "an import keeps the open erases that its replacement masks, before the birth root": "let open = rtdb_writer::image_export::answered_erases\\(image\\)\\?;[\\s\\S]*?for erase in open \\{ marks\\.carried\\(\\)\\.record\\(source, &erase\\)\\.await\\?; \\}[\\s\\S]*?self\\.keep_open_erases\\(\\*source, image\\)\\.await\\?;[\\s\\S]*?put_birth_root\\("
       }
     },
     {

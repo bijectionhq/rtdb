@@ -80,20 +80,13 @@ impl ImportedRoots {
     }
 
     /// Records the erases of `source` that had no receipt when its image was made, so that the replacement can answer for them.
-    /// It answers only for an erase that it was born masked under, since its own files can hold the rows of any other.
+    /// The import refused the image if one of them is not masked in the replacement.
     async fn keep_open_erases(&self, source: Uuid, image: &CertifiedImage) -> Result<()> {
-        let open = rtdb_erase_ledger::carried::decode(&image.base().open_erases)?;
+        let open = rtdb_writer::image_export::answered_erases(image)?;
         if open.is_empty() { return Ok(()); }
         let marks = self.databases.opener().masking_marks()
             .ok_or_else(|| rtdb_erase_ledger::erase_ledger::unmarked_domain(source))?;
-        for erase in open {
-            if erase.is_masked_by(source, image.closures()) {
-                marks.carried().record(source, &erase).await?;
-            } else {
-                tracing::warn!(%source, position = erase.position,
-                    "the image names an open erase that its replacement does not mask, so its status will name the lost database alone");
-            }
-        }
+        for erase in open { marks.carried().record(source, &erase).await?; }
         Ok(())
     }
 
@@ -380,29 +373,33 @@ pub(in crate::lifecycle) mod tests {
 
     /// Unrun.
     #[tokio::test]
-    async fn a_replacement_keeps_the_open_erases_that_it_was_born_masked_under_and_no_other() {
-        use rtdb_erase_ledger::carried::{CarriedErase, units_digest};
+    async fn a_replacement_keeps_the_open_erases_of_its_source_and_none_is_born_that_lacks_the_mask_of_one() {
+        use rtdb_erase_ledger::carried::{CarriedErase, ImagedErase, units_digest};
 
         let source = HostedCell::new(Arc::new(|| Timestamp(10)));
         source.create(SOURCE).await;
         source.writer(SOURCE, 1).await.retained_root(None).await.unwrap();
         let erase = |position| CarriedErase {
-            position, t_e: Timestamp(20), requested_at: None, erase_by: Timestamp(30), erase_ordinals: [0].into(),
-            held_losses: Default::default(), units: units_digest(&[[6; 32]].into()),
+            position, t_e: Timestamp(20), requested_at: None, erase_by: Timestamp(30), erase_ordinals: [0].into(), held_losses: Default::default(),
         };
-        let open = rtdb_store::value_envelope::encode_value(1, &vec![erase(1), erase(2)]).unwrap();
-        let mut image = certified_with(source.logs(), Some(open)).await;
-        let closure = rtdb_keys::family_head::recovery::family_state::FamilyEraseEffect {
-            t_e: Timestamp(20), erase_by: Timestamp(30), inflight_micros: 5, units: [[6; 32]].into(),
+        let open = |position| ImagedErase { erase: erase(position), removal_due: Timestamp(40), units: units_digest(&[[6; 32]].into()) };
+        let image = async |positions: &[u64]| {
+            let open: Vec<_> = positions.iter().map(|position| open(*position)).collect();
+            let mut image = certified_with(source.logs(), Some(rtdb_store::value_envelope::encode_value(1, &open).unwrap())).await;
+            let closure = rtdb_keys::family_head::recovery::family_state::FamilyEraseEffect {
+                t_e: Timestamp(20), erase_by: Timestamp(40), inflight_micros: 5, units: [[6; 32]].into(),
+            };
+            image.apply_closure(SOURCE, 1, &closure.encode().unwrap()).unwrap();
+            image
         };
-        image.apply_closure(SOURCE, 1, &closure.encode().unwrap()).unwrap();
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let roots = ImportedRoots::new(rtdb_store::register::Cell::new("cell"), Databases::of(&cell), cell.logs().observer_pool(), DueStore::in_memory(), "node-1".into());
-        roots.keep_open_erases(SOURCE, &image).await.unwrap();
-        roots.keep_open_erases(SOURCE, &image).await.unwrap();
         let kept = cell.storage().masking_marks().unwrap().carried();
+        let refused = roots.keep_open_erases(SOURCE, &image(&[1, 2]).await).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_writer::errors::RECOVERY_ERASE_UNSEALED);
+        assert_eq!(kept.read(SOURCE, 1).await.unwrap(), None, "nothing is written of a refused image");
+        for _ in 0..2 { roots.keep_open_erases(SOURCE, &image(&[1]).await).await.unwrap(); }
         assert_eq!(kept.read(SOURCE, 1).await.unwrap(), Some(erase(1)));
-        assert_eq!(kept.read(SOURCE, 2).await.unwrap(), None, "its own files can hold the rows of this one");
     }
 }

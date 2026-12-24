@@ -17,8 +17,9 @@ use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, database_id, reachable_pages, root_name},
     durable_roots::{ColdRoot, newest_replay_base},
 };
-use rtdb_keys::family_head::recovery::image::{ImageRecord, ImageSuffix, ImageUnit};
+use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageRecord, ImageSuffix, ImageUnit};
 use rtdb_blob::key::ObjectKey;
+use rtdb_erase_ledger::carried::CarriedErase;
 use rtdb_log::{DatabaseLog, segment_log::{ScanError, SegmentLog}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_value::{
@@ -53,6 +54,18 @@ pub struct ExportedBase {
     pub catalog_root: [u8; 32],
     pub root_publish: Vec<u8>,
     pub units: Vec<ImageUnit>,
+}
+
+/// The open erases that the certified `image` names, for which its replacement will answer. Refused where the closures that the
+/// replacement is born under do not hold one of them: its own files would then hold the erased rows and serve them.
+pub fn answered_erases(image: &CertifiedImage) -> Result<Vec<CarriedErase>> {
+    let source = image.database();
+    rtdb_erase_ledger::carried::decode(&image.base().open_erases)?.into_iter().map(|open| {
+        let position = open.erase.position;
+        open.masked(source, image.closures()).ok_or_else(|| Anomaly::from_code(crate::errors::RECOVERY_ERASE_UNSEALED, format!(
+            "The image names an open erase at version {position} that its family head does not hold, so a replacement would show the erased rows",
+        )))
+    }).collect()
 }
 
 /// The base closure and the committed batches above it, through exactly the cut.

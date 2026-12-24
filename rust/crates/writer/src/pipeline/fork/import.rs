@@ -20,8 +20,9 @@
 //!
 //! The masking mark of the source is lost with its storage domain, so a replacement of a descendant learns an erase of the
 //! source from the family head alone. An image whose suffix holds an erase that the family head does not is refused before
-//! anything is written ([`require_sealed_erase`]). The check sees neither an erase below the base root nor one above the
-//! certified cut. The section "What a region recovery promises" of `dev/architecture/storage.md` says what closes those.
+//! anything is written ([`require_sealed_erase`]), and so is one that names such an open erase, wherever the base root
+//! stands ([`answered_erases`]). An erase of whole rows is never in the family head, so it refuses the image until it has its
+//! receipt. No check sees an erase above the certified cut, or one that was not acknowledged when the image was made. The section "What a region recovery promises" of `dev/architecture/storage.md` says what closes those.
 
 use std::sync::Arc;
 
@@ -41,6 +42,7 @@ use rtdb_value::{
 };
 use logkeeper_contract::{Lsn, RootBasis};
 
+use crate::image_export::answered_erases;
 use super::{Projection, Selection, WriterCore};
 
 /// The bytes a staged image's buffer pool reads its pages and files through.
@@ -90,6 +92,9 @@ impl WriterCore {
                     "The replacement database already has another birth")),
             };
         }
+
+        // Before anything is written: the projection below hides only what the family head holds.
+        answered_erases(image)?;
 
         // Stage the base closure under the inherited lineage, as the source's own pages and files.
         // Its own memory key home seals the staged copy, so no staging keyring reaches this Cell's key home.
