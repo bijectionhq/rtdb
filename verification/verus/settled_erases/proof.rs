@@ -16,6 +16,9 @@ mod family;
 #[path = "../../../rust/crates/erase-ledger/src/settled/page.rs"]
 mod page;
 
+#[path = "../../../rust/crates/erase-ledger/src/settled/roots.rs"]
+mod roots;
+
 #[path = "../../../rust/crates/erase-ledger/src/settled/opening.rs"]
 mod opening;
 

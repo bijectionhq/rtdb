@@ -398,8 +398,8 @@ The default holds about 150,000 erases of a unit of its own with one row of one 
 The ledgers are charged to the memory of the whole node and not to the database's fair share of it, as the root pages that an opened head keeps are.
 A node that has no room left serves the reads and holds the ledgers beyond its budget, and the count of growing ledgers says so.
 Nothing shortens a ledger unless `eraseRetirement` is set.
-An empty marker beside the ledger says through which erase it is settled (`rtdb_erase_ledger::settled`). Each reviewed erase adds the next marker, and nothing is removed for it.
-How an opening can use it to need less memory is a [proposal](settled-erases-proposal.md) and not built.
+A marker beside the ledger says through which erase it is settled, and which roots of the family hold nothing of those erases (`rtdb_erase_ledger::settled`). Each reviewed erase adds the next marker, and nothing is removed for it.
+An opening from one of those roots leaves the rows of the settled erases in the bucket ([how](settled-erases-proposal.md#which-roots-count)).
 
 ### Closed units beside the ledger
 

@@ -222,6 +222,9 @@ impl Forks<'_> {
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let fork = origin.fork(origin.cut(), window, terms);
         let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
+        // This root can be older than the one that the database is open from. So the masks have to be right for it too: a ledger
+        // whose marker does not admit it is read whole.
+        self.database.leave_settled_rows(&parent_root.decode()?).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         let (head, resolved) = open_fork(child, registered, fork.as_of(), origin.exact(), fork.valid_time(), fork.birth_time, &self.database.catalogs).await?;
         check_filtered_cut(fork.parent, head.meta.inherited_birth_version(), resolved)?;

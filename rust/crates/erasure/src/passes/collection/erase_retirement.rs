@@ -1,4 +1,4 @@
-use rtdb_erase_ledger::{closed_units, erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement}, settled::{self, Joined, Review, Settled, Step}};
+use rtdb_erase_ledger::{closed_units, erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement}, settled::{self, Joined, ReadRoots, Review, Settled, Step}};
 use rtdb_lineage::lineage::{Ancestry, Birth, fence_forks};
 use rtdb_value::{coord::DatabaseId, error::Result};
 use std::collections::{BTreeMap, BTreeSet};
@@ -235,6 +235,7 @@ impl Reclamation<'_> {
             // scan without changing a name. Read staging before the live image
             // inventory, bypassing review_member_images' historical fast path.
             let fenced: BTreeSet<_> = scope.iter().copied().collect();
+            let mut family: Vec<ReadRoots> = Vec::new();
             for (at, members) in images {
                 let borrowed;
                 let units = if at == position {
@@ -248,12 +249,21 @@ impl Reclamation<'_> {
                     &borrowed.entry().units
                 };
                 for member in members {
-                    if (!fenced.contains(&member) && collection.disposal_settled(member).await?.is_none())
-                        || collector.images_through(member, issuer, at, now, units).await?.is_err()
-                    {
+                    if !fenced.contains(&member) && collection.disposal_settled(member).await?.is_none() {
                         result.pending += 1;
                         break 'positions;
                     }
+                    let Ok(kept) = collector.images_through(member, issuer, at, now, units).await? else {
+                        result.pending += 1;
+                        break 'positions;
+                    };
+                    family.extend(kept.read);
+                }
+            }
+            // The marker names these too. A database that it does not name is taken for one that was born after it.
+            for &member in &scope {
+                if !family.iter().any(|read| read.database() == member) && collection.disposal_settled(member).await?.is_none() {
+                    family.push(ReadRoots::unread(member));
                 }
             }
             let Some(review) = review.passed(Step::Images, true) else { break };
@@ -268,7 +278,7 @@ impl Reclamation<'_> {
             };
             // Nothing is stored for a database whose disposal ended its erases, however long this review slept.
             let (marks, marking) = self.storage.issuer_marks(issuer).await?;
-            let standing = settled::raise(store, marking.as_ref(), domain, issuer, review).await?;
+            let standing = settled::raise(store, marking.as_ref(), domain, issuer, review, family).await?;
             let Some(standing) = standing.filter(|standing| standing.through >= position) else {
                 result.pending += 1;
                 break;

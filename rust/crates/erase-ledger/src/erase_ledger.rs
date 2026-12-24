@@ -23,7 +23,7 @@ use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
 use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_later, is_whole, may_enter}, missing, skipped, unconfigured};
-use super::{finished, retirement};
+use super::{finished, retirement, settled::{Kept, Root, RootPastErases, opening}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
 use rtdb_layout::FIXED;
@@ -1680,29 +1680,44 @@ struct LedgerCache {
     current: Option<Reading>,
     /// The opening root owns the ordered jobs. Refresh only merges this projection.
     birth_masks: LineageErasures,
-    /// Through which entry the rows of each ledger stay in the bucket, once the opening said so. It never changes afterwards.
-    left_through: BTreeMap<Uuid, Option<u64>>,
+    /// How far each ledger was settled when the first opening asked, and what its marker says of the roots of this database.
+    /// It never changes afterwards.
+    settled: BTreeMap<Uuid, Option<(u64, Kept)>>,
+    /// The root that the database was opened from last, and what the markers say of it. An answer about another one is none.
+    opened: Option<Root>,
+    past: BTreeMap<Uuid, RootPastErases>,
     charge: Option<Arc<MemoryReservation>>,
 }
 
 impl LedgerCache {
     /// The turn of a refresh that starts now, and the ledgers that it need not read again.
-    fn begin(&mut self) -> (u64, BTreeMap<Uuid, Arc<CapturedLedger>>) {
+    fn begin(&mut self, own: Uuid) -> (u64, BTreeMap<Uuid, Arc<CapturedLedger>>) {
         self.begun = self.begun.saturating_add(1);
-        (self.begun, self.ledgers.clone())
+        (self.begun, self.ledgers.iter().filter(|(db, held)| self.serves(own, **db, held)).map(|(db, held)| (*db, Arc::clone(held))).collect())
+    }
+
+    /// Through which entry the rows of the ledger of `db` stay in the bucket.
+    fn left_through(&self, own: Uuid, db: Uuid) -> Option<u64> {
+        opening::left_through(self.past.get(&db), own.as_bytes(), self.opened)
+    }
+
+    /// Whether `ledger`, read for `db`, left out no row that the root which is open now can hold.
+    fn serves(&self, own: Uuid, db: Uuid, ledger: &CapturedLedger) -> bool {
+        opening::still_serves(ledger.left, self.left_through(own, db))
     }
 
     /// The erases of the ledgers that the refresh of `turn` judged, one for each database of its chain. The shared reading
     /// follows the chain of the newest turn, and none of its ledgers falls back.
     fn settle(&mut self, own: Uuid, turn: u64, mut judged: BTreeMap<Uuid, Arc<CapturedLedger>>) -> Arc<LineageErasures> {
         for (db, ledger) in &mut judged {
-            if let Some(held) = self.ledgers.get(db) && !ledger.is_later(held) { *ledger = Arc::clone(held); }
+            if let Some(held) = self.ledgers.get(db) && self.serves(own, *db, held) && !ledger.is_later(held) { *ledger = Arc::clone(held); }
         }
         let mut next = judged.clone();
         if turn > self.turn {
             self.turn = turn;
         } else {
-            next = self.ledgers.iter().map(|(db, held)| (*db, Arc::clone(judged.get(db).unwrap_or(held)))).collect();
+            next = self.ledgers.iter()
+                .map(|(db, held)| (*db, Arc::clone(judged.get(db).filter(|judged| self.serves(own, *db, judged)).unwrap_or(held)))).collect();
         }
         let shared = match &self.current {
             Some(current) if same_ledgers(&next, &self.ledgers) => current.clone(),
@@ -1728,6 +1743,8 @@ struct CapturedLedger {
     positions: Vec<u64>,
     retired: Option<u64>,
     masks: LineageErasures,
+    /// The last entry whose rows this reading could leave in the bucket.
+    left: Option<u64>,
 }
 
 /// Whether both name the same databases and hold the same ledger of each.
@@ -1793,42 +1810,63 @@ impl ErasureReader {
         Ok(())
     }
 
-    /// Leaves the rows of the settled erases of each ledger of `chain` in the bucket, for an opening that has not read that
-    /// ledger yet. `root_published` says whether the root that the database opens from is still published. It is asked only
-    /// after every ledger said how far it is settled, and only where one says so
-    /// ([`crate::settled::opening::left_through`]). A ledger that was read or asked before keeps its word.
+    /// Leaves the rows of the settled erases of each ledger of `chain` in the bucket, for as long as the database is open from
+    /// `root`, one of its own. `published` says whether the register names that root as published. It is asked only after the
+    /// marker of every ledger was read, and only where one stands ([`crate::settled::opening`]). A ledger that was read before
+    /// stays as it is, and each marker is read once.
     ///
-    /// Nothing here can keep a database closed. Where one of the two is not known, every row is read as before.
-    pub async fn leave_settled(&self, chain: &[Uuid], root_published: impl Future<Output = Result<bool>>) {
+    /// Whoever opens another root asks again. A ledger whose marker does not admit that root is then read whole by the next
+    /// [`Self::refresh`], and so is each one where `root` is `None`.
+    ///
+    /// Nothing here can keep a database closed. Where a marker or the register is not known, every row is read.
+    pub async fn leave_settled(&self, chain: &[Uuid], root: Option<Root>, published: impl Future<Output = Result<bool>>) {
+        let Some(root) = root else {
+            self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).opened = None;
+            return;
+        };
         let unread: Vec<Uuid> = {
             let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            chain.iter().copied().filter(|db| !cache.ledgers.contains_key(db) && !cache.left_through.contains_key(db)).collect()
+            chain.iter().copied().filter(|db| !cache.ledgers.contains_key(db) && !cache.settled.contains_key(db)).collect()
         };
-        let mut settled = BTreeMap::new();
+        let mut read = BTreeMap::new();
         for db in unread {
-            match crate::settled::frontier(self.store.as_ref(), &self.domain, db).await {
-                Ok(frontier) => { settled.insert(db, frontier); }
+            match self.kept_through(db).await {
+                Ok(kept) => { read.insert(db, kept); }
                 Err(error) => tracing::warn!(database = %self.own, ledger = %db, %error, "How far an erase ledger is settled is not known. All of its rows are read"),
             }
         }
-        if settled.values().all(Option::is_none) { return; }
-        let published = match root_published.await {
+        let settled = {
+            let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            for (db, kept) in read {
+                if !cache.ledgers.contains_key(&db) { cache.settled.entry(db).or_insert(kept); }
+            }
+            cache.settled.clone()
+        };
+        let published = settled.values().any(Option::is_some) && match published.await {
             Ok(published) => published,
             Err(error) => {
-                tracing::warn!(database = %self.own, %error, "Whether the opened root is still published is not known. Every erased row is read");
+                tracing::warn!(database = %self.own, %error, "Whether the opened root is published is not known. The rows of settled erases are read unless a marker names the root");
                 false
             }
         };
+        let past = settled.iter().filter_map(|(db, kept)| {
+            let (through, kept) = kept.as_ref()?;
+            Some((*db, RootPastErases::of(*self.own.as_bytes(), root, *through, kept, published)?))
+        }).collect();
         let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        for (db, settled) in settled {
-            if cache.ledgers.contains_key(&db) { continue; }
-            cache.left_through.entry(db).or_insert_with(|| crate::settled::opening::left_through(settled, published));
-        }
+        cache.opened = Some(root);
+        cache.past = past;
+    }
+
+    /// Through which entry the ledger of `issuer` is settled, and what its marker says of the roots of this database.
+    async fn kept_through(&self, issuer: Uuid) -> Result<Option<(u64, Kept)>> {
+        let Some(marked) = crate::settled::newest(self.store.as_ref(), &self.domain, issuer).await? else { return Ok(None) };
+        Ok(Some((marked.settled.through, marked.kept_of(self.store.as_ref(), self.own).await?)))
     }
 
     /// Through which entry the rows of the ledger of `db` stay in the bucket.
     fn left_through(&self, db: Uuid) -> Option<u64> {
-        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).left_through.get(&db).copied().flatten()
+        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).left_through(self.own, db)
     }
 
     /// Confirm the exact cached mask without advancing the writer's reader or borrowing it across I/O.
@@ -1837,7 +1875,8 @@ impl ErasureReader {
         let (reading, ledgers) = {
             let cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(reading) = &cache.current else { return Ok(None) };
-            if chain.len() != cache.ledgers.len() || chain.iter().any(|db| !cache.ledgers.contains_key(db)) {
+            let serves = |db: &Uuid| cache.ledgers.get(db).is_some_and(|held| cache.serves(self.own, *db, held));
+            if chain.len() != cache.ledgers.len() || !chain.iter().all(serves) {
                 return Ok(None);
             }
             (reading.clone(), cache.ledgers.clone())
@@ -1978,7 +2017,7 @@ impl ErasureReader {
     pub async fn refresh(
         &self, chain: impl Future<Output = Result<Vec<Uuid>>>, ancestors: AncestorMarks,
     ) -> Result<Arc<LineageErasures>> {
-        let (turn, captured) = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).begin();
+        let (turn, captured) = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).begin(self.own);
         let chain = chain.await?;
         let mut masked = BTreeMap::new();
         if let Some(marks) = &self.marks {
@@ -2031,12 +2070,13 @@ impl ErasureReader {
                             masks.retire_through(*db.as_bytes(), through);
                             masks.close_generations(&retirement::generations(store, domain, *db).await?);
                         }
-                        (CapturedLedger { positions: Vec::new(), retired, masks }, positions.as_slice())
+                        (CapturedLedger { positions: Vec::new(), retired, masks, left: None }, positions.as_slice())
                     }
                 };
                 let left = self.left_through(*db);
+                ledger.left = ledger.left.max(left);
                 for &position in suffix {
-                    if crate::settled::opening::leaves_rows(left, position) {
+                    if opening::leaves_rows(left, position) {
                         let held = BTreeSet::from([rtdb_index::generation::router_models_table()]);
                         let (entry, held) = open_subjects_of(store, domain, *db, position, Some(&held)).await?;
                         entry.read_leaving_rows(&mut ledger.masks, *db, position, &held)?;
@@ -2875,8 +2915,8 @@ mod tests {
 
     /// Unrun. The entry at 4 is settled and the one at 9 is not.
     #[tokio::test]
-    async fn an_opening_leaves_settled_rows_only_over_a_published_root_and_never_more_later() {
-        use crate::settled::{Review, Step, raise};
+    async fn an_opening_leaves_settled_rows_only_over_a_root_that_the_marker_admits_and_never_more_later() {
+        use crate::settled::{NoOlderUploads, ReadRoots, Review, Step, raise};
 
         let (store, issuer) = (rtdb_unit_store::memory::writer(), Uuid::from_u128(74));
         let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
@@ -2887,33 +2927,45 @@ mod tests {
                 &[], &[unit], &[], &[issuer], None, EraseInflight::default()).await.unwrap();
             marks.advance(&store, issuer, position).await.unwrap();
         }
-        let settle = async |position, number| {
+        let root = |at: u64| Root { at, digest: [at as u8; 32] };
+        // The first marker names roots 6 and 7. Root 2 is older than both, and no marker names it.
+        let settle = async |position, number, roots: &[Root]| {
             let review = [Step::Receipt, Step::Sources, Step::Deadlines, Step::Images, Step::Family].into_iter()
                 .fold(Review::of(position, number), |review, step| review.passed(step, true).unwrap());
-            assert!(raise(store.as_ref(), store.as_ref(), "test", issuer, review).await.unwrap().is_some());
+            let family = vec![ReadRoots::of(issuer, roots.to_vec(), NoOlderUploads::of(false, &[], false).unwrap())];
+            assert!(raise(store.as_ref(), store.as_ref(), "test", issuer, review, family).await.unwrap().is_some());
         };
-        let open = async |published: Result<bool>| {
+        let open = async |at: u64, published: Result<bool>| {
             let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), issuer, Some(marks.clone()));
-            reader.leave_settled(&[issuer], std::future::ready(published)).await;
+            reader.leave_settled(&[issuer], Some(root(at)), std::future::ready(published)).await;
             let masks = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
             assert!(masks.closes(&unit), "a closed unit stays closed");
             (reader, masks)
         };
-        assert!(open(Ok(true)).await.1.left_out(None).is_empty(), "nothing is settled");
-        settle(4, 1).await;
-        let (reader, short) = open(Ok(true)).await;
+        assert!(open(8, Ok(true)).await.1.left_out(None).is_empty(), "nothing is settled");
+        settle(4, 1, &[root(6), root(7)]).await;
+        let (reader, short) = open(8, Ok(true)).await;
         assert_eq!(short.left_out(None), [(issuer.into_bytes(), 4)].into());
         assert!(short.table(&models).unwrap().mark(Iid([4; 16])).is_some() && short.named_rows(&models, |_| true).is_ok(), "a lifecycle row may name the model");
         assert!(short.hold_erase_at(&[], 4) && short.table(&docs).unwrap().mark(Iid([9; 16])).is_some());
-        for published in [Ok(false), Err(Anomaly::gone("the register does not answer"))] {
-            let whole = open(published).await.1;
+        assert_eq!(open(6, Ok(false)).await.1.left_out(None), short.left_out(None), "the marker names the root itself");
+        for (at, published) in [(8, Ok(false)), (8, Err(Anomaly::gone("the register does not answer"))), (2, Ok(true))] {
+            let whole = open(at, published).await.1;
             assert!(whole.left_out(None).is_empty() && whole.table(&docs).unwrap().mark(Iid([4; 16])).is_some());
             assert_eq!(whole.read_fingerprint(), short.read_fingerprint(), "no cursor ends because rows were left out");
         }
-        settle(9, 2).await;
-        reader.leave_settled(&[issuer], std::future::ready(Ok(true))).await;
+        settle(9, 2, &[root(8)]).await;
+        reader.leave_settled(&[issuer], Some(root(8)), std::future::ready(Ok(true))).await;
         let later = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
         assert_eq!(later.left_out(None), [(issuer.into_bytes(), 4)].into(), "an open database leaves out no more");
+        // The same reader goes on with another root: the answer about root 8 does not fit it, and the short ledger goes.
+        for other in [Some(root(2)), None] {
+            let (reader, short) = open(8, Ok(true)).await;
+            assert_eq!(short.left_out(None).len(), 2);
+            reader.leave_settled(&[issuer], other, std::future::ready(Ok(true))).await;
+            let whole = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
+            assert!(whole.left_out(None).is_empty() && whole.table(&docs).unwrap().mark(Iid([4; 16])).is_some());
+        }
     }
 
     #[tokio::test]
@@ -3090,11 +3142,11 @@ mod tests {
     fn a_ledger_never_falls_back_to_a_shorter_one_under_a_higher_frontier() {
         let own = Uuid::from_u128(68);
         let ledger = |positions: &[u64], retired| BTreeMap::from([(own, Arc::new(CapturedLedger {
-            positions: positions.to_vec(), retired, masks: LineageErasures::default(),
+            positions: positions.to_vec(), retired, masks: LineageErasures::default(), left: None,
         }))]);
         for longer_first in [true, false] {
             let mut cache = LedgerCache::default();
-            let ((one, _), (two, _)) = (cache.begin(), cache.begin());
+            let ((one, _), (two, _)) = (cache.begin(own), cache.begin(own));
             let (longer, shorter) = (ledger(&[7, 9], Some(5)), ledger(&[], Some(7)));
             let (first, second) = if longer_first { (longer, shorter) } else { (shorter, longer) };
             cache.settle(own, one, first);

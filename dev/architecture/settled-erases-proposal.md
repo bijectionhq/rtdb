@@ -28,9 +28,9 @@ The closed unit is of use for ever. It is what refuses a later write under the e
 
 | | |
 |---|---|
-| Name | one empty marker for each settled entry, in the ledger of its issuer |
-| Content | none. The name gives the position X, inverted so that the newest comes first where a provider lists by name, and the number of the entry at X |
-| Written by | the collector, which creates the next marker. The newest name is X |
+| Name | one marker for each settled entry, in the ledger of its issuer. The name gives the position X, inverted so that the newest comes first where a provider lists by name, the number of the entry at X, and a random part |
+| Content | for each database of the family the roots that count as clean, and from which log position on every later root does ([below](#which-roots-count)) |
+| Written by | the collector, which creates the next marker. The newest one that opens is X |
 | Missing | nothing is settled, and everything is held as today |
 | Entries of the ledger | stay in the bucket, all of them |
 
@@ -60,9 +60,10 @@ The review has five readings, not four: between 2 and 3 it asks that no database
 | Part | Where |
 |---|---|
 | The order of the five readings, and that X never passes an erase that is not settled | `erase-ledger` `settled::{Review, Step}` and `order::raised`, Verus area `settled_erases` |
-| The record: an empty marker for each settled entry, of which the newest name counts. A disposal ends its writers with those of the ledger | `settled::{frontier, raise}`, `data/<domain>/erase-ledger/settled/<database>/<inverted position>.<number>` |
+| The record: a marker for each settled entry, of which the newest that opens counts. A disposal ends its writers with those of the ledger | `settled::{frontier, raise}`, `data/<domain>/erase-ledger/settled/<database>/<inverted position>.<number>.<random>` |
+| Which roots of a database count as clean | `settled::{Kept, NoOlderUploads, RootPastErases}`, `roots::carried` |
 | The readings | `Reclamation::review_in_order`, for the record and for the retirement alike |
-| The opening: X first, then whether its root is still published | `ErasureReader::leave_settled`, `settled::opening`, `leave_settled_rows` in `writer/src/pipeline/erasure.rs` |
+| The opening: the marker first, then whether its root is published | `ErasureReader::leave_settled`, `settled::opening`, `leave_settled_rows` in `writer/src/pipeline/erasure.rs` |
 | When | each collection of a database, and the timer that reviews an archived erase asks for one while X is below that erase |
 
 The markers are swept together with the ledger, never before it.
@@ -76,6 +77,26 @@ It also waits for a database that has no head yet, because nobody can say which 
 Both waits end: a birth gets its head, or its timer ends the id and the disposal of the id settles.
 Because nothing is fenced for the record, it also waits until the images of every relative were read or the relative is gone.
 Two things of the retirement are not asked: its windows, and that an erase which the entry resolves is retired.
+
+## Which roots count
+
+The review of an erase reads the images for that erase only. That says nothing of an earlier one.
+So the marker of X carries the proof along. For each database of the family it names the roots that the review kept and that the marker before it admits, and the position from which later roots count.
+
+- **A listed root** is clean of every erase through X.
+- **A later root** is one above every root that the review read. It counts if the marker could admit all of those, and if the register names it as published after the marker was read. That a later root adds nothing to the roots under it is a value of its own, `NoOlderUploads`. Only the review of the images makes it, once no upload that can lack the mask is open and an audit judged each pending and each owed root.
+- **Any other root** does not count. Neither does any later one then, because it can name the same files.
+- **A database that the marker does not name** was born after it. It is judged by the root in its birth record: all of its roots count, or none.
+- **A database that the review did not read** is named with nothing.
+
+`RootPastErases` is the answer about one root. It names that root, so the answer about a root that was prewarmed does not fit another one that the writer then opens. The ledger is read whole in that case.
+A filtered fork asks the same before it opens an older root of its parent.
+
+A marker that opens without a body, belongs to another ledger or does not follow the one before it is refused with `rtdb.multi/erase-ledger`. It is never taken for "nothing is kept".
+The review then stops and raises nothing. An opening goes on and reads every row.
+A marker whose writer stopped before it published the key opens for nobody. The review of its erase is made again under another name.
+
+Verus area `settled_erases` proves that each root that a marker admits is clean of every erase through its own, if the marker before was right and the review found each kept root clean of its own erase.
 
 ## What an opening needed
 
@@ -125,11 +146,11 @@ If such a head took the shorter masks at its next refresh, an erased row would c
 
 So the record counts at an opening only:
 
-1. Read the record of each ledger of the chain.
-2. Then check that the root chosen before is still published in the register of the database. If it is not, or if that is not known, leave nothing out. A birth root and a root that only an edge keeps leave nothing out either.
-3. Keep that X for as long as the database stays open. A refresh adds new erases and never raises X.
+1. Read the marker of each ledger of the chain.
+2. Then ask the register whether the root chosen before is published, and the marker whether it admits that root. If it does not, or if one of the two is not known, leave nothing out. A birth root leaves nothing out either.
+3. Keep that X for as long as the database stays open. A refresh adds new erases and never raises X. Another root is asked about anew.
 
-A root that is published after the record was written is clean, so the masks that it lacks hide nothing.
+The masks that such a root lacks hide nothing in it.
 A database that stays open for months keeps its rows in memory until it moves, parks or restarts.
 
 ### A request that starts before the erase

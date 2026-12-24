@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/erase-ledger/src/closed_units.rs"],
+      "paths": [
+        "rust/crates/erase-ledger/src/closed_units.rs"
+      ],
       "require": {
         "the marker of a run is written after its pages, their keys and their copies": "put_unit\\(marking, filter\\.clone\\(\\), Bytes::from\\(\\[FILTER, &write_filter\\(&filter_of\\(&units\\)\\)\\]\\.concat\\(\\)\\)\\)\\.await\\?;\\s*let mut names = vec!\\[filter\\];\\s*for \\(page, units\\) in \\(0\\.\\.\\)\\.zip\\(dealt\\(&units, pages_for\\(run\\.units\\)\\)\\) \\{[\\s\\S]*?names\\.push\\(key\\);\\s*\\}\\s*marks\\.publish\\(\\)\\.await\\?;\\s*store\\.publish_erase_closure\\(names\\)\\.await\\?;\\s*name_run\\(store, marks, marking, domain, issuer, run\\)\\.await",
         "a joined run takes every page of the runs it stands for": "for run in &joined \\{\\s*for page in 0\\.\\.pages_for\\(run\\.units\\) \\{ gather\\(&mut units, &run\\.read_page\\(store, domain, issuer, page\\)\\.await\\?\\); \\}\\s*\\}\\s*(?://[^\\n]*\\s*)*let from = joined\\.first\\(\\)\\.map_or\\(held \\+ 1, \\|first\\| first\\.span\\.from\\);",
@@ -16,7 +18,9 @@
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/erasure/ended_issuer.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/ended_issuer.rs"
+      ],
       "require": {
         "an issuer without a root is read before the relatives that can read its files": "if !self\\.ended\\(issuer\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?let claims_closed = is_closed\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), issuer, EndMark::Writers\\)\\.await\\?;\\s*let open_upload = self\\.images_through\\(issuer, issuer, position, now, &entry\\.units\\)\\.await\\?\\.is_err\\(\\);\\s*let roots = self\\.roots_left\\(issuer\\)\\.await\\?;\\s*if !issuer_is_over\\(true, claims_closed, open_upload, roots\\) \\{ return Ok\\(None\\); \\}[\\s\\S]*?plan\\.scope\\(erased\\.issuer\\)",
         "the relatives are read again after the last of them was judged": "let judged = self\\.relatives_searched\\(&erased, &auditor, &mut content\\)\\.await;[\\s\\S]*?let judged = judged\\?;\\s*(?://[^\\n]*\\s*)*let again: Vec<_> = ErasePlan::over\\(&self\\.storage\\)\\.scope\\(issuer\\)\\.await\\?\\.iter\\(\\)\\.map\\(Uuid::as_u128\\)\\.collect\\(\\);\\s*Ok\\(nothing_left\\(true, issuer\\.as_u128\\(\\), &judged, &again\\)",
@@ -26,13 +30,17 @@
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/erasure/plan.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
+      ],
       "require": {
         "a rootless issuer needs its own settled disposal past the lease": "(?s)fn unresolved_issuer\\(.*?if let Some\\(disposed\\) = CollectionRecords::new\\(store\\)\\.disposal_settled\\(issuer\\)\\.await\\?\\s*&& disposed\\.lease_deadline\\.judge\\(time\\.witness_scope\\(\\)\\.await\\?\\) == rtdb_log::DeadlineVerdict::Past\\s*\\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*if collection::disposal\\(store, issuer\\)\\.await\\? == Disposal::Disposing.*?Err\\(Anomaly::from_code\\(crate::errors::ERASE_ISSUER_UNROOTED,"
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/erasure/frames.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/frames.rs"
+      ],
       "require": {
         "a missing entry alone cannot settle a member review": "(?s)fn reviewed\\(.*?Ok\\(None\\) => \\{\\s*if let Some\\(disposal\\) = CollectionRecords::new\\(store\\)\\.disposal_settled\\(issuer\\)\\.await\\?\\s*&& disposal\\.lease_deadline\\.judge\\(self\\.time\\.witness_scope\\(\\)\\.await\\?\\) == DeadlineVerdict::Past\\s*\\{\\s*return Ok\\(None\\);\\s*\\}\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_UNAVAILABLE,.*?Err\\(error\\) if error\\.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok\\(None\\),",
         "no erase settles the frames of a fork whose staged selection still opens": "if through\\.is_ok\\(\\) && let Some\\(held\\) = self\\.selection_held\\(log\\.database\\(\\), head\\)\\.await\\? \\{\\s*return Ok\\(Err\\(held\\)\\);\\s*\\}\\s*Ok\\(through\\)",
@@ -40,7 +48,9 @@
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/erasure/images.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/images.rs"
+      ],
       "require": {
         "a fork that never woke is woken for the selection it still keeps": "if cut\\.published\\.is_empty\\(\\)\\s*&& let Some\\(selection\\) = StagedSelection::of\\([^\\n]*\\)\\.await\\?\\s*&& selection\\.opens\\(\\)\\.await\\?\\s*\\{\\s*return Ok\\(true\\);\\s*\\}\\s*let Covered::Image"
       }
@@ -102,13 +112,17 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/node_dues.rs"],
+      "paths": [
+        "rust/crates/cell/src/node_dues.rs"
+      ],
       "require": {
         "successful live archive review retains the exact timer through later losses": "(?s)AfterErasePurpose::ReviewArchive \\{ turn \\} => \\{.*?self\\.work\\.resume_archive\\(issuer, after\\.position, turn\\)\\.await\\?.*?ArchiveVisit::Done => FireOutcome::Done,\\s*ArchiveVisit::Pending => FireOutcome::NotYet,\\s*ArchiveVisit::Reviewed => \\{.*?FireOutcome::Later \\{ at: now\\.saturating_add\\(ARCHIVE_REVIEW_MS\\) \\}"
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/erasure.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
       "require": {
         "an early invitation completes publication before review": "(?s)async fn resume_archive\\(.*?marks\\.committed_entry\\(store, issuer, position\\).*?Ok\\(None\\) => return Ok\\(ArchiveVisit::Pending\\).*?if progress\\.evidence\\(issuer, position\\)\\.await\\?\\.audit_owed\\(\\) \\{\\s*archive\\.withdraw\\(issuer, position, &entry\\)\\.await\\s*\\} else \\{\\s*archive\\.publish\\(issuer, position, &entry\\)\\.await\\s*\\}\\s*\\}\\.await;\\s*let Some\\(receipt\\) = self\\.paging\\(issuer, position, published\\)\\.await\\? else \\{.*?return Ok\\(ArchiveVisit::Pending\\);\\s*\\};\\s*Ok\\(if self\\.settle_archived\\(&receipt, turn\\)\\.await\\?",
         "the settled disposal of an issuer pays the roots it owes": "(?s)async fn discharge_issuer\\(.*?database_owes_a_root\\(issuer\\).*?settled_family_disposals\\(&BTreeSet::from\\(\\[issuer\\]\\)\\)\\.await\\?;.*?EraseProgress::Disposed \\{ db: \\*issuer\\.as_bytes\\(\\), end \\};.*?self\\.storage\\.record_progress\\(issuer, &facts\\)\\.await",
@@ -128,13 +142,17 @@
       }
     },
     {
-      "paths": ["rust/crates/reclaim-ledger/src/collection.rs"],
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection.rs"
+      ],
       "require": {
         "a disposing child leaves the family only on its settled receipt": "pub async fn release_disposed_child\\(&self, parent: Uuid, child: Uuid, retirement: &ObjectRetirement\\) -> Result<bool> \\{\\s*if self\\.finish_disposal\\(child, retirement\\)\\.await\\?\\.is_none\\(\\) \\{ return Ok\\(false\\); \\}\\s*lineage::release_disposing_child\\(self\\.store, parent, child\\)\\.await\\?;"
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/settlement.rs"],
+      "paths": [
+        "rust/crates/erasure/src/settlement.rs"
+      ],
       "require": {
         "reopen the original and later positions and compare source progress after review": "(?s)async fn sources_current.*?!settlement\\.settles\\(.*?sources\\.entry\\(own\\)\\.or_default\\(\\).*?committed\\.entry\\.recovery_bucket != entry\\.recovery_bucket.*?closes\\.contains\\(unit\\).*?progress\\.reader_leases_expired\\(lower\\).*?discharge_current\\(&progress, db, at, discharge\\).*?progress\\.settle_keyrings.*?records\\.evidence\\(self\\.issuer, at\\)\\.await\\? != source\\.progress",
         "coverage alone cannot replace a completed pass or disposal": "(?s)fn discharge_current.*?CoveredThrough\\(through\\) => Archived::Covered \\{ through \\}.*?Disposed \\{ at, end \\} => Archived::Disposed \\{ at, end \\}.*?RewrittenAt\\(at\\) => Archived::Rewritten \\{ at \\}.*?ClearAt\\(at\\) => Archived::Clear \\{ at \\}.*?crate::receipt::completed_claim\\(at, progress, db\\.as_bytes\\(\\)\\).*?Discharge::Rewritten \\{ \\.\\. \\}\\) => Some\\(Claim::Rewritten\\).*?Discharge::Clear \\{ \\.\\. \\}\\) => Some\\(Claim::Clear\\).*?progress\\.covered\\.get\\(&db\\)\\.copied\\(\\), progress\\.disposed\\.get\\(db\\.as_bytes\\(\\)\\)\\.copied\\(\\).*?still_stands\\(archived, Shown \\{ at, covered, disposed, claim \\}\\)"
@@ -145,29 +163,37 @@
         "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
       ],
       "require": {
-        "the collector reads an archived receipt and publishes the retirement before deleting its entry": "let\\s*archived\\s*=\\s*archive\\.read\\(issuer,\\s*position\\)\\.await\\?;\\s*if\\s*let\\s*Some\\(receipt\\)\\s*=\\s*&archived\\s*&&\\s*!collector\\.settle_archived\\(receipt,\\s*0\\)\\.await\\?\\s*\\{\\s*result\\.pending\\s*\\+=\\s*1;\\s*break;\\s*\\}[\\s\\S]*?let\\s*scope\\s*=\\s*crate::passes::erasure::erase_scope\\(self\\.storage,\\s*issuer\\)\\.await\\?;[\\s\\S]*?records\\.sources_current\\(receipt,\\s*&entry,\\s*now\\.lower\\(\\)\\.0\\)\\.await\\?[\\s\\S]*?let joined = self\\.join_reviewed\\(receipt, issuer, position, &scope, &mut images\\)\\.await\\?;\\s*let Some\\(review\\) = review\\.passed\\(Step::Sources, settled::all_answered\\(&joined\\)\\) else \\{\\s*\\*held = Some\\(\\(position, HeldBy::Family\\)\\);\\s*result\\.pending \\+= 1;\\s*break;\\s*\\};[\\s\\S]*?let\\s*Some\\(eligible\\)\\s*=\\s*retirement::retire_through\\(issuer,\\s*position,\\s*&entry,\\s*&subjects,\\s*archived\\.as_ref\\(\\),\\s*enabled,\\s*now,\\s*previous\\)[\\s\\S]*?fence_forks\\(store,\\s*parent,\\s*cut\\s*\\+\\s*1\\)\\.await\\?;[\\s\\S]*?\\|\\|\\s*collector\\.images_through\\(member,\\s*issuer,\\s*at,\\s*now,\\s*units\\)\\.await\\?\\.is_err\\(\\)[\\s\\S]*?let joins = crate::passes::erasure::walks::Joins::since\\(self\\.storage, issuer, position, &scope\\)\\.await\\?;\\s*let reads = settled::second_reading\\(&joins\\.answers_for\\(\\), retiring\\.is_some\\(\\) && !named\\.is_empty\\(\\)\\);\\s*let Some\\(review\\) = review\\.passed\\(Step::Family, reads\\) else \\{\\s*result\\.pending \\+= 1;\\s*break;\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*let \\(marks, marking\\) = self\\.storage\\.issuer_marks\\(issuer\\)\\.await\\?;\\s*let standing = settled::raise\\(store, marking\\.as_ref\\(\\), domain, issuer, review\\)\\.await\\?;\\s*let Some\\(standing\\) = standing\\.filter\\(\\|standing\\| standing\\.through >= position\\) else \\{\\s*result\\.pending \\+= 1;\\s*break;\\s*\\};\\s*marks\\.publish\\(\\)\\.await\\?;\\s*let mut closed = closed_units::close\\(store, &marks, &marking, domain, issuer, standing, retiring\\.is_some\\(\\)\\)\\.await;\\s*if closed\\.is_ok\\(\\) && retiring\\.is_some\\(\\) \\{\\s*let leaving = Settled \\{ through: position, entries: entry\\.number \\};\\s*closed = closed_units::outlives\\(store, &marks, &marking, domain, issuer, leaving, &entry\\.units\\)\\.await;\\s*\\}[\\s\\S]*?CLOSED_UNITS_SHORT \\{\\s*ErasureIncident::ClosedUnitsShort \\{[\\s\\S]*?\\}\\s*let Some\\(eligible\\) = retiring else \\{[\\s\\S]*?continue;\\s*\\};\\s*\\*held = Some\\(\\(position, HeldBy::ClosedUnits\\)\\);\\s*closed\\?;\\s*let\\s*record\\s*=\\s*retirement::publish\\(store,\\s*domain,\\s*eligible\\)\\.await\\?;\\s*retirement::remove\\(store,\\s*objects,\\s*domain,\\s*issuer,\\s*position\\)\\.await\\?;"
+        "the collector reads an archived receipt and publishes the retirement before deleting its entry": "let\\s*archived\\s*=\\s*archive\\.read\\(issuer,\\s*position\\)\\.await\\?;\\s*if\\s*let\\s*Some\\(receipt\\)\\s*=\\s*&archived\\s*&&\\s*!collector\\.settle_archived\\(receipt,\\s*0\\)\\.await\\?\\s*\\{\\s*result\\.pending\\s*\\+=\\s*1;\\s*break;\\s*\\}[\\s\\S]*?let\\s*scope\\s*=\\s*crate::passes::erasure::erase_scope\\(self\\.storage,\\s*issuer\\)\\.await\\?;[\\s\\S]*?records\\.sources_current\\(receipt,\\s*&entry,\\s*now\\.lower\\(\\)\\.0\\)\\.await\\?[\\s\\S]*?let joined = self\\.join_reviewed\\(receipt, issuer, position, &scope, &mut images\\)\\.await\\?;\\s*let Some\\(review\\) = review\\.passed\\(Step::Sources, settled::all_answered\\(&joined\\)\\) else \\{\\s*\\*held = Some\\(\\(position, HeldBy::Family\\)\\);\\s*result\\.pending \\+= 1;\\s*break;\\s*\\};[\\s\\S]*?let\\s*Some\\(eligible\\)\\s*=\\s*retirement::retire_through\\(issuer,\\s*position,\\s*&entry,\\s*&subjects,\\s*archived\\.as_ref\\(\\),\\s*enabled,\\s*now,\\s*previous\\)[\\s\\S]*?fence_forks\\(store,\\s*parent,\\s*cut\\s*\\+\\s*1\\)\\.await\\?;[\\s\\S]*?let Ok\\(kept\\) = collector\\.images_through\\(member, issuer, at, now, units\\)\\.await\\? else \\{\\s*result\\.pending \\+= 1;\\s*break 'positions;\\s*\\};\\s*family\\.extend\\(kept\\.read\\);[\\s\\S]*?for &member in &scope \\{\\s*if !family\\.iter\\(\\)\\.any\\(\\|read\\| read\\.database\\(\\) == member\\) && collection\\.disposal_settled\\(member\\)\\.await\\?\\.is_none\\(\\) \\{\\s*family\\.push\\(ReadRoots::unread\\(member\\)\\);[\\s\\S]*?let joins = crate::passes::erasure::walks::Joins::since\\(self\\.storage, issuer, position, &scope\\)\\.await\\?;\\s*let reads = settled::second_reading\\(&joins\\.answers_for\\(\\), retiring\\.is_some\\(\\) && !named\\.is_empty\\(\\)\\);\\s*let Some\\(review\\) = review\\.passed\\(Step::Family, reads\\) else \\{\\s*result\\.pending \\+= 1;\\s*break;\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*let \\(marks, marking\\) = self\\.storage\\.issuer_marks\\(issuer\\)\\.await\\?;\\s*let standing = settled::raise\\(store, marking\\.as_ref\\(\\), domain, issuer, review, family\\)\\.await\\?;\\s*let Some\\(standing\\) = standing\\.filter\\(\\|standing\\| standing\\.through >= position\\) else \\{\\s*result\\.pending \\+= 1;\\s*break;\\s*\\};\\s*marks\\.publish\\(\\)\\.await\\?;\\s*let mut closed = closed_units::close\\(store, &marks, &marking, domain, issuer, standing, retiring\\.is_some\\(\\)\\)\\.await;\\s*if closed\\.is_ok\\(\\) && retiring\\.is_some\\(\\) \\{\\s*let leaving = Settled \\{ through: position, entries: entry\\.number \\};\\s*closed = closed_units::outlives\\(store, &marks, &marking, domain, issuer, leaving, &entry\\.units\\)\\.await;\\s*\\}[\\s\\S]*?CLOSED_UNITS_SHORT \\{\\s*ErasureIncident::ClosedUnitsShort \\{[\\s\\S]*?\\}\\s*let Some\\(eligible\\) = retiring else \\{[\\s\\S]*?continue;\\s*\\};\\s*\\*held = Some\\(\\(position, HeldBy::ClosedUnits\\)\\);\\s*closed\\?;\\s*let\\s*record\\s*=\\s*retirement::publish\\(store,\\s*domain,\\s*eligible\\)\\.await\\?;\\s*retirement::remove\\(store,\\s*objects,\\s*domain,\\s*issuer,\\s*position\\)\\.await\\?;"
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/erasure.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
       "require": {
         "archived retries resume closure and review without another rebuild": "(?s)let Some\\(receipt\\) = archive\\.read\\(issuer, position\\)\\.await\\?\\s*&& !prior\\.audits\\.still_reached\\(\\).*?if !self\\.settle_archived\\(&receipt, 0\\)\\.await\\? \\{\\s*\\*state = PassState::Blocked\\(entry\\.erase_by, crate::errors::ERASE_RECOVERY_BEHIND\\.name\\);\\s*behind\\.push\\(position\\);.*?continue;.*?swap\\.rebuild\\(.*?async fn settle_archived\\(.*?!evidence\\.audits\\.passed_under\\(&mask\\).*?frames::lost_databases\\(.*?evidence\\.covered\\.keys\\(\\)\\.chain\\(&lost\\).*?!evidence\\.images_retired_for\\(member, digest\\).*?!evidence\\.frames_destroyed\\(member\\).*?crate::progress::prioritize_review\\(&mut missing, turn\\);\\s*if let Some\\(dues\\) = &self\\.follow_ups \\{\\s*let arms = missing\\.into_iter\\(\\)\\.take\\(2\\)\\.map\\(\\|member\\| \\{\\s*dues\\.arm_frames\\(DestroyFrames \\{ issuer, position, member, due: Timestamp\\(0\\) \\}\\)\\s*\\}\\);\\s*for result in logkeeper_contract::effects::join_all\\(arms\\)\\.await \\{\\s*result\\?;\\s*\\}\\s*\\} else if let Some\\(&member\\) = missing\\.first\\(\\) \\{\\s*self\\.review_member_images\\(member, None, issuer, position\\)\\.await\\?;.*?logkeeper_contract::effects::join2\\(offer, self\\.confirm_recovery\\(issuer, position, &evidence, turn\\)\\)\\.await;.*?if !followed\\? \\{\\s*return Ok\\(false\\);.*?let lower = self\\.time\\.witness_scope\\(\\)\\.await\\?\\.lower\\(\\)\\.0;\\s*if !evidence\\.reader_leases_expired\\(lower\\).*?let current = records\\.evidence\\(issuer, position\\)\\.await\\?;\\s*let current_lost = frames::lost_databases\\(store, issuer, current\\.covered\\.keys\\(\\)\\.copied\\(\\)\\)\\.await\\?;\\s*Ok\\(current\\.keyrings_digest\\(\\) == digest && current\\.recovery_settled\\(\\)\\s*&& current\\.recovery_in_step\\.get\\(&digest\\) == evidence\\.recovery_in_step\\.get\\(&digest\\)\\s*&& current\\.reader_leases_expired\\(lower\\) && current\\.covered == evidence\\.covered && current_lost == lost\\s*&& current\\.covered_from == evidence\\.covered_from && current\\.audits\\.passed_under\\(&mask\\)\\s*&& current\\.audits\\.failures\\(\\) == evidence\\.audits\\.failures\\(\\)\\s*&& members\\.iter\\(\\)\\.all\\(\\|member\\| current\\.frames_destroyed\\(\\*member\\) && current\\.images_retired_for\\(\\*member, digest\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell-due/src/due_queue.rs"],
+      "paths": [
+        "rust/crates/cell-due/src/due_queue.rs"
+      ],
       "require": {
         "only a new archive claim advances the turn in the generation replacement": "(?s)async fn retime_occurrence\\(.*?entry\\.generation == work\\.generation.*?if matches!\\(attempt, Attempt::Claim \\{ \\.\\. \\}\\) && work\\.marker\\.kind == DueKind::AfterErase && work\\.marker\\.id\\.ends_with\\(\"-a\"\\).*?work\\.marker\\.names_after_erase\\(.*?ReviewArchive \\{ turn \\} = &mut after\\.purpose.*?\\*turn = turn\\.wrapping_add\\(1\\);\\s*body\\.name = Some\\(serde_json::to_string\\(&after\\).*?self\\.replace_occurrence\\(&key, index, work, at, body\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell-due/src/due_runner/firing.rs"],
+      "paths": [
+        "rust/crates/cell-due/src/due_runner/firing.rs"
+      ],
       "require": {
         "a moved claim payload or stalled review keeps the item pending": "(?s)DueKind::AfterErase => \\{[^}]*?let Some\\(body\\) = timers\\.marker_body\\(claimed\\)\\.await\\? else \\{ return Ok\\(FireOutcome::NotYet\\) \\};.*?AfterErasePurpose::ReviewArchive \\{ \\.\\. \\} \\| AfterErasePurpose::DestroyFrames \\{ \\.\\. \\}.*?\\(\\)\\s+=\\s+self\\.monotonic\\.sleep\\(self\\.config\\.escalation_ceiling\\)\\s+=>\\s+return\\s+Ok\\(FireOutcome::NotYet\\),\\s+result\\s+=\\s+self\\.fire_purpose\\(db\\(\\)\\?,\\s+&review\\)\\s+=>\\s+return\\s+result,"
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/erasure/swap.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/swap.rs"
+      ],
       "require": {
         "terminal admission reads the archive after complete registration": "intent\\.record\\(generation,\\s*ring_edits\\.iter\\(\\)\\.map\\(\\|\\(ring,\\s*_\\)\\|\\s*\\*ring\\)\\.collect\\(\\)\\)\\.await\\?;\\s*if\\s*!ring_edits\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?archive\\.read\\(issuer,\\s*erased\\.position\\)\\.await\\?\\.is_some\\(\\)\\s*&&\\s*!EraseProgressRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s*self\\.storage\\.domain_name\\(\\)\\)\\s*\\.evidence\\(issuer,\\s*erased\\.position\\)\\.await\\?\\.audits\\.still_reached\\(\\)\\s*\\{\\s*return\\s*Err\\(rtdb_erase_ledger::retirement::erase_retired\\(\\)\\);[\\s\\S]*?landed\\.commit\\(self\\.storage\\.units\\(\\),\\s*\\*ring,\\s*generation,\\s*&swap\\.edits,\\s*&swap\\.dependencies\\)"
       }

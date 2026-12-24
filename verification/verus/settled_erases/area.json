@@ -1,8 +1,9 @@
 {
-  "summary": "How far the ledger of a database is settled. A review makes five readings in one order, and one that fails or comes before its turn ends it. The record rises by one finished review of the next entry, so it never passes an erase that is not settled. A database that joined the family after the receipt ended or was born clean, so none holds the record for ever, and one that nobody asked for its deadlines keeps an entry that names versions. So does one without a head, until it has a head or its disposal is settled. That a reading says what its step names, and that the record is written by conditional exchange, stays with the callers. A page without a key is answered as with the whole ledger, although the first entries stay in the bucket. That the rows are the ones that were left out, and that a failed read is passed as such, stays with the callers. An opening over a root that is still published hides the same as with every row, and it reads each entry that is not settled. An answer about named rows names the entry that it lacks. That the root was asked after the record was read, and that such a root holds nothing of a settled erase, stays with the callers.",
+  "summary": "How far the ledger of a database is settled. A review makes five readings in one order, and one that fails or comes before its turn ends it. The record rises by one finished review of the next entry, so it never passes an erase that is not settled. A database that joined the family after the receipt ended or was born clean, so none holds the record for ever, and one that nobody asked for its deadlines keeps an entry that names versions. So does one without a head, until it has a head or its disposal is settled. That a reading says what its step names, and that the record is written by conditional exchange, stays with the callers. A page without a key is answered as with the whole ledger, although the first entries stay in the bucket. That the rows are the ones that were left out, and that a failed read is passed as such, stays with the callers. The marker of a settled erase names the roots that its review read and that the marker before it admits, so one marker speaks for every erase through its own. It speaks of later roots only where each root that it read was admitted and no older upload is open. An opening over a root that the marker admits hides the same as with every row, and it reads each entry that is not settled. A word about one root is none about another. An answer about named rows names the entry that it lacks. That the review read each kept root, that a root published later adds nothing to the roots under it, and that the register was asked after the marker was read, stays with the callers.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/settled.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs",
+    "rust/crates/erasure/src/passes/erasure/images.rs",
     "rust/crates/fold-persisted/src/read.rs",
     "rust/crates/erase-ledger/src/erase_ledger.rs",
     "rust/crates/fold-core/src/erasure/mask.rs",
@@ -34,7 +35,20 @@
     "proof::left_step::answered": "rust/crates/fold-core/src/erasure/left_step.rs",
     "proof::laws::an_opening_hides_the_same_as_today": "verification/verus/settled_erases/laws.rs",
     "proof::laws::an_opening_reads_every_entry_that_is_not_settled": "verification/verus/settled_erases/laws.rs",
-    "proof::laws::an_answer_about_named_rows_lacks_no_entry_that_was_asked": "verification/verus/settled_erases/laws.rs"
+    "proof::laws::an_answer_about_named_rows_lacks_no_entry_that_was_asked": "verification/verus/settled_erases/laws.rs",
+    "proof::roots::is_same": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::roots::carried": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::roots::NoOlderUploads::of": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::roots::Kept::born": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::roots::Kept::lists": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::roots::Kept::admits": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::roots::RootPastErases::of": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::roots::RootPastErases::through": "rust/crates/erase-ledger/src/settled/roots.rs",
+    "proof::opening::still_serves": "rust/crates/erase-ledger/src/settled/opening.rs",
+    "proof::laws::an_admitted_root_is_clean": "verification/verus/settled_erases/laws.rs",
+    "proof::laws::a_marker_speaks_for_every_erase_up_to_its_own": "verification/verus/settled_erases/laws.rs",
+    "proof::laws::a_database_that_was_born_clean_starts_right": "verification/verus/settled_erases/laws.rs",
+    "proof::laws::a_word_about_one_root_does_not_serve_another": "verification/verus/settled_erases/laws.rs"
   },
   "controls": {
     "the_family_is_read_before_the_images": {
@@ -241,23 +255,6 @@
         }
       ]
     },
-    "a_replaced_root_leaves_rows_out": {
-      "defect": "An opening over a root that was replaced meanwhile leaves out rows that the root may hold.",
-      "mutate": [
-        {
-          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
-          "find": "Some(settled) if root_published => Some(settled.through),",
-          "replace": "Some(settled) => Some(settled.through),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
-          "function": "left_through",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_entries_above_the_settled_ones_are_left": {
       "defect": "An opening leaves out the rows of the erases that are not settled.",
       "mutate": [
@@ -288,6 +285,159 @@
         {
           "file": "rust/crates/fold-core/src/erasure/left_step.rs",
           "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_marker_does_not_ask_the_one_before": {
+      "defect": "A review admits each root that is clean of its own erase, although it may hold an earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "if before.admits(&root) {",
+          "replace": "if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "carried",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_later_root_counts_over_one_that_was_left_out": {
+      "defect": "The marker speaks of later roots although it left a kept root out, whose files a later one can name.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "Some(at) if whole && at < u64::MAX",
+          "replace": "Some(at) if at < u64::MAX"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_roots_begin_at_the_newest_one": {
+      "defect": "A root at the position of the newest kept one, with another digest, counts as published later.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "=> Some(at + 1),",
+          "replace": "=> Some(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_upload_is_passed_over": {
+      "defect": "The word about later roots is given while an upload that can lack the mask is open.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "if writing || open { return None; }",
+          "replace": "if writing { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_owed_root_is_passed_over": {
+      "defect": "The word about later roots is given although no audit read a root that is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "if !judged[read] { return None; }",
+          "replace": "if judged.len() == 0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_database_with_an_unproven_birth_is_clean": {
+      "defect": "Every root of a database counts whose birth nobody can judge.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "later_from: if clean { Some(0) } else { None }",
+          "replace": "later_from: Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "born",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replaced_root_leaves_rows_out": {
+      "defect": "A root that neither the marker nor the register names leaves rows out.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "(published && kept.admits(&root))",
+          "replace": "kept.admits(&root)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_word_about_one_root_is_used_for_another": {
+      "defect": "The reader was asked about one root, and another one is opened under its short masks.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "if is_same(&self.database, database) && self.root.at == root.at && is_same(&self.root.digest, &root.digest) {",
+          "replace": "if is_same(&self.database, database) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_masks_serve_an_unknown_root": {
+      "defect": "Masks that left rows out are used on where nothing is known of the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "find": "            proof! { assert(is_left(read, read.unwrap()) && !is_left(now, read.unwrap())); }\n            false",
+          "replace": "            proof! { assert(is_left(read, read.unwrap()) && !is_left(now, read.unwrap())); }\n            true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "function": "still_serves",
           "category": "postcondition not satisfied"
         }
       ]

@@ -28,18 +28,19 @@ pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>) -> Resul
     Ok(head.with_lineage_erasures(Arc::clone(read.erasures())).with_erasure_reader(Arc::clone(reader), read.mark().clone()))
 }
 
-/// Leaves the rows of the settled erases of `chain` in the ledgers that `reader` has not read yet, where `root` is published
-/// after each ledger said how far it is settled ([`ErasureReader::leave_settled`]). A fork that opens from its birth, and any
-/// other root that the database did not publish itself, reads every row.
+/// Leaves the rows of the settled erases of `chain` in the ledgers, as far as their markers admit `root`
+/// ([`ErasureReader::leave_settled`]). A fork that opens from its birth, and any other root that the database did not publish
+/// itself, reads every row. Each root that is opened under the masks of `reader` asks here first, and refreshes them then.
 pub(super) async fn leave_settled_rows(
     reader: &ErasureReader, store: &rtdb_unit_store::unit_store::UnitStore, chain: &[Uuid],
     root: &rtdb_fold_persisted::durable_roots::ColdRoot,
 ) {
+    use rtdb_erase_ledger::settled::Root;
     use rtdb_fold_persisted::durable_roots::{ColdRoot, RegisteredRetainedRoot};
 
-    let ColdRoot::Root(root) = root else { return };
+    let ColdRoot::Root(root) = root else { return reader.leave_settled(chain, None, std::future::ready(Ok(false))).await };
     let published = RegisteredRetainedRoot::is_published_now(store, reader.database(), root.through, root.root_publish.root);
-    reader.leave_settled(chain, published).await;
+    reader.leave_settled(chain, Some(Root { at: root.through.0, digest: root.root_publish.root }), published).await;
 }
 
 /// The `Hot` tenure a writerless recovery observed: `segment` is the one the head named, with its whole genesis, at the

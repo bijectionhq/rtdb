@@ -7,6 +7,7 @@
 //! the database's pages, its upload claims, its roots and its retirement records, in that order, which is the order an
 //! object moves through them, so an object that moves during the review is seen in at least one.
 
+use rtdb_erase_ledger::settled::{self, NoOlderUploads, ReadRoots};
 use rtdb_keys::lineage::ErasedPlaces;
 use rtdb_log::{DatabaseLog, Witnessed, deadline::{CopyBasis, EndedCopies}};
 use sha2::{Digest, Sha256};
@@ -146,6 +147,13 @@ pub(in crate::passes) struct KeptImages {
     /// The version from which its roots reflect the erase.
     reflected_at: u64,
     inventory: [u8; 32],
+    /// The roots of its own that it keeps, each clean of the erase. `None` where its disposal settled.
+    pub(in crate::passes) read: Option<ReadRoots>,
+}
+
+/// Those of `roots` that `member` published itself.
+fn own_roots(member: Uuid, roots: &BTreeSet<(Uuid, u64, [u8; 32])>) -> Vec<settled::Root> {
+    roots.iter().filter(|(owner, _, _)| *owner == member).map(|&(_, at, digest)| settled::Root { at, digest }).collect()
 }
 
 /// The version of the oldest root in `kept`, by the versions of the member's own roots at their log positions. The two
@@ -300,7 +308,7 @@ impl Collector {
             return Ok(Standing::owed(ImagesHeld::KeyLease, due, now));
         }
         match self.images_through(member, issuer, position, now, &entry.units).await? {
-            Ok(KeptImages { through, oldest, reflected_at, inventory }) => {
+            Ok(KeptImages { through, oldest, reflected_at, inventory, read: _ }) => {
                 // Every kept root reflects the erase, so the committed deadlines name no erased row, and what they left
                 // behind can go. The record below covers both, so it waits for both.
                 let records = CollectionRecords::new(self.storage.store().as_ref());
@@ -464,9 +472,8 @@ impl Collector {
     ) -> Result<std::result::Result<KeptImages, ImagesHeld>> {
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
-        if self.storage.fork_staging(rtdb_store::register::Db(member))?.has_writers().await? {
-            return Ok(Err(ImagesHeld::Upload));
-        }
+        let writing = self.storage.fork_staging(rtdb_store::register::Db(member))?.has_writers().await?;
+        if writing { return Ok(Err(ImagesHeld::Upload)); }
         if let Some(disposal) = records.disposal_settled(member).await? {
             // The terminal receipt seals the maximum lease. A remaining
             // birth claim is independently observable even after that seal.
@@ -476,7 +483,7 @@ impl Collector {
             return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past {
                 Ok(KeptImages {
                     through: disposal.end, oldest: None, reflected_at: disposal.end,
-                    inventory: image_inventory(member, &BTreeSet::new(), BTreeSet::new()),
+                    inventory: image_inventory(member, &BTreeSet::new(), BTreeSet::new()), read: None,
                 })
             } else { Err(ImagesHeld::KeyLease) });
         }
@@ -564,7 +571,8 @@ impl Collector {
         // of one is passed below because the root reaches it. So a pending root and an owed one hold the erase until an audit
         // read their files. The records are read after the register, and a root is owed before it is published.
         unread.extend(evidence.owed_of(member));
-        if !super::joins::all_judged(&evidence.judged(member, &unread)) { return Ok(Err(ImagesHeld::Root)); }
+        let judged = evidence.judged(member, &unread);
+        if !super::joins::all_judged(&judged) { return Ok(Err(ImagesHeld::Root)); }
         let audit_failed = !evidence.audits.failures().is_empty();
         for (key, claims) in &claims {
             if holds_rows(key)? && !clean(claims, reflected_at, issuer, position, audit_failed) {
@@ -585,6 +593,8 @@ impl Collector {
                 unproven.insert(page.key, ImagesHeld::Unregistered);
             }
         }
+        // An upload that no kept root names and that can still hold what the erase covers.
+        let mut open = None;
         if !unproven.is_empty() {
             let mut reach = BTreeSet::new();
             let roots: Vec<_> = roots.iter().map(|&(owner, at, digest)| db_root(owner, at, digest)).collect();
@@ -593,7 +603,8 @@ impl Collector {
                 // A claim outlives an upload that never arrived, and the upload can still arrive.
                 if !reach.contains(&key) {
                     if held == ImagesHeld::Upload {
-                        return Ok(Err(held));
+                        open = Some(held);
+                        break;
                     }
                     if self.stores(&key).await? {
                         if self.retired_sealed_object(&key).await? {
@@ -601,11 +612,15 @@ impl Collector {
                             // both regions cannot open once its recorded RetiredKeyLease expires below.
                             continue;
                         }
-                        return Ok(Err(held));
+                        open = Some(held);
+                        break;
                     }
                 }
             }
         }
+        let Some(uploads) = NoOlderUploads::of(writing, &judged, open.is_some()) else {
+            return Ok(Err(open.unwrap_or(ImagesHeld::Upload)));
+        };
         // Every upload, image, or payload keyring punctured or retired before its claim/record left records its
         // witnessed `L_KEY` deadline before deletion; hold until every relevant key lease is past.
         if records.retired_key_leases(member).await?.holds_erase(reflected_at, kept.bound(), now) {
@@ -622,6 +637,7 @@ impl Collector {
         Ok(Ok(KeptImages {
             through: kept.oldest().unwrap_or_default(), oldest: oldest_version(&kept, &own_versions), reflected_at,
             inventory: image_inventory(member, roots, names),
+            read: Some(ReadRoots::of(member, own_roots(member, roots), uploads)),
         }))
     }
 

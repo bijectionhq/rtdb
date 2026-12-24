@@ -1,63 +1,184 @@
-//! Through which erase the ledger of a database is settled, as one empty marker for each settled entry.
+//! Through which erase the ledger of a database is settled, as one marker for each settled entry, and which roots of the family
+//! hold nothing of those erases.
 //!
 //! The marker adds something and takes nothing away: every entry of the ledger stays, and so does every closed unit. No marker
 //! says that nothing is settled. Ordered retirement ([`crate::retirement`]) forgets, and this does not.
 //!
-//! The name of a marker says all, and the newest name counts. It lies in the erase ledger, so its admission announces it, the
-//! mark that ends the erases of a database refuses it, and the disposal lists it
-//! ([`rtdb_unit_store::publication::ending::WriterKind::EraseLedger`]). A review that slept past the disposal stores nothing.
+//! The newest marker that opens counts. One whose writer stopped before it published its key opens for nobody. It does not
+//! count, and the review of its erase is made again under another name. A marker that opens and has no body, belongs to another
+//! family or does not follow the one before it is refused. Nobody takes it for "nothing is kept".
+//!
+//! It lies in the erase ledger, so its admission announces it, the mark that ends the erases of a database refuses it, and the
+//! disposal lists it ([`rtdb_unit_store::publication::ending::WriterKind::EraseLedger`]). A review that slept past the disposal
+//! stores nothing.
 //!
 //! Nothing ships a marker to the recovery region. So a database that is opened from a recovery point finds none, and takes
 //! nothing for settled that its older roots may still hold.
 
-use rtdb_blob::key::ObjectKey;
+use bytes::Bytes;
+use rtdb_blob::{error::Error as BlobError, key::ObjectKey};
+use rtdb_lineage::lineage::{self, Inherits};
+use rtdb_store::ObjectRead;
 use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
-use rtdb_value::{error::Result, ordered_hex::parse_u64_hex16};
+use rtdb_value::{error::Result, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
+
+use crate::{erase_ledger::{corrupt, put_unit}, retirement::window::following};
 
 mod family;
 pub(crate) mod opening;
 mod order;
 pub mod page;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod roots;
 
 pub use family::{Joined, NamedDeadlines, all_answered, deadline_passes, second_reading};
 pub use order::{Review, Settled, Step};
+pub use roots::{Kept, NoOlderUploads, Root, RootPastErases};
+
+const MARKER: &[u8] = format_tag::named(b"rtdb/settled-erase/v1\0");
+
+/// The body of a marker.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Marker {
+    /// The database whose ledger holds the erase.
+    issuer: [u8; 16],
+    /// The position and the number of the settled entry, as in the name.
+    entry: (u64, u64),
+    /// The same of the marker that this review went on from.
+    before: Option<(u64, u64)>,
+    /// What is known of the roots of each database that the review knew and that had not ended.
+    kept: BTreeMap<[u8; 16], Kept>,
+}
+
+/// The newest marker of a ledger.
+pub(crate) struct Marked {
+    pub(crate) settled: Settled,
+    kept: BTreeMap<[u8; 16], Kept>,
+}
+
+/// The roots of one database that the review of an erase read and found clean of it.
+pub struct ReadRoots {
+    database: Uuid,
+    read: Option<(Vec<Root>, NoOlderUploads)>,
+}
+
+impl ReadRoots {
+    pub fn of(database: Uuid, roots: Vec<Root>, uploads: NoOlderUploads) -> Self { Self { database, read: Some((roots, uploads)) } }
+
+    /// A database whose images the review did not read. The marker names it all the same, so that nobody judges it by its birth.
+    pub fn unread(database: Uuid) -> Self { Self { database, read: None } }
+
+    pub fn database(&self) -> Uuid { self.database }
+}
 
 /// The directory of `issuer`'s markers in `domain`.
 pub(crate) fn directory(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
     Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/settled"), issuer)?)
 }
 
-/// The inverted position and the number. Where a provider lists by name, the first entry of a listing is the newest marker. No
-/// provider promises that order, so [`frontier`] reads the whole listing. An opening may take the newest marker of one short page:
-/// each marker is true for itself, so an older one only settles less.
-fn name(settled: Settled) -> String { format!("{:016x}.{:016x}", !settled.through, settled.entries) }
+/// The inverted position, the number, and what tells two markers of one entry apart.
+fn name(settled: Settled, marker: Uuid) -> String { format!("{:016x}.{:016x}.{}", !settled.through, settled.entries, marker.simple()) }
 
 fn parse(directory: &ScopedObjectPath, key: &ObjectKey) -> Result<Settled> {
-    directory.name(key.as_str()).and_then(|name| name.split_once('.'))
-        .and_then(|(through, entries)| Some(Settled { through: !parse_u64_hex16(through)?, entries: parse_u64_hex16(entries)? }))
-        .ok_or_else(|| crate::erase_ledger::corrupt(format!("Unexpected name of a settled erase {}", key.as_str())))
+    let read = |name: &str| {
+        let mut parts = name.split('.');
+        let settled = Settled { through: !parse_u64_hex16(parts.next()?)?, entries: parse_u64_hex16(parts.next()?)? };
+        parse_simple_uuid(parts.next()?)?;
+        parts.next().is_none().then_some(settled)
+    };
+    directory.name(key.as_str()).and_then(read)
+        .ok_or_else(|| corrupt(format!("Unexpected name of a settled erase {}", key.as_str())))
 }
 
-/// How far the ledger of `issuer` is settled. `None` says that no erase of it is known to be. No marker is opened, so one whose
-/// writer stopped before it published its key counts too: the review was over before the write.
-pub async fn frontier(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Option<Settled>> {
-    let directory = directory(domain, issuer)?;
-    let mut newest: Option<Settled> = None;
-    for object in store.list(Some(directory.key())).await? {
-        let settled = parse(&directory, &object.key)?;
-        if newest.is_none_or(|newest| newest.through < settled.through) { newest = Some(settled); }
+/// The body of the marker `key` of `issuer`, whose name says `settled`.
+fn opened(key: &ObjectKey, issuer: Uuid, settled: Settled, bytes: &[u8]) -> Result<Marked> {
+    let body = format_tag::body(MARKER, bytes).ok_or_else(|| corrupt(format!("{key} is no marker of a settled erase")))?;
+    let marker: Marker = rtdb_value::cbor_record::decode(body).map_err(corrupt)?;
+    if marker.issuer != *issuer.as_bytes() || marker.entry != (settled.through, settled.entries) {
+        return Err(corrupt(format!("{key} is the marker of another settled erase")));
     }
-    Ok(newest)
+    if following(marker.before, settled.through, settled.entries).is_none() {
+        return Err(corrupt(format!("{key} does not follow the marker before it")));
+    }
+    Ok(Marked { settled, kept: marker.kept })
+}
+
+/// The newest marker of `issuer` that opens, or `None` where no erase of it is known to be settled.
+pub(crate) async fn newest(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Option<Marked>> {
+    let directory = directory(domain, issuer)?;
+    let mut named = Vec::new();
+    for object in store.list(Some(directory.key())).await? { named.push((parse(&directory, &object.key)?, object.key)); }
+    named.sort_by_key(|(settled, _)| std::cmp::Reverse(settled.through));
+    for (settled, key) in named {
+        match store.read_object(&key, ObjectRead::Fresh).await {
+            Ok(bytes) => return opened(&key, issuer, settled, &bytes).map(Some),
+            Err(BlobError::UnitKeyMissing { .. } | BlobError::KeyPunctured { .. }) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(None)
+}
+
+/// How far the ledger of `issuer` is settled. `None` says that no erase of it is known to be.
+pub async fn frontier(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Option<Settled>> {
+    Ok(newest(store, domain, issuer).await?.map(|marked| marked.settled))
+}
+
+impl Marked {
+    /// What is known of the roots of `database`. The marker names each database of the family that its review knew. So one that
+    /// it does not name was born since, and it is judged by the root that its birth names, which another database published.
+    pub(crate) async fn kept_of(&self, store: &UnitStore, database: Uuid) -> Result<Kept> {
+        if let Some(kept) = self.kept.get(database.as_bytes()) { return Ok(kept.clone()); }
+        let mut born = database;
+        let mut seen = BTreeSet::new();
+        while seen.insert(born) {
+            let root = match lineage::lineage(store, born).await?.born_of.map(|parent| parent.born_on.source) {
+                Some(Inherits::Root(root)) => root,
+                Some(Inherits::Nothing) => return Ok(Kept::born(true)),
+                Some(Inherits::Unstated) | None => return Ok(Kept::born(false)),
+            };
+            if let Some(kept) = self.kept.get(root.owner.as_bytes()) {
+                return Ok(Kept::born(kept.admits(&Root { at: root.at, digest: root.digest })));
+            }
+            born = root.owner;
+        }
+        Err(corrupt(format!("The births of {database} lead back to {born}")))
+    }
 }
 
 /// Raises what stands by the entry that `review` finished, with a marker through `marking`, a writer under the issuer's
-/// publication keyring that the caller publishes afterwards. Answers what stands then. A review that lacks a reading, or whose
-/// entry is not the next one, raises nothing.
-pub async fn raise(store: &UnitStore, marking: &UnitStore, domain: &str, issuer: Uuid, review: Review) -> Result<Option<Settled>> {
-    let standing = frontier(store, domain, issuer).await?;
+/// publication keyring that the caller publishes afterwards. `family` tells of each database of the family that has not ended.
+/// Answers what stands then. A review that lacks a reading, or whose entry is not the next one, raises nothing.
+///
+/// The review looked at its own erase only. So a root counts for the marker if the marker before it admits the root too.
+pub async fn raise(
+    store: &UnitStore, marking: &UnitStore, domain: &str, issuer: Uuid, review: Review, family: Vec<ReadRoots>,
+) -> Result<Option<Settled>> {
+    let before = newest(store, domain, issuer).await?;
+    let standing = before.as_ref().map(|marked| marked.settled);
     let Some(next) = order::raised(standing, review) else { return Ok(standing) };
-    crate::erase_ledger::put_once(marking, &directory(domain, issuer)?.object(name(next))?).await?;
+    let mut kept = BTreeMap::new();
+    for ReadRoots { database, read } in family {
+        let known = match (&before, read) {
+            (_, None) => Kept::born(false),
+            // No erase came before the first one.
+            (None, Some((roots, uploads))) => roots::carried(&Kept::born(true), &roots, uploads),
+            (Some(before), Some((roots, uploads))) => roots::carried(&before.kept_of(store, database).await?, &roots, uploads),
+        };
+        kept.insert(*database.as_bytes(), known);
+    }
+    let marker = Marker {
+        issuer: *issuer.as_bytes(), entry: (next.through, next.entries),
+        before: standing.map(|before| (before.through, before.entries)), kept,
+    };
+    let mut bytes = MARKER.to_vec();
+    ciborium::into_writer(&marker, &mut bytes).map_err(corrupt)?;
+    let marker = Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
+    put_unit(marking, directory(domain, issuer)?.object(name(next, marker))?, Bytes::from(bytes)).await?;
     Ok(Some(next))
 }
 
@@ -66,39 +187,118 @@ mod tests {
     use super::*;
 
     const DOMAIN: &str = "test";
+    const ISSUER: Uuid = Uuid::from_u128(1);
 
     fn finished(position: u64, number: u64) -> Review {
         [Step::Receipt, Step::Sources, Step::Deadlines, Step::Images, Step::Family].into_iter()
             .fold(Review::of(position, number), |review, step| review.passed(step, true).unwrap())
     }
 
+    fn root(at: u64) -> Root { Root { at, digest: [at as u8; 32] } }
+
+    fn read(database: Uuid, roots: &[u64]) -> ReadRoots {
+        ReadRoots::of(database, roots.iter().copied().map(root).collect(), NoOlderUploads::of(false, &[true], false).unwrap())
+    }
+
     /// Unrun.
     #[tokio::test]
     async fn the_record_rises_by_one_finished_review_at_a_time_and_never_past_an_entry() {
         let store = rtdb_unit_store::memory::writer();
-        let issuer = Uuid::from_u128(1);
-        assert_eq!(frontier(store.as_ref(), DOMAIN, issuer).await.unwrap(), None);
-        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, finished(9, 2)).await.unwrap(), None, "the first entry is not reviewed");
+        let raise = async |review| raise(store.as_ref(), store.as_ref(), DOMAIN, ISSUER, review, Vec::new()).await.unwrap();
+        assert_eq!(frontier(store.as_ref(), DOMAIN, ISSUER).await.unwrap(), None);
+        assert_eq!(raise(finished(9, 2)).await, None, "the first entry is not reviewed");
         let first = Some(Settled { through: 4, entries: 1 });
-        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, finished(4, 1)).await.unwrap(), first);
-        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, finished(4, 1)).await.unwrap(), first, "a repeat changes nothing");
-        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, finished(12, 3)).await.unwrap(), first, "entry 2 waits");
+        assert_eq!(raise(finished(4, 1)).await, first);
+        assert_eq!(raise(finished(4, 1)).await, first, "a repeat changes nothing");
+        assert_eq!(raise(finished(12, 3)).await, first, "entry 2 waits");
         let unread = Review::of(9, 2).passed(Step::Receipt, true).unwrap();
-        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, unread).await.unwrap(), first, "four readings are missing");
+        assert_eq!(raise(unread).await, first, "four readings are missing");
         assert!(Review::of(9, 2).passed(Step::Images, true).is_none(), "the images are not read first");
         let second = Some(Settled { through: 9, entries: 2 });
-        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, finished(9, 2)).await.unwrap(), second);
-        assert_eq!(frontier(store.as_ref(), DOMAIN, issuer).await.unwrap(), second);
+        assert_eq!(raise(finished(9, 2)).await, second);
+        assert_eq!(frontier(store.as_ref(), DOMAIN, ISSUER).await.unwrap(), second);
         assert_eq!(frontier(store.as_ref(), DOMAIN, Uuid::from_u128(2)).await.unwrap(), None);
+    }
+
+    /// Unrun. Root 20 is kept at the second review and was not at the first, and it is older than the newest root of that one.
+    #[tokio::test]
+    async fn a_marker_admits_a_root_only_if_the_marker_before_it_did() {
+        let store = rtdb_unit_store::memory::writer();
+        let store = store.as_ref();
+        let (fork, unread, stranger) = (Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
+        raise(store, store, DOMAIN, ISSUER, finished(4, 1), vec![read(ISSUER, &[10, 30]), read(fork, &[]), ReadRoots::unread(unread)]).await.unwrap();
+        let first = newest(store, DOMAIN, ISSUER).await.unwrap().unwrap();
+        let kept = first.kept_of(store, ISSUER).await.unwrap();
+        for (at, admitted) in [(10, true), (20, false), (30, true), (31, true)] { assert_eq!(kept.admits(&root(at)), admitted, "{at}"); }
+        assert!(!kept.admits(&Root { at: 30, ..root(10) }), "another root at the position of a kept one");
+        assert!(first.kept_of(store, fork).await.unwrap().admits(&root(1)), "it published none yet");
+        for database in [unread, stranger] { assert!(!first.kept_of(store, database).await.unwrap().admits(&root(99))); }
+
+        raise(store, store, DOMAIN, ISSUER, finished(9, 2), vec![read(ISSUER, &[20, 30, 40]), read(fork, &[50])]).await.unwrap();
+        let second = newest(store, DOMAIN, ISSUER).await.unwrap().unwrap();
+        let kept = second.kept_of(store, ISSUER).await.unwrap();
+        for (at, admitted) in [(10, false), (20, false), (30, true), (40, true), (41, false)] {
+            assert_eq!(kept.admits(&root(at)), admitted, "{at}: root 20 may hold the first erase, and a later root its files");
+        }
+        assert!(second.kept_of(store, fork).await.unwrap().admits(&root(51)));
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_word_about_one_root_does_not_fit_another() {
+        let (own, kept) = (*ISSUER.as_bytes(), Kept::born(true));
+        assert!(RootPastErases::of(own, root(7), 4, &kept, false).is_none(), "nobody said that it is published");
+        let past = RootPastErases::of(own, root(7), 4, &kept, true).unwrap();
+        assert_eq!(opening::left_through(Some(&past), &own, Some(root(7))), Some(4));
+        for (database, opened) in [(own, Some(root(8))), (own, None), ([9; 16], Some(root(7)))] {
+            assert_eq!(opening::left_through(Some(&past), &database, opened), None);
+        }
+        assert!(opening::still_serves(None, None) && opening::still_serves(Some(4), Some(4)) && !opening::still_serves(Some(4), None));
+    }
+
+    /// Unrun.
+    #[test]
+    fn an_open_upload_or_an_unread_root_says_nothing_of_later_roots() {
+        assert!(NoOlderUploads::of(false, &[], false).is_some());
+        for (writing, judged, open) in [(true, [true, true], false), (false, [true, false], false), (false, [true, true], true)] {
+            assert!(NoOlderUploads::of(writing, &judged, open).is_none());
+        }
+    }
+
+    /// Unrun.
+    #[tokio::test]
+    async fn a_marker_that_says_nothing_or_does_not_follow_is_refused() {
+        let body = |issuer: Uuid, entry, before| {
+            let mut bytes = MARKER.to_vec();
+            ciborium::into_writer(&Marker { issuer: *issuer.as_bytes(), entry, before, kept: BTreeMap::new() }, &mut bytes).unwrap();
+            bytes
+        };
+        for (bytes, refused) in [
+            (body(ISSUER, (9, 2), Some((4, 1))), false),
+            (Vec::new(), true),
+            (MARKER.to_vec(), true),
+            (body(Uuid::from_u128(2), (9, 2), Some((4, 1))), true),
+            (body(ISSUER, (8, 2), Some((4, 1))), true),
+            (body(ISSUER, (9, 2), Some((9, 1))), true),
+            (body(ISSUER, (9, 2), Some((4, 2))), true),
+            (body(ISSUER, (9, 2), None), true),
+        ] {
+            let store = rtdb_unit_store::memory::writer();
+            let key = directory(DOMAIN, ISSUER).unwrap().object(name(Settled { through: 9, entries: 2 }, Uuid::from_u128(5))).unwrap();
+            put_unit(store.as_ref(), key, Bytes::from(bytes)).await.unwrap();
+            let read = frontier(store.as_ref(), DOMAIN, ISSUER).await;
+            assert_eq!(read.as_ref().err().map(|error| error.code), refused.then_some(crate::errors::ERASE_LEDGER));
+            assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, ISSUER, finished(12, 3), Vec::new()).await.is_err(), refused);
+        }
     }
 
     /// Unrun.
     #[test]
     fn a_newer_marker_has_the_smaller_name_and_says_the_same_again() {
-        let directory = directory(DOMAIN, Uuid::from_u128(1)).unwrap();
+        let directory = directory(DOMAIN, ISSUER).unwrap();
         let (old, new) = (Settled { through: 4, entries: 1 }, Settled { through: 9, entries: 2 });
-        assert!(name(new) < name(old));
-        for settled in [old, new] { assert_eq!(parse(&directory, &directory.object(name(settled)).unwrap()).unwrap(), settled); }
+        assert!(name(new, Uuid::max()) < name(old, Uuid::nil()));
+        for settled in [old, new] { assert_eq!(parse(&directory, &directory.object(name(settled, ISSUER)).unwrap()).unwrap(), settled); }
     }
 
     /// Unrun. The review sleeps until the disposal of the database has swept its names.
@@ -107,11 +307,11 @@ mod tests {
         use rtdb_unit_store::publication::ending::{EndMark, close};
 
         let store = rtdb_unit_store::memory::writer();
-        let (ended, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let (ended, other) = (ISSUER, Uuid::from_u128(2));
         close(store.as_ref(), ended, EndMark::Erases).await.unwrap();
-        let refused = raise(store.as_ref(), store.as_ref(), DOMAIN, ended, finished(4, 1)).await.unwrap_err();
+        let refused = raise(store.as_ref(), store.as_ref(), DOMAIN, ended, finished(4, 1), Vec::new()).await.unwrap_err();
         assert_eq!(refused.code, rtdb_unit_store::errors::CLAIMS_CLOSED);
         assert_eq!(frontier(store.as_ref(), DOMAIN, ended).await.unwrap(), None);
-        assert!(raise(store.as_ref(), store.as_ref(), DOMAIN, other, finished(4, 1)).await.unwrap().is_some());
+        assert!(raise(store.as_ref(), store.as_ref(), DOMAIN, other, finished(4, 1), Vec::new()).await.unwrap().is_some());
     }
 }

@@ -1,7 +1,8 @@
 use crate::family::{Joined, NamedDeadlines, answered, deadline_passes, second_reading};
-use crate::opening::{is_left, leaves_rows, left_through};
+use crate::opening::{is_left, leaves_rows, left_through, still_serves};
 use crate::order::{Review, Settled, Step, is_next, raised};
 use crate::page::{KeylessPage, LeftRows, judged};
+use crate::roots::{Kept, NoOlderUploads, Root, RootPastErases, carried, named, same};
 use vstd::prelude::*;
 
 verus! {
@@ -166,28 +167,126 @@ fn a_reader_before_x_sees_the_same_as_today(
     out
 }
 
+/// A root by its contents.
+spec fn id(root: Root) -> (u64, Seq<u8>) { (root.at, root.digest@) }
+
+/// The root holds nothing of the first `n` erases. `clean(root, k)` says that it holds nothing of the erase of number `k + 1`.
+spec fn clean_through(clean: spec_fn((u64, Seq<u8>), int) -> bool, root: (u64, Seq<u8>), n: int) -> bool {
+    forall|k: int| 0 <= k < n ==> #[trigger] clean(root, k)
+}
+
+/// What a marker says of a database is right for each of the first `n` erases. `later` are the roots that the database published
+/// after the review of the marker.
+spec fn right(kept: Kept, later: spec_fn((u64, Seq<u8>)) -> bool, clean: spec_fn((u64, Seq<u8>), int) -> bool, n: int) -> bool {
+    &&& forall|k: int| 0 <= k < kept.listed().len() ==> clean_through(clean, id(#[trigger] kept.listed()[k]), n)
+    &&& kept.from() matches Some(from) ==>
+        forall|root: (u64, Seq<u8>)| #[trigger] later(root) && from <= root.0 ==> clean_through(clean, root, n)
+}
+
+/// The premise that [`NoOlderUploads`] stands for. A root that is published after the review holds nothing of an erase that no
+/// root under it holds. These are the roots that the review read, or without one the roots of the birth, as `born` says.
+spec fn later_roots_add_nothing(
+    read: Seq<Root>, born: bool, later: spec_fn((u64, Seq<u8>)) -> bool, clean: spec_fn((u64, Seq<u8>), int) -> bool, n: int,
+) -> bool {
+    (if read.len() == 0 { born } else { forall|i: int| 0 <= i < read.len() ==> clean_through(clean, id(#[trigger] read[i]), n) })
+        ==> forall|root: (u64, Seq<u8>)| #[trigger] later(root)
+            && (forall|i: int| 0 <= i < read.len() ==> (#[trigger] read[i]).at < root.0) ==> clean_through(clean, root, n)
+}
+
+proof fn an_admitted_root_is_clean(
+    kept: Kept, root: Root, later: spec_fn((u64, Seq<u8>)) -> bool, clean: spec_fn((u64, Seq<u8>), int) -> bool, n: int,
+)
+    requires
+        right(kept, later, clean, n), kept.is_admitted(root),
+        later(id(root)) || named(kept.listed(), kept.listed().len() as int, root),
+    ensures clean_through(clean, id(root), n),
+{
+    if named(kept.listed(), kept.listed().len() as int, root) {
+        let k = choose|k: int| 0 <= k < kept.listed().len() && same(#[trigger] kept.listed()[k], root);
+        assert(id(kept.listed()[k]) == id(root));
+    }
+}
+
+/// One marker speaks for every erase through its own. The marker before was right for the first `n` erases, and the review looked
+/// at the next one only. `earlier` are the roots published after the review before, `later` those after this one.
+fn a_marker_speaks_for_every_erase_up_to_its_own(
+    before: &Kept, read: &[Root], uploads: NoOlderUploads, Ghost(n): Ghost<int>,
+    Ghost(earlier): Ghost<spec_fn((u64, Seq<u8>)) -> bool>, Ghost(later): Ghost<spec_fn((u64, Seq<u8>)) -> bool>,
+    Ghost(clean): Ghost<spec_fn((u64, Seq<u8>), int) -> bool>,
+) -> (out: Kept)
+    requires
+        0 <= n, right(*before, earlier, clean, n),
+        forall|i: int| 0 <= i < read@.len() ==> clean(id(#[trigger] read@[i]), n),
+        forall|i: int| 0 <= i < read@.len() && before.is_admitted(#[trigger] read@[i])
+            ==> earlier(id(read@[i])) || named(before.listed(), before.listed().len() as int, read@[i]),
+        later_roots_add_nothing(read@, before.from() is Some, later, clean, n + 1),
+    ensures right(out, later, clean, n + 1),
+{
+    let out = carried(before, read, uploads);
+    proof {
+        assert forall|i: int| 0 <= i < read@.len() && before.is_admitted(#[trigger] read@[i])
+            implies clean_through(clean, id(read@[i]), n + 1) by {
+            an_admitted_root_is_clean(*before, read@[i], earlier, clean, n);
+            assert(clean(id(read@[i]), n));
+        }
+        assert forall|k: int| 0 <= k < out.listed().len() implies clean_through(clean, id(#[trigger] out.listed()[k]), n + 1) by {
+            let root = out.listed()[k];
+            let i = choose|i: int| 0 <= i < read@.len() && same(#[trigger] read@[i], root);
+            assert(id(read@[i]) == id(root));
+            if named(before.listed(), before.listed().len() as int, root) {
+                let j = choose|j: int| 0 <= j < before.listed().len() && same(#[trigger] before.listed()[j], root);
+                assert(same(before.listed()[j], read@[i]));
+            }
+            assert(before.is_admitted(read@[i]));
+        }
+        if let Some(from) = out.from() {
+            assert forall|root: (u64, Seq<u8>)| #[trigger] later(root) && from <= root.0 implies clean_through(clean, root, n + 1) by {
+                assert forall|i: int| 0 <= i < read@.len() implies (#[trigger] read@[i]).at < root.0 by {
+                    assert(before.is_admitted(read@[i]));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Before the first erase every root is clean, and so is each root of a database that was born clean.
+fn a_database_that_was_born_clean_starts_right(
+    born: bool, Ghost(later): Ghost<spec_fn((u64, Seq<u8>)) -> bool>, Ghost(clean): Ghost<spec_fn((u64, Seq<u8>), int) -> bool>, Ghost(n): Ghost<int>,
+) -> (out: Kept)
+    requires born ==> forall|root: (u64, Seq<u8>)| #[trigger] later(root) ==> clean_through(clean, root, n),
+    ensures right(out, later, clean, n), !born ==> forall|root: Root| !out.is_admitted(root),
+{
+    Kept::born(born)
+}
+
 /// An opening hides the same as today. `names[i]` says whether entry `i` names one version that the root of the opening holds.
-/// A root that is published after an entry settled holds nothing that the entry names. So the entries whose rows are read name
-/// the version if any entry does.
+/// The marker is right for the settled entries, so the entries whose rows are read name the version if any entry does. `asked` is
+/// the root that the marker and the register were asked about. It can be another than the one that is open.
 fn an_opening_hides_the_same_as_today(
-    settled: Option<Settled>, root_published: bool,
+    settled: Settled, kept: &Kept, database: [u8; 16], asked: Root, opened: Root, published: bool,
     Ghost(positions): Ghost<Seq<u64>>, Ghost(done): Ghost<spec_fn(u64) -> bool>, Ghost(names): Ghost<Seq<bool>>,
+    Ghost(later): Ghost<spec_fn((u64, Seq<u8>)) -> bool>, Ghost(clean): Ghost<spec_fn((u64, Seq<u8>), int) -> bool>,
 ) -> (through: Option<u64>)
     requires
-        ledger(positions), honest(positions, done, settled), names.len() == positions.len(),
-        root_published ==> forall|i: int| 0 <= i < names.len() && done(positions[i]) ==> !#[trigger] names[i],
+        ledger(positions), honest(positions, done, Some(settled)), names.len() == positions.len(),
+        right(*kept, later, clean, settled.entries as int),
+        published && kept.is_admitted(asked) ==> later(id(asked)) || named(kept.listed(), kept.listed().len() as int, asked),
+        forall|i: int| 0 <= i < names.len() && clean(id(opened), i) ==> !#[trigger] names[i],
     ensures
         explained(names, 0, names.len() as int)
             <==> exists|i: int| 0 <= i < names.len() && !is_left(through, positions[i]) && #[trigger] names[i],
 {
-    let through = left_through(settled, root_published);
+    let past = RootPastErases::of(database, asked, settled.through, kept, published);
+    let through = left_through(past.as_ref(), &database, Some(opened));
     proof {
         assert forall|i: int| 0 <= i < names.len() && is_left(through, positions[i]) implies !#[trigger] names[i] by {
-            let last = settled.unwrap();
-            if i >= last.entries {
-                assert(positions[last.entries - 1] < positions[i]);
+            an_admitted_root_is_clean(*kept, asked, later, clean, settled.entries as int);
+            assert(id(asked) == id(opened));
+            if i >= settled.entries {
+                assert(positions[settled.entries - 1] < positions[i]);
             }
-            assert(done(positions[i]));
+            assert(clean(id(opened), i));
         }
         if explained(names, 0, names.len() as int) {
             let i = choose|i: int| 0 <= i < names.len() && #[trigger] names[i];
@@ -199,20 +298,33 @@ fn an_opening_hides_the_same_as_today(
 
 /// An entry above the settled ones is always read, whatever the opening found.
 fn an_opening_reads_every_entry_that_is_not_settled(
-    settled: Option<Settled>, root_published: bool, position: u64,
+    settled: Settled, kept: &Kept, database: [u8; 16], root: Root, published: bool, position: u64,
     Ghost(positions): Ghost<Seq<u64>>, Ghost(done): Ghost<spec_fn(u64) -> bool>, Ghost(i): Ghost<int>,
 )
     requires
-        ledger(positions), honest(positions, done, settled),
+        ledger(positions), honest(positions, done, Some(settled)),
         0 <= i < positions.len(), positions[i] == position, !done(position),
 {
-    let left = leaves_rows(left_through(settled, root_published), position);
+    let past = RootPastErases::of(database, root, settled.through, kept, published);
+    let left = leaves_rows(left_through(past.as_ref(), &database, Some(root)), position);
+    proof { no_unsettled_erase_lies_below(positions, done, settled, i); }
+    assert(!left);
+}
+
+/// The word about one root is none about another one. Masks that were read short under it are not used then.
+fn a_word_about_one_root_does_not_serve_another(past: &RootPastErases, database: [u8; 16], first: Root, second: Root)
+    requires !same(first, second),
+{
+    let read = left_through(Some(past), &database, Some(first));
+    let now = left_through(Some(past), &database, Some(second));
+    let serves = still_serves(read, now);
     proof {
-        if let Some(last) = settled {
-            no_unsettled_erase_lies_below(positions, done, last, i);
+        if let Some(last) = read {
+            assert(is_left(read, last));
+            assert(!is_left(now, last));
         }
     }
-    assert(!left);
+    assert(read is Some ==> !serves);
 }
 
 /// An answer about named rows is the same as today, or it says which entry it lacks. `names[i]` says whether entry `i` names the
