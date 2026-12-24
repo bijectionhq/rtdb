@@ -181,6 +181,8 @@ async fn bind(
         }
         let system_limit = database.system_limit(read.snapshot().system_time_cap());
         let bounds = rtdb_query_scan::basis::bounds_at(scan, read.snapshot(), system_limit, execution).await?;
+        // The corpus holds no document of an earlier table of the name, so it gives none a score.
+        if !rtdb_query_scan::index_holds_shown_rows(read.snapshot(), scan, bounds, key.generation) { return Err(requires_index()); }
         epoch_eligible &= owner.cut().recorded_time.is_some_and(|time| {
             bounds.system_time.lower() == time && bounds.valid_time.lower() >= time
         }) && !read.snapshot().has_overlays();

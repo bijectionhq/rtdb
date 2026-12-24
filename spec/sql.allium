@@ -208,6 +208,7 @@
 -- A typed table has the columns, types and nullability of its definition at the cut, whether or not a version stores them, so the columns of an answer at one cut stay the same.
 -- A required column is never declared nullable, also at a cut before the definition that relaxed it. A scan that names a system time can reach the rows of an earlier table of the name that was dropped, and declares every column nullable.
 -- Such a scan shows a backfill only in the versions from the drop on. A row of a dropped table shows what it stores, and null for a column that it does not store.
+-- An index holds no row of an earlier table of the name, so a scan that shows such rows, or an ERASE of a name that an earlier table had, reads the table and not the index. A SEARCH_SCORE there is refused with `rtdb.search/requires-index`.
 -- It is refused with `rtdb.query/dropped-column-type` where its system time shows the rows of an earlier table of the name and it reads a column that this table stored with another type than the definition of the statement gives. A read at a cut before the drop is not.
 -- A typed table is unknown at a cut before its first definition, and no catalog lists it there.
 -- A typed table that is dropped at the cut has the columns of its last definition and no rows, and a scan of an earlier system time still reads its rows.

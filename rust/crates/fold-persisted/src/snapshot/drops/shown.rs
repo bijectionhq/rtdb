@@ -47,4 +47,17 @@ impl ShownRows {
             },
         }
     }
+
+    /// Whether the read shows only rows of the table that began at version `generation`. An index of that table holds no
+    /// older row, so it answers no other read.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        generation == 0 ==> out,
+        out ==> forall|header: EventHeader| #[trigger] self.holds(header) ==> generation <= self.placed(header),
+    ))]
+    pub fn all_since(&self, generation: u64) -> bool {
+        match self.0 {
+            None => generation == 0,
+            Some((line, _)) => line.dropped || generation <= line.generation,
+        }
+    }
 }

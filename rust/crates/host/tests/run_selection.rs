@@ -172,6 +172,45 @@ async fn a_constraint_counts_no_row_of_a_dropped_table() {
 }
 
 #[tokio::test]
+async fn an_index_answers_no_read_of_the_rows_of_an_earlier_table() {
+    const SECOND: i64 = 1_000_000;
+    const BEFORE: &str = "FOR SYSTEM_TIME AS OF TIMESTAMP '1970-01-01T00:00:15Z'";
+    let placed = Placed::start(services()).await;
+    let declare = |change| Effects::from(CatalogEffect::Declare { table: table("seats"), change });
+    let columns = || Declaration::Schema(StructFields::from([
+        ("_id".to_owned(), LogicalType::Scalar(ScalarType::I64)), ("v".to_owned(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]));
+    let index = || Declaration::Index(IndexDefinition { name: "by_v".into(), column: "v".into(), additional_columns: Vec::new() });
+    let put = |id| Effects::from(RowEffect::Put { table: table("seats"), rows: vec![placed::row(document(id, "a"), None)], if_absent: false });
+    let steps = [
+        (10, declare(columns())), (10, declare(index())), (10, put(1)),
+        (20, declare(Declaration::Drop)), (20, declare(columns())), (20, declare(index())), (30, put(2)),
+    ];
+    for (key, (second, effects)) in (1..).zip(steps) {
+        placed.clock.set(second * SECOND);
+        assert!(matches!(write(&placed, key, Vec::new(), effects).await, Outcome::Then), "step {key}");
+    }
+    let mut session = placed.node.session("rtdb", placed::eraser().await).unwrap();
+    let mut found = async |at: &str, rest: &str| {
+        let mut cursor = session.query_sql(&format!("SELECT _id FROM seats {at} {rest}"), vec![]).await.unwrap();
+        let mut rows = 0;
+        while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.as_record_batch().num_rows(); }
+        rows
+    };
+    for rest in ["", "WHERE v = 'a'", "ORDER BY v LIMIT 5", "WHERE v = 'a' ORDER BY v LIMIT 5"] {
+        assert_eq!(found("", rest).await, 1, "the later table, {rest}");
+        assert_eq!(found(BEFORE, rest).await, 1, "the earlier table, {rest}");
+    }
+    placed.cell.pass_writes();
+    let erase = rtdb_tx::TxOp::Sql { sql: "ERASE FROM seats WHERE v = 'a'".into(), args: None };
+    let mut eraser = placed.node.session("rtdb", placed::eraser().await).unwrap();
+    assert!(eraser.state_mut().execute_tx(vec![erase.into()], Default::default()).await.unwrap().committed());
+    assert_eq!(found(BEFORE, "").await, 0, "the erase reached the row of the earlier table");
+    drop((session, eraser));
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_head_point_read_opens_no_run_whose_date_has_passed() {
     const WEEKS: i64 = 20;
     let placed = Placed::start(services()).await;

@@ -43,7 +43,7 @@ mod point_settling;
 pub use point_settling::{PointSettling, SoughtPage, resolution_order, share_a_row};
 
 pub mod visibility;
-pub use visibility::{RowVisibility, check_dropped_types, expiry_instant};
+pub use visibility::{RowVisibility, check_dropped_types, expiry_instant, index_holds_shown_rows};
 
 mod partition;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, TextPredicate, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanPolicy,

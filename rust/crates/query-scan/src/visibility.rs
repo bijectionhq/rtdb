@@ -28,6 +28,18 @@ pub fn expiry_instant(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) 
 /// The last instant of the system window of a scan, whose table definition and lifetimes the scan reads.
 fn last_instant(bounds: TemporalBounds) -> Timestamp { bounds.system_time.upper().preceding_or_first() }
 
+/// The rows of the scanned table that `scan` shows over `bounds`. The target of an ERASE is every stored version, those of a
+/// dropped table included.
+fn shown_rows(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) -> ShownRows {
+    if scan.includes_expired { ShownRows::ALL } else { snapshot.shown_rows(&scan.table.name.table, last_instant(bounds)) }
+}
+
+/// Whether an index of the table that began at version `generation` holds every row that `scan` shows over `bounds`. An index
+/// holds no row of an earlier table of the name, which an ERASE and a read of an instant before the drop still reach.
+pub fn index_holds_shown_rows(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds, generation: u64) -> bool {
+    shown_rows(snapshot, scan, bounds).all_since(generation)
+}
+
 /// Refuses a scan whose system time shows the rows of an earlier table of the name, where it reads a column that this table
 /// stored with another type than the definition of the statement gives. A read at the cut takes the definition of its own
 /// time.
@@ -60,13 +72,12 @@ impl RowVisibility {
         Self { column: snapshot.label_column(table).map(str::to_owned), visibility: visibility.clone(), live_at: None, shown: ShownRows::ALL }
     }
 
-    /// The visibility every row `scan` yields over `bounds` passes, its lifetime included. The target of an ERASE is every
-    /// stored version, those of a dropped table included.
+    /// The visibility every row `scan` yields over `bounds` passes, its lifetime included.
     pub fn for_scan(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds, visibility: &ReadVisibility) -> Self {
         let table = &scan.table.name.table;
         Self {
             live_at: expiry_instant(snapshot, scan, bounds),
-            shown: if scan.includes_expired { ShownRows::ALL } else { snapshot.shown_rows(table, last_instant(bounds)) },
+            shown: shown_rows(snapshot, scan, bounds),
             column: snapshot.label_column(table).map(str::to_owned),
             visibility: visibility.clone(),
         }
