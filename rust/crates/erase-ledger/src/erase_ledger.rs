@@ -375,6 +375,11 @@ impl MaskingMarks {
         MaskingMarkRegisters::new(self.registers.objects()).closing(&self.domain, Db(db)).await
     }
 
+    /// The mark of `db`, if it is closed.
+    pub async fn closed(&self, db: Uuid) -> Result<Option<super::masking_mark::ClosedMark>> {
+        MaskingMarkRegisters::new(self.registers.objects()).closed(&self.domain, Db(db)).await
+    }
+
     /// Reads an erase status from the committed prefix, using the live mark before opening the entry. `None` says that no erase
     /// was committed at `position`. A ledger that lost an entry cannot say so, and refuses.
     pub async fn committed_entry(&self, store: &UnitStore, issuer: Uuid, position: u64) -> Result<Option<Entry>> {

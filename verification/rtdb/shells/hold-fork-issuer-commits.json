@@ -13,7 +13,7 @@
         "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
-        "HG5 the issuer's own appends are never gated by its own instances (§2.10-H.19 G2)": "applicable:\\s*slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\|\\s*self\\.ancestors\\.contains\\(\\&instance\\.identity\\.issuer\\)\\)"
+        "HG5 the issuer's own appends are never gated by its own instances (§2.10-H.19 G2)": "let mut standing: Vec<FenceInstance> =\\s*slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\| self\\.ancestors\\.contains\\(&instance\\.identity\\.issuer\\)\\)\\.cloned\\(\\)\\.collect\\(\\);[\\s\\S]*?self\\.judge_ended\\(&read, state, &mut standing\\)\\.await\\?;\\s*let view = SlotView \\{\\s*gating_gen: slot\\.gating_gen,\\s*applicable: standing\\.into_iter\\(\\)"
       }
     },
     {

@@ -148,7 +148,12 @@ impl WriterCore {
             match HoldFence::take_restore_party(store.as_ref(), family, issuer, || self.options.wall.now().as_micros()).await {
                 Ok(RestoreParty::Taken) => return Ok(RestoreHoldParty { store, family, issuer }),
                 Ok(RestoreParty::Busy { issuer: standing }) => {
-                    if let Some(dues) = &self.options.due_reporter
+                    let ended = self.settle_ended_issuer(standing).await.unwrap_or_else(|error| {
+                        tracing::warn!(code = %error.code, issuer = %standing, "A restore did not free the hold slot of an ended issuer");
+                        false
+                    });
+                    if !ended
+                        && let Some(dues) = &self.options.due_reporter
                         && let Err(error) = dues.arm_hold_fence_close(crate::due::HoldFenceClose(standing), issuer).await
                     {
                         tracing::warn!(code = %error.code, issuer = %standing, "A restore did not wake the standing hold's issuer");
@@ -170,6 +175,16 @@ impl WriterCore {
             pause = Some(next);
             monotonic.sleep(next).await;
         }
+    }
+
+    /// Frees the hold slot of the family from `issuer`, which stands in the way, if its masking mark is closed. Whether it was.
+    /// An ended database runs no writer and gets no more passes once it is disposed of, so whoever meets what a delayed writer
+    /// of it added removes it. A legal hold among it is put on the record of the ended database first.
+    async fn settle_ended_issuer(&self, issuer: Uuid) -> Result<bool> {
+        let Some(marks) = &self.options.masking_marks else { return Ok(false) };
+        let Some(closed) = marks.closed(issuer).await? else { return Ok(false) };
+        closed.settle_instances(self.store.as_ref(), self.family_lineage()).await?;
+        Ok(true)
     }
 
     pub(in crate::pipeline) async fn settle_previous_family_hold(
@@ -238,7 +253,7 @@ impl WriterCore {
         retry: bool,
         local_writer: AppendAuthority,
     ) -> Result<(HoldFence, GuardedWrite, Admission)> {
-        let captures = request
+        let captures: BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)> = request
             .adapter_submit()
             .ok_or_else(hold_fence::fenced)?
             .1
@@ -262,24 +277,31 @@ impl WriterCore {
         // left by a restorer that died; the hold takes the family's party in its stead.
         HoldFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: local_writer.epoch.0, h: 0 };
-        // A writer that stalls after the timer can outlive it, so the fence opens only over the slot as it was before the timer.
-        let seen = SlotRecord::current(self.store.as_ref(), self.family_lineage()).await?.version;
-        let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures)
-            .timed_over(seen);
-        // An instance that this writer leaves behind gates every fork until the issuer is woken, and no request may ever come
-        // for it. So the timer that wakes it is stored first. A firing waits for this turn, and then finds nothing left.
-        if let Some(dues) = &self.options.due_reporter {
-            let issuer = self.options.database;
-            dues.arm_hold_fence_close(crate::due::HoldFenceClose(issuer), issuer).await?;
-        }
-        // H.8: the instance is written before any member's lease is read, and the walk below is the one
-        // post-create re-scan of the registry (H.19 G7). Another hold of the family is an ordinary retry (H.19 U6).
-        let instance = match fence
-            .open_hold(self.store.as_ref(), Vec::new(), None, None, || self.options.wall.now().as_micros())
-            .await?
-        {
-            HoldOpen::Opened(instance) => instance,
-            HoldOpen::Wait { .. } | HoldOpen::Busy { .. } | HoldOpen::Overtaken => return Err(hold_fence::hold_busy()),
+        let mut ended = BTreeSet::new();
+        let (fence, instance) = loop {
+            // A writer that stalls after the timer can outlive it, so the fence opens only over the slot as it was before the timer.
+            let seen = SlotRecord::current(self.store.as_ref(), self.family_lineage()).await?.version;
+            let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures.clone())
+                .timed_over(seen);
+            // An instance that this writer leaves behind gates every fork until the issuer is woken, and no request may ever come
+            // for it. So the timer that wakes it is stored first. A firing waits for this turn, and then finds nothing left.
+            if let Some(dues) = &self.options.due_reporter {
+                let issuer = self.options.database;
+                dues.arm_hold_fence_close(crate::due::HoldFenceClose(issuer), issuer).await?;
+            }
+            // H.8: the instance is written before any member's lease is read, and the walk below is the one
+            // post-create re-scan of the registry (H.19 G7). Another hold of the family is an ordinary retry (H.19 U6), but one
+            // whose issuer ended is out of the way at once, and each such issuer is asked once.
+            let opened = fence
+                .open_hold(self.store.as_ref(), Vec::new(), None, None, || self.options.wall.now().as_micros())
+                .await?;
+            match opened {
+                HoldOpen::Opened(instance) => break (fence, instance),
+                HoldOpen::Busy { issuer, foreign: true } if ended.insert(issuer) => {
+                    if !self.settle_ended_issuer(issuer).await? { return Err(hold_fence::hold_busy()); }
+                }
+                HoldOpen::Wait { .. } | HoldOpen::Busy { .. } | HoldOpen::Overtaken => return Err(hold_fence::hold_busy()),
+            }
         };
         if retry {
             return Ok((fence, request.clone(), admission));

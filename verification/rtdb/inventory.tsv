@@ -9952,3 +9952,4 @@ rust/crates/fold-core/src/erasure/left_step.rs	settled_erases	verus	keep	r-w1-co
 rust/crates/erase-ledger/src/erase_ledger.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	inferred	active
 rust/crates/fold-core/src/erasure/mask.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	inferred	active
 rust/crates/writer/src/pipeline/erasure.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	inferred	active
+rust/crates/lineage/src/lineage/lost_holds.rs	closed_mark_gate	verus	keep	r-w1-core	A legal hold that an ended issuer left ends only on record, and after the custodian's decision where somebody may have been told (closed_mark_gate)	design	active

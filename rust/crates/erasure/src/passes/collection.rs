@@ -1803,7 +1803,15 @@ impl Reclamation<'_> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;
         if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
-            let lost = self.read_loss(log.database(), log.surviving(head, lost).await)?;
+            let lost = match self.read_loss(log.database(), log.surviving(head, lost).await) {
+                Ok(surviving) => surviving,
+                Err(error) => {
+                    // Nothing of the loss is released without the start of its successor. The family's slot depends on the End
+                    // alone, and its other members must not wait for a record that is damaged for good.
+                    if super::owed_erase::lost_for_good(&error) { self.settle_lost_issuer(lost).await?; }
+                    return Err(error);
+                }
+            };
             self.settle_lost_issuer(lost).await?;
             let records = CollectionRecords::new(self.storage.store().as_ref());
             // A released loss owns its pending drops and sends them again below.
@@ -3538,6 +3546,7 @@ impl Reclamation<'_> {
         if holds.settled() { return Ok(false); }
         if !records.loss_leaves_objects(&holds).await? && log.lost_segments_stored_nowhere(head, self.destroyed).await?
             && !self.leaves_root_past(lost.db(), holds.end_at).await?
+            && !super::owed_erase::holds_wait(self.storage.store().as_ref(), lost.db()).await?
         {
             records.close_empty_loss(lost, now).await?;
             return Ok(false);

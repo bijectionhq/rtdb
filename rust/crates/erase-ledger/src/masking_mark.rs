@@ -1,7 +1,7 @@
 //! Masking marks track acknowledged erase positions per database.
 
 use rtdb_blob::Tag;
-use rtdb_lineage::lineage::hold_fence::HoldFence;
+use rtdb_lineage::lineage::{hold_fence::HoldFence, lost_holds::LostHolds};
 use rtdb_log::{ended::LogEnded, lost_end::LostEnd, terminal_register::{cas, component, place, read}};
 use rtdb_store::register::{Attempts, DEFAULT_CAS_BUDGET, Db, Exchanged, RegisterStore, Ruling, Tagged, unsettled};
 use rtdb_value::error::{Anomaly, Result};
@@ -73,6 +73,12 @@ impl<'a> MaskingMarkRegisters<'a> {
     /// covers. A publisher delayed since before the End can then no longer raise it. Repeating it changes nothing.
     pub async fn close(&self, domain: &str, ended: EndedIssuer) -> Result<ClosedMark> {
         self.close_database(domain, Db(ended.database())).await
+    }
+
+    /// The mark of `db`, if it is closed. Only a checked End closes one, so a closed mark shows that the database ended.
+    pub async fn closed(&self, domain: &str, db: Db) -> Result<Option<ClosedMark>> {
+        let (mark, closed) = self.closing(domain, db).await?;
+        Ok(closed.then_some(ClosedMark { database: db.0, erase: mark.erase }))
     }
 
     /// The register of the database that `ended`, or `None` where it has none.
@@ -239,11 +245,12 @@ impl ClosedMark {
     /// The last erase the database published. No later one ever will be.
     pub fn erase(&self) -> Option<u64> { self.erase }
 
-    /// Removes the fence instances the ended database left in its family's slot. An instance protects held units until
-    /// its mask lands: one at or below this mark has landed, and one above it never can. Whoever closed the mark flagged each
-    /// living relative with such an erase first. This frees places in the slot and nothing else. A legal hold on rows, and
-    /// the one that keeps what is left of a lost log, are records of their own, and neither is read or changed here.
-    pub async fn settle_instances(&self, store: &UnitStore, family: Uuid) -> Result<()> {
+    /// Removes the fence instances the ended database left in its family's slot. The instance of an erase ends with its mask:
+    /// one at or below this mark has landed, and one above it never can. Whoever closed the mark flagged each living relative
+    /// with such an erase first. The instance of a legal hold is put on the record of the ended database before it goes, which
+    /// keeps its units gated until the custodian decides, and that record is the answer
+    /// ([`HoldFence::release_ended`]). The holds on rows and the one that keeps what is left of a lost log are not changed here.
+    pub async fn settle_instances(&self, store: &UnitStore, family: Uuid) -> Result<LostHolds> {
         HoldFence::release_ended(store, family, self.database).await
     }
 }

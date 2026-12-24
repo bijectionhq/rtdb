@@ -1067,7 +1067,7 @@ invariant ReplacedRegionIsOutstanding {
 -- A lease write that failed or was dropped has no answer, and the stream sends nothing gated until a later write under a new sequence settles which lease is stored.
 -- A renewal that cannot read the slot or the marks, or cannot write the lease, refuses gated sends Busy until one succeeds.
 -- A lease opens over a lower epoch's lease in any state and never over a newer tenure's.
--- A renewal drops a removed hold instance's units at once, and keeps every unit gated after a removed publication until its issuer's refreshed mark reaches the published one.
+-- A renewal drops a removed hold instance's units at once, unless its issuer ended and its record of lost holds keeps them, and keeps every unit gated after a removed publication until its issuer's refreshed mark reaches the published one.
 -- After adding its instance the eraser reads each lease, then takes a fresh keeper cut.
 -- A lease-free stream is settled, and an Ended lease settles when the cut covers its last send.
 -- An Open lease settles when it read at least the instance's add generation and the cut covers its sent extent.
@@ -1116,6 +1116,10 @@ invariant ReplacedRegionIsOutstanding {
 -- A declared loss ends its issuer too. A collection pass over the lost database flags every living relative with what the lost database never published, then closes its masking mark, and then removes its instances and its places in the queue.
 -- The pass waits for neither a root of the successor nor the decision about legal holds. The loss asks for the pass, and so does a hold timer of the lost issuer. A fork that is under way holds it.
 -- The instance is the short fence of an erase, also where that erase runs under a legal hold. Its removal releases no legal hold: neither one on rows, nor the hold on the log of the lost database.
+-- Before the mark of an ended issuer closes, its record of lost holds states whether a caller may have been told of a hold that the end cut off. That is false only for a loss whose segment was sealed at its end, and for a drop of which no part is lost for good. A record that is missing or damaged counts as told.
+-- An instance of a legal hold is on that record before a gate ignores it and before it leaves the slot, whoever finds it: a gate, a pass, or a hold or restore that meets it in the slot. A hold that nobody was told of is dropped with that entry.
+-- The units of a hold that somebody may have been told of stay gated in every descendant until the custodian decides about the loss, or until the drop's order with its hold decision admits the disposal. The slot is free for other holds meanwhile. The wait for the loss does not end as empty while such a hold is on record.
+-- A gate leaves out an ended issuer's publication as soon as the wait for it is over, also one that a delayed writer added after the last pass.
 -- A gate that saw a publication and finds it gone opens once the issuer's mark covers the erase, or once the mark is closed below it and the issuer's record of owed erases is stored. A closed mark without that record keeps the gate closed.
 -- A successor promotes a stopped writer's committed hold to publication or removes an uncommitted instance before publishing the owed mask.
 

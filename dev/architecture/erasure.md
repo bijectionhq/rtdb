@@ -1289,8 +1289,16 @@ The release waits while a fork of the lost database is under way.
 
 A lost database can stop in the middle of a publication, and its instance in the family's fence slot then gates every write of its descendants, the successor's first of all.
 So `settle_lost_issuer` runs at the start of each collection pass over a lost database, before anything that the release waits for: it flags the relatives with `record_lost_erases`, closes the masking mark, and only then removes the instances and queue places of the lost database.
-Each step is stored, so a pass that stops between two of them is continued by the next. An instance that a delayed writer adds later is removed by the next pass.
-The instance is the fence of one erase. A legal hold is something else: the holds on rows and the decision about the log of the lost database stay as they are, and the log stays under its hold.
+Each step is stored, so a pass that stops between two of them is continued by the next. A delayed writer can add an instance after the last pass. So whoever meets one judges it: a gate ignores it where a pass would have removed it, and a hold or restore that finds the slot taken by an ended issuer frees it (`settle_ended_issuer`).
+The instance is the fence of one erase. The holds on rows and the decision about the log of the lost database stay as they are, and the log stays under its hold.
+
+The instance of a hold can be the last trace of a hold that its caller was told of, because the loss can take the committed erase with it.
+So `lineage/<ended>/lost-holds` (`LostHolds`) is written before the mark closes. It says whether somebody may have been told: not where the lost segment was sealed at the end, and not after a drop of which no part is lost for good. If the record is missing or damaged, the answer is yes.
+An instance of a hold is added to that record first and leaves the slot after that. If nobody was told, it is dropped, and the entry says so.
+Otherwise its units stay gated from the record: the successor and every fork refuse writes to exactly these units, and every restore, until the custodian of the holds decides. For a loss that is `decide_loss_holds`, for a drop the hold decision in its order, once that admits the disposal. The slot is free for other holds meanwhile.
+Each pass tells the operator which database left how many holds on how many units, which writes wait and who decides (`UnreadWait::LostHolds`). A refused write of a fork that waits for more than a minute logs the same.
+A record that can not be read keeps in the slot the holds that still stand there, and is told as `UnreadWait::LostHoldsUnread`. The decision writes it anew. The units that only the damaged record named are not gated until then, because nobody knows them.
+If the control record of the loss is damaged for good, the slot is freed all the same, on what the End says. Holds that somebody may have been told of then wait until that record can be read again, because no decision about the loss is taken before (`UnreadWait::LossStart`).
 A lost database that also lost its masking mark can never close it. Its instance stays, and `rtdb_erasure_disposal_waits_total` says so.
 
 A seated gate remembers a publication that it saw and that is gone since. It opens in two cases only (`drain_step::drained`, Verus area `closed_mark_gate`).
