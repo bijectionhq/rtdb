@@ -15,7 +15,8 @@
     "proof::nowhere::still_excused": "rust/crates/log/src/unread/nowhere.rs",
     "proof::nowhere::first_taken": "rust/crates/log/src/unread/nowhere.rs",
     "proof::nowhere::NowhereRead::next": "rust/crates/log/src/unread/nowhere.rs",
-    "proof::laws::an_answer_outranks_a_statement": "verification/verus/stored_nowhere/laws.rs"
+    "proof::laws::an_answer_outranks_a_statement": "verification/verus/stored_nowhere/laws.rs",
+    "proof::nowhere::NowhereRead::step": "rust/crates/log/src/unread/nowhere.rs"
   },
   "controls": {
     "a_silent_member_is_forgotten": {

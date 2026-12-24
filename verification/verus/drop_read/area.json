@@ -13,7 +13,8 @@
   "required_functions": {
     "proof::drop_read::judged": "rust/crates/log/src/ended/drop_read.rs",
     "proof::drop_read::begin": "rust/crates/log/src/ended/drop_read.rs",
-    "proof::laws::a_decision_needs_its_own_drop": "verification/verus/drop_read/laws.rs"
+    "proof::laws::a_decision_needs_its_own_drop": "verification/verus/drop_read/laws.rs",
+    "proof::drop_read::DropRead::step": "rust/crates/log/src/ended/drop_read.rs"
   },
   "controls": {
     "a_decision_counts_as_a_drop": {

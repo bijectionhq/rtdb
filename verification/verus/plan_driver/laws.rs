@@ -2,7 +2,7 @@
 
 use core::future::Future;
 
-use crate::{contract::{Law, Next, Plan, leads}, driver::{drive, truthful}};
+use crate::{contract::{Law, Next, Plan, leads}, driver::{MayStop, drive, truthful}};
 use vstd::prelude::*;
 
 verus! {
@@ -36,7 +36,7 @@ impl Plan<u64, u64, u64> for Once {
 /// The caller gets a true answer to its own question, or the fault of the port.
 async fn a_true_answer_reaches_the_caller<X, T: Fn(u64) -> F, F: Future<Output = Result<u64, X>>>(
     asked: u64, port: T,
-) -> (out: Result<u64, X>)
+) -> (out: Result<u64, X>) where u64: MayStop<X>
     requires forall|request: u64| port.requires((request,)),
     ensures truthful::<u64, u64, u64, X, Once, T, F>(port) ==> (out matches Ok(end) ==> holds(asked, end)),
 {

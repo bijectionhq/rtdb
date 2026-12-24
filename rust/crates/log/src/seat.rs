@@ -1,6 +1,7 @@
 //! The capability to write one database's segment, as its seat holds it.
 
 use std::{
+    convert::Infallible,
     iter::once,
     num::NonZeroUsize,
     sync::{
@@ -1795,9 +1796,10 @@ async fn settlement_agrees(
             Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => Found::Contradicted,
             Ok(AppendSettlement::Undecided) | Err(_) => Found::Unread,
         };
-        Ok::<_, WriteError>(Settled { acknowledged: matches!(entry, RetainedClaim::Verified(_)), last: claim.last().0, found })
+        Ok::<_, Infallible>(Settled { acknowledged: matches!(entry, RetainedClaim::Verified(_)), last: claim.last().0, found })
     };
-    match drive(settle_claims::begin(claims, seen), settle).await? {
+    let Ok(agreed) = drive(settle_claims::begin(claims, seen), settle).await;
+    match agreed {
         Ok(()) => Ok(true),
         Err(Disagrees::Contradicts) => Ok(false),
         Err(Disagrees::Fenced) => {

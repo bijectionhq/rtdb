@@ -1,7 +1,7 @@
 //! What an ended log still answers for generations that no stored root or sealed pack certifies.
 
 use logkeeper_contract::{BoxFuture, Checkpoint, DbRef, EndCause, Head, Lsn, Member, Predecessor, Refusal, SegmentGenesis, SegmentId, SegmentRef};
-use rtdb_effects::plan::drive;
+use rtdb_effects::plan::{MayStop, drive};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
@@ -112,6 +112,11 @@ enum Stop {
     Undecided(UndecidedSegment),
     Failed(Anomaly),
 }
+
+// These requests read only.
+impl MayStop<Stop> for walk::Ask<SegmentRef> {}
+impl MayStop<Stop> for segment_read::Ask {}
+impl MayStop<Stop> for nowhere::Ask<'_, Member> {}
 
 impl From<walk::Refusal> for Stop {
     fn from(refusal: walk::Refusal) -> Self {

@@ -1,5 +1,5 @@
 {
-  "summary": "The loop that runs any plan against a port. When every answer of the port is a true one, the end that the caller gets is one that the goal of the run allows. The loop ends, because each step leaves less to ask.",
+  "summary": "The loop that runs any plan against a port. When every answer of the port is a true one, the end that the caller gets is one that the goal of the run allows. The loop ends, because each step leaves less to ask. A run that is dropped after an act ends as if it had not been, for a flow whose act knows its own result.",
   "flags": [
     "--edition",
     "2024",
@@ -13,7 +13,9 @@
   ],
   "required_functions": {
     "proof::driver::drive": "rust/crates/effects/src/plan/driver.rs",
-    "proof::laws::a_true_answer_reaches_the_caller": "verification/verus/plan_driver/laws.rs"
+    "proof::laws::a_true_answer_reaches_the_caller": "verification/verus/plan_driver/laws.rs",
+    "proof::dropped::same_end": "verification/verus/plan_driver/dropped.rs",
+    "proof::dropped::a_change_stands_once": "verification/verus/plan_driver/dropped.rs"
   },
   "controls": {
     "an_untrue_port_is_believed": {
@@ -47,6 +49,45 @@
           "file": "rust/crates/effects/src/plan/driver.rs",
           "function": "drive",
           "category": "decreases not satisfied at end of loop"
+        }
+      ]
+    },
+    "others_may_undo_a_change": {
+      "defect": "The law of a dropped run holds whatever others do to the change.",
+      "mutate": [
+        {
+          "file": "verification/verus/plan_driver/dropped.rs",
+          "find": "        forall|world: Register| world.stands ==> (#[trigger] other(world)).stands\n",
+          "replace": "        true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/plan_driver/dropped.rs",
+          "function": "after_others",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_act_counts_twice": {
+      "defect": "A flow whose act doesn't know its own result starts again.",
+      "mutate": [
+        {
+          "file": "verification/verus/plan_driver/dropped.rs",
+          "find": "        if record || world.stands { world } else { Register { stands: true, ..world } }",
+          "replace": "        Register { stands: !world.stands, ..world }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/plan_driver/dropped.rs",
+          "function": "after_a_dropped_run",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/plan_driver/dropped.rs",
+          "function": "after_an_act",
+          "category": "postcondition not satisfied"
         }
       ]
     }

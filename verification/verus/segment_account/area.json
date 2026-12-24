@@ -14,7 +14,8 @@
     "proof::segment_read::fits": "rust/crates/log/src/unread/segment_read.rs",
     "proof::segment_read::begin": "rust/crates/log/src/unread/segment_read.rs",
     "proof::segment_read::SegmentRead::give_up": "rust/crates/log/src/unread/segment_read.rs",
-    "proof::laws::an_account_answers_the_walk": "verification/verus/segment_account/laws.rs"
+    "proof::laws::an_account_answers_the_walk": "verification/verus/segment_account/laws.rs",
+    "proof::segment_read::SegmentRead::step": "rust/crates/log/src/unread/segment_read.rs"
   },
   "controls": {
     "a_batch_of_another_segment_counts": {

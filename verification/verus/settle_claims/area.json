@@ -13,7 +13,8 @@
   "required_functions": {
     "proof::settle_claims::begin": "rust/crates/log/src/seat/settle_claims.rs",
     "proof::settle_claims::from": "rust/crates/log/src/seat/settle_claims.rs",
-    "proof::laws::a_seat_goes_on_only_with_every_claim_read": "verification/verus/settle_claims/laws.rs"
+    "proof::laws::a_seat_goes_on_only_with_every_claim_read": "verification/verus/settle_claims/laws.rs",
+    "proof::settle_claims::SettleClaims::step": "rust/crates/log/src/seat/settle_claims.rs"
   },
   "controls": {
     "the_first_agreement_ends_the_run": {

@@ -34,6 +34,10 @@ verus! {
     }
 }
 
+/// A fault `X` of the port may end a run of these requests, unheard by the plan. Implement it for requests that only read.
+/// After an act the plan must hear what became of it.
+pub trait MayStop<X> {}
+
 /// Runs a plan from its first request to its end. `port` answers one request, and its failure ends the run.
 ///
 /// Requests are sent one after another, each only once the one before it was answered. Dropping the future drops the plan
@@ -47,6 +51,7 @@ verus! {
 ))]
 pub async fn drive<Q, A, E, X, P, T, F>(first: Next<Q, P, E>, port: T) -> Result<E, X>
 where
+    Q: MayStop<X>,
     P: Plan<Q, A, E>,
     T: Fn(Q) -> F,
     F: Future<Output = Result<A, X>>,

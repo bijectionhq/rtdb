@@ -5,7 +5,7 @@ use logkeeper_contract::{EndCause, Head, Lsn, RetireUnborn, RootBasis, UnbornFen
 use rtdb_store::register::{Cell, Db};
 
 use crate::{lost_end::LostEnd, terminal_register::{Registers, TerminalDropped}};
-use rtdb_effects::plan::drive;
+use rtdb_effects::plan::{MayStop, drive};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -45,6 +45,8 @@ pub struct LogEnded {
     /// The checked End's masking frontier: no later record masks an older cut.
     last_masking: Lsn,
 }
+
+impl MayStop<Anomaly> for TerminalDrop {}
 
 impl LogEnded {
     /// The witness of `db`'s drop, from `witness`. Refuses [`NOT_ENDED`] for any head other than a drop's or a dropped
