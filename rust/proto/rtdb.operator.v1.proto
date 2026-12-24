@@ -350,8 +350,10 @@ message ResolveFenceActorReply {
 // Before any effect the rebuild binds rebuild_id to exactly this fence actor and lineage name; reusing a rebuild_id for
 // another lineage is refused rtdb/fence-rebuild-conflict. The rebuild freezes the lineage (no enrollment, fence write
 // or birth inheriting it is admitted), drains its live writers, and freezes the lineage's complete member census at
-// that one cut before it publishes the recovered lineage. A retry with the same rebuild_id observes or resumes the
-// same rebuild and answers the same census. An unreadable member directory refuses rtdb/fence-census-unsettled and
+// that one cut before it publishes the recovered lineage. A lineage that stands at the recovered store epoch or later
+// stays, and the rebuild ends with it. A lineage that the Cell has no record of and that no ledger recorded is refused
+// rtdb/fence-rebuild-unknown before anything is marked, and the rebuild_id stays free. A retry with the same rebuild_id
+// observes or resumes the same rebuild and answers the same census. An unreadable member directory refuses rtdb/fence-census-unsettled and
 // keeps the lineage frozen for a retry.
 message RebuildFenceRegistersRequest {
   // The 32-byte stable fence actor digest, as ResolveFenceActorReply.fence_actor carries it.

@@ -5,13 +5,13 @@ use std::{collections::BTreeSet, num::NonZeroUsize};
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail};
 use rtdb_store::register::{Attempts, CasOutcome, Ruling, Tagged};
 use rtdb_typed::fence::{FenceNamespace, LineageStamp};
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
     FenceEnrollment, FenceEnrollments, FenceLineages, HeldFenceLineage, change, hex_bytes, parse_namespace, read_error,
-    registers_unavailable, write_error,
+    registers_unavailable, step, write_error,
 };
 
 const REBUILD_PAGE: NonZeroUsize = NonZeroUsize::new(128).unwrap();
@@ -73,6 +73,26 @@ impl FenceLineages {
             RebuildStatus::Draining { .. } => FenceRebuild::Draining(FenceRebuildDrain { lineages: self, namespace, rebuild, tag }),
             RebuildStatus::Published { lineage, .. } => FenceRebuild::Published(PublishedFenceRebuild(lineage)),
         })
+    }
+
+    /// Whether `rebuild` marked or published this lineage before, so that a repeat of it only goes on.
+    pub async fn rebuild_began(&self, namespace: FenceNamespace, rebuild: Uuid) -> Result<bool> {
+        let key = self.rebuilds.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
+        Ok(self.rebuilds.read(&key).await.map_err(read_error)?.is_some_and(|held| match held.value {
+            RebuildStatus::Draining { rebuild: known } | RebuildStatus::Published { rebuild: known, .. } => known == rebuild,
+        }))
+    }
+
+    /// Refuses a rebuild that would have no lineage to end with: none stands, and the ledgers gave none. Its mark would
+    /// stay for ever. The rule is the one that [`FenceRebuildDrain::publish`] ends with, and no lineage is ever deleted.
+    pub async fn require_known(&self, namespace: FenceNamespace, recovered: Option<&LineageStamp>) -> Result<()> {
+        let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
+        let standing = self.store.read(&key).await.map_err(read_error)?.map(|held| held.value.store_epoch);
+        match step::rebuilt(standing, recovered.map(|stamp| stamp.issuer().store_epoch)) {
+            Ruling::Write(()) | Ruling::Keep => Ok(()),
+            Ruling::Refuse(()) => Err(Anomaly::from_code(rtdb_typed::errors::FENCE_REBUILD_UNKNOWN,
+                "The cell has no record of this fence lineage, and no ledger recorded it, so nothing was marked. Check its name")),
+        }
     }
 
     /// The rebuilds of the cell that began and are not published. Every use of their lineages is refused until then.

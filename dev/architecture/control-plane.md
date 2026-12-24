@@ -2015,7 +2015,8 @@ The operator listener supplies the certified `OperatorActor` to every RPC over t
 
 `rtdb_cell_records::fences::census::FenceCensus` is a passive directory in the cell-admin `fence-rebuild` register family, keyed by rebuild UUID.
 Its head binds the UUID to one `FenceRebuildIdentity { rebuild, actor, lineage }` before any rebuild effect; a UUID bound to another lineage is refused `rtdb/fence-rebuild-conflict` (`Conflict(FenceRebuildConflict)`).
-`FenceRebuilder::rebuild_declared_loss` then writes the drain admission, drains live writers, seals positively absent ones, and recovers the stamp.
+Before that, `FenceRebuilder::rebuild_declared_loss` asks the ledgers once. A lineage that neither the Cell nor a ledger knows is refused `rtdb/fence-rebuild-unknown`, and one whose highest issuer has no stamp in any ledger `rtdb/fence-registers-unavailable`, because the mark of such a rebuild would never go away.
+After the binding it writes the drain admission, drains live writers, seals positively absent ones, and recovers the stamp.
 Control enumerates physical heads and relays drains to the writer key named by each routed hot home.
 Only a same-pool member with a fresh positive Absent observation can seal that writer's epoch.
 The pool reads marked ledger folds at or beyond the drained physical positions and pages each complete stamp at one edition.
