@@ -10653,3 +10653,18 @@ verification/verus/seat_turn/laws.rs	-	verus	keep	r-w1-core	What a seat may send
 verification/verus/seat_turn/laws.rs	seat_turn	verus	keep	r-w1-core	What a seat may send, what it tells of an append, and how it goes on after an unknown one (seat_turn)	design	active
 verification/verus/seat_turn/proof.rs	-	verus	keep	r-w1-core	What a seat may send, what it tells of an append, and how it goes on after an unknown one (seat_turn)	design	active
 verification/verus/seat_turn/proof.rs	seat_turn	verus	keep	r-w1-core	What a seat may send, what it tells of an append, and how it goes on after an unknown one (seat_turn)	design	active
+rust/crates/history/src/frame_header/idle/stored.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+rust/crates/history/src/frame_header/idle.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+rust/crates/history/src/frame_header/wire.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+rust/crates/value/src/big_endian.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+rust/crates/value/src/framing.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+rust/crates/value/src/record_field.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+rust/crates/value/src/codec.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+rust/crates/codec-derive/Cargo.toml	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+rust/crates/codec-derive/src/lib.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+verification/verus/idle_codec/area.json	-	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+verification/verus/idle_codec/area.json	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+verification/verus/idle_codec/laws.rs	-	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+verification/verus/idle_codec/laws.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+verification/verus/idle_codec/proof.rs	-	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
+verification/verus/idle_codec/proof.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active

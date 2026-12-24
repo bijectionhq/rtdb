@@ -4,10 +4,15 @@ use logkeeper_contract::{
     ClockBounds, EvidenceVerifier, IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, ReadResult,
     Replication, SafeLowerBound, SegmentHeader, SegmentId, SignedPosition, Stamps, StoreIncarnation, ZERO_NONCE,
 };
-use rtdb_value::{budget::ByteBudget, byte_reader::Reader};
+use rtdb_value::{budget::ByteBudget, codec};
 use sha2::{Digest, Sha256};
 
-use super::{Result, malformed, take};
+use super::{Result, malformed};
+
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stored;
+use stored::{Append, Asked, Body, Listed, Rounds, Text, Vote};
 
 /// Who judges the signatures of a Beacon's rounds. The rule is the same for both, and only the trust anchors differ:
 /// a retired CA vouches for what it signed before its retirement, and only in evidence that was kept.
@@ -81,11 +86,11 @@ const MAX_CERTIFICATE_EXPANSION: u64 = 4 * 1024 * 1024;
 /// The idle opening carries the authenticated widening floor, each prior segment header,
 /// and each DER certificate once. Rounds follow in position order, naming segments by ID
 /// and certificates by digest. The final round alone carries a nonce, shared by every
-/// signature in that round.
+/// signature in that round. [`stored`] is the form of these bytes.
 pub(super) fn encode(
     out: &mut Vec<u8>,
     segment: SegmentId,
-    floor: logkeeper_contract::ClockBounds,
+    floor: ClockBounds,
     tail: Option<&Tail>,
     rounds: &[IdleRound],
 ) -> Result<()> {
@@ -97,14 +102,9 @@ pub(super) fn encode(
     if fresh.stamps.segment != segment || !older.iter().copied().eq(tail.into_iter().flat_map(|tail| tail.keys().copied())) {
         return Err(malformed());
     }
-    out.extend(floor.to_be_bytes());
-    put_count(out, older.len())?;
-    for (id, header) in tail.into_iter().flatten() {
-        if header.id() != *id {
-            return Err(malformed());
-        }
-        put_sized(out, &header.bytes())?;
-    }
+    let headers = tail.into_iter().flatten()
+        .map(|(id, header)| if header.id() == *id { Text::new(header.bytes()) } else { None })
+        .collect::<Option<Vec<_>>>();
 
     let mut certificates = BTreeMap::new();
     let mut expansion = ByteBudget::new(MAX_CERTIFICATE_EXPANSION);
@@ -116,46 +116,32 @@ pub(super) fn encode(
             certificates.insert(cert_digest(cert), cert);
         }
     }
-    put_count(out, certificates.len())?;
-    for cert in certificates.values() {
-        put_sized(out, cert)?;
-    }
+    let certificates = certificates.into_values().map(|cert| Text::new(cert.clone())).collect::<Option<Vec<_>>>();
 
-    put_count(out, rounds.len())?;
-    for (index, round) in rounds.iter().enumerate() {
-        let fresh = index == appends.len();
-        let nonce = match (fresh, round.stamps.nonce) {
-            (true, Some(nonce)) if nonce != ZERO_NONCE => nonce,
-            (false, None | Some(ZERO_NONCE)) => ZERO_NONCE,
-            _ => return Err(malformed()),
-        };
-        out.extend(round.through.0.to_be_bytes());
-        out.extend(round.stamps.segment.0.to_be_bytes());
-        if fresh {
-            out.extend(nonce);
-        }
-        if !(1..=MEMBERS).contains(&round.stamps.stamps.len()) {
+    let Some(nonce) = fresh.stamps.nonce.filter(|nonce| *nonce != ZERO_NONCE) else { return Err(malformed()) };
+    let asked = Asked { through: fresh.through.0, segment: fresh.stamps.segment.0, nonce, votes: votes(fresh, nonce)? };
+    let appends = appends.iter().map(|round| {
+        if !matches!(round.stamps.nonce, None | Some(ZERO_NONCE)) {
             return Err(malformed());
         }
-        out.push(round.stamps.stamps.len() as u8);
-        for stamp in &round.stamps.stamps {
-            if stamp.nonce != nonce {
-                return Err(malformed());
-            }
-            put_stamp(out, stamp)?;
-        }
-    }
+        Ok(Append { through: round.through.0, segment: round.stamps.segment.0, votes: votes(round, ZERO_NONCE)? })
+    }).collect::<Result<Vec<_>>>()?;
+    let body = Body {
+        floor: floor.to_be_bytes(),
+        headers: headers.and_then(Listed::new).ok_or_else(malformed)?,
+        certificates: certificates.and_then(Listed::new).ok_or_else(malformed)?,
+        rounds: Rounds::new(appends, asked).ok_or_else(malformed)?,
+    };
+    out.extend(codec::image(&body));
     Ok(())
 }
 
-pub(super) fn decode(
-    mut bytes: &[u8],
-    segment: SegmentId,
-) -> Result<(logkeeper_contract::ClockBounds, Vec<IdleRound>, Tail)> {
-    let floor = logkeeper_contract::ClockBounds::from_be_bytes(take(&mut bytes)?).ok_or_else(malformed)?;
+pub(super) fn decode(bytes: &[u8], segment: SegmentId) -> Result<(ClockBounds, Vec<IdleRound>, Tail)> {
+    let Body { floor, headers, certificates: listed, rounds } = codec::read_image(bytes).map_err(|_| malformed())?;
+    let floor = ClockBounds::from_be_bytes(floor).ok_or_else(malformed)?;
     let mut tail = Tail::new();
-    for _ in 0..take_count(&mut bytes, 4)? {
-        let header = SegmentHeader::decode(take_sized(&mut bytes)?).ok_or_else(malformed)?;
+    for header in headers.into_items() {
+        let header = SegmentHeader::decode(&header.into_bytes()).ok_or_else(malformed)?;
         let id = header.id();
         if id == segment || tail.last_key_value().is_some_and(|(previous, _)| *previous >= id) {
             return Err(malformed());
@@ -164,125 +150,93 @@ pub(super) fn decode(
     }
 
     let mut certificates = BTreeMap::new();
-    for _ in 0..take_count(&mut bytes, 4)? {
-        let cert = take_sized(&mut bytes)?;
-        let digest = cert_digest(cert);
+    for cert in listed.into_items() {
+        let cert = cert.into_bytes();
+        let digest = cert_digest(&cert);
         if certificates.last_key_value().is_some_and(|(previous, _)| *previous >= digest) {
             return Err(malformed());
         }
         certificates.insert(digest, (cert, false));
     }
 
-    let count = take_count(&mut bytes, 25)?;
-    if count == 0 {
+    let (appends, asked) = rounds.into_parts();
+    if SegmentId(asked.segment) != segment || asked.nonce == ZERO_NONCE {
         return Err(malformed());
     }
     let mut older = BTreeSet::new();
     let mut rounds = Vec::new();
     let mut expansion = ByteBudget::new(MAX_CERTIFICATE_EXPANSION);
-    for index in 0..count {
-        let through = Lsn(u64::from_be_bytes(take(&mut bytes)?));
-        let id = SegmentId(u128::from_be_bytes(take(&mut bytes)?));
-        let fresh = index == count - 1;
-        let nonce = if fresh {
-            let nonce = take(&mut bytes)?;
-            if id != segment || nonce == ZERO_NONCE {
-                return Err(malformed());
-            }
-            Some(nonce)
-        } else {
-            if id != segment {
-                older.insert(id);
-            }
-            None
-        };
-        let [stamp_count] = take(&mut bytes)?;
-        if !(1..=MEMBERS).contains(&usize::from(stamp_count)) {
-            return Err(malformed());
+    for Append { through, segment: id, votes } in appends {
+        let id = SegmentId(id);
+        if id != segment {
+            older.insert(id);
         }
-        let stamps = (0..stamp_count)
-            .map(|_| take_stamp(&mut bytes, nonce.unwrap_or(ZERO_NONCE), &mut certificates, &mut expansion))
-            .collect::<Result<Vec<_>>>()?;
-        rounds.push(IdleRound { through, stamps: Stamps { segment: id, nonce, stamps } });
+        let stamps = signed(votes, ZERO_NONCE, &mut certificates, &mut expansion)?;
+        rounds.push(IdleRound { through: Lsn(through), stamps: Stamps { segment: id, nonce: None, stamps } });
     }
-    if !bytes.is_empty() || !older.iter().eq(tail.keys()) || certificates.values().any(|(_, used)| !used) {
+    let stamps = signed(asked.votes, asked.nonce, &mut certificates, &mut expansion)?;
+    rounds.push(IdleRound { through: Lsn(asked.through), stamps: Stamps { segment, nonce: Some(asked.nonce), stamps } });
+    if !older.iter().eq(tail.keys()) || certificates.values().any(|(_, used)| !used) {
         return Err(malformed());
     }
     Ok((floor, rounds, tail))
 }
 
-fn put_stamp(out: &mut Vec<u8>, stamp: &SignedPosition) -> Result<()> {
-    out.extend(stamp.keeper.0.to_be_bytes());
-    out.extend(stamp.store.0.to_be_bytes());
-    out.push(stamp.state.byte());
-    out.extend(stamp.accepted.0.to_be_bytes());
-    out.extend(stamp.chain);
-    out.extend(stamp.at_us.to_be_bytes());
-    out.extend(stamp.clock_bounds.to_be_bytes());
-    let signature = &stamp.signature;
-    out.push(u8::try_from(signature.chain().len()).map_err(|_| malformed())?);
-    for certificate in signature.chain() {
-        out.extend(cert_digest(certificate));
+/// The votes of a round that all answer `nonce`.
+fn votes(round: &IdleRound, nonce: [u8; 32]) -> Result<Listed<Vote, 1>> {
+    let stamps = &round.stamps.stamps;
+    if !(1..=MEMBERS).contains(&stamps.len()) || stamps.iter().any(|stamp| stamp.nonce != nonce) {
+        return Err(malformed());
     }
-    out.extend(signature.scheme.to_be_bytes());
-    out.extend(u16::try_from(signature.signature().len()).map_err(|_| malformed())?.to_be_bytes());
-    out.extend(signature.signature());
-    Ok(())
+    stamps.iter().map(|stamp| {
+        let signature = &stamp.signature;
+        Some(Vote {
+            keeper: stamp.keeper.0,
+            store: stamp.store.0,
+            state: [stamp.state.byte()],
+            accepted: stamp.accepted.0,
+            chain: stamp.chain,
+            at_us: stamp.at_us,
+            clock_bounds: stamp.clock_bounds.to_be_bytes(),
+            certificates: Listed::new(signature.chain().iter().map(|cert| cert_digest(cert)).collect())?,
+            scheme: signature.scheme,
+            signature: Text::new(signature.signature().to_vec())?,
+        })
+    }).collect::<Option<Vec<_>>>().and_then(Listed::new).ok_or_else(malformed)
 }
 
-fn take_stamp(
-    bytes: &mut &[u8], nonce: [u8; 32], certificates: &mut BTreeMap<Digest32, (&[u8], bool)>,
+fn signed(
+    votes: Listed<Vote, 1>, nonce: [u8; 32], certificates: &mut BTreeMap<Digest32, (Vec<u8>, bool)>,
     expansion: &mut ByteBudget,
-) -> Result<SignedPosition> {
-    let keeper = KeeperId(u128::from_be_bytes(take(bytes)?));
-    let store = StoreIncarnation(u128::from_be_bytes(take(bytes)?));
-    let [state] = take(bytes)?;
-    let state = PositionState::from_byte(state).ok_or_else(malformed)?;
-    let accepted = Lsn(u64::from_be_bytes(take(bytes)?));
-    let chain = take(bytes)?;
-    let at_us = i64::from_be_bytes(take(bytes)?);
-    let clock_bounds = logkeeper_contract::ClockBounds::from_be_bytes(take(bytes)?).ok_or_else(malformed)?;
-    let [chain_len] = take(bytes)?;
-    let chain_der = (0..chain_len).map(|_| {
-        let digest: Digest32 = take(bytes)?;
-        let (certificate, used) = certificates.get_mut(&digest).ok_or_else(malformed)?;
-        if !expansion.spend(certificate.len() as u64) {
-            return Err(malformed());
-        }
-        *used = true;
-        Ok(certificate.to_vec())
-    }).collect::<Result<Vec<_>>>()?;
-    let scheme = u16::from_be_bytes(take(bytes)?);
-    let mut input = Reader::new(*bytes);
-    let signature = input.prefixed16_be(usize::MAX).map_err(|_| malformed())?;
-    *bytes = input.left();
-    let signature = IdentitySignature::new(chain_der, scheme, signature.to_vec()).map_err(|_| malformed())?;
-    Ok(SignedPosition { keeper, store, state, accepted, chain, at_us, clock_bounds, nonce, signature })
+) -> Result<Vec<SignedPosition>> {
+    let votes = votes.into_items();
+    if !(1..=MEMBERS).contains(&votes.len()) {
+        return Err(malformed());
+    }
+    votes.into_iter().map(|vote| {
+        let chain_der = vote.certificates.into_items().into_iter().map(|digest| {
+            let (certificate, used) = certificates.get_mut(&digest).ok_or_else(malformed)?;
+            if !expansion.spend(certificate.len() as u64) {
+                return Err(malformed());
+            }
+            *used = true;
+            Ok(certificate.clone())
+        }).collect::<Result<Vec<_>>>()?;
+        let [state] = vote.state;
+        Ok(SignedPosition {
+            keeper: KeeperId(vote.keeper),
+            store: StoreIncarnation(vote.store),
+            state: PositionState::from_byte(state).ok_or_else(malformed)?,
+            accepted: Lsn(vote.accepted),
+            chain: vote.chain,
+            at_us: vote.at_us,
+            clock_bounds: ClockBounds::from_be_bytes(vote.clock_bounds).ok_or_else(malformed)?,
+            nonce,
+            signature: IdentitySignature::new(chain_der, vote.scheme, vote.signature.into_bytes()).map_err(|_| malformed())?,
+        })
+    }).collect()
 }
 
 fn cert_digest(certificate: &[u8]) -> Digest32 {
     Sha256::digest(certificate).into()
-}
-
-fn put_count(out: &mut Vec<u8>, count: usize) -> Result<()> {
-    out.extend(u32::try_from(count).map_err(|_| malformed())?.to_be_bytes());
-    Ok(())
-}
-
-fn take_count(bytes: &mut &[u8], item_min_bytes: usize) -> Result<usize> {
-    let count = u32::from_be_bytes(take(bytes)?) as usize;
-    (count <= bytes.len() / item_min_bytes).then_some(count).ok_or_else(malformed)
-}
-
-fn put_sized(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
-    put_count(out, bytes.len())?;
-    out.extend(bytes);
-    Ok(())
-}
-
-fn take_sized<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8]> {
-    let mut input = Reader::new(*bytes);
-    let value = input.prefixed32_be(usize::MAX).map_err(|_| malformed())?;
-    *bytes = input.left();
-    Ok(value)
 }

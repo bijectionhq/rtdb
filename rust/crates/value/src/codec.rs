@@ -65,7 +65,7 @@ pub proof fn image_exact<T: Image>(a: &T, b: &T)
 }
 
 /// What was appended stands in front of whatever follows.
-proof fn appended(before: Seq<u8>, part: Seq<u8>, after: Seq<u8>)
+pub proof fn appended(before: Seq<u8>, part: Seq<u8>, after: Seq<u8>)
     requires after == before + part,
     ensures forall|rest: Seq<u8>| #[trigger] (after + rest) == before + (part + rest),
 {
@@ -207,7 +207,7 @@ pub open spec fn list_ahead<T: Image>(items: Seq<T>, rest: Seq<u8>) -> Seq<u8>
     if items.len() == 0 { rest } else { items[0].ahead(list_ahead(items.drop_first(), rest)) }
 }
 
-proof fn list_push<T: Image>(items: Seq<T>, item: T, rest: Seq<u8>)
+pub proof fn list_push<T: Image>(items: Seq<T>, item: T, rest: Seq<u8>)
     ensures list_ahead(items.push(item), rest) == list_ahead(items, item.ahead(rest)),
     decreases items.len(),
 {
@@ -222,7 +222,7 @@ proof fn list_push<T: Image>(items: Seq<T>, item: T, rest: Seq<u8>)
     }
 }
 
-proof fn list_exact<T: Image>(a: Seq<T>, b: Seq<T>, rest: Seq<u8>, tail: Seq<u8>)
+pub proof fn list_exact<T: Image>(a: Seq<T>, b: Seq<T>, rest: Seq<u8>, tail: Seq<u8>)
     requires
         a.len() == b.len(),
         forall|i: int| 0 <= i < a.len() ==> (#[trigger] a[i]).fits(),
@@ -246,7 +246,7 @@ proof fn list_exact<T: Image>(a: Seq<T>, b: Seq<T>, rest: Seq<u8>, tail: Seq<u8>
 }
 
 /// Items that were read from a longer list have its next item in front of what is left.
-proof fn list_next<T: Image>(items: Seq<T>, all: Seq<T>, rest: Seq<u8>, tail: Seq<u8>) -> (after: Seq<u8>)
+pub proof fn list_next<T: Image>(items: Seq<T>, all: Seq<T>, rest: Seq<u8>, tail: Seq<u8>) -> (after: Seq<u8>)
     requires
         items.len() < all.len(),
         forall|i: int| 0 <= i < items.len() ==> (#[trigger] items[i]).fits(),
