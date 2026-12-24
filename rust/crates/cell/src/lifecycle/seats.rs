@@ -48,6 +48,7 @@ use sha2::{Digest, Sha256};
 
 use rtdb_format::census::CensusRegister;
 
+mod adopt_run;
 mod asked_dues;
 mod birth;
 mod fence_recovery;
@@ -64,7 +65,7 @@ mod wake;
 pub use wake::KeptLook;
 use super::acts::{Handed, RestoreFrontier, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::move_fence::MoveFence;
-use super::succession::{Adoption, Landing, MoveStep, adoption};
+use super::succession::{Landing, MoveStep};
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use crate::seat::{Seat, SeatKind};
 use self::grant_step::{Granted, Stood, judge_grant};

@@ -2528,8 +2528,8 @@ class WriterShellTests(ShellCase):
     def test_runtime_move_floor_uses_the_captured_reader(self):
         self.check_rejected_replacements(
             "database-runtime", "a parked move resolves the floor through the reader selected at the checked source opening",
-            "read.as_ref(), &from_log, &old, Some(&history), Version(floor.position),",
-            ("&VerifiedFloorFrames, &from_log, &old, Some(&history), Version(floor.position),",),
+            "read.as_ref(), from_log, old, Some(&history), Version(floor.position),",
+            ("&VerifiedFloorFrames, from_log, old, Some(&history), Version(floor.position),",),
         )
 
     def test_followed_runtime_services_do_not_expose_type_erasure(self):

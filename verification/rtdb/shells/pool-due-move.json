@@ -94,7 +94,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "the destination pulls only the checked parked version from its admitted source": "MoveFence::open\\(&from_log, &old\\)\\.await\\?[\\s\\S]*?fence\\.require_order\\(from, &self\\.pool, authority\\)\\?;\\s*if fence\\.cut\\.head_version != expected_version \\{[\\s\\S]*?\\blog\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
+        "the destination pulls only the checked parked version from its admitted source": "MoveFence::open\\(&from_log, &old\\)\\.await\\?[\\s\\S]*?fence\\.require_order\\(from, &self\\.pool, authority\\)\\?;\\s*if fence\\.cut\\.head_version != expected_version \\{[\\s\\S]*?\\blog\\.adopt_move_at\\(old, fence\\.id\\(\\)\\?\\)\\.await"
       }
     },
     {
@@ -102,7 +102,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a retried move arms what an earlier attempt left out": "if step == MoveStep::Adopted \\{\\s*self\\.stage_moved_dues\\(&guard, fence\\.id\\(\\)\\?, &log, &old\\.head\\)\\.await\\?;\\s*return Ok\\(SealOutcome::Sealed"
+        "a retried move arms what an earlier attempt left out": "drive\\(adopt_run::begin\\(expected_version, step, Arc::clone\\(&old\\)\\), port\\)\\.await;[\\s\\S]*?Act::Arm\\(head\\) => \\{\\s*self\\.stage_moved_dues\\(guard, fence\\.id\\(\\)\\?, log, &head\\.head\\)\\.await\\?;\\s*Ok\\(Told::Armed\\(head\\)\\)"
       }
     },
     {

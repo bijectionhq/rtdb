@@ -1138,13 +1138,18 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "row-deadline-move", "the destination arms what the moved head owes only after it adopted it",
-            "self.stage_moved_dues(&guard, fence.id()?, &log, &adopted.head).await?;",
+            "self.stage_moved_dues(guard, fence.id()?, log, &head.head).await?;",
             ("",),
         )
-        for mutant in ("", "self.registers.timers().stage_database_move(&guard, db).await?;"):
+        for original, mutant in (
+            ("self.stage_moved_dues(guard, fence.id()?, log, &head.head).await?;", ""),
+            ("self.stage_moved_dues(guard, fence.id()?, log, &head.head).await?;",
+             "self.registers.timers().stage_database_move(guard, fence.database).await?;"),
+            ("adopt_run::begin(expected_version, step, Arc::clone(&old))",
+             "adopt_run::begin(expected_version, MoveStep::Fenced, Arc::clone(&old))"),
+        ):
             self.check_rejected_replacements(
-                "pool-due-move", "a retried move arms what an earlier attempt left out",
-                "self.stage_moved_dues(&guard, fence.id()?, &log, &old.head).await?;", (mutant,),
+                "pool-due-move", "a retried move arms what an earlier attempt left out", original, (mutant,),
             )
         for law, original, mutant in (
             ("a stager checks its move again after its last write and takes back what a finished move left",
@@ -1179,8 +1184,8 @@ class ControlPlaneShellTests(ShellCase):
              "let writer_epoch = self.database.prepare_park().await?;",
              ("let writer_epoch = self.database.authority()?;",)),
             ("the destination pulls only the checked parked version from its admitted source",
-             "log.adopt_move_at(&old, fence.id()?).await",
-             ("from_log.adopt_move_at(&old, fence.id()?).await",)),
+             "log.adopt_move_at(old, fence.id()?).await",
+             ("from_log.adopt_move_at(old, fence.id()?).await",)),
             ("publication and cleanup follow successful adoption",
              '_ => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool adopt did not confirm the prepared source")),\n        };\n        Ok(LifecycleOutcome::PoolMoved',
              ("_ => 0,\n        };\n        Ok(LifecycleOutcome::PoolMoved",)),
@@ -4754,14 +4759,14 @@ class ControlPlaneShellTests(ShellCase):
             ("adoption bounds carried floor evidence by the moved cut",
              "if at > through || annex.floor_lsn.is_some_and", "if annex.floor_lsn.is_some_and"),
             ("cold move rechecks the raised floor seal before the destination CAS",
-             "&from_log, &old, Some(&history), Version(floor.position),", "&from_log, &old, Some(&history), Version(1),"),
+             "from_log, old, Some(&history), Version(floor.position),", "from_log, old, Some(&history), Version(1),"),
             ("cold move rechecks the raised floor seal before the destination CAS",
              "floor_frame.as_ref())?;", "floor_frame.as_ref());"),
             ("the shared head keeps the cut when its recorded position holds",
              "if current.head.recorded() == at { return Ok(*cut); }", ""),
             ("pool adoption passes its checked source head for cut evidence",
-             "log.adopt_move_at(&old, fence.id()?).await",
-             "from_log.adopt_move_at(&old, fence.id()?).await"),
+             "log.adopt_move_at(old, fence.id()?).await",
+             "from_log.adopt_move_at(old, fence.id()?).await"),
             ("a moved cut retains its time and digest from the checked source observation",
              "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;",
              "let encoded = encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version)?;"),

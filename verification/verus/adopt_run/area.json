@@ -1,0 +1,142 @@
+{
+  "summary": "The adoption of a parked database by the destination of its Move. The seal is sent only over a checked cut. Whatever it answered, the head read back decides. The route is published only over an adopted head whose dues are armed, and the Move counts as lost only where another seal stands right after the cut. A repeat hands over the same head.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/movement.rs"
+  ],
+  "required_functions": {
+    "proof::adopt_run::begin": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+    "proof::adopt_run::AdoptRun::on": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+    "proof::succession::adoption": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::laws::what_follows_the_cut_stands_for_good": "verification/verus/adopt_run/laws.rs",
+    "proof::laws::a_repeat_hands_over_the_adopted_head": "verification/verus/adopt_run/laws.rs",
+    "proof::laws::a_seal_without_an_answer_is_read_for": "verification/verus/adopt_run/laws.rs"
+  },
+  "controls": {
+    "a_seal_is_sent_over_an_unchecked_cut": {
+      "defect": "The destination seals a cut whose evidence nobody checked.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "find": "MoveStep::Fenced => Next::Ask(Act::Prove { cut }, AdoptRun { cut, stage: Stage::Proving }),",
+          "replace": "MoveStep::Fenced => Next::Ask(Act::Adopt { cut }, AdoptRun { cut, stage: Stage::Sending }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_adopted_head_is_published_without_its_dues": {
+      "defect": "The route names the destination while its timers were never armed there.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "find": "Adoption::Adopted => Next::Ask(Act::Arm(head), AdoptRun { cut, stage: Stage::Arming }),",
+          "replace": "Adoption::Adopted => Next::Done(Ok(head)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_without_an_answer_is_a_lost_move": {
+      "defect": "A seal that can have landed counts as not done, and the desk releases the route of a moved database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "find": "(Stage::Sending, Told::Sent { committed }) =>\n                Next::Ask(Act::Look { cut, committed }, AdoptRun { cut, stage: Stage::Looking { committed } }),",
+          "replace": "(Stage::Sending, Told::Sent { committed }) => if committed {\n                Next::Ask(Act::Look { cut, committed }, AdoptRun { cut, stage: Stage::Looking { committed } })\n            } else {\n                Next::Done(Err(Unfinished::Lost))\n            },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_that_decides_nothing_loses_the_move": {
+      "defect": "The head that was read decides nothing, and the Move ends as lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "find": "Adoption::Unsettled => Next::Done(Err(Unfinished::Unsettled)),",
+          "replace": "Adoption::Unsettled => Next::Done(Err(Unfinished::Lost)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_act_loses_the_move": {
+      "defect": "A failure of the read or of the timers ends the Move as lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "find": "(_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "(_, Told::Failed(_)) => Next::Done(Err(Unfinished::Lost)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeat_seals_an_adopted_head_again": {
+      "defect": "A repeat over the adopted head sends the seal again instead of arming what is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "find": "MoveStep::Adopted => Next::Ask(Act::Arm(head), AdoptRun { cut, stage: Stage::Arming }),",
+          "replace": "MoveStep::Adopted => Next::Ask(Act::Prove { cut }, AdoptRun { cut, stage: Stage::Proving }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_lands_over_any_later_head": {
+      "defect": "The head takes the seal over any version, so a late copy adopts a database that another write moved on.",
+      "mutate": [
+        {
+          "file": "verification/verus/adopt_run/laws.rs",
+          "find": "Head { version: head.version + 1, after: if head.version == cut { Some(whose) } else { head.after } }",
+          "replace": "Head { version: head.version + 1, after: Some(whose) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adopt_run/laws.rs",
+          "function": "what_follows_the_cut_stands_for_good",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

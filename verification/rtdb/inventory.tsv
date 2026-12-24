@@ -8768,3 +8768,13 @@ verification/verus/resume_run/laws.rs	-	verus	keep	r-w1-core	A Resume writes onl
 verification/verus/resume_run/laws.rs	resume_run	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
 verification/verus/resume_run/proof.rs	-	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
 verification/verus/resume_run/proof.rs	resume_run	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
+rust/crates/cell/src/lifecycle/seats/adopt_run.rs	adopt_run	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active
+rust/crates/cell/src/lifecycle/seats/movement.rs	adopt_run	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active
+rust/crates/cell/src/lifecycle/succession.rs	adopt_run	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active
+rust/crates/effects/src/plan/contract.rs	adopt_run	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active
+verification/verus/adopt_run/area.json	-	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active
+verification/verus/adopt_run/area.json	adopt_run	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active
+verification/verus/adopt_run/laws.rs	-	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active
+verification/verus/adopt_run/laws.rs	adopt_run	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active
+verification/verus/adopt_run/proof.rs	-	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active
+verification/verus/adopt_run/proof.rs	adopt_run	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active

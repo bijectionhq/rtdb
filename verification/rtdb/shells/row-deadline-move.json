@@ -21,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "the destination arms what the moved head owes only after it adopted it": "\\blog\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await[\\s\\S]*?Adoption::Adopted => \\{\\s*self\\.stage_moved_dues\\(&guard, fence\\.id\\(\\)\\?, &log, &adopted\\.head\\)\\.await\\?;\\s*Ok\\(SealOutcome::Sealed"
+        "the destination arms what the moved head owes only after it adopted it": "drive\\(adopt_run::begin\\(expected_version, step, Arc::clone\\(&old\\)\\), port\\)\\.await;[\\s\\S]*?\\blog\\.adopt_move_at\\(old, fence\\.id\\(\\)\\?\\)\\.await[\\s\\S]*?Act::Arm\\(head\\) => \\{\\s*self\\.stage_moved_dues\\(guard, fence\\.id\\(\\)\\?, log, &head\\.head\\)\\.await\\?;\\s*Ok\\(Told::Armed\\(head\\)\\)"
       }
     },
     {
