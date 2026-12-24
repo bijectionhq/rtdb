@@ -4,11 +4,11 @@
 //! records. The directory a record is written to, the listing it is read from and the sweep of a disposal all come from that
 //! one line, and a kind without a disposition does not compile.
 
-use rtdb_blob::{error::Result, key::ObjectKey};
+use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 use rtdb_value::ordered_hex::parse_simple_uuid;
 use uuid::Uuid;
 
-use crate::scoped_path::ScopedObjectPath;
+use crate::{scoped_path::ScopedObjectPath, unit_name::KeyFamily};
 
 /// What the disposal of a database does with its records of one kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,10 +104,21 @@ impl CollectionKind {
     }
 }
 
+/// Refuses to delete a record that its declaration keeps, and one of no declared kind. The two register deletions of
+/// [`UnitStore`](crate::unit_store::UnitStore) ask this themselves, so no caller can forget it. It says that such a record can
+/// be deleted at all. Why this one goes now is for its owner to decide.
+pub(crate) fn require_removable(family: KeyFamily, key: &ObjectKey) -> Result<()> {
+    if family != KeyFamily::CollectionOfNames { return Ok(()); }
+    match CollectionKind::read(key).map(|(kind, ..)| kind.on_disposal()) {
+        Some(Swept | Settled { .. }) => Ok(()),
+        Some(Kept { because }) => Err(Error::Unsupported(format!("The record {key} is never deleted: {because}"))),
+        None => Err(Error::Unsupported(format!("The record {key} is of no declared kind, so it is kept"))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::unit_name::KeyFamily;
 
     const OWN: Uuid = Uuid::from_u128(1);
 
@@ -131,6 +142,27 @@ mod tests {
             format!("collection/roots/{OWN}"), "collection/roots".into(), format!("collections/roots/{own}")] {
             assert_eq!(CollectionKind::read(&ObjectKey::new(key.as_str()).unwrap()), None, "{key}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_store_deletes_no_record_that_its_kind_keeps_and_none_of_an_unknown_kind() {
+        let store = crate::memory::units();
+        for &kind in CollectionKind::ALL {
+            if kind == CollectionKind::HeldAnswerFloor { continue; }
+            let key = kind.of(OWN).unwrap().into_key();
+            store.put(&key, bytes::Bytes::from_static(b"record")).await.unwrap();
+            let (_, tag) = store.get_tagged(&key).await.unwrap().unwrap();
+            if matches!(kind.on_disposal(), Kept { .. }) {
+                assert!(matches!(store.delete(&key).await, Err(Error::Unsupported(_))), "{key}");
+                assert!(matches!(store.delete_tagged(&key, &tag).await, Err(Error::Unsupported(_))), "{key}");
+                assert!(store.get_tagged(&key).await.unwrap().is_some(), "{key}");
+            } else {
+                assert!(store.delete_tagged(&key, &tag).await.unwrap().is_deleted(), "{key}");
+            }
+        }
+        let unknown = ObjectKey::new(format!("collection/unknown/{}", OWN.simple())).unwrap();
+        store.put(&unknown, bytes::Bytes::from_static(b"record")).await.unwrap();
+        assert!(matches!(store.delete(&unknown).await, Err(Error::Unsupported(_))));
     }
 
     #[test]

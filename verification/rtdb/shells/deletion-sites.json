@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/unit-store/src/unit_store.rs"
+      ],
+      "require": {
+        "the unit store asks the declaration of a record at both register deletions": "pub async fn delete_tagged\\(&self, key: &ObjectKey, tag: &Tag\\)[^{]*\\{\\s*let family = mutation_family\\(key\\)\\?;[^;]*;\\s*\\}\\s*crate::collection_kind::require_removable\\(family, key\\)\\?;\\s*self\\.inner\\.registers\\.delete_tagged\\(key, tag\\)\\.await[\\s\\S]*?pub async fn delete\\(&self, key: &ObjectKey\\)[\\s\\S]*?crate::collection_kind::require_removable\\(family, key\\)\\?;\\s*let ctx = ReadContext::foreground\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/collection_kind.rs"
+      ],
+      "require": {
+        "a kept record and one of no declared kind are not deleted": "Some\\(Swept \\| Settled \\{ \\.\\. \\}\\) => Ok\\(\\(\\)\\),\\s*Some\\(Kept \\{ because \\}\\) => Err\\([^\\n]*\\n\\s*None => Err\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/store/src/register.rs"
       ],
       "require": {

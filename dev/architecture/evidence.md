@@ -149,7 +149,9 @@ The value names the database, the object and the time to which the store was loo
 
 A register has no such permission yet. `rtdb_store::register::RemovableKey` says only that the family of the record is declared with deletion and that the key lies in that family.
 `RemovableFamily::removable_key` makes it, or `RemovableRoot::removable_key` for the two directories from before the families, and `RegisterStore` deletes by nothing else.
-Why the record goes now is still the word of its owner. `RegisterSpace::delete_tagged` below the store takes any key; the shell `deletion-sites` lists the modules that may call it.
+Why the record goes now is still the word of its owner. `RegisterSpace::delete_tagged` below the store takes any key. In production it is called by `RegisterStore`, behind that key, and by the two deletions of `UnitStore`.
+`UnitStore::delete` and `UnitStore::delete_tagged` take a plain key, because their records have no `RegisterFamily`. They ask the declaration of the record themselves (`CollectionKind::on_disposal`), and refuse a `collection/` record that is `Kept` or of no declared kind.
+A record of `lineage/`, `family/` or `~rtdb-v1/` has no such declaration, so nothing there tells one that has to stay.
 
 The time is a place in one order of the process (`rtdb_blob::ReadSince`), not a clock.
 A caller can add a reading with `Unneeded::earliest`, which only moves the place back.

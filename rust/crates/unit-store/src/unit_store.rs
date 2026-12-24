@@ -1346,9 +1346,11 @@ impl UnitStore {
     /// Deletes the register `key` iff its tag is still `tag`, reporting whether it was deleted,
     /// already absent, or conflicted with another tag.
     pub async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {
-        if mutation_family(key)?.space() != FamilySpace::Register {
+        let family = mutation_family(key)?;
+        if family.space() != FamilySpace::Register {
             return Err(Error::InvalidKey(key.to_string()));
         }
+        crate::collection_kind::require_removable(family, key)?;
         self.inner.registers.delete_tagged(key, tag).await
     }
 
@@ -1391,6 +1393,7 @@ impl UnitStore {
                 "Units, immutable objects and leases are retired only through RetirementHandle".into(),
             ));
         }
+        crate::collection_kind::require_removable(family, key)?;
         let ctx = ReadContext::foreground();
         if let Some((_, tag)) = self.inner.registers.get_tagged(key, &ctx).await? {
             if !self.inner.registers.delete_tagged(key, &tag).await?.is_absent() {
@@ -2759,7 +2762,7 @@ mod tests {
         assert_eq!(&spaces.immutable.read(&root, None, &ctx).await.unwrap()[..], b"root", "a root object is a plain immutable object");
         store.put(&root, Bytes::from_static(b"root")).await.expect("an identical retry is a completed write");
 
-        let register = ObjectKey::new("collection/roots/ab").unwrap();
+        let register = ObjectKey::new(format!("collection/roots/{}", uuid::Uuid::from_u128(1).simple())).unwrap();
         let CreateOutcome::Created(first) = store.create(&register, Bytes::from_static(b"one")).await.unwrap() else {
             panic!("an absent register is created in the register space");
         };
