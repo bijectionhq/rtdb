@@ -5,8 +5,8 @@
 //! sequence of uses, what was taken less what was given back is what the holders hold
 //! (`verification/verus/memory_reservation`, `every_use_keeps_the_account`).
 //!
-//! [`Account`] is the port to the shared counters. [`super::levels`] proves its contract for each kind of budget over the
-//! counter of that budget and the account above it, and [`admitted`] is the step that a counter takes.
+//! An [`Account`] belongs to one holder and shows what that holder took, so nobody can give back twice what another one took.
+//! [`super::levels`] proves its contract for a budget and all those above it, and [`admitted`] is the step that a counter takes.
 
 #![allow(unexpected_cfgs)]
 
@@ -23,9 +23,12 @@ impl<A> Ledger for A {}
 verus! {
 
 pub trait Ledger {
-    /// What this handle has taken and not given back.
+    /// What the holder of this account has taken and not given back. What others took is not in it.
     spec fn taken(&self) -> int;
     spec fn most(&self) -> int;
+
+    /// No claim on what stands behind it is half done.
+    spec fn stands(&self) -> bool;
 }
 
 impl Held {
@@ -37,21 +40,29 @@ impl Held {
 /// Where a reservation takes its bytes.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Account<R>: Ledger + Sized {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        final(self).most() == old(self).most(),
-        out is Ok ==> final(self).taken() == old(self).taken() + bytes && final(self).taken() <= final(self).most(),
-        out is Err ==> final(self).taken() == old(self).taken(),
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).stands(),
+        ensures
+            final(self).stands(),
+            final(self).most() == old(self).most(),
+            out is Ok ==> final(self).taken() == old(self).taken() + bytes && final(self).taken() <= final(self).most(),
+            out is Err ==> final(self).taken() == old(self).taken(),
     ))]
     fn take(&mut self, bytes: usize) -> Result<(), R>;
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        final(self).most() == old(self).most(),
-        final(self).taken() == old(self).taken() - bytes,
+    /// Nobody gives back more than was taken, and so nothing goes back twice.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).stands(), bytes <= old(self).taken(),
+        ensures
+            final(self).stands(),
+            final(self).most() == old(self).most(),
+            final(self).taken() == old(self).taken() - bytes,
     ))]
     fn give_back(&mut self, bytes: usize);
 
     /// The refusal of a total that no count holds.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).stands() == old(self).stands(),
         final(self).most() == old(self).most(),
         final(self).taken() == old(self).taken(),
     ))]
@@ -66,7 +77,7 @@ pub(crate) fn admitted(used: usize, bytes: usize, limit: usize) -> Option<usize>
     if count_admits(used, bytes, limit) { Some(used + bytes) } else { None }
 }
 
-/// The bytes that one owner holds.
+/// The bytes that one owner holds. Its account is its own, and shows exactly these bytes.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub struct Held { bytes: usize }
 
@@ -79,11 +90,13 @@ impl Held {
     pub(crate) fn bytes(&self) -> usize { self.bytes }
 
     /// Takes `more` beside what is held.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        final(account).most() == old(account).most(),
-        final(account).taken() - old(account).taken() == final(self).spec_bytes() - old(self).spec_bytes(),
-        out is Ok ==> final(self).spec_bytes() == old(self).spec_bytes() + more && final(account).taken() <= final(account).most(),
-        out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
+        ensures
+            final(account).stands(), final(account).taken() == final(self).spec_bytes(),
+            final(account).most() == old(account).most(),
+            out is Ok ==> final(self).spec_bytes() == old(self).spec_bytes() + more && final(account).taken() <= final(account).most(),
+            out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),
     ))]
     pub(crate) fn extend<R, A: Account<R>>(&mut self, more: usize, account: &mut A) -> Result<(), R> {
         let bytes = match self.bytes.checked_add(more) {
@@ -100,22 +113,26 @@ impl Held {
     }
 
     /// Holds at least `bytes`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        final(account).most() == old(account).most(),
-        final(account).taken() - old(account).taken() == final(self).spec_bytes() - old(self).spec_bytes(),
-        old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
-        out is Ok ==> final(self).spec_bytes() == if old(self).spec_bytes() < bytes { bytes } else { old(self).spec_bytes() },
-        out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
+        ensures
+            final(account).stands(), final(account).taken() == final(self).spec_bytes(),
+            final(account).most() == old(account).most(),
+            old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
+            out is Ok ==> final(self).spec_bytes() == if old(self).spec_bytes() < bytes { bytes } else { old(self).spec_bytes() },
+            out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),
     ))]
     pub(crate) fn cover<R, A: Account<R>>(&mut self, bytes: usize, account: &mut A) -> Result<(), R> {
         if bytes > self.bytes { self.extend(bytes - self.bytes, account) } else { Ok(()) }
     }
 
     /// Holds at most `bytes`, and gives the rest back.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        final(account).most() == old(account).most(),
-        final(account).taken() - old(account).taken() == final(self).spec_bytes() - old(self).spec_bytes(),
-        final(self).spec_bytes() == if bytes < old(self).spec_bytes() { bytes } else { old(self).spec_bytes() },
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
+        ensures
+            final(account).stands(), final(account).taken() == final(self).spec_bytes(),
+            final(account).most() == old(account).most(),
+            final(self).spec_bytes() == if bytes < old(self).spec_bytes() { bytes } else { old(self).spec_bytes() },
     ))]
     pub(crate) fn keep<R, A: Account<R>>(&mut self, bytes: usize, account: &mut A) {
         if bytes < self.bytes {
@@ -126,12 +143,14 @@ impl Held {
     }
 
     /// Holds exactly `bytes`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        final(account).most() == old(account).most(),
-        final(account).taken() - old(account).taken() == final(self).spec_bytes() - old(self).spec_bytes(),
-        old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
-        out is Ok ==> final(self).spec_bytes() == bytes,
-        out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
+        ensures
+            final(account).stands(), final(account).taken() == final(self).spec_bytes(),
+            final(account).most() == old(account).most(),
+            old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
+            out is Ok ==> final(self).spec_bytes() == bytes,
+            out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),
     ))]
     pub(crate) fn settle<R, A: Account<R>>(&mut self, bytes: usize, account: &mut A) -> Result<(), R> {
         if bytes > self.bytes {

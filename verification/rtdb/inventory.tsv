@@ -9835,18 +9835,18 @@ verification/verus/closed_mark_gate/laws.rs	-	verus	keep	r-w1-core	A gate stops 
 verification/verus/closed_mark_gate/laws.rs	closed_mark_gate	verus	keep	r-w1-core	A gate stops to wait for an ancestor's removed publication only where the mark covers it, or where the mark is closed and the member is flagged	design	active
 verification/verus/closed_mark_gate/proof.rs	-	verus	keep	r-w1-core	A gate stops to wait for an ancestor's removed publication only where the mark covers it, or where the mark is closed and the member is flagged	design	active
 verification/verus/closed_mark_gate/proof.rs	closed_mark_gate	verus	keep	r-w1-core	A gate stops to wait for an ancestor's removed publication only where the mark covers it, or where the mark is closed and the member is flagged	design	active
-verification/verus/budget_level/area.json	-	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
-verification/verus/budget_level/laws.rs	-	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
-verification/verus/budget_level/proof.rs	-	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
+verification/verus/budget_level/area.json	-	verus	keep	r-w1-core	A chain of memory budgets (no Lean rule): over every level what is held is what was taken, after each refusal and return, and no budget passes its limit (budget_level)	design	active
+verification/verus/budget_level/laws.rs	-	verus	keep	r-w1-core	A chain of memory budgets (no Lean rule): over every level what is held is what was taken, after each refusal and return, and no budget passes its limit (budget_level)	design	active
+verification/verus/budget_level/proof.rs	-	verus	keep	r-w1-core	A chain of memory budgets (no Lean rule): over every level what is held is what was taken, after each refusal and return, and no budget passes its limit (budget_level)	design	active
 verification/verus/trie_node/area.json	-	verus	keep	r-w1-core	RTDB.Repr.Layout.MemoryTrie: a node of the shared IID trie opens to the rows or the children that it was made with (trie_node)	design	active
 verification/verus/trie_node/proof.rs	-	verus	keep	r-w1-core	RTDB.Repr.Layout.MemoryTrie: a node of the shared IID trie opens to the rows or the children that it was made with (trie_node)	design	active
 verification/verus/bloom_container/area.json	-	verus	keep	r-w1-core	Containers of a serialized bitmap: each answers for exactly the values in its bytes (bloom_container)	design	active
 verification/verus/bloom_container/proof.rs	-	verus	keep	r-w1-core	Containers of a serialized bitmap: each answers for exactly the values in its bytes (bloom_container)	design	active
-rust/crates/budget/src/memory/levels.rs	budget_level	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
-rust/crates/budget/src/memory.rs	budget_level	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
-verification/verus/budget_level/area.json	budget_level	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
-verification/verus/budget_level/laws.rs	budget_level	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
-verification/verus/budget_level/proof.rs	budget_level	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
+rust/crates/budget/src/memory/levels.rs	budget_level	verus	keep	r-w1-core	A chain of memory budgets (no Lean rule): over every level what is held is what was taken, after each refusal and return, and no budget passes its limit (budget_level)	design	active
+rust/crates/budget/src/memory.rs	budget_level	verus	keep	r-w1-core	A chain of memory budgets (no Lean rule): over every level what is held is what was taken, after each refusal and return, and no budget passes its limit (budget_level)	design	active
+verification/verus/budget_level/area.json	budget_level	verus	keep	r-w1-core	A chain of memory budgets (no Lean rule): over every level what is held is what was taken, after each refusal and return, and no budget passes its limit (budget_level)	design	active
+verification/verus/budget_level/laws.rs	budget_level	verus	keep	r-w1-core	A chain of memory budgets (no Lean rule): over every level what is held is what was taken, after each refusal and return, and no budget passes its limit (budget_level)	design	active
+verification/verus/budget_level/proof.rs	budget_level	verus	keep	r-w1-core	A chain of memory budgets (no Lean rule): over every level what is held is what was taken, after each refusal and return, and no budget passes its limit (budget_level)	design	active
 rust/crates/value/src/budget.rs	budget_level	verus	keep	r-w1-core	Shared input of budget_level	design	active
 rust/crates/budget/src/memory/held.rs	budget_level	verus	keep	r-w1-core	Shared input of budget_level	design	active
 rust/crates/format/src/trie/node.rs	trie_node	verus	keep	r-w1-core	RTDB.Repr.Layout.MemoryTrie: a node of the shared IID trie opens to the rows or the children that it was made with (trie_node)	design	active
@@ -9916,3 +9916,25 @@ verification/verus/timeline_tree/laws.rs	-	verus	keep	r-w1-core	the tree of a bo
 verification/verus/timeline_tree/laws.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
 verification/verus/timeline_tree/proof.rs	-	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
 verification/verus/timeline_tree/proof.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/budget/src/memory/kinds.rs	budget_level	verus	keep	r-w1-core	A chain of memory budgets (no Lean rule): over every level what is held is what was taken, after each refusal and return, and no budget passes its limit (budget_level)	design	active
+rust/crates/budget/src/fair/share_step.rs	tenant_share	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
+rust/crates/budget/src/fair/tenant.rs	tenant_share	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
+verification/verus/tenant_share/area.json	-	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
+verification/verus/tenant_share/area.json	tenant_share	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
+verification/verus/tenant_share/laws.rs	-	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
+verification/verus/tenant_share/laws.rs	tenant_share	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
+verification/verus/tenant_share/proof.rs	-	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
+verification/verus/tenant_share/proof.rs	tenant_share	verus	keep	r-w1-core	The share of a database in the memory of a node (no Lean rule): the pool counts what the budgets of the database hold together (tenant_share)	design	active
+rust/crates/value/src/lex.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/byte_order_keys.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/text_order.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/timestamp.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/coord/line.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/coord/cut.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/id/table.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/unit_digest/stored.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/lawful_keys.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/algebra/fold.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/value/src/tally.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/budget/src/fair_share.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/budget/src/fair/shares.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active

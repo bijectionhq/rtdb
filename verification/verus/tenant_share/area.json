@@ -1,0 +1,71 @@
+{
+  "summary": "The handle by which a budget holds its share of the memory that the databases of a node share. It hands every byte on to the pool as it is, and changes only what its own database holds. Over any uses of the budgets of one database the pool counts what they hold together, so what goes back is always counted there (`fair_shares` proves the pool itself). So the handle keeps what a chain of budgets asks of a share (`budget_level`). Believed: that the lock of the pool gives its holder the value alone.",
+  "caller_sources": [
+    "rust/crates/budget/src/fair/tenant.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "share_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::share_step::grant": "rust/crates/budget/src/fair/share_step.rs",
+    "proof::share_step::give_back": "rust/crates/budget/src/fair/share_step.rs",
+    "proof::laws::the_pool_counts_what_the_budgets_hold": "verification/verus/tenant_share/laws.rs"
+  },
+  "controls": {
+    "a_grant_is_counted_for_nothing": {
+      "defect": "The pool grants bytes and counts none.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/share_step.rs",
+          "find": "shares.take(database, bytes as u64, limit",
+          "replace": "shares.take(database, 0, limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/share_step.rs",
+          "function": "grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_return_never_reaches_the_pool": {
+      "defect": "A budget gives back, and the pool keeps the bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/share_step.rs",
+          "find": "    shares.give_back(database, bytes as u64);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/share_step.rs",
+          "function": "give_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_budget_forgets_what_it_took": {
+      "defect": "A budget takes bytes and does not know that it holds them.",
+      "mutate": [
+        {
+          "file": "verification/verus/tenant_share/laws.rs",
+          "find": "{ two += *bytes; }",
+          "replace": "{}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tenant_share/laws.rs",
+          "function": "the_pool_counts_what_the_budgets_hold",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}
