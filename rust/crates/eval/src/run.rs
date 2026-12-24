@@ -18,6 +18,7 @@ use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, Sc
 use rtdb_lang::kernel::{ArgumentOrder, LiteralNull, OperandAccess};
 use rtdb_plan::{BinaryOp, SubscriptBase, UnaryOp};
 use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
+use rtdb_lang::like::LikePatterns;
 use rtdb_value::{
     error::{Anomaly, Result},
     list_value::ListValue,
@@ -30,8 +31,7 @@ use rtdb_value::{
 };
 
 use crate::parameters::{ArrowBinding, OverlayValue, ParameterValues};
-use crate::program::{BoundKernel, BoundOperator, LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot};
-use crate::regex_cache::compile_like_pattern;
+use crate::program::{BoundKernel, BoundOperator, LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, dangling_escape};
 use crate::{row_mask::RowMask, selection::SelectionNode};
 
 mod arrays;
@@ -584,6 +584,7 @@ impl<'a> ProgramRun<'a> {
                             .filter_map(|(row, value)| (selecting || !is_null(value)).then_some(row)).collect());
                         let patterns = self.eval_node_masked(pat_node, batch, &rows, ctx)?;
                         let mut patterns = patterns.iter();
+                        let mut programs = LikePatterns::new(*escape, *case_insensitive, ctx.allocation);
                         for input in &inputs {
                             let pattern = (selecting || !is_null(input)).then(|| {
                                 patterns.next().ok_or_else(row_missing)
@@ -592,8 +593,7 @@ impl<'a> ProgramRun<'a> {
                                 (_, None | Some(Value::Null | Value::Undefined))
                                 | (Value::Null | Value::Undefined, _) => None,
                                 (Value::Utf8(text), Some(Value::Utf8(pattern))) => {
-                                    let regex = compile_like_pattern(pattern, *escape, *case_insensitive)?;
-                                    Some(regex.is_match(text))
+                                    Some(programs.compiled(pattern)?.ok_or_else(dangling_escape)?.is_match(text))
                                 }
                                 (Value::Binary(text), Some(Value::Binary(pattern))) if !case_insensitive => {
                                     Some(rtdb_lang::regex::bytes_like(text, pattern))

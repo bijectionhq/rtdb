@@ -4220,7 +4220,6 @@ dependencies = [
  "arrow-schema",
  "logkeeper-contract",
  "parking_lot",
- "regex",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",

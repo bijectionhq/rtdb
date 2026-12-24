@@ -19,43 +19,12 @@ use crate::errors::{INVALID_PATTERN, INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPO
 /// Maximum pattern byte length admitted by RTDB.
 pub const PATTERN_BYTES: usize = 64 * 1024;
 
-const REGEX_SIZE_LIMIT: usize = 10 * 1024 * 1024;
 const QUERY_NFA_LIMIT: usize = 256 * 1024;
 const QUERY_DFA_LIMIT: usize = 64 * 1024;
 const QUERY_NEST_LIMIT: u32 = 128;
 const QUERY_PROGRAM_BYTES: usize = 2 * (QUERY_NFA_LIMIT + QUERY_DFA_LIMIT);
 const REPLACEMENT_BASE_WORK_BYTES: usize = 64 * 1024 * 1024;
 const REPLACEMENT_WORK_PER_INPUT_BYTE: usize = 128;
-
-/// Lower a LIKE pattern with the reference's case-insensitive I class.
-pub fn like_pattern(pattern: &str, escape: Option<char>, case_insensitive: bool) -> Option<String> {
-    let mut regex = String::from("(?s)\\A");
-    let mut chars = pattern.chars();
-    while let Some(ch) = chars.next() {
-        let literal = if escape == Some(ch) {
-            chars.next()?
-        } else {
-            match ch {
-                '%' => {
-                    regex.push_str(".*");
-                    continue;
-                }
-                '_' => {
-                    regex.push('.');
-                    continue;
-                }
-                literal => literal,
-            }
-        };
-        if case_insensitive && matches!(literal, 'I' | 'i' | 'İ' | 'ı') {
-            regex.push_str("[Iiİı]");
-        } else {
-            regex.push_str(&::regex::escape(&literal.to_string()));
-        }
-    }
-    regex.push_str("\\z");
-    Some(regex)
-}
 
 /// SQL LIKE over BINARY: `%` is any number of bytes, `_` is one byte, and every other byte is itself.
 pub fn bytes_like(input: &[u8], pattern: &[u8]) -> bool {
@@ -94,13 +63,10 @@ pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -
             .saturating_add(pattern.len().saturating_mul(8)),
     )?;
     let pattern = hex_bytes(pattern).replace("25", "%").replace("5f", "_");
-    let regex = like_pattern(&pattern, None, false)
+    let mut patterns = crate::like::LikePatterns::new(None, false, allocation);
+    let program = patterns.compiled(&pattern)?
         .ok_or_else(|| Anomaly::from_code(INVALID_PATTERN, "Invalid LIKE pattern"))?;
-    let compiled = RegexBuilder::new(&regex)
-        .size_limit(REGEX_SIZE_LIMIT)
-        .build()
-        .map_err(|error| Anomaly::from_code(crate::errors::REGEX_LIMIT, error.to_string()))?;
-    Ok(compiled.is_match(&hex_bytes(input)))
+    Ok(program.is_match(&hex_bytes(input)))
 }
 
 /// Typed flags admitted by RTDB regular expressions (`i`, `s`, `m`, `x`).

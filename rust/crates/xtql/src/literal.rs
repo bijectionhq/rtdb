@@ -36,6 +36,17 @@ pub(crate) fn rational_text(form: &Edn) -> Result<Option<String>> {
     Ok(rational_value(form)?.map(|value| value.to_string()))
 }
 
+/// The most bits of a part of a constant ratio, about four times what a literal may have. Each step of the arithmetic reduces the
+/// ratio, in time that grows with the square of its bits.
+const MAX_RATIO_BITS: u64 = 16 * 1024;
+
+fn within_limit(value: BigRational) -> Result<BigRational> {
+    if value.numer().bits().max(value.denom().bits()) > MAX_RATIO_BITS {
+        return Err(error(crate::errors::INVALID_LITERAL, "A constant ratio has at most 16384 bits in each part"));
+    }
+    Ok(value)
+}
+
 fn rational_value(form: &Edn) -> Result<Option<BigRational>> {
     let value = match &form.kind {
         EdnKind::Integer(value) => BigRational::from_integer((*value).into()),
@@ -47,17 +58,17 @@ fn rational_value(form: &Edn) -> Result<Option<BigRational>> {
             let mut inputs = inputs.into_iter();
             let divide = |left: BigRational, right: BigRational| {
                 if right.is_zero() { return Err(error(rtdb_lang::errors::DIVISION_BY_ZERO, "data exception - division by zero")); }
-                Ok(left / right)
+                within_limit(left / right)
             };
             match operator {
-                "+" => inputs.sum(),
-                "*" => inputs.product(),
+                "+" => inputs.try_fold(BigRational::zero(), |left, right| within_limit(left + right))?,
+                "*" => inputs.try_fold(BigRational::from_integer(1.into()), |left, right| within_limit(left * right))?,
                 "-" | "/" => {
                     let Some(first) = inputs.next() else { return Ok(None); };
                     if inputs.len() == 0 {
                         if operator == "-" { -first } else { divide(BigRational::from_integer(1.into()), first)? }
                     } else if operator == "-" {
-                        inputs.fold(first, |left, right| left - right)
+                        inputs.try_fold(first, |left, right| within_limit(left - right))?
                     } else {
                         inputs.try_fold(first, divide)?
                     }

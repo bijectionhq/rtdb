@@ -3,9 +3,11 @@ use std::borrow::Cow;
 use arrow_array::{LargeStringArray, StringArray, types::Float64Type};
 use rtdb_budget::credit::Credit;
 use rtdb_columnar::{FundedColumnBuilder, FundedPrimitiveBuilder, FundedStringBuilder};
+use rtdb_lang::like::LikePatterns;
 use rtdb_plan::ColumnId;
 
 use super::*;
+use crate::program::dangling_escape;
 
 enum TextInput<'a> {
     Column(&'a Column),
@@ -219,6 +221,7 @@ impl ProgramRun<'_> {
                 let present = &input.present(len) & &patterns.present(len);
                 let text_only = input.monomorphic_scalar() == Some(ScalarType::Utf8)
                     && patterns.monomorphic_scalar() == Some(ScalarType::Utf8);
+                let mut programs = LikePatterns::new(escape, case_insensitive, ctx.allocation);
                 evaluate_boolean_rows(len, ctx, |row| {
                     if !present.value(row) {
                         return Ok(None);
@@ -228,14 +231,13 @@ impl ProgramRun<'_> {
                             return Ok(None);
                         };
                         return Ok(Some(
-                            compile_like_pattern(&rhs, escape, case_insensitive)?.is_match(&lhs)
+                            programs.compiled(&rhs)?.ok_or_else(dangling_escape)?.is_match(&lhs)
                                 != negated,
                         ));
                     }
                     let matched = match (input.read(row)?, patterns.read(row)?) {
                         (Value::Utf8(text), Value::Utf8(pattern)) => {
-                            compile_like_pattern(&pattern, escape, case_insensitive)?
-                                .is_match(&text)
+                            programs.compiled(&pattern)?.ok_or_else(dangling_escape)?.is_match(&text)
                         }
                         (Value::Binary(text), Value::Binary(pattern)) if !case_insensitive => {
                             rtdb_lang::regex::bytes_like(&text, &pattern)
