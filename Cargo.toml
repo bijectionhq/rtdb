@@ -174,9 +174,6 @@ aws-config = { version = "=1.15.0", default-features = false, features = ["rt-to
 aws-sdk-s3 = { version = "=1.166.0", default-features = false, features = ["http-1x", "rt-tokio"] }
 aws-sdk-dynamodb = { version = "=1.144.0", default-features = false, features = ["rt-tokio"] }
 uuid = { version = "1", features = ["serde", "v4"] }
-# The specifications of std for the crates that Cargo Verus checks: the release of Verus that the areas use. Only the
-# feature `verus` of such a crate builds it.
-vstd = { git = "https://github.com/verus-lang/verus.git", rev = "9da409bde488f7e8c74c66116249d817629f96fa" }
 url = "2"
 zeroize = "=1.9.1"
 mimalloc = "0.1"

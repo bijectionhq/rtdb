@@ -1,6 +1,7 @@
 """Fault injection for in_place.py. It starts no Cargo and no Verus."""
 
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -34,6 +35,7 @@ class InPlace(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         (self.root / CRATE / "src").mkdir(parents=True)
         (self.root / "rust-toolchain.toml").write_text(f'[toolchain]\nchannel = "{in_place.RUST}"\n')
         (self.root / CRATE / "Cargo.toml").write_text(
@@ -78,11 +80,14 @@ class InPlace(unittest.TestCase):
         self.assertIn("lacks", "\n".join(in_place.problems(self.root, CRATE, self.entry)))
 
     def test_verus_and_vstd_must_be_of_one_commit(self):
-        lock = '[[package]]\nname = "vstd"\nversion = "0.0.0"\nsource = "git+https://example.org/v?rev=a#%s"\n'
-        version = "Verus\n  Version: 0.2026.11.20.9da409b\n  Profile: release\n"
-        self.assertIsNone(in_place.other_commit(lock % ("9da409b" + "0" * 33), version))
-        self.assertIn("9da409b", in_place.other_commit(lock % ("1" * 40), version))
-        self.assertIn("unknown", in_place.other_commit(lock % ("9da409b" + "0" * 33), "Verus\n"))
+        version = "Verus\n  Version: 0.2026.11.20.%s\n  Profile: release\n"
+        self.assertIsNone(in_place.other_commit(version % in_place.verus_workspace.REVISION[:7]))
+        self.assertIn("1111111", in_place.other_commit(version % "1111111"))
+        self.assertIn("unknown", in_place.other_commit("Verus\n"))
+
+    def test_a_lock_file_of_the_product_that_names_verus_is_found(self):
+        (self.root / "Cargo.lock").write_text('[[package]]\nname = "vstd"\n')
+        self.assertRegex("\n".join(in_place.problems(self.root, CRATE, self.entry)), "Cargo.lock:2: names Verus")
 
     def test_a_file_without_a_control_is_found_unless_an_area_has_one(self):
         self.entry["controls"] = {}

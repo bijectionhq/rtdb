@@ -1337,12 +1337,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "convert_case"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6245d59a3e82a7fc217c5828a6692dbc6dfb63a0c8c90495621f7b9d79704a0e"
-
-[[package]]
 name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4128,7 +4122,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "uuid",
- "vstd",
 ]
 
 [[package]]
@@ -5789,7 +5782,6 @@ dependencies = [
  "sha2 0.10.9",
  "unicode-normalization",
  "uuid",
- "vstd",
 ]
 
 [[package]]
@@ -6795,69 +6787,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "verus_builtin"
-version = "0.0.0-2026-11-15-0327"
-source = "git+https://github.com/verus-lang/verus.git?rev=9da409bde488f7e8c74c66116249d817629f96fa#9da409bde488f7e8c74c66116249d817629f96fa"
-
-[[package]]
-name = "verus_builtin_macros"
-version = "0.0.0-2026-11-15-0327"
-source = "git+https://github.com/verus-lang/verus.git?rev=9da409bde488f7e8c74c66116249d817629f96fa#9da409bde488f7e8c74c66116249d817629f96fa"
-dependencies = [
- "convert_case",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "synstructure 0.13.2",
- "verus_prettyplease",
- "verus_syn",
-]
-
-[[package]]
-name = "verus_prettyplease"
-version = "0.0.0-2026-11-01-0251"
-source = "git+https://github.com/verus-lang/verus.git?rev=9da409bde488f7e8c74c66116249d817629f96fa#9da409bde488f7e8c74c66116249d817629f96fa"
-dependencies = [
- "proc-macro2",
- "verus_syn",
-]
-
-[[package]]
-name = "verus_state_machines_macros"
-version = "0.0.0-2026-11-15-0327"
-source = "git+https://github.com/verus-lang/verus.git?rev=9da409bde488f7e8c74c66116249d817629f96fa#9da409bde488f7e8c74c66116249d817629f96fa"
-dependencies = [
- "indexmap",
- "proc-macro2",
- "quote",
- "verus_syn",
-]
-
-[[package]]
-name = "verus_syn"
-version = "0.0.0-2026-11-01-0251"
-source = "git+https://github.com/verus-lang/verus.git?rev=9da409bde488f7e8c74c66116249d817629f96fa#9da409bde488f7e8c74c66116249d817629f96fa"
-dependencies = [
- "proc-macro2",
- "quote",
- "unicode-ident",
-]
-
-[[package]]
 name = "vsimd"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c3082ca00d5a5ef149bb8b555a72ae84c9c59f7250f013ac822ac2e49b19c64"
-
-[[package]]
-name = "vstd"
-version = "0.0.0-2026-11-15-0327"
-source = "git+https://github.com/verus-lang/verus.git?rev=9da409bde488f7e8c74c66116249d817629f96fa#9da409bde488f7e8c74c66116249d817629f96fa"
-dependencies = [
- "verus_builtin",
- "verus_builtin_macros",
- "verus_state_machines_macros",
-]
 
 [[package]]
 name = "want"

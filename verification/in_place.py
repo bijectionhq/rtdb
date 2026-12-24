@@ -18,7 +18,8 @@ report of that run names every required function as verified. `require_verified_
     in_place.py CRATE --verify           prove the crate, then require each named function
     in_place.py CRATE --controls [NAME]  prove the crate, then run its controls
 
-A crate comes after the crates below it: only their exported contracts reach it. A control proves the module of the
+Every run works in the copy of the workspace that `verus_workspace.py` makes, with what the checkout holds, committed
+or not. A crate comes after the crates below it: only their exported contracts reach it. A control proves the module of the
 function that must fail and no other. So it does not show what else its edit breaks.
 """
 
@@ -31,17 +32,17 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mutants  # noqa: E402
+import verus_workspace  # noqa: E402
 from run import require_verified_functions, rust_function_at  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "verification/in_place.json"
 RUST = "1.100.0"  # the release that this Verus is built with
-TARGET = "target/in-place"
+TARGET = "target"  # in the copy that `verus_workspace.py` makes
 # A loop with an invariant carries a macro attribute. The areas enable this for themselves.
 HYGIENE = "#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]"
 
@@ -62,7 +63,8 @@ def controlled(root: Path) -> set[str]:
 
 def problems(root: Path, crate: str, entry: dict) -> list[str]:
     """What the source already contradicts, before any tool runs."""
-    found = []
+    found = [f"{file}:{line}: names Verus, which every clean machine would then clone for an ordinary build"
+             for file, line in verus_workspace.product_names_verus(root)]
     package = manifest(root, crate)["package"]
     if package.get("metadata", {}).get("verus", {}).get("verify") is not True:
         found.append(f"{crate} does not opt into Cargo Verus")
@@ -102,27 +104,25 @@ def problems(root: Path, crate: str, entry: dict) -> list[str]:
     return found
 
 
-def other_commit(lock: str, version: str) -> str | None:
-    """What is wrong when Verus and the `vstd` that Cargo.lock pins are not of one commit.
+def other_commit(version: str) -> str | None:
+    """What is wrong when Verus and the `vstd` that the copy depends on are not of one commit.
 
     Cargo Verus compares release names and refuses two of one commit, so its `--check-toolchain` is not used.
     """
-    pinned = [package.get("source", "").rpartition("#")[2] for package in tomllib.loads(lock)["package"]
-              if package["name"] == "vstd"]
     built = re.search(r"^\s*Version: \S+\.([0-9a-f]{7,40})\s*$", version, re.M)
-    if len(pinned) == 1 and built and len(pinned[0]) == 40 and pinned[0].startswith(built[1]):
+    if built and verus_workspace.REVISION.startswith(built[1]):
         return None
-    return f"Verus is of commit {built[1] if built else 'unknown'}, Cargo.lock pins vstd at {pinned}"
+    return f"Verus is of commit {built[1] if built else 'unknown'}, vstd is pinned at {verus_workspace.REVISION}"
 
 
-def require_one_commit(root: Path) -> None:
+def require_one_commit() -> None:
     tool = shutil.which("cargo-verus")
     if tool is None:
         raise SystemExit("cargo-verus is not on PATH")
     # Cargo Verus runs the `verus` that lies beside it.
     version = subprocess.run([Path(tool).resolve().with_name("verus"), "--version"], text=True, check=True,
                              capture_output=True).stdout
-    if wrong := other_commit((root / "Cargo.lock").read_text(), version):
+    if wrong := other_commit(version):
         raise SystemExit(wrong)
 
 
@@ -215,36 +215,24 @@ def main() -> int:
     entry = crates[args.crate]
     if found := problems(ROOT, args.crate, entry):
         raise SystemExit("\n".join(found))
-    if args.names or args.verify or args.controls is not None:
-        require_one_commit(ROOT)
-    if args.names:
-        status, output = execute(ROOT, args.crate, entry, "--no-verify")
-        print(output, end="")
-        print("names: " + ("accepted, nothing proved" if status == 0 else "REFUSED; what Verus did not reach is unchecked"))
-        return status
-    if args.verify:
-        prove(ROOT, args.crate, entry)
-        return 0
-    if args.controls is None:
+    if not args.names and not args.verify and args.controls is None:
         print(f"{args.crate}: {len(entry['required'])} required functions, {len(entry.get('controls', {}))} controls")
         return 0
     selected = args.controls or list(entry.get("controls", {}))
     if unknown := set(selected) - entry.get("controls", {}).keys():
         parser.error(f"unknown controls: {sorted(unknown)}")
-    if not selected:
+    if args.controls is not None and not selected:
         raise SystemExit(f"{args.crate} registers no controls")
-    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True):
-        raise SystemExit("commit the source before its controls run")
-    with tempfile.TemporaryDirectory(prefix="rtdb-in-place-") as scratch:
-        tree = Path(scratch) / "source"
-        subprocess.run(["git", "worktree", "add", "--detach", str(tree), "HEAD"], cwd=ROOT, check=True)
-        try:
-            prove(tree, args.crate, entry)
-            results = [control(tree, args.crate, entry, name) for name in selected]
-        finally:
-            shutil.rmtree(tree / "target", ignore_errors=True)
-            subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=ROOT, check=True)
-    return 0 if all(results) else 1
+    require_one_commit()
+    with verus_workspace.workspace(ROOT, RUST) as tree:
+        if args.names:
+            status, output = execute(tree, args.crate, entry, "--no-verify")
+            print(output, end="")
+            print("names: " + ("accepted, nothing proved" if status == 0 else "REFUSED; what Verus did not reach is unchecked"))
+            return status
+        prove(tree, args.crate, entry)
+        # A control edits the copy, never the checkout.
+        return 0 if args.verify or all([control(tree, args.crate, entry, name) for name in selected]) else 1
 
 
 if __name__ == "__main__":
