@@ -14,6 +14,8 @@ type) gets exactly one status:
                 types and paths of the source (scope `mechanical_glue`): a body of
                 projection, construction and forwarding whose every callee resolves to
                 covered code or to a listed decision-free library operation
+                A call from RTDB into Logkeeper counts only by RTDB's own contract for it, and
+                Logkeeper's own census answers for what stands behind it
   trusted       an explicit TCB entry: external_body, admit() or assume( in the body,
                 a contract for a function of another crate (external_fn_specification),
                 or a trusted scope entry

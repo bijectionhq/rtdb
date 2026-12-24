@@ -9147,8 +9147,6 @@ rust/crates/columnar/src/client_input.rs	coercion	verus	keep	r-w4-query	A coerci
 rust/crates/lang/src/cast.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/lang/src/functions/arithmetic.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/lang/src/series.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
-rust/crates/native-api/src/transact.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
-rust/crates/tx/src/transact/candidate.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/value/src/numeric.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 rust/crates/value/src/value.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 verification/verus/coercion/area.json	-	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
@@ -9434,3 +9432,7 @@ verification/verus/receipt_expiry/laws.rs	-	verus	keep	r-w1-core	EXPIRY-1..5: a 
 verification/verus/receipt_expiry/laws.rs	receipt_expiry	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	design	active
 verification/verus/receipt_expiry/proof.rs	-	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	design	active
 verification/verus/receipt_expiry/proof.rs	receipt_expiry	verus	keep	r-w1-core	EXPIRY-1..5: a receipt is forgotten only after its time for repeats, by bounds that only rise	design	active
+rust/crates/columnar/src/values.rs	coercion	verus	keep	r-w4-query	One judge says what is refused when a number or a local time enters a type, and why (coercion)	design	active
+rust/crates/value/src/scalar_list.rs	coercion	verus	keep	r-w4-query	One judge says what is refused when a number or a local time enters a type, and why (coercion)	design	active
+rust/crates/codec-derive/Cargo.toml	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: the macro that writes the codec of a stored floor, which the area compiles (generation_floor)	design	active
+rust/crates/codec-derive/src/lib.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: the macro that writes the codec of a stored floor, which the area compiles (generation_floor)	design	active
