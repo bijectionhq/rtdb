@@ -330,13 +330,10 @@ impl Revocations {
                 }
             };
             opening.succeeded();
-            for incident in replayed.incidents() {
-                tracing::info!(
-                    db = %Uuid::from_u128(incident.db.0), segment = %incident.segment, position = incident.claim.position.0,
-                    frontier = incident.frontier.0, "Replayed a revocation incident from the served log",
-                );
-            }
-            *self.ledger.lock() = replayed;
+            // The record of an incident can be in the log while its answer was lost, or the process ended before the line. So a
+            // replay tells what this process has not told: an operator can read one incident twice, and never not at all.
+            let told = std::mem::replace(&mut *self.ledger.lock(), replayed.clone());
+            untold(&told, &replayed).for_each(raise);
             *turn = Some(log);
         }
         Ok(turn)
@@ -528,7 +525,12 @@ fn not_served(position: Lsn, segment: SegmentId, frontier: Lsn) -> Anomaly {
     )
 }
 
-/// The one place an incident is reported: once, when the record that raises it is in the served log.
+/// The incidents of a replayed ledger that the ledger before it does not hold.
+fn untold<'a>(told: &'a ServedLedger, replayed: &'a ServedLedger) -> impl Iterator<Item = &'a RevocationIncident> {
+    replayed.incidents().iter().filter(|incident| !told.incidents().contains(incident))
+}
+
+/// The one place an incident is reported: when the record that raises it is in the served log. A process reports each once.
 fn raise(incident: &RevocationIncident) {
     tracing::error!(
         target: "rtdb::incident",
@@ -935,6 +937,19 @@ mod tests {
         faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Refusal::Busy.into());
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap_err();
         assert!(revocations.broken().unwrap().number > first.number);
+    }
+
+    #[test]
+    fn a_replay_tells_the_incidents_that_this_process_has_not_told() {
+        let db = DbId(DB.as_u128());
+        let claimed = ServedRecord::Claim { db, segment: SegmentId(5), base: Lsn(1), position: Lsn(3) };
+        let lost = ServedRecord::Revoked { db, segment: SegmentId(5), frontier: Lsn(1) };
+        // The append of the loss landed and its answer was lost, so this process applied only the claim.
+        let before = ServedLedger::replay(&[claimed]);
+        let replayed = ServedLedger::replay(&[claimed, lost]);
+        assert_eq!(untold(&before, &replayed).count(), 1);
+        assert_eq!(untold(&replayed, &replayed).count(), 0, "a later replay of the same process tells nothing again");
+        assert_eq!(untold(&ServedLedger::default(), &replayed).count(), 1, "a new process tells it, because the old one may not have");
     }
 
     #[test]
