@@ -397,6 +397,48 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "no_verb_is_promised_an_access": {
+      "defect": "Every verb is promised to be one that nobody gets.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "find": "returns needed(verb)",
+          "replace": "returns needed(Verb::SealTerminal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs",
+          "function": "needed",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "the_list_of_forks_and_the_drop_are_two_rights",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "who_drops_a_database_and_lists_its_forks_holds_both_rights",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "no_other_access_decides_about_a_loss",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "no_other_access_learns_of_a_loss",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "each_act_is_ordered_with_its_own_bit",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

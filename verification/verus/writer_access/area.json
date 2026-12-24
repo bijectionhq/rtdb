@@ -225,6 +225,55 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "every_call_is_promised_to_need_a_handoff": {
+      "defect": "Every call is promised to need what the handoff of the writer needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "find": "returns needs(call)",
+          "replace": "returns needs(WriterVerb::Handoff)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "function": "needs",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "a_refusal_wakes_only_for_an_erasing_session",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "only_the_handoff_asks_to_move_the_writer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_call_is_promised_to_be_a_read": {
+      "defect": "The refusal of every call is promised to be told as the refusal of a read.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "find": "returns verb_of(call)",
+          "replace": "returns Verb::Read"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/writer_step.rs",
+          "function": "verb_of",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/writer_access/laws.rs",
+          "function": "only_the_handoff_asks_to_move_the_writer",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

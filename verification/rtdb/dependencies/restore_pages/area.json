@@ -516,6 +516,23 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "the_next_marker_is_always_zero": {
+      "defect": "A page break names the marker 0 and not the one that its last entry names.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "find": "{ self.boundary.marker() }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

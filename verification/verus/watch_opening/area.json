@@ -130,6 +130,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_report_does_not_say_where_it_stands": {
+      "defect": "A report does not promise which position it leaves behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs",
+          "find": "            final(self).at() == (if old(self).at() < position { position } else { old(self).at() }),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/watch_opening/laws.rs",
+          "function": "a_subscription_reports_every_advance_once",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

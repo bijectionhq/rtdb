@@ -457,6 +457,96 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_refusal_is_promised_as_internal": {
+      "defect": "Every refusal is promised the code of a fault of the server.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "returns told(class)",
+          "replace": "returns Told::Internal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_code_is_promised_one_number": {
+      "defect": "Every code is promised the number of an internal fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "returns number(code)",
+          "replace": "returns 13i32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "function": "number",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_number_names_one_code",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "no_outcome_is_promised_unknown": {
+      "defect": "No class is promised to leave the outcome of its attempt unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "returns outcome_unknown(class)",
+          "replace": "returns false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "function": "outcome_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_refusal_is_promised_to_unbind": {
+      "defect": "Every refusal is promised to end the binding of its session.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "returns unbinds(class)",
+          "replace": "returns true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "function": "unbinds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_refusal_is_promised_final": {
+      "defect": "No refusal is promised to be final for its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "returns retry_is_final(class)",
+          "replace": "returns false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "function": "retry_is_final",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

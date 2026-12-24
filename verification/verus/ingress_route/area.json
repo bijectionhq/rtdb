@@ -190,6 +190,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "every_writer_read_is_promised_to_read_fences": {
+      "defect": "Every read of a writer port is promised to have the verb of a read of fences.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "returns writer_read_verb(read)",
+          "replace": "returns Verb::ReadFences"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "function": "writer_read_verb",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

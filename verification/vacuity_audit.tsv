@@ -1,9 +1,4 @@
 hazard	path	verdict	items	basis	reason
-control	rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs	owed	needed		No negative control breaks the promise yet.
-control	rust/crates/adapter-server/src/data/writer_step.rs	owed	needs verb_of		No negative control breaks the promise yet.
-control	rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs	owed	RestoreContinuation::marker		No negative control breaks the promise yet.
-control	rust/crates/adapter-server/src/protocol/status/class.rs	owed	number outcome_unknown retry_is_final told unbinds		No negative control breaks the promise yet.
-control	rust/crates/adapter-server/src/protocol/verb/ingress_step.rs	owed	writer_read_verb		No negative control breaks the promise yet.
 control	rust/crates/blob/src/key/path.rs	owed	ObjectKey::as_str delimited		No negative control breaks the promise yet.
 control	rust/crates/blob/src/object/gathering.rs	owed	Observed::latest		No negative control breaks the promise yet.
 control	rust/crates/blob/src/object/listing.rs	owed	ListContinuation::as_str ListingCursors::default		No negative control breaks the promise yet.
@@ -340,7 +335,6 @@ control	verification/verus/valid_selection/laws.rs	owed	a_retract_ends_the_slice
 control	verification/verus/value_columns/laws.rs	owed	a_union_row_reads_its_own_value the_ends_written_separate_the_runs		No negative control breaks the promise yet.
 control	verification/verus/value_line/laws.rs	owed	a_higher_value_enters an_undone_value_is_gone the_value_at_the_floor_stays		No negative control breaks the promise yet.
 control	verification/verus/visible_slices/laws.rs	owed	a_closed_run_moves_no_start a_closure_decides_the_window a_row_shows_its_timeline a_row_shows_its_winners a_version_left_out_is_spare a_write_names_the_images_it_replaced		No negative control breaks the promise yet.
-control	verification/verus/watch_opening/laws.rs	owed	a_subscription_reports_every_advance_once		No negative control breaks the promise yet.
 control	verification/verus/witness_floor/laws.rs	owed	a_met_round_is_no_tighter_than_its_evidence no_quorum_takes_an_instant_back the_upper_end_covers_every_reading		No negative control breaks the promise yet.
 control	verification/verus/witness_record/laws.rs	owed	a_floor_never_goes_back an_admitted_loss_keeps_naming_the_newest_cut an_expired_newest_rules_out_the_older an_exposure_never_goes_back no_renewal_shortens_a_grant		No negative control breaks the promise yet.
 control	verification/verus/write_discipline/laws.rs	owed	a_register_loses_only_what_its_discipline_gives_up		No negative control breaks the promise yet.
