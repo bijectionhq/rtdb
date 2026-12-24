@@ -6,7 +6,7 @@
 
 use rtdb_value::{labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
 
-use super::write_gate::{Written, may_change};
+use super::{replaced::{Edit, Standing, may_edit}, write_gate::{Written, may_change}};
 use crate::{model::{PLACE, Row, TableDef, TableName, ValidTime, Value}, submit::{BoundedAdd, DeleteValidTime, Instant, Mutation, PutRow, Term}};
 
 /// A staged write that names units, and the row that they go with.
@@ -56,6 +56,12 @@ impl<'a> UnitWrite<'a> {
             may_change(Written::Row(label), visibility.writes_every_label(), |label| visibility.admits_write_label(label))
         };
         if column == PLACE && !may(Some(self.place)) { return false; }
+        let allows = |edit: Edit, writable: &dyn Fn(Option<&[u8]>) -> bool| {
+            let held: Vec<Standing> = stored.iter().map(|row| Standing {
+                valid: row.valid, live: row.live_at(time.0), writable: writable(row.visibility_label(column)),
+            }).collect();
+            may_edit(edit, &held)
+        };
         let standing = || stored.iter().find(|row| row.valid.contains(time.0) && row.live_at(time.0));
         match self.change {
             Change::Put(put) => {
@@ -67,20 +73,15 @@ impl<'a> UnitWrite<'a> {
                 let from = put.valid_from.map_or(time.0, |from| from.at_commit(time));
                 let valid = if def.valid_time() { ValidTime::new(from, put.valid_to.map(|to| to.at_commit(time))) } else { None };
                 let valid = valid.unwrap_or(ValidTime::ALWAYS);
-                may(label) && stored.iter().filter(|row| row.live_at(time.0) && row.valid.overlaps(&valid))
-                    .all(|row| may(row.visibility_label(column)))
+                may(label) && allows(Edit::OverLive(valid), &may)
             }
             Change::Delete => {
                 let ended = if def.valid_time() { DeleteValidTime::FromCommit } else { DeleteValidTime::All }.at(time.0);
-                standing().is_none()
-                    || stored.iter().filter(|row| row.valid.overlaps(&ended)).all(|row| may(row.visibility_label(column)))
+                standing().is_none() || allows(Edit::OverEvery(ended), &may)
             }
             Change::Retract(from, to) => {
                 let ended = Instant::retract_interval(from, to, time).unwrap_or(ValidTime::ALWAYS);
-                stored.iter().filter(|row| row.live_at(time.0) && row.valid.overlaps(&ended)).all(|row| {
-                    let label = row.visibility_label(column);
-                    visibility.require(true, label).is_ok() && may(label)
-                })
+                allows(Edit::OverLive(ended), &|label| visibility.require(true, label).is_ok() && may(label))
             }
             Change::Add => column == PLACE || may(standing().and_then(|row| row.visibility_label(column))),
         }

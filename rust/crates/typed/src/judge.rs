@@ -32,6 +32,9 @@ mod held_account;
 mod unique;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod write_gate;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replaced;
 pub mod stage_rights;
 pub use fence::judge_fence_claims;
 mod bounds;
@@ -41,6 +44,7 @@ pub use bounds::{StoredRows, settle_erased};
 
 use arm::{Checked, Next, Pass, Together};
 use own_write::{Ended, OwnTable};
+use replaced::{Edit, Standing, may_edit};
 use write_gate::Written;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -269,15 +273,22 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// its valid time. Where the place is the label, they all have the label of `put`, and are not read.
     fn require_replaced_writes(&self, column: Option<&str>, put: &Row, stored: impl FnOnce() -> Result<Vec<Row>, Refusal>) -> Result<(), Refusal> {
         if column.is_none_or(|column| column == crate::model::PLACE) || self.visibility.writes_every_label() { return Ok(()); }
-        stored()?.iter().filter(|row| row.live_at(self.time) && row.valid.overlaps(&put.valid))
-            .try_for_each(|row| self.require_row_write(column, row))
+        self.require_edit(column, Edit::OverLive(put.valid), &stored()?)
     }
 
     /// The caller may write every version that a removal over `ended` ends: of the `stored` versions at its key, those that
     /// overlap it.
     fn require_ended_writes(&self, column: Option<&str>, ended: ValidTime, stored: impl FnOnce() -> Result<Vec<Row>, Refusal>) -> Result<(), Refusal> {
         if column.is_none() || self.visibility.writes_every_label() { return Ok(()); }
-        stored()?.iter().filter(|row| row.valid.overlaps(&ended)).try_for_each(|row| self.require_row_write(column, row))
+        self.require_edit(column, Edit::OverEvery(ended), &stored()?)
+    }
+
+    /// The caller may write each of the `stored` versions that `edit` takes from.
+    fn require_edit(&self, column: Option<&str>, edit: Edit, stored: &[Row]) -> Result<(), Refusal> {
+        let held: Vec<Standing> = stored.iter().map(|row| Standing {
+            valid: row.valid, live: row.live_at(self.time), writable: self.require_row_write(column, row).is_ok(),
+        }).collect();
+        may_edit(edit, &held).then_some(()).ok_or(Refusal::ProtectedRowUnreadable)
     }
 
     /// The caller may add to the counter at `place`. An add states no label, so a new counter has one only from its place.

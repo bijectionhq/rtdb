@@ -1,0 +1,92 @@
+//! Whether a caller may write every version that their edit takes away.
+//!
+//! The judge of a publication and the judge of a Stage record of each version at the key when it holds, whether it is live and
+//! whether the caller may write it. [`may_edit`] is the one answer from that record, so both refuse the same edits.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+use crate::filter::instants::meets;
+use crate::model::ValidTime;
+
+/// A version that stands at the key of an edit.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Standing {
+    pub valid: ValidTime,
+    /// Its expiry has not come.
+    pub live: bool,
+    /// The caller may write it under its label.
+    pub writable: bool,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Edit {
+    /// A put or a retract over this time. An expired version is absent to both.
+    OverLive(ValidTime),
+    /// A delete over this time, which ends an expired version too.
+    OverEvery(ValidTime),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The edit takes from this version.
+pub(super) open spec fn takes_from(edit: Edit, held: Standing) -> bool {
+    match edit {
+        Edit::OverLive(over) => held.live && meets(held.valid.from, held.valid.to, over.from, over.to),
+        Edit::OverEvery(over) => meets(held.valid.from, held.valid.to, over.from, over.to),
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == takes_from(edit, held)))]
+fn takes(edit: Edit, held: Standing) -> bool {
+    match edit {
+        Edit::OverLive(over) => held.live && held.valid.overlaps(&over),
+        Edit::OverEvery(over) => held.valid.overlaps(&over),
+    }
+}
+
+/// Whether the caller may write each version that the edit takes from. The others do not count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (forall|i: int| 0 <= i < held@.len() && takes_from(edit, #[trigger] held@[i]) ==> held@[i].writable),
+))]
+pub(super) fn may_edit(edit: Edit, held: &[Standing]) -> bool {
+    let mut next = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= held@.len(),
+            forall|i: int| 0 <= i < next && takes_from(edit, #[trigger] held@[i]) ==> held@[i].writable,
+        decreases held@.len() - next,
+    ))]
+    while next < held.len() {
+        let one = held[next];
+        if takes(edit, one) && !one.writable { return false; }
+        next += 1;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Unrun.
+    #[test]
+    fn an_edit_needs_the_right_to_each_version_that_it_takes_from_and_to_no_other() {
+        let at = |from, to| ValidTime { from, to: Some(to) };
+        let own = Standing { valid: at(0, 5), live: true, writable: true };
+        let other = Standing { valid: at(5, 9), live: true, writable: false };
+        assert!(may_edit(Edit::OverLive(at(0, 5)), &[own, other]) && !may_edit(Edit::OverLive(at(0, 6)), &[own, other]));
+        let expired = Standing { live: false, ..other };
+        assert!(may_edit(Edit::OverLive(at(0, 6)), &[own, expired]) && !may_edit(Edit::OverEvery(at(0, 6)), &[own, expired]));
+    }
+}
