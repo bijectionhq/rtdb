@@ -4220,7 +4220,8 @@ class WriterShellTests(ShellCase):
     def test_r87_owner_page_mark_mutants(self):
         for law, original, mutants in (
             ("the aligned writer resumes at or above the durable Mark floor",
-             "self.database.seat.witnessed.resume(self.database.require_prefix()?.witnessed);", ("",)),
+             "self.database.seat.witnessed.resume(replayed.witnessed, replayed.witnessed_bound());",
+             ("", "self.database.seat.witnessed.resume(replayed.witnessed, None);")),
         ):
             self.check_rejected_replacements("owner-page-mark", law, original, mutants)
 

@@ -972,7 +972,8 @@ impl SeatLifecycle<'_> {
         if self.database.erasure().put_silent_mark_back(writer_epoch).await {
             self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;
         }
-        self.database.seat.witnessed.resume(self.database.require_prefix()?.witnessed);
+        let replayed = self.database.require_prefix()?;
+        self.database.seat.witnessed.resume(replayed.witnessed, replayed.witnessed_bound());
         if self.database.require_prefix()?.epoch > writer_epoch.epoch {
             return Err(rtdb_log::no_writer());
         }

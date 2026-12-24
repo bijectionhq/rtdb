@@ -76,7 +76,8 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "append-witness", "recovery settles only the replayed interval and rechecks authority",
-            "seat.witnessed.settle_recovered(&confirmed, self.database.require_prefix()?.witnessed);", ("",),
+            "seat.witnessed.settle_recovered(&confirmed, replayed.witnessed, replayed.witnessed_bound());",
+            ("", "seat.witnessed.settle_recovered(&confirmed, replayed.witnessed, None);"),
         )
         law = "only observation publishes the completed batch to the seat witness"
         for original, replacement in (

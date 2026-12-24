@@ -394,7 +394,8 @@ impl Writes<'_> {
             } else {
                 std::collections::BTreeSet::new()
             };
-            seat.witnessed.settle_recovered(&confirmed, self.database.require_prefix()?.witnessed);
+            let replayed = self.database.require_prefix()?;
+            seat.witnessed.settle_recovered(&confirmed, replayed.witnessed, replayed.witnessed_bound());
         }
         let stream = state.stream;
         self.database.resume_root_observations().await?;

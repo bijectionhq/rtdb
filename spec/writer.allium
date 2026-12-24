@@ -424,6 +424,8 @@ rule ReleaseAbandonedPublication {
 -- Before returning to service the recovered head must cover both the installed predecessor end and the acknowledged prefix.
 -- Replay installs the authenticated frames and compares the full receipt namespace, key and body before admitting a fresh decision on a proven miss.
 -- Repair implies neither a reply nor a clock sample from the original append.
+-- A replay from a later root reads fewer frames, so the newest witness fact that it keeps beside the head may be older than the live writer's, or missing. The bound that the head folded is the same wherever the replay began.
+-- A writer that opens or recovers goes on from the later of the two (`WitnessedTime::{resume, settle_recovered}`), so no decision depends on where its replay began: neither the end of a lapsed turn nor the refusal of an append whose deadline has passed.
 -- A verified stale group still folds its contiguous historical witness, but grants no right to settle a reservation or publish a receipt.
 -- A claim dropped before the first poll revokes the actual sending opening synchronously.
 -- Publication binds the acknowledgement to the sending seat through application and evidence persistence.

@@ -227,7 +227,8 @@ pub struct Committed {
     /// The checkpoint basis and metadata still outside it.
     since_root: SinceRoot,
     /// The newest already-widened durable time fact an applied entry's header folded, from which a writer seated on
-    /// this state resumes its offline floor (`WitnessedTime::resume`).
+    /// this state resumes its offline floor (`WitnessedTime::resume`). A replay from a later root read fewer frames and knows
+    /// an older one or none, so its reader takes [`Self::witnessed_bound`] with it.
     pub witnessed: Option<logkeeper_contract::DurableTimeFact>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
@@ -825,6 +826,11 @@ impl Committed {
 
 
 
+
+    /// The lower bound on now that the head folded from every witness of its log, equal wherever the replay began.
+    pub fn witnessed_bound(&self) -> Option<rtdb_value::lapse::WitnessedLower> {
+        self.transactions.head().meta.witnessed_lo().map(rtdb_value::lapse::WitnessedLower::from_persisted_widened)
+    }
 
     pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
         self.frame_facts = facts;
