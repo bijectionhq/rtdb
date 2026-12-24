@@ -10,7 +10,6 @@ import io
 import os
 from pathlib import Path
 import sys
-import tarfile
 import tempfile
 import threading
 from types import SimpleNamespace
@@ -262,89 +261,12 @@ class SharedResults(unittest.TestCase):
         self.assertEqual(len(self.objects), 2)
         self.assertFalse(proof_cache.CaseRecord("c-v1", "unit", "key").load({"x"}).publish())
 
-    def test_a_shared_lean_build_arrives_whole_or_not_at_all(self):
-        lean = Path(self.scratch.name) / "lean"
-        (lean / ".lake").mkdir(parents=True)
-        (lean / "lean-toolchain").write_text("v1\n")
-        os.symlink("../../target/lean", lean / ".lake/build")
-        source = Path(self.scratch.name) / "source"
-        (source / "build/lib/lean").mkdir(parents=True)
-        (source / "build/lib/lean/A.olean").write_text("a")
-        warm = f"/lean-v1/warm/{proof_cache.host_platform_id()}/v1/r/main.tar.gz"
-
-        def pack(path):
-            with io.BytesIO() as data:
-                with tarfile.open(fileobj=data, mode="w:gz") as archive:
-                    archive.add(path, "build")
-                return data.getvalue()
-
-        with mock.patch.dict(os.environ, {"ELAN_HOME": self.scratch.name}), contextlib.redirect_stderr(io.StringIO()) as errors:
-            self.objects[warm] = pack(lean / ".lake/build")
-            self.assertIsNone(proof_cache.restore_lean_build(lean, "v1", "r"))
-            self.assertIn("holds no build", errors.getvalue())
-            self.objects[warm] = pack(source / "build")
-            self.assertEqual(proof_cache.restore_lean_build(lean, "v1", "r"), "warm")
-        self.assertTrue((lean / ".lake/build").is_symlink())
-        self.assertEqual((lean / ".lake/build/lib/lean/A.olean").read_text(), "a")
-
     def test_a_bucket_that_refuses_is_not_asked_for_each_result(self):
         self.refuse = True
         with contextlib.redirect_stderr(io.StringIO()):
             for number in range(20):
                 proof_cache.put_cached_result("p-v1", "area", str(number), self.PASS)
         self.assertLess(self.asked, 10)
-
-
-class SharedLeanBuild(unittest.TestCase):
-    """What a checkout takes from its siblings, and what the store of the toolchain keeps."""
-
-    def setUp(self):
-        scratch = tempfile.TemporaryDirectory()
-        self.addCleanup(scratch.cleanup)
-        self.root = Path(scratch.name).resolve()
-
-    def test_only_old_artifacts_without_a_checkout_go(self):
-        lean = self.root / "lean"
-        lean.mkdir()
-        (lean / "lean-toolchain").write_text("leanprover/lean4:v1\n")
-        with mock.patch.dict(os.environ, {"ELAN_HOME": str(self.root / "elan")}):
-            cache = proof_cache._lake_cache(lean)
-            self.assertEqual(cache, self.root / "elan/toolchains/leanprover--lean4---v1/lake/cache")
-            (cache / "artifacts").mkdir(parents=True)
-            for name in ("used", "unused"):
-                (cache / "artifacts" / name).write_text(name)
-            os.link(cache / "artifacts/used", lean / "used.olean")
-            proof_cache._trim_lake_cache(lean)
-            self.assertTrue((cache / "artifacts/unused").exists(), "it is new")
-            (cache / "trimmed").unlink()
-            later = proof_cache.time.time() + proof_cache.UNUSED_ARTIFACT_LASTS + 60
-            with mock.patch.object(proof_cache.time, "time", return_value=later):
-                proof_cache._trim_lake_cache(lean)
-        self.assertEqual([path.name for path in (cache / "artifacts").iterdir()], ["used"])
-
-    def test_a_new_worktree_copies_packages_with_the_same_pins(self):
-        git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false", "-C", str(self.root / "one")]
-        run = lambda *args: proof_cache.subprocess.run([*git, *args], check=True, capture_output=True)
-        lean = self.root / "one/lean"
-        lean.mkdir(parents=True)
-        (lean / "lake-manifest.json").write_text('{"packages": []}')
-        run("init", "-q")
-        run("add", ".")
-        run("commit", "-qm", "one")
-        (lean / ".lake/packages/mathlib").mkdir(parents=True)
-        (lean / ".lake/packages/mathlib/file").write_text("x")
-        for name in ("same", "other"):
-            run("worktree", "add", "-q", "--detach", str(self.root / name))
-        (self.root / "other/lean/lake-manifest.json").write_text('{"packages": [1]}')
-        with mock.patch.dict(os.environ, {"ELAN_HOME": str(self.root)}), contextlib.redirect_stdout(io.StringIO()):
-            (self.root / "bin").mkdir()
-            (self.root / "bin/lake").write_text("#!/bin/sh\ntouch asked-lake\n")
-            (self.root / "bin/lake").chmod(0o755)
-            for name in ("same", "other"):
-                proof_cache._seed_packages(self.root / name / "lean")
-        self.assertEqual((self.root / "same/lean/.lake/packages/mathlib/file").read_text(), "x")
-        self.assertFalse((self.root / "same/lean/asked-lake").exists())
-        self.assertTrue((self.root / "other/lean/asked-lake").exists())
 
 
 if __name__ == "__main__":

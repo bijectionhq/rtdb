@@ -3,9 +3,6 @@ open Lake DSL
 
 package rtdb where
   leanOptions := #[⟨`warningAsError, true⟩]
-  -- The checkouts of a machine share what they build, as links into one store of the toolchain.
-  enableArtifactCache := true
-  restoreAllArtifacts := true
 
 require logkeeper from git "https://github.com/bijectionhq/logkeeper" @
   "190d512500875f2470757733f82949d56a1e33c1" / "verification/lean"
