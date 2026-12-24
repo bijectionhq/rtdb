@@ -252,7 +252,7 @@
       ],
       "require": {
         "only a copy read at the primary is authoritative": "fn\\s+authoritative\\(&self\\)\\s+\\->\\s+bool\\s+\\{\\s+matches!\\(self\\.place,\\s+Place::Primary\\)\\s+\\}",
-        "a read keeps the bucket it asked as its source": "let\\s+reply\\s+=\\s+get\\(bucket\\(place,\\s+primary,\\s+secondary\\),\\s+path\\);\\s+Looked\\s+\\{\\s+source:\\s+Source\\s+\\{\\s+place,\\s+path:\\s+path\\.to_owned\\(\\)\\s+\\},\\s+reply\\s+\\}"
+        "a read keeps the bucket it asked as its source": "let\\s+named\\s+=\\s+bucket\\(place,\\s+primary,\\s+secondary\\);\\s+let\\s+reply\\s+=\\s+get\\(named,\\s+path\\);\\s+let\\s+out\\s+=\\s+Looked\\s+\\{\\s+source:\\s+Source\\s+\\{\\s+place,\\s+path:\\s+path\\.to_owned\\(\\)\\s+\\},\\s+reply\\s+\\};\\s+#\\[cfg\\(verus_keep_ghost\\)\\]\\s+proof!\\s+\\{[^{}]*\\}\\s+out\\s+\\}"
       }
     }
   ]
