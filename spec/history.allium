@@ -1249,6 +1249,7 @@ rule RecordInPlaceRestore {
     -- The restore record is a durable end for each session and hold claim whose target lies in (cap, marker), and never for a fork or recovery claim: a linked fork child keeps its birth cut and its fork pin.
     -- A history pin's target is its feed or cursor position when it has one, else its time: it ends when that position lies above the cap, or that time after the cap's time.
     -- A scoped hold ends when its basis is a version of this database's line above the cap; a scoped hold on another line's projected basis is kept.
+    -- The embedded host ends the same history pins at its restore. Each of them has a position, and it takes no scoped hold.
     -- An ended claim leaves the pin register, so its floor no longer holds history and its name is free: a consumer rebuilding from the cap enrolls the same name below its old cursor as a new claim.
     -- A feed cursor hold so ended ends with its feed at the marker and is never retargeted to the cap; a feed resuming inside the undone interval of a kept or evicted restore is refused feed-restored before any enrollment.
     -- A restore's predecessor version resolves through the retained restore index to a signed opening at its home LSN, strictly below the marker that names it, or the chain is unsealable.

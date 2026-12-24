@@ -707,6 +707,32 @@ fn a_fork_inherits_each_recorded_answer_at_its_cut_and_a_filtered_fork_inherits_
 }
 
 #[test]
+fn a_restore_ends_each_pin_above_its_cap_and_keeps_the_others() {
+    use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    for time in 1..=3 { apply(&mut db, time, if time == 1 { vec![definition()] } else { vec![put(time, "fox", b"unit/one")] }); }
+    let enroll = |db: &mut MemoryDatabase, after, id, time| {
+        db.enroll_cursor(ChangeCursor::Commit(Version(after)), id, b"reader", Timestamp(time), None).unwrap()
+    };
+    let kept = enroll(&mut db, 2, 1, 4);
+    let undone = enroll(&mut db, 3, 2, 5);
+    db.pin_feed(FeedPinRequest {
+        database: DatabaseId(db.id), client_id: 3, after: Version(3), until: Timestamp(1000), class: PinClass::Read,
+    }, b"reader", PinTerms::default(), Timestamp(6)).unwrap();
+    db.restore(2, Timestamp(7)).unwrap();
+    assert!(db.live_feed_pin(b"reader", 3).is_none());
+    assert!(db.release_cursor_pin(undone, Timestamp(8)).is_err(), "the restore ended it");
+    let marker = db.head;
+    let mut again = enroll(&mut db, 2, 2, 9);
+    assert!(again.enrollment().0 > marker, "the name is free for a new enrollment below the old cursor");
+    db.advance_cursor_pin(&mut again, ChangeCursor::Commit(Version(marker)), Timestamp(10)).unwrap();
+    assert_eq!(db.reclaim(Version(db.head)).unwrap().basis.version(), Version(2), "a pin at the cap still holds it");
+    db.release_cursor_pin(kept, Timestamp(11)).unwrap();
+    assert_eq!(db.reclaim(Version(db.head)).unwrap().basis.version(), Version(marker), "no undone pin holds the floor");
+}
+
+#[test]
 fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
     use rtdb_typed::submit::GlobalRef;
 

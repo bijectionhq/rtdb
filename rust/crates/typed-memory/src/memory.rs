@@ -1328,6 +1328,7 @@ impl MemoryDatabase {
         self.answers.get_mut().expect("memory answer holds").clear();
         self.reservations.clear();
         self.undo_receipts(cap);
+        self.retention.end_undone(cap);
         if rtdb_effects::buggify!("typed_memory.restore.eager_receipt_reclaim", 150_000) {
             let _ = self.reclaim_expired_receipts();
         }
