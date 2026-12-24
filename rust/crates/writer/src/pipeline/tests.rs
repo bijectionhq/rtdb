@@ -5261,11 +5261,11 @@ async fn a_hold_of_a_lost_database_leaves_the_slot_on_record_and_waits_for_the_c
     reclamation.settle_lost_issuer(witness).await.unwrap();
     assert!(matches!(open(CHILD, 3, 9).await, HoldOpen::Opened(_)));
 
-    let record = LostHolds::of(store, DATABASE).await.unwrap();
+    let record = LostHolds::of(store, DATABASE).await.unwrap().unwrap();
     assert_eq!((record.told, record.holds.len()), (!witness.sealed_at_end(), 2));
     assert_eq!(record.kept().count(), if record.told { 2 } else { 0 });
     LostHolds::decide(store, DATABASE).await.unwrap();
-    assert_eq!(LostHolds::of(store, DATABASE).await.unwrap().kept().count(), 0);
+    assert_eq!(LostHolds::of(store, DATABASE).await.unwrap().unwrap().kept().count(), 0);
 }
 
 /// Unrun. A pass that stops at the flag, at the mark or at the slot leaves the instance, and the next one goes on from what

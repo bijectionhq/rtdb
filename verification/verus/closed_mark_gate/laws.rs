@@ -1,5 +1,5 @@
 // What a gate may conclude from the masking mark of an issuer whose publication is gone from the fence slot.
-use crate::{drain_step::{HoldRecord, ReadMark, drained, hold_over, leaves_slot}, join, join::mark_covers, register::Ruling, register_step::{MarkRegister, advancing, closing}};
+use crate::{drain_step::{Gates, HoldRecord, ReadMark, drained, gates, hold_over, leaves_slot}, join, join::mark_covers, register::Ruling, register_step::{MarkRegister, advancing, closing}};
 use vstd::prelude::*;
 
 verus! {
@@ -54,6 +54,26 @@ fn a_decision_or_a_clean_end_frees_the_family(hold: HoldRecord)
 {
     let (over, leaves) = (hold_over(true, hold), leaves_slot(true, hold));
     assert(over && leaves);
+}
+
+/// GATE-7: from the loss to the decision, a hold that a caller was told of, or may have been told of, gates its units, also
+/// where its erase was committed and lost with the log. Where nobody knows the units it gates every one.
+fn a_told_hold_gates_from_the_loss_to_the_decision(drained: bool, hold: HoldRecord, named: bool)
+    requires hold.told, !hold.decided,
+{
+    let gated = gates(drained, Some(hold), named);
+    assert(!(gated is Nothing));
+    assert(!named ==> gated is Everything);
+}
+
+/// GATE-8: a loss does not gate for ever. An instance of a plain erase ends with the wait for its publication, and one of a hold
+/// with the decision too. Meanwhile a hold whose units are known stops no other write.
+fn a_drained_instance_gates_no_more_than_its_hold(hold: Option<HoldRecord>)
+    requires hold matches Some(hold) ==> hold.handed,
+{
+    let gated = gates(true, hold, true);
+    assert(!(gated is Everything));
+    assert((hold matches Some(hold) ==> hold.decided) ==> gated is Nothing);
 }
 
 }
