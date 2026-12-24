@@ -486,20 +486,15 @@ This has two limits:
 * The commit times go on from the wrong time. If the database keeps taking writes, the hold ends after a whole window of them, so stop the writes.
 * A second leap by more than a window ends the hold as well. After the first one the node refuses a round of the keepers that is more than ten minutes ahead of the last, so only a node whose own clock is as wrong as the keepers' could add a second.
 
-*Today there is no way out by a fork.* A fork takes its first time from the newest root of its parent, also when it is cut below the wrong commit. So it starts in the future as well. Don't fork the database to repair it until a release note says that a fork takes its time from its cut. Do step 1 now, and keep the database and its holds as they are. The other steps are the plan for that release.
+*A fork is no way out.* A fork takes its first time from the newest root of its parent, also when it is cut below the wrong commit, so it starts in the future as well. No release is planned that changes this. A database also keeps the newest time that its keepers proved when they acknowledged a write, and a fork must take that over: it says which old receipts were dropped, and with a lower one the fork could carry out a retried write a second time. The wrong clocks that made the commit time leap move this time ahead too.
 
-*That release will not help every such database.* A database also keeps the newest time that its keepers proved when they acknowledged a write. It goes by this time when it drops old receipts, so a fork takes it over and never lowers it: with a lower one the fork could carry out a retried write a second time. Each new write of the fork takes a time after it. The two wrong clocks that made the commit time leap also move this time ahead, as soon as both of them acknowledge a later write. From then on a fork starts in the future whatever its cut is. So stop the writes at once: each further write can close this way out.
+What to do:
 
 . Stop all writes to the database. Repair the wrong clocks, and replace every keeper that signed a time far ahead: it refuses to sign after its clock is right again. Check that the keepers tell the time: `rtdb_keeper_time_beyond_reach_total` no longer grows and a write to another database succeeds.
-. Find the last commit whose time isn't later than the true time. Its position is the cut.
-. Fork the database at the cut. The birth time of the fork must come from a round of the repaired keepers.
-. Write the later commits into the fork as new writes. They get new times. Keep a signed table that gives for each old position and time the new position. An old receipt or cursor is answered with this table: its database was succeeded by the fork.
-. Before the fork serves anyone, order every erase from after the cut again in it, and carry over every legal hold.
-. Seal the old database. Keep it while a hold is on it, and then dispose of it as usual.
+. Find the last commit whose time isn't later than the true time, and note its position. Up to there the times are right.
+. Keep the database and its holds as they are. Don't fork it to repair it.
 
-The deadline of an erase counts from the true time of the request, not from the time that the database stored and not from the day of the repair. Take the true time from the record of the request outside the database. If the deadline passes before the fork serves, tell the person who is responsible for data protection.
-
-The times after the cut change, so every client that follows the database has to start again from the fork.
+The deadline of an erase counts from the true time of the request, not from the time that the database stored. Take the true time from the record of the request outside the database. If an erase can't be purged before its deadline, tell the person who is responsible for data protection.
 
 == Erasure incidents
 
