@@ -25,8 +25,11 @@ verus! {
         match bound { Some(bound) => Some(bound.0 as int), None => None }
     }
 
+    /// The lower bound of each fact.
+    pub type LowerBound<F> = spec_fn(F) -> int;
+
     /// The lower bound of a fact.
-    pub open spec fn low_of<F>(held: Option<F>, at: spec_fn(F) -> int) -> Option<int> {
+    pub open spec fn low_of<F>(held: Option<F>, at: LowerBound<F>) -> Option<int> {
         match held { Some(held) => Some(at(held)), None => None }
     }
 
@@ -36,7 +39,7 @@ verus! {
     }
 
     /// `later` answers for `held` and `next` a fact whose lower bound is the later of the two.
-    pub open spec fn joins<F, Later: FnOnce(F, F) -> F>(later: Later, held: F, next: F, at: spec_fn(F) -> int) -> bool {
+    pub open spec fn joins<F, Later: FnOnce(F, F) -> F>(later: Later, held: F, next: F, at: LowerBound<F>) -> bool {
         &&& later.requires((held, next))
         &&& forall|out: F| #[trigger] later.ensures((held, next), out) ==> at(out) == raised(Some(at(held)), at(next))
     }
@@ -44,7 +47,7 @@ verus! {
 
 /// Folds `fact`, whose lower bound is `low`, into `newest`, and answers the bound of a head that held `bound` before.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(at): Ghost<spec_fn(F) -> int>
+    with Ghost(at): Ghost<LowerBound<F>>
     requires
         at(fact) == low,
         old(newest) matches Some(held) ==> joins(later, held, fact, at),
