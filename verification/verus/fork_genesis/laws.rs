@@ -27,7 +27,7 @@ fn a_filter_is_shown_where_one_was_signed(origin: ForkedBirth, catalog: ForkCata
         if accepted is Ok {
             assert(from.cut_at() == Some(point));
             assert((shown is Some) == (point.filter is Some));
-            assert(shown is Some ==> shown->0.0@ == point.filter->0.0@);
+            assert(shown is Some ==> (shown->0).0@ == (point.filter->0).0@);
         }
     }
 }
