@@ -10,7 +10,6 @@ use rtdb_index::projection::RouterScheme;
 
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 
-use rtdb_value::index_key::FieldValue;
 use rtdb_value::place::row_key;
 use serde::{Deserialize, Serialize};
 
@@ -117,6 +116,10 @@ macro_rules! total_float {
             }
         }
 
+        impl $name {
+            pub(crate) fn get(self) -> $float { self.0 }
+        }
+
         impl PartialEq for $name {
             fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
         }
@@ -153,6 +156,11 @@ total_float!(
     F32,
     f32
 );
+
+/// The numbers of a vector, without the order that [`F32`] gives them.
+fn plain_components(components: &[F32]) -> std::borrow::Cow<'_, [f32]> {
+    components.iter().map(|component| component.get()).collect()
+}
 
 impl From<F32> for f32 {
     fn from(value: F32) -> Self { value.0 }
@@ -275,25 +283,6 @@ impl Value {
         let scale = u8::try_from(scale).ok()?;
         ColumnType::Decimal { precision: MAX_DECIMAL_PRECISION, scale }.admits_decimal(unscaled, scale)
             .then_some(Self::Decimal { scale, unscaled })
-    }
-
-    /// The value as an index reads it ([`rtdb_value::index_key::FieldValue`]).
-    pub fn field(&self) -> FieldValue<'_> {
-        match self {
-            Self::Null => FieldValue::Null,
-            Self::Bool(flag) => FieldValue::Bool(*flag),
-            Self::Int64(number) => FieldValue::Int64(*number),
-            Self::Float64(float) => FieldValue::Float64(float.0),
-            Self::Decimal { unscaled, .. } => FieldValue::Decimal(*unscaled),
-            Self::Utf8(text) => FieldValue::Utf8(text),
-            Self::Binary(bytes) => FieldValue::Binary(bytes),
-            Self::Timestamp(micros) => FieldValue::Timestamp(*micros),
-            Self::Id(bytes) => FieldValue::Id(bytes),
-            Self::Vector(components) => FieldValue::Vector(components.iter().map(|component| component.0).collect()),
-            Self::List(_) | Self::Struct(_) => FieldValue::Composite,
-            Self::Point { lon, lat } => FieldValue::Point { lon: lon.0, lat: lat.0 },
-            Self::Geometry(wkb) => FieldValue::Geometry(wkb),
-        }
     }
 
     /// The bytes this value holds in memory beyond its own slot, as a clone of it allocates them.

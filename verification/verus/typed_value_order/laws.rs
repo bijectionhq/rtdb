@@ -7,9 +7,10 @@ use crate::alike::{compared, number, one_key_comes_first, settled, told};
 use crate::decimal_laws::{the_order_is_mirrored, the_order_is_transitive};
 use crate::decimal_order::decimal_order;
 use crate::field::{Key, code, key_before, keys_split, split_extends, tag};
-use crate::index_value::value_key;
+use crate::index_value::{float_word, value_key};
 use crate::lex;
 use crate::model::Value;
+use crate::value::key_with;
 use crate::value_order::{compare_values, order, rank_of};
 use vstd::prelude::*;
 
@@ -152,6 +153,15 @@ fn a_reader_compares_as_the_index_sorts(a: &Value, b: &Value)
     let (left, right) = (a.ordered_scalar(), b.ordered_scalar());
     assert(left is Some && right is Some);
     assert((out == Ordering::Equal) == (code(crate::field::key(left->Some_0)) == code(crate::field::key(right->Some_0))));
+}
+
+// LAW: a value has one key, whether an index reads it from its row or a query names it.
+fn a_row_and_a_query_name_one_key(value: &Value) {
+    let (read, named) = (value.field(), value.ordered_scalar());
+    assert(key_with(read, float_word(*value)) == (match named {
+        Some(scalar) => Some(crate::field::key(scalar)),
+        None => None::<Key>,
+    }));
 }
 
 // LAW: every NaN is one value, above every other float, and the two zeros are two values with nothing between them.

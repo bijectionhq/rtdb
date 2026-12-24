@@ -1370,7 +1370,7 @@ The table says what is registered. A run record says what passed.
 | [`ts_column`](../verus/ts_column/area.json) | 18 | 10 | `rust/crates/format/src/timeseries/block_frame.rs`, `rust/crates/format/src/timeseries/column_frame.rs` |
 | [`ts_value_tag`](../verus/ts_value_tag/area.json) | 2 | 3 | `rust/crates/format/src/timeseries/value_tag.rs` |
 | [`typed_steps`](../verus/typed_steps/area.json) | 6 | 7 | `rust/crates/typed/src/erase/dated_work/earliest_end.rs`, `rust/crates/typed/src/maintained/seed_tranche.rs`, `rust/crates/typed/src/query/join_chain/stage.rs`, `rust/crates/typed/src/query/tuple_expr/rescale.rs`, `rust/crates/typed/src/query/window/recharge.rs`, `rust/crates/typed/src/submit/global_changes/page_cut.rs` |
-| [`typed_value_order`](../verus/typed_value_order/area.json) | 14 | 6 | `rust/crates/typed/src/model/index_value.rs`, `rust/crates/typed/src/query/tuple_expr/alike.rs`, `rust/crates/typed/src/query/tuple_expr/value_order.rs` |
+| [`typed_value_order`](../verus/typed_value_order/area.json) | 16 | 8 | `rust/crates/typed/src/model/index_value.rs`, `rust/crates/typed/src/query/tuple_expr/alike.rs`, `rust/crates/typed/src/query/tuple_expr/value_order.rs` |
 | [`uncovered`](../verus/uncovered/area.json) | 4 | 3 | `rust/crates/log/src/uncovered.rs` |
 | [`uncovered_extent`](../verus/uncovered_extent/area.json) | 9 | 4 | `rust/crates/log/src/unread/extent_read.rs` |
 | [`uncovered_walk`](../verus/uncovered_walk/area.json) | 8 | 9 | `rust/crates/log/src/unread/walk.rs` |
@@ -3545,7 +3545,7 @@ Hydration is one function of the cut and the candidate there, with strictly asce
 `a_sorted_range_always_continues` follows: the merge refuses only a range whose stored keys are out of order.
 `keyset_values_follow_the_suffix` and `the_row_test_resumes_at_the_next_slice` relate `Keyset::precedes_row` to the slice order through `page::refine` and `page::row_follows`.
 [`compare_scalars`](../../rust/crates/value/src/index_key/order.rs) orders two values as entries that hold them sort (`values_compare_as_their_entries_sort`).
-`tuple_expr::compare_values` compares two indexed values with it, on the scalars that `ordered_scalar` gives. The area `typed_value_order` proves that this is one total order, also over exact numbers of different scales, and that the stored keys sort in it. `ordered_field` encodes the same scalars, so one lowering serves both.
+`tuple_expr::compare_values` compares two indexed values with it, on the scalars that `ordered_scalar` gives. The area `typed_value_order` proves that this is one total order, also over exact numbers of different scales, and that the stored keys sort in it. `ordered_field` encodes the same scalars, so one lowering serves both. `Value::field` shows an index a value of the same key, by its contract.
 Three caller obligations remain: the keyset's columns are the suffix's, each range's iterator yields all of the range's admitted entries in page direction, and hydration is that function.
 SQL index keys use the same encoder, with variants for wide integers, decimals, days and values without an order.
 [`compared_range`](../../rust/crates/value/src/index_key/comparison.rs) gives the range of one comparison, and `a_comparison_reads_the_rows_that_answer_it` states that it holds exactly the rows whose leading value answers it.
