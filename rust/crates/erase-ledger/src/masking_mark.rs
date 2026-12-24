@@ -171,6 +171,8 @@ impl LostMark {
     pub fn reads_as_never_erased(&self) -> bool { self.listing.reads_as_never_erased() }
 
     pub(crate) fn positions(&self) -> &[u64] { &self.listing.positions }
+    /// The number that the entry at `position` has in the listed ledger.
+    pub(crate) fn number_of(&self, position: u64) -> u64 { self.listing.number_of(position) }
 
     /// This mark with the `numbers` that its listed entries carry, in their order.
     pub(crate) fn numbered(self, numbers: &[u64]) -> Self {
