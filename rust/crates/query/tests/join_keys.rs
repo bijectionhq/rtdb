@@ -183,7 +183,7 @@ async fn a_side_that_fails_fails_the_join_only_when_a_row_of_the_other_side_asks
 }
 
 #[tokio::test]
-async fn a_condition_that_fails_is_asked_only_for_the_pairs_of_the_other_key() {
+async fn a_key_that_fails_is_excused_by_another_conjunct_that_is_false_for_the_pair() {
     let (left, right) = (kept(0, &[0, 1], true), kept(1, &[1], true));
     let [first, second] = [&left, &right].map(|input| input.schema().fields()[0].expression());
     let inverse = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), first.clone());
@@ -192,6 +192,20 @@ async fn a_condition_that_fails_is_asked_only_for_the_pairs_of_the_other_key() {
         let context = join_context(&CancellationToken::new(), join_build_rows);
         let rows = collect(&join(left.clone(), right.clone(), JoinKind::Inner, condition.clone()), &context).await.unwrap();
         assert_eq!(rows, [[Value::I64(1), Value::I64(1)]]);
+    }
+    // LEFT JOIN r ON 1 / l.v = r.v AND l.v < r.v, and the same with a zero on the right, which the zero of the left meets.
+    let left = kept(0, &[0, 1, 2], true);
+    let divided = |right: &Arc<Relation>, op| Expr::binary(BinaryOp::And,
+        Expr::binary(BinaryOp::Eq, Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), left.schema().fields()[0].expression()), right.schema().fields()[0].expression()),
+        Expr::binary(op, left.schema().fields()[0].expression(), right.schema().fields()[0].expression()));
+    for join_build_rows in [i64::MAX, 0] {
+        let context = join_context(&CancellationToken::new(), join_build_rows);
+        let right = kept(1, &[-1, 0], true);
+        let rows = collect(&join(left.clone(), right.clone(), JoinKind::Left, divided(&right, BinaryOp::Lt)), &context).await.unwrap();
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().all(|row| row[1] == Value::Null));
+        assert!(collect(&join(left.clone(), right.clone(), JoinKind::Left, divided(&right, BinaryOp::LtEq)), &context).await.is_err());
+        support::assert_spill_released(|| context.spill_bytes()).await;
     }
 }
 

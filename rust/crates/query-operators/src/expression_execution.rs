@@ -77,6 +77,11 @@ fn eval_context<'a>(
     ctx
 }
 
+/// Whether `error` is of the query, such as memory that runs out, and says nothing of the expression that met it.
+pub(crate) fn is_of_the_query(error: &Anomaly) -> bool {
+    matches!(error.kind, Kind::Busy(_) | Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)))
+}
+
 /// Whether each of `constants`, which read no row, has a value in this execution. Fails only where the query is cancelled or
 /// has no memory left, which say nothing of a constant.
 pub fn constants_have_values(
@@ -95,7 +100,7 @@ pub fn constants_have_values(
         })();
         if let Err(error) = value {
             context.check_cancelled()?;
-            return if matches!(error.kind, Kind::Busy(_) | Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget))) { Err(error) } else { Ok(false) };
+            return if is_of_the_query(&error) { Err(error) } else { Ok(false) };
         }
     }
     Ok(true)
