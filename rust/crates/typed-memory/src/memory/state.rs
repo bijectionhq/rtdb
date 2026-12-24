@@ -123,9 +123,10 @@ impl State {
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?.0;
         if let Recorded::Applied { row_deadlines, cancelled, .. } = &decided.recorded {
             for cancel in cancelled {
-                self.deadlines.replace(RowAddress {
-                    table: cancel.address.key.table.clone(), row_key: cancel.address.key.bytes.to_vec(),
-                }, Slots::default());
+                let row = RowAddress { table: cancel.address.key.table.clone(), row_key: cancel.address.key.bytes.to_vec() };
+                let mut slots = self.deadlines.get(&row).cloned().unwrap_or_default();
+                slots.end(&cancel.address.role);
+                self.deadlines.replace(row, slots);
             }
             for (edit, receipt) in decided.arm.deadlines.iter().zip(row_deadlines) {
                 let mutation = receipt.mutation_ordinal as usize;

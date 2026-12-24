@@ -98,7 +98,7 @@ mod staged;
 
 pub(super) use deadlines::cancelled_deadlines;
 pub(super) use expiry::{expired_event, verify_expiry_transfers};
-use deadlines::{deadline_ranges, held_deadlines};
+use deadlines::{AskedRow, asked_row, deadline_ranges, erase_names_row, held_deadlines};
 use expiry::{expired_put, expiry_group, expiring_rows};
 use rows::{
     change_basis_time, changed_points, changed_rows, definition_at_or_before, entity_rows, family_members,

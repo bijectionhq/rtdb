@@ -261,7 +261,7 @@ impl AutomaticExpiryEdits {
         tx: &rtdb_tx::transact::ResolvedTransact, entries: BTreeMap<ExpiryDeadline, bool>, restore: u64,
     ) -> Result<Self> {
         let mut edits = Self {
-            removals: RowRemovals { rows: Default::default(), tables: tx.row_removals().tables },
+            removals: RowRemovals { tables: tx.row_removals().tables, ..Default::default() },
             entries,
             restore,
         };

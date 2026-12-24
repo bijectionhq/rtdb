@@ -7215,6 +7215,45 @@ fn embedded_deadline_preview_clears_the_old_lifetime_before_arming_the_recreated
     assert_eq!(fired[0].slot.armed, successor);
 }
 
+/// A row comes to show an erased version by the clock alone. A put over it then hides that version, and names the deadline that
+/// had ended. The deadline that the same batch arms stands.
+#[test]
+fn a_put_over_a_slice_that_an_erase_took_ends_the_embedded_deadline() {
+    use rtdb_history::row_deadline::{Edit, RowRange};
+    use rtdb_typed::submit::{Instant, Key, RowDeadlineAddress, RowDeadlineEdit};
+
+    for put_at in [15u8, 25] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.valid_mode = true.into();
+        let within = |unit: &[u8], from, to| {
+            let Mutation::Put { table, mut row } = put(1, "fox", unit) else { unreachable!() };
+            row.valid_from = Some(Instant::At(from));
+            row.valid_to = Some(Instant::At(to));
+            Mutation::Put { table, row }
+        };
+        let table_ref = table().table_ref();
+        let arm = |role: &str| Mutation::RowDeadline(RowDeadlineEdit {
+            address: RowDeadlineAddress {
+                key: Key { table: table_ref.clone(), bytes: rtdb_value::place::row_key(b"one", &[1]).into() }, role: role.into(),
+            },
+            edit: Edit::Set { at_micros: 60 },
+        });
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        apply(&mut db, 2, vec![within(b"unit/kept", 0, 18), arm("old")]);
+        apply(&mut db, 3, vec![within(b"unit/subject", 20, 50)]);
+        apply(&mut db, 4, vec![erase_unit(b"unit/subject")]);
+        let Evidence::Applied { cancelled, .. } = apply(&mut db, put_at, vec![within(b"unit/kept", 0, 90), arm("new")])
+            else { panic!("the put applies") };
+        let shown = put_at > 20;
+        assert_eq!(cancelled.iter().map(|ended| ended.address.role.as_str()).collect::<Vec<_>>(), if shown { vec!["old"] } else { vec![] });
+        db.fire_due_deadlines(Timestamp(70)).unwrap();
+        let rows = RowRange { table: Some(&table_ref), start: &[], end: None };
+        let fired: BTreeSet<_> = db.fired_deadlines(rows, None, 0).unwrap().into_iter().map(|fired| fired.role).collect();
+        assert_eq!(fired, if shown { BTreeSet::from(["new".to_owned()]) } else { BTreeSet::from(["new".to_owned(), "old".to_owned()]) });
+    }
+}
+
 #[test]
 fn an_embedded_declared_reaction_key_comes_from_the_ordered_enrollment() {
     use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{AdmittedInterest, ReactionInterest, ReactionMutation}};

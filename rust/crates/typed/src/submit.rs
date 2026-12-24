@@ -199,6 +199,7 @@ pub enum DeadlineMinimumArm {
 /// A row deadline the batch cancelled by removing its row (NoDeadlineOutlivesItsRow): operation `mutation_ordinal` of
 /// the selected arm deleted the row, erased its visible version or dropped its table, and the deadline `armed`, armed
 /// at the predecessor (fired or not), ended with it. A row the batch removes twice is reported at its first removal.
+/// A batch that writes to a row reports as well each deadline of it that had ended before, by the clock alone.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct RowDeadlineCancelled {
     pub mutation_ordinal: u32,
@@ -1943,6 +1944,10 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// The row deadlines armed at the head (fired or not) on the row at storage key `key` of `table`, or with no key on
     /// every row of `table`, read for each row and table a branch may remove: the deadlines a removal cancels.
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal>;
+    /// Those of [`Self::row_deadlines`] on the row at `key` that ended before this batch by the clock alone, because the row
+    /// showed an erased version since they were armed ([`rtdb_history::row_deadline::ended_slot::has_ended`]). An erase of
+    /// `erased` that leaves the row without a version that stands ends them all: nothing would name its key afterwards.
+    fn ended_deadlines(&self, table: &TableName, key: &[u8], erased: &[VersionAt]) -> Result<Vec<HeldDeadline>, Refusal>;
 }
 
 mod evidence;

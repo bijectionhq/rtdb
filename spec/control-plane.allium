@@ -3807,6 +3807,7 @@ invariant NoDeadlineOutlivesItsRow {
     -- The invariant applies to deletes, including SQL range deletes, erasure of a visible version, table drops, and collection or sweeps that remove a row.
     -- A row whose valid time ended was not removed. It keeps its deadlines, in the live head and where a restore or a birth reads them back.
     -- A row that comes to show an erased version by the clock alone ends its deadlines then (erasure.allium). The slot may stand in the index, and no read of pending dues lists it.
+    -- The next record that puts, deletes or erases a version of the row names such a deadline in its answer and ends its slot, so nobody has to find the erased version afterwards. An erase that leaves the row without a version that stands ends all of its deadlines so.
     -- The due of the database fires only for a row that is visible then.
     -- The authoritative slot and fired roots advance together with the exact atomic keeper append, folding every record in order.
     -- The pool's indexes project the settled head; any later packet that failed leaves the previously settled prefix intact.

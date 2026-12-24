@@ -1918,8 +1918,12 @@ fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() ->
         Effect::Delete { table: typed.clone(), id: id(b"future"), valid: Interval::new(Timestamp(150), Timestamp::MAX)?, units: Default::default() },
         Effect::Delete { table: plain.clone(), id: id(b"sql"), valid: open, units: Default::default() },
     ];
-    let removals = super::db_writer::row_removals(cut, &Metadata::default(), &effects);
+    let ended = [b"history".as_slice(), b"sql"].map(|key| rtdb_typed::submit::RowDeadlineAddress {
+        key: rtdb_typed::submit::Key { table: typed.clone(), bytes: key.to_vec().into() }, role: "expire".into(),
+    });
+    let removals = super::db_writer::row_removals(cut, &Metadata::default(), &effects, &ended);
     let row = |key: &[u8]| RowAddress { table: typed.clone(), row_key: key.to_vec() };
+    assert_eq!(removals.slots, [(row(b"history"), "expire".to_owned())].into(), "a removed row's slots go with it");
     assert_eq!(removals.rows, [row(b"sql"), row(b"placed"), row(b"erased"), row(b"erased-placed"), row(b"visible"), row(b"bounded")].into());
     assert!(removals.tables.is_empty());
 
@@ -1928,7 +1932,7 @@ fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() ->
     metadata.define(TableRef::new("app", "recreated"), BranchTable { generation: 7, ..BranchTable::default() });
     metadata.define(TableRef::new("app", "evolved"), BranchTable { generation: 3, ..BranchTable::default() });
     metadata.define(plain.clone(), BranchTable { dropped: true, generation: 7, ..BranchTable::default() });
-    let removals = super::db_writer::row_removals(cut, &metadata, &[]);
+    let removals = super::db_writer::row_removals(cut, &metadata, &[], []);
     assert_eq!(removals.tables, [typed, TableRef::new("app", "recreated")].into(), "a drop, and a drop the record redefines after");
     Ok(())
 }

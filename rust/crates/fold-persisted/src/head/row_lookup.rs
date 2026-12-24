@@ -14,7 +14,7 @@ use rtdb_history::row_deadline::{armings::FoldedRow, ended_slot::Slice};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{ error::{FaultKind, Kind, Result}, id::{EntityId, Iid, TableRef}, logical::TimeUnit, timestamp::Timestamp, value::Value,
 };
-use rtdb_value::{cell::Cell, coord::Cut, time::EventOp};
+use rtdb_value::{cell::Cell, coord::TimedCut as Cut, time::EventOp};
 
 use crate::{history::{MaskedGroup, MaskedRow}, persisted::{ReadKey, read_with_limit}};
 

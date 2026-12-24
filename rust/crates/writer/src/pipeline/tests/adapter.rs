@@ -6874,6 +6874,68 @@ async fn a_rebuild_ends_the_deadline_of_a_row_that_came_to_show_an_erased_versio
     }
 }
 
+/// A put over the slice that showed the erased version names the deadline that had ended, so no reader needs the slice
+/// afterwards. The deadline that the same batch arms stands. A restore to the cut just before the put still finds the slice.
+#[tokio::test]
+async fn a_put_over_a_slice_that_an_erase_took_ends_the_deadline_in_its_record() {
+    use rtdb_history::row_deadline::{Edit, RowAddress};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::Db;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.options.due_reporter = Some(Arc::new(SilentTimers));
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.valid_mode = (true).into();
+    let within = |put, from, to| {
+        let adapter::Mutation::Put { table, mut row } = put else { unreachable!() };
+        row.valid_from = Some(adapter::Instant::At(from));
+        row.valid_to = Some(adapter::Instant::At(to));
+        adapter::Mutation::Put { table, row }
+    };
+    let row_key = deadline_key(b"seat");
+    let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
+    let arm = |role: &str| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress { key: row_key.clone(), role: role.into() },
+        edit: Edit::Set { at_micros: 900_000 },
+    });
+    let steps = [
+        (10_000, vec![adapter::Mutation::Define(definition), within(put_value(b"seat", b"now"), 0, 45_000), arm("old")]),
+        (20_000, vec![within(put_unit(b"seat", b"later", b"subject"), 50_000, 80_000)]),
+        (30_000, vec![erase_unit(b"subject")]),
+        (60_000, vec![within(put_value(b"other", b"value"), 0, 80_000)]),
+        (70_000, vec![within(put_value(b"seat", b"new"), 0, 800_000), arm("new")]),
+    ];
+    let mut times = Vec::new();
+    for (step, (time, mutations)) in steps.into_iter().enumerate() {
+        cell.at(time);
+        let request = submission(&cell, &writer, step as u128 + 1, vec![], mutations);
+        let written = submit(&mut writer, epoch, request).await;
+        let Some(Evidence::Applied { cancelled, .. }) = &written.adapter else { panic!("{written:?}") };
+        let ended: Vec<_> = cancelled.iter().map(|ended| ended.address.role.as_str()).collect();
+        assert_eq!(ended, if time == 70_000 { vec!["old"] } else { vec![] }, "at {time}");
+        times.push(written.system_time);
+    }
+    let slots = async |writer: &WriterCore| {
+        let log = cell.logs.observer(DATABASE);
+        let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap() else { panic!("an open head") };
+        let index = RowDeadlineIndex::new(writer.options.row_deadline_store.as_ref().unwrap(), &writer.options.memory, log.db.cell.as_str(), Db(DATABASE));
+        index.slots(roots, &row).await.unwrap().armed().map(|(role, _)| role.to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(slots(&writer).await, ["new"]);
+    // The head without the masks shows no erased slice at all, as after a compaction took it.
+    let head = writer.head();
+    let rebuilt = rtdb_fold_persisted::persisted::folded_row_deadlines(head, &writer.buffers(), &writer.options.memory, head.cut()).await.unwrap();
+    assert_eq!(rebuilt.rows.get(&row).unwrap().keys().collect::<Vec<_>>(), ["new"]);
+
+    cell.at(90_000);
+    writer.forks().restore_to(times[3]).await.unwrap();
+    assert!(slots(&writer).await.is_empty(), "before the put the row had shown the erased version already");
+}
+
 /// The record of a restore and its rewound row deadlines settle together, so a writer lost right after the record leaves
 /// no deadline of the undone history armed.
 #[tokio::test]

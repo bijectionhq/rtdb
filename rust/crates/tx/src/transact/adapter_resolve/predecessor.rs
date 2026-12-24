@@ -212,6 +212,9 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     /// The row deadlines armed at the head on each row a branch may remove (by key) and each table it may drop (no
     /// key): the deadlines a removal cancels.
     deadlines: BTreeMap<(TableName, Option<Vec<u8>>), Vec<HeldDeadline>>,
+    /// Each row that a branch may write and of which an erase of an earlier record or of this batch names a version, by the
+    /// deadlines that may have ended.
+    asked: BTreeMap<(TableName, Vec<u8>), AskedRow>,
     has_open_ancestor: bool,
     /// The first piece that the judge asked for in this round and that was not read.
     pub(super) lacking: std::sync::OnceLock<(Piece, TableName)>,
@@ -261,7 +264,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             unique_counts: BTreeMap::new(), scoped_holders: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(),
             hold_family: request.hold_family.clone(), family_lookup: Default::default(),
-            coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
+            coverage: BTreeMap::new(), deadlines: BTreeMap::new(), asked: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors, lacking: Default::default(),
         };
         if rtdb_typed::bound::require_fit_authority(submit, request.visibility.bound_authority()).is_err() {
@@ -306,6 +309,16 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             Ok(((table, key), held))
         }))?;
         predecessor.deadlines.extend(held);
+        let mut asked: BTreeSet<_> = predecessor.unit_versions.iter().map(|version| (version.table.clone(), version.key.clone())).collect();
+        for (table, key) in submit.rows() {
+            if predecessor.definitions.contains_key(&table) && erase_names_row(view, &table.table_ref(), &key) { asked.insert((table, key)); }
+        }
+        let now = assigned.unwrap_or(view.cut.system_time);
+        let asked = all_read(asked.into_iter().filter(|(table, _)| predecessor.definitions.contains_key(table)).map(|(table, key)| {
+            let row = asked_row(view, &table.table_ref(), &key, now)?;
+            Ok(((table, key), row))
+        }))?;
+        predecessor.asked.extend(asked);
         let read_units = predecessor.rows.values().flatten().flat_map(|row| row.units.iter().cloned());
         // What a copy of each version would carry beside the unit of its hold. A version without an image gets no copy.
         let held_attachments = predecessor.unit_versions.iter()
@@ -858,6 +871,13 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> std::result::Result<Vec<HeldDeadline>, Refusal> {
         if !self.definitions.contains_key(table) { return Ok(Vec::new()); }
         self.deadlines.get(&(table.clone(), key.map(<[u8]>::to_vec))).cloned().ok_or_else(|| self.lacks(Piece::Deadlines, table))
+    }
+
+    fn ended_deadlines(&self, table: &TableName, key: &[u8], erased: &[VersionAt]) -> std::result::Result<Vec<HeldDeadline>, Refusal> {
+        // A row that is not among them has no version that an erase names, so none of its deadlines has ended.
+        let Some(asked) = self.asked.get(&(table.clone(), key.to_vec())) else { return Ok(Vec::new()) };
+        let erased = erased.iter().map(|at| EraseMark { time: at.system_from, version: at.version, ordinal: at.ordinal }).collect();
+        Ok(asked.ended(&erased))
     }
 }
 

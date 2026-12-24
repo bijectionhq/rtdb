@@ -233,6 +233,12 @@ impl Slots {
         Ok(Some(armed))
     }
 
+    /// Ends the slot `role` of an application, armed or fired, and returns it. A reaction's slot is no deadline of a row.
+    pub fn end(&mut self, role: &str) -> Option<Slot> {
+        if matches!(self.0.get(role), Some(IndexedSlot::Reaction { .. })) { return None; }
+        self.0.remove(role).map(|slot| slot.slot())
+    }
+
     /// Rebuilds the archived reaction generation at a restore cap using the same R63 event identity rules.
     /// A current firing of that generation is usable only if the cap contains its firing.
     pub fn rewind_reaction(&self, current: Option<&Self>, cap: Timestamp, marker: u64, position: u64) -> Self {
