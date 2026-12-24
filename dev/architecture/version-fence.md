@@ -30,6 +30,7 @@ The shell `format-tags` binds each reader below to its tag.
 | Object admission register | `rtdb/object-admission/v1` | `unit-store` `Admission::read` | `ConflictingObject`. A pass does not read a register of the settled size, so a later version whose tag has the same length must give no other state a body of one byte |
 | Held-answer fence | `rtdb/witness-fence/v1` | `unit-store` `WitnessFence::decode` | `CorruptUnit` |
 | Erase entry and its pages | `rtdb/erase-entry/v1`, `rtdb/erase-page/v1` | `erase-ledger` `decode_entry`, `open_page` | `ERASE_LEDGER` |
+| Filter and pages of a run of closed units | `rtdb/closed-units-filter/v1`, `rtdb/closed-units-page/v1` | `erase-ledger` `closed_units::Run::{read_filter, read_page}` | `ERASE_LEDGER` |
 | Erase retirement and its head | `rtdb/erase-retirement/v1`, `rtdb/erase-retirement-head/v1` | `erase-ledger` `retirement::{decode, observed_head}` | invalid retirement |
 | Erase progress | `rtdb/erase-progress/v1` | `erasure` `progress::verify_and_decode` | `ERASE_PROGRESS` |
 | Erase metadata patch | `rtdb/erase-metadata-patch/v1` | `erasure` `Replacement::decode` | corrupt patch |

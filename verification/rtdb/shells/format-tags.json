@@ -43,6 +43,13 @@
       }
     },
     {
+      "paths": ["rust/crates/erase-ledger/src/closed_units.rs"],
+      "require": {
+        "a page of closed units is decoded only behind its tag": "match format_tag::body\\(PAGE, &bytes\\)\\.map\\(\\|body\\| body\\.as_chunks::<32>\\(\\)\\)",
+        "a filter of closed units is decoded only behind its tag": "format_tag::body\\(FILTER, &bytes\\)\\.and_then\\(\\|body\\| read_filter\\(body\\)\\.ok\\(\\)\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/erase-ledger/src/retirement.rs"
       ],
