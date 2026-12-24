@@ -778,14 +778,14 @@ impl Runner for Adapter {
             purpose: cell::ForkPurpose::Branch.into(),
             custody_edep: None,
             statement: None,
-            audience: None,
+            bound_to: Some(cell::fork_request::BoundTo::ParentsAudience(wire::Empty {})),
             retry_key: key.clone(),
             mode: cell::LifecycleMode::Order as i32,
             parent_cut: Some(cut),
             parent_seal: Some(seal),
             child_database_id: Bytes::copy_from_slice(id.as_bytes()),
             feed_key: Bytes::new(),
-            filter: vec![],
+            inherits: Some(cell::fork_request::Inherits::EveryRow(wire::Empty {})),
         });
         let reply = self.cell.fork(request).await?.into_inner();
         if !matches!(reply.outcome, Some(cell::fork_reply::Outcome::Forked(_))) {

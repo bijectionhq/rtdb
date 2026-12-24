@@ -7,7 +7,7 @@ use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, HoldDecision, HoldStatement, RestoreBasis, RestoreStatement}};
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, DatabaseClass, ForkPurpose};
-use rtdb_adapter_api::carried::{self, ForkForm, RestoreForm, SealForm};
+use rtdb_adapter_api::carried::{self, ForkForm, IdsForm, RestoreForm, SealForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_cell_records::{
     records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
@@ -16,7 +16,7 @@ use rtdb_cell_records::{
 use rtdb_log::{feed_key::FeedInterval, terminal_register::TerminalSource, writer_seal::WriterSeal};
 use rtdb_pool_feed::FeedPosition;
 use rtdb_value::{coord::{DatabaseId, TerminalCut, Version}, error::Anomaly, id::TableRef};
-use rtdb_wire::told::{cut::{Named, NamedForm, named_of}, field::{Refused, present}};
+use rtdb_wire::told::{cut::{Named, NamedForm, named_of}, field::{Refused, present}, reach::limit_of};
 use tonic::Status;
 
 use crate::protocol::proto;
@@ -810,7 +810,7 @@ impl DecodedFork {
     ) -> Result<Self, Status> {
         use crate::protocol::fields::{exact_writer_seal, reserved_uuid};
 
-        let ForkForm { child, parent } = carried::fork(request);
+        let ForkForm { child, parent, inherits, audience } = carried::fork(request);
         let child = reserved_uuid(child)?;
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
         require_at_most(request.feed_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long")?;
@@ -820,7 +820,8 @@ impl DecodedFork {
         let parent = Db(uuid::Uuid::from_bytes(decode_database_id(parent.unwrap_or_default())?.0));
         require(parent != child, "adapter fork requires a distinct child")?;
         require(cut.position > 0 && cut.time_micros.is_some(), "adapter fork requires an exact timed parent cut")?;
-        let filter = decode_fork_filter(&request.filter)?;
+        let filter = limit_of("fork.inherits", inherits).map_err(field_refused)?;
+        let filter = filter.map(|filter| decode_fork_filter(&filter.entries)).transpose()?;
         let purpose = match proto::ForkPurpose::try_from(request.purpose) {
             Ok(proto::ForkPurpose::Continue) => ForkPurpose::Continue,
             Ok(proto::ForkPurpose::Branch) => ForkPurpose::Branch,
@@ -839,8 +840,8 @@ impl DecodedFork {
         let statement = request.statement.as_ref().map(|sent| {
             BirthStatement::from_slice(sent).ok_or_else(|| invalid_request_status(STATEMENT_REQUIRED))
         }).transpose()?;
-        let audience = request.audience.as_ref().map(|sent| {
-            <[u8; 32]>::try_from(sent.as_ref()).map(AudienceDigest::new)
+        let audience = limit_of("fork.bound_to", audience).map_err(field_refused)?.map(|sent| {
+            <[u8; 32]>::try_from(sent).map(AudienceDigest::new)
                 .map_err(|_| invalid_request_status("an audience digest is exactly 32 bytes"))
         }).transpose()?;
         Ok(Self {
@@ -860,12 +861,9 @@ impl DecodedFork {
     }
 }
 
-fn decode_fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<Option<rtdb_history::fork_filter::ForkFilter>, Status> {
-    if entries.is_empty() {
-        return Ok(None);
-    }
+fn decode_fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_history::fork_filter::ForkFilter, Status> {
     require(entries.len() <= rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES, "adapter fork filter admits at most 64 entries")?;
-    fork_filter(entries).map(Some).map_err(|error| invalid_request_status(error.message.unwrap_or_default()))
+    fork_filter(entries).map_err(|error| invalid_request_status(error.message.unwrap_or_default()))
 }
 
 /// The fork filter wire entries carry, in canonical sorted order: each a table, a selector and an optional id range.
@@ -879,11 +877,13 @@ fn fork_filter(entries: &[proto::ForkFilterEntry]) -> rtdb_value::error::Result<
         .map(|entry| {
             let table = entry.table.as_ref().ok_or_else(|| invalid("A fork filter entry must name a table"))?;
             let selector = selector(entry.selector.as_ref()).map_err(invalid)?;
-            let ids = entry
-                .ids
-                .as_ref()
-                .map(|ids| ForkIdRange::new(ids.start.to_vec(), ids.end.as_ref().map(|end| end.to_vec())))
-                .transpose()?;
+            let lost = |refused: Refused| invalid(&refused.to_string());
+            let ids = limit_of("fork.entry.ids", carried::entry_ids(entry)).map_err(lost)?.map(|range| {
+                let IdsForm { start, end } = carried::id_range(range);
+                let start = present("fork.entry.ids.start", start).map_err(lost)?;
+                let end = limit_of("fork.entry.ids.end", end).map_err(lost)?;
+                ForkIdRange::new(start.to_vec(), end.map(<[u8]>::to_vec))
+            }).transpose()?;
             ForkFilterEntry::new(TableRef::new(&table.schema, &table.name), selector, ids)
         })
         .collect::<rtdb_value::error::Result<Vec<_>>>()?;
@@ -1389,12 +1389,12 @@ mod tests {
             retry_key: Bytes::from_static(&[5; 32]),
             feed_key: Bytes::from_static(b"fork-feed"),
             mode: proto::LifecycleMode::ReplayOnly.into(),
-            statement: None, audience: None,
-            filter: vec![proto::ForkFilterEntry {
+            statement: None, bound_to: Some(proto::fork_request::BoundTo::ParentsAudience(proto::Empty {})),
+            inherits: Some(proto::fork_request::Inherits::Filter(proto::ForkFilter { entries: vec![proto::ForkFilterEntry {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(Bytes::from_static(b"p"))) }),
-                ids: None,
-            }],
+                ids: Some(proto::fork_filter_entry::Ids::EveryId(proto::Empty {})),
+            }] })),
         };
         let decoded = DecodedFork::decode(&request).unwrap();
         assert_eq!(decoded.child, Db(uuid::Uuid::from_u128(12)));
@@ -1405,8 +1405,8 @@ mod tests {
         assert_eq!(DecodedFork::decode(&silent).unwrap().mode, None, "a mode that was left out orders nothing");
         assert_eq!(decoded.retry_key.wire_bytes().as_slice(), request.retry_key.as_ref());
         assert_eq!(decoded.feed_key, b"fork-feed");
-        assert_eq!((decoded.statement, decoded.audience), (None, None), "absent terms repeat the parent's");
-        let bound = |sent: Bytes| DecodedFork::decode(&proto::ForkRequest { audience: Some(sent), ..request.clone() });
+        assert_eq!((decoded.statement, decoded.audience), (None, None), "the parent's terms are repeated");
+        let bound = |sent: Bytes| DecodedFork::decode(&proto::ForkRequest { bound_to: Some(proto::fork_request::BoundTo::Audience(sent)), ..request.clone() });
         assert_eq!(bound(Bytes::from_static(&[0x5c; 32])).unwrap().audience, Some(AudienceDigest::new([0x5c; 32])));
         for sent in [Bytes::new(), Bytes::from_static(&[1; 31]), Bytes::from_static(&[1; 33])] {
             assert!(bound(sent).is_err_and(|error| error.code() == tonic::Code::InvalidArgument), "a malformed digest never reads as absent");
@@ -1417,12 +1417,17 @@ mod tests {
             assert!(stated(sent).is_err_and(|error| error.code() == tonic::Code::InvalidArgument), "a malformed statement never reads as absent");
         }
         assert_eq!(decoded.purpose, ForkPurpose::Branch);
-        let born = |purpose, filter| DecodedFork::decode(&proto::ForkRequest { purpose, filter, ..request.clone() });
+        let audienceless = proto::ForkRequest { bound_to: None, ..request.clone() };
+        assert_eq!(DecodedFork::decode(&audienceless).unwrap_err().message(), "fork.bound_to is missing");
+        let born = |purpose, inherits| DecodedFork::decode(&proto::ForkRequest { purpose, inherits, ..request.clone() });
+        let every_row = || Some(proto::fork_request::Inherits::EveryRow(proto::Empty {}));
         let whole = proto::ForkPurpose::Continue.into();
-        assert_eq!(born(whole, Vec::new()).unwrap().purpose, ForkPurpose::Continue);
-        for (purpose, filter) in [(whole, request.filter.clone()), (0, Vec::new()), (3, Vec::new())] {
+        assert_eq!(born(whole, every_row()).unwrap().purpose, ForkPurpose::Continue);
+        for (purpose, filter) in [(whole, request.inherits.clone()), (0, every_row()), (3, every_row())] {
             assert!(born(purpose, filter).is_err_and(|error| error.code() == tonic::Code::InvalidArgument), "no purpose is assumed");
         }
+        assert_eq!(born(whole, None).unwrap_err().message(), "fork.inherits is missing", "a lost filter is not the whole database");
+        assert_eq!(born(request.purpose, None).unwrap_err().message(), "fork.inherits is missing");
         assert_eq!(decoded.filter.unwrap().entries().len(), 1);
         let seal = decoded.evidence;
         assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&seal).unwrap().seal, Some(batch));
@@ -1430,7 +1435,8 @@ mod tests {
         request.parent_cut.as_mut().unwrap().database_id = vec![3; 16].into();
         assert!(DecodedFork::decode(&request).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
         request.parent_cut.as_mut().unwrap().database_id = Bytes::copy_from_slice(&7_u128.to_be_bytes());
-        request.filter.resize(rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES + 1, request.filter[0].clone());
+        let Some(proto::fork_request::Inherits::Filter(filter)) = request.inherits.as_mut() else { panic!("a filter") };
+        filter.entries.resize(rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES + 1, filter.entries[0].clone());
         let error = DecodedFork::decode(&request).unwrap_err();
         assert_eq!(error.code(), tonic::Code::InvalidArgument);
         assert_eq!(error.message(), "adapter fork filter admits at most 64 entries");

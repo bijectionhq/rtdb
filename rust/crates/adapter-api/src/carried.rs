@@ -17,7 +17,9 @@ use rtdb_wire::{
 };
 
 use crate::{
-    cell::v1::{seal_terminal_request::Cause, ForkRequest, RestoreRequest, SealTerminalRequest},
+    cell::v1::{
+        fork_filter_entry::Ids, fork_request::{BoundTo, Inherits}, id_range, seal_terminal_request::Cause, ForkFilter, ForkFilterEntry, ForkRequest, IdRange,
+        RestoreRequest, SealTerminalRequest},
     data::v1::{
         changes_open, erase_units::Spared, history_window::{End, Start}, instant_series_edit::{span, Span}, seal_fence_range::Upper, sealed_changes_request, valid_time_bound::Bound,
         BoundedAdd, ChangesOpen, Cut, Empty, EraseUnits, FenceId, FieldDelta, HistoryWindow, Hold, Lineage, NamedCut, PinFeedRequest,
@@ -45,6 +47,17 @@ pub struct ForkForm<'a> {
     pub child: &'a [u8],
     /// The database of the parent's cut.
     pub parent: Option<&'a [u8]>,
+    /// The rows that the child inherits.
+    pub inherits: Option<Reach<&'a ForkFilter>>,
+    /// The digest of the audience, and `Everything` for the parent's own.
+    pub audience: Option<Reach<&'a [u8]>>,
+}
+
+/// The ids that an entry of a fork's filter selects.
+#[derive(Clone, Copy)]
+pub struct IdsForm<'a> {
+    pub start: Option<&'a [u8]>,
+    pub end: Option<Reach<&'a [u8]>>,
 }
 
 #[derive(Clone, Copy)]
@@ -215,16 +228,66 @@ pub fn restore(wire: &RestoreRequest) -> RestoreForm<'_> {
     out.child@ == wire.child_database_id@,
     out.parent is None <==> wire.parent_cut is None,
     out.parent matches Some(parent) ==> (wire.parent_cut matches Some(cut) && parent@ == cut.database_id@),
+    out.inherits is None <==> wire.inherits is None,
+    (out.inherits matches Some(Reach::Everything)) <==> (wire.inherits matches Some(Inherits::EveryRow(_))),
+    out.inherits matches Some(Reach::To(filter)) ==> wire.inherits == Some(Inherits::Filter(*filter)),
+    out.audience is None <==> wire.bound_to is None,
+    (out.audience matches Some(Reach::Everything)) <==> (wire.bound_to matches Some(BoundTo::ParentsAudience(_))),
+    out.audience matches Some(Reach::To(digest)) ==> (wire.bound_to matches Some(BoundTo::Audience(told)) && digest@ == told@),
 ))]
 pub fn fork(wire: &ForkRequest) -> ForkForm<'_> {
     let ForkRequest {
-        retry_key: _, mode: _, parent_cut, parent_seal: _, child_database_id, feed_key: _, filter: _, custody_edep: _,
-        statement: _, audience: _, purpose: _,
+        retry_key: _, mode: _, parent_cut, parent_seal: _, child_database_id, feed_key: _, inherits, custody_edep: _,
+        statement: _, bound_to, purpose: _,
     } = wire;
     ForkForm {
         child: child_database_id,
         parent: match parent_cut {
             Some(Cut { database_id, position: _, time_micros: _ }) => Some(database_id),
+            None => None,
+        },
+        inherits: match inherits {
+            Some(Inherits::EveryRow(_)) => Some(Reach::Everything),
+            Some(Inherits::Filter(filter)) => Some(Reach::To(filter)),
+            None => None,
+        },
+        audience: match bound_to {
+            Some(BoundTo::ParentsAudience(_)) => Some(Reach::Everything),
+            Some(BoundTo::Audience(digest)) => Some(Reach::To(digest)),
+            None => None,
+        },
+    }
+}
+
+/// The range of ids that an entry selects, or every id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> wire.ids is None,
+    (out matches Some(Reach::Everything)) <==> (wire.ids matches Some(Ids::EveryId(_))),
+    out matches Some(Reach::To(range)) ==> wire.ids == Some(Ids::Range(*range)),
+))]
+pub fn entry_ids(wire: &ForkFilterEntry) -> Option<Reach<&IdRange>> {
+    let ForkFilterEntry { table: _, selector: _, ids } = wire;
+    match ids {
+        Some(Ids::EveryId(_)) => Some(Reach::Everything),
+        Some(Ids::Range(range)) => Some(Reach::To(range)),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.start is None <==> wire.start is None,
+    out.start matches Some(start) ==> (wire.start matches Some(told) && start@ == told@),
+    out.end is None <==> wire.end is None,
+    (out.end matches Some(Reach::Everything)) <==> (wire.end matches Some(id_range::End::Unbounded(_))),
+    out.end matches Some(Reach::To(end)) ==> (wire.end matches Some(id_range::End::Before(told)) && end@ == told@),
+))]
+pub fn id_range(wire: &IdRange) -> IdsForm<'_> {
+    let IdRange { start, end } = wire;
+    IdsForm {
+        start: match start { Some(start) => Some(start), None => None },
+        end: match end {
+            Some(id_range::End::Unbounded(_)) => Some(Reach::Everything),
+            Some(id_range::End::Before(end)) => Some(Reach::To(end)),
             None => None,
         },
     }

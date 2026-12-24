@@ -69,6 +69,8 @@
     "proof::carried::statement": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::restore": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::fork": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::entry_ids": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::id_range": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::terminal_seal": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::window": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::window_message": "rust/crates/adapter-api/src/carried.rs",
@@ -122,6 +124,7 @@
     "proof::laws::a_kept_series_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_valid_time_crosses": "verification/verus/told/laws.rs",
     "proof::laws::an_erase_without_its_hold_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_fork_never_widens_by_silence": "verification/verus/told/laws.rs",
     "proof::laws::a_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_placement_crosses": "verification/verus/told/laws.rs",
@@ -823,8 +826,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "=> Some(database_id),\n            None => None,\n        },\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out.database@",
-          "replace": "=> Some(child_database_id),\n            None => None,\n        },\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out.database@"
+          "find": "=> Some(database_id),\n            None => None,\n        },\n        inherits: match",
+          "replace": "=> Some(child_database_id),\n            None => None,\n        },\n        inherits: match"
         }
       ],
       "expect": [
@@ -1562,6 +1565,91 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "an_erase_without_its_hold_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_lost_filter_copies_everything": {
+      "defect": "A fork that lost its filter copies the whole database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "            Some(Inherits::Filter(filter)) => Some(Reach::To(filter)),\n            None => None,",
+          "replace": "            Some(Inherits::Filter(filter)) => Some(Reach::To(filter)),\n            None => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_audience_is_the_parents": {
+      "defect": "A fork that lost the digest of its audience is born for the one of the parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "            Some(BoundTo::Audience(digest)) => Some(Reach::To(digest)),\n            None => None,",
+          "replace": "            Some(BoundTo::Audience(digest)) => Some(Reach::To(digest)),\n            None => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_ids_are_every_id": {
+      "defect": "An entry of a filter that lost its ids selects the whole table.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "        Some(Ids::Range(range)) => Some(Reach::To(range)),\n        None => None,",
+          "replace": "        Some(Ids::Range(range)) => Some(Reach::To(range)),\n        None => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "entry_ids",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_end_of_ids_is_none": {
+      "defect": "A range of ids that lost its end selects every later row.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "            Some(id_range::End::Before(end)) => Some(Reach::To(end)),\n            None => None,",
+          "replace": "            Some(id_range::End::Before(end)) => Some(Reach::To(end)),\n            None => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "id_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_a_fork_promises_nothing": {
+      "defect": "The reader of a fork does not say when its filter is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "    out.inherits is None <==> wire.inherits is None,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_fork_never_widens_by_silence",
           "category": "assertion failed"
         }
       ]

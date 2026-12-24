@@ -108,7 +108,7 @@
         "rust/crates/adapter-server/src/protocol/decode/cell.rs"
       ],
       "require": {
-        "hosted fork filter decode bounds the entry count before allocating": "fn\\s+decode_fork_filter\\([^\\n]*\\n\\s*if entries\\.is_empty\\(\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}\\s*require\\(entries\\.len\\(\\)\\s*<=\\s*rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,[^\\n]*\\)\\?;\\s*fork_filter\\(entries\\)\\.map\\(Some\\)"
+        "hosted fork filter decode bounds the entry count before allocating": "fn\\s+decode_fork_filter\\([^\\n]*\\n\\s*require\\(entries\\.len\\(\\)\\s*<=\\s*rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,[^\\n]*\\)\\?;\\s*fork_filter\\(entries\\)\\.map_err\\("
       }
     },
     {
@@ -275,7 +275,7 @@
         "rust/proto/cell/lifecycle.proto"
       ],
       "require": {
-        "fork request reserves the retired filter fields and carries typed filter entries": "(?s)message ForkRequest \\{\\s*reserved 1, 3, 4, 9, 10, 12;\\s*reserved \"database_id\", \"child_name\", \"at\", \"key_prefix\", \"key_range\", \"key_ranges\";[^}]*?repeated ForkFilterEntry filter = 13;\\s*(?://[^\\n]*\\n\\s*)?reserved 14;\\s*reserved \"parent_certificate\";"
+        "fork request reserves the retired filter fields and carries typed filter entries": "(?s)message ForkRequest \\{\\s*reserved 1, 3, 4, 9, 10, 12;\\s*reserved \"database_id\", \"child_name\", \"at\", \"key_prefix\", \"key_range\", \"key_ranges\";[^}]*?reserved 13;\\s*oneof inherits \\{[^}]*?ForkFilter filter = 20;\\s*rtdb\\.data\\.v1\\.Empty every_row = 21;\\s*\\}\\s*(?://[^\\n]*\\n\\s*)?reserved 14;\\s*reserved \"parent_certificate\";.*?message ForkFilter \\{\\s*repeated ForkFilterEntry entries = 1;\\s*\\}"
       }
     },
     {
@@ -283,7 +283,7 @@
         "rust/crates/adapter-server/src/protocol/decode/cell.rs"
       ],
       "require": {
-        "fork admission constructs the filter before returning the decoded order": "(?s)let filter = decode_fork_filter\\(&request\\.filter\\)\\?;.*?let evidence = writer\\.bytes\\(\\).ok_or_else\\(invalid\\)\\?;.*?Ok\\(Self \\{\\s*child,\\s*parent,\\s*cut: TerminalCut \\{[^}]*\\},\\s*filter,"
+        "fork admission constructs the filter before returning the decoded order": "(?s)let filter = limit_of\\(\"fork\\.inherits\", inherits\\)\\.map_err\\(field_refused\\)\\?;\\s*let filter = filter\\.map\\(\\|filter\\| decode_fork_filter\\(&filter\\.entries\\)\\)\\.transpose\\(\\)\\?;.*?let evidence = writer\\.bytes\\(\\).ok_or_else\\(invalid\\)\\?;.*?Ok\\(Self \\{\\s*child,\\s*parent,\\s*cut: TerminalCut \\{[^}]*\\},\\s*filter,"
       }
     },
     {

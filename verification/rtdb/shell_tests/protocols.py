@@ -1314,7 +1314,7 @@ class ProtocolsShellTests(ShellCase):
              "Some(filter) => {\n                rtdb_history::fork_filter::admit_fork_filter(filter)?;\n                let time_micros = match fixed_parent",
              "Some(filter) => {\n                let time_micros = match fixed_parent"),
             ("fork admission constructs the filter before returning the decoded order",
-             "let filter = decode_fork_filter(&request.filter)?;", "let filter = None;"),
+             "let filter = filter.map(|filter| decode_fork_filter(&filter.entries)).transpose()?;", "let filter = None;"),
             ("fork request and receipt validation bind filter entries to the birth filter digest",
              "point.filter.is_some() != filtered", "false"),
             ("the fork receipt exposes the birth proof without the filter opening",

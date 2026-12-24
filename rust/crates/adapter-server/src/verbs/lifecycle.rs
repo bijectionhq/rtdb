@@ -671,11 +671,12 @@ mod seal_terminal_tests {
             parent_cut: Some(proto::Cut { database_id: segment.db.db.0.to_be_bytes().to_vec().into(), position, time_micros: Some(10) }),
             parent_seal: Some(parent_seal),
             retry_key: vec![9; 32].into(),
-            filter: vec![proto::ForkFilterEntry {
+            bound_to: Some(proto::fork_request::BoundTo::ParentsAudience(proto::Empty {})),
+            inherits: Some(proto::fork_request::Inherits::Filter(proto::ForkFilter { entries: vec![proto::ForkFilterEntry {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(vec![0xff].into())) }),
-                ids: None,
-            }],
+                ids: Some(proto::fork_filter_entry::Ids::EveryId(proto::Empty {})),
+            }] })),
             mode: proto::LifecycleMode::Order.into(), ..Default::default()
         };
         let reply = |fork: &proto::ForkRequest| ForkedChild {
@@ -892,10 +893,11 @@ mod suspension_tests {
         use super::seal_terminal_tests::decoded_fork;
         let writer = Signer::generate().unwrap();
         let parent_seal = sealed_frame(&writer, &genesis(&writer, 1, Predecessor::Empty), 0, 4, 4, 0).0;
-        let base = |filter| proto::ForkRequest {
+        use proto::{fork_filter_entry::Ids, fork_request::{BoundTo, Inherits}, id_range::End};
+        let base = |entries| proto::ForkRequest {
             purpose: proto::ForkPurpose::Branch.into(),
             custody_edep: None,
-            statement: None, audience: None,
+            statement: None, bound_to: Some(BoundTo::ParentsAudience(proto::Empty {})),
             retry_key: [1_i64.to_be_bytes().as_slice(), &[9; 24]].concat().into(),
             mode: proto::LifecycleMode::Order.into(),
             parent_cut: Some(proto::Cut {
@@ -906,20 +908,24 @@ mod suspension_tests {
             parent_seal: Some(parent_seal.clone()),
             child_database_id: vec![3; 16].into(),
             feed_key: Default::default(),
-            filter,
+            inherits: Some(Inherits::Filter(proto::ForkFilter { entries })),
         };
         let table = || Some(proto::Table { schema: "app".into(), name: "rows".into() });
         let family = |bytes: &[u8]| Some(proto::Selector { kind: Some(proto::selector::Kind::Family(bytes.to_vec().into())) });
         let places = |places: &[&[u8]]| Some(proto::Selector { kind: Some(proto::selector::Kind::Places(proto::selector::Places {
             places: places.iter().map(|place| place.to_vec().into()).collect(),
         })) });
-        let ids = |start: &[u8], end: Option<&[u8]>| Some(proto::ByteRange {
-            start: start.to_vec().into(),
-            end: end.map(|bytes| bytes.to_vec().into()),
+        let ids = |start: &[u8], end: Option<&[u8]>| Some(proto::IdRange {
+            start: Some(start.to_vec().into()),
+            end: Some(end.map_or(End::Unbounded(proto::Empty {}), |bytes| End::Before(bytes.to_vec().into()))),
         });
-        let entry = |selector, ids| proto::ForkFilterEntry { table: table(), selector, ids };
+        let entry = |selector, ids: Option<proto::IdRange>| proto::ForkFilterEntry {
+            table: table(), selector, ids: Some(ids.map_or(Ids::EveryId(proto::Empty {}), Ids::Range)),
+        };
 
-        assert!(decoded_fork(&base(Vec::new())).is_ok(), "an empty filter selects the whole database");
+        let whole = proto::ForkRequest { inherits: Some(Inherits::EveryRow(proto::Empty {})), ..base(Vec::new()) };
+        assert!(decoded_fork(&whole).is_ok(), "the whole database is asked for by name");
+        assert_eq!(decoded_fork(&base(Vec::new())).unwrap_err().code(), tonic::Code::InvalidArgument, "an empty filter is not the whole database");
         assert!(decoded_fork(&base(vec![
             entry(family(b"acct"), None),
             entry(places(&[b"home"]), ids(b"a", Some(b"b"))),
@@ -945,6 +951,9 @@ mod suspension_tests {
             vec![entry(family(b"a\0"), None)],
             vec![entry(None, None)],
             vec![proto::ForkFilterEntry { table: None, ..entry(family(b"a"), None) }],
+            vec![proto::ForkFilterEntry { ids: None, ..entry(family(b"a"), None) }],
+            vec![entry(places(&[b"p"]), ids(b"b", None).map(|range| proto::IdRange { end: None, ..range }))],
+            vec![entry(places(&[b"p"]), ids(b"b", None).map(|range| proto::IdRange { start: None, ..range }))],
         ] {
             assert_eq!(decoded_fork(&base(invalid)).unwrap_err().code(), tonic::Code::InvalidArgument);
         }

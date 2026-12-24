@@ -337,8 +337,13 @@ message ForkRequest {
   // keeps them in canonical sorted order. Entries of one table with the same
   // selector must carry id ranges that neither overlap nor touch; entries of
   // one table with different selectors must admit no common place.
-  // Empty inherits the whole database.
-  repeated ForkFilterEntry filter = 13;
+  // Required: a fork that says neither is refused, and never copies the whole database by silence.
+  reserved 13;
+  oneof inherits {
+    // At least one entry.
+    ForkFilter filter = 20;
+    rtdb.data.v1.Empty every_row = 21;
+  }
   // Full-coverage proof of the parent's database version in parent_cut.
   reserved 14;
   reserved "parent_certificate";
@@ -346,13 +351,19 @@ message ForkRequest {
   reserved "edep_stamp";
   optional uint64 custody_edep = 16;
   // What the child's birth states: 32 bytes, not all zero. Absent repeats the parent's.
+  // A statement that was lost gives nobody more: a fork for another audience is refused without one.
   // A fork for the parent's audience is refused with another statement, and one for another audience without a statement.
   optional bytes statement = 17;
   // The 32-byte digest of the audience and explicit ceilings that Attach will bind, which the child's birth signs.
-  // Absent is for the parent's own. Attach refuses an audience with another digest. An inheriting Attach keeps the
+  // Attach refuses an audience with another digest. An inheriting Attach keeps the
   // parent's ceilings for the identities it names, and the digest covers those.
   // rust/crates/history/src/lineage/audience.rs defines the digest.
-  optional bytes audience = 18;
+  // Required: a fork that says neither is refused.
+  oneof bound_to {
+    bytes audience = 18;
+    // The parent's own.
+    rtdb.data.v1.Empty parents_audience = 22;
+  }
   // Why the child is born. Required, and fixed for the life of the child.
   ForkPurpose purpose = 19;
 }
@@ -370,12 +381,29 @@ enum ForkPurpose {
 
 // The rows of one table at the places a selector admits, with ids in an
 // optional range.
+message ForkFilter {
+  repeated ForkFilterEntry entries = 1;
+}
+
 message ForkFilterEntry {
   rtdb.data.v1.Table table = 1;
   Selector selector = 2;
-  // Half-open over the row id in unsigned lexicographic byte order; no end
-  // means unbounded. Absent selects every id.
-  rtdb.data.v1.ByteRange ids = 3;
+  reserved 3;
+  // Required.
+  oneof ids {
+    IdRange range = 4;
+    rtdb.data.v1.Empty every_id = 5;
+  }
+}
+
+// Half-open over the row id in unsigned lexicographic byte order. Both ends are required.
+message IdRange {
+  // Empty is the first id.
+  optional bytes start = 1;
+  oneof end {
+    bytes before = 2;
+    rtdb.data.v1.Empty unbounded = 3;
+  }
 }
 
 message Forked {

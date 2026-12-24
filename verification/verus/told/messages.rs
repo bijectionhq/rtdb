@@ -94,14 +94,32 @@ pub mod data {
 
 pub mod cell {
     pub mod v1 {
-        use crate::messages::data::v1::{Cut, NamedCut};
+        use crate::messages::data::v1::{Cut, Empty, NamedCut};
         pub struct RestoreRequest {
             pub scope: u8, pub retry_key: Vec<u8>, pub to: Option<NamedCut>, pub keep_undone: u8, pub custody_edep: u8,
             pub suspension_retry_key: Vec<u8>, pub fence_cut: Option<NamedCut>, pub holds: u8, pub mode: u8,
         }
         pub struct ForkRequest {
             pub retry_key: u8, pub mode: u8, pub parent_cut: Option<Cut>, pub parent_seal: u8, pub child_database_id: Vec<u8>,
-            pub feed_key: u8, pub filter: u8, pub custody_edep: u8, pub statement: u8, pub audience: u8, pub purpose: u8,
+            pub feed_key: u8, pub inherits: Option<fork_request::Inherits>, pub custody_edep: u8, pub statement: u8,
+            pub bound_to: Option<fork_request::BoundTo>, pub purpose: u8,
+        }
+        pub mod fork_request {
+            use super::{Empty, ForkFilter};
+            pub enum Inherits { Filter(ForkFilter), EveryRow(Empty) }
+            pub enum BoundTo { Audience(Vec<u8>), ParentsAudience(Empty) }
+        }
+        /// Carried whole. Its entries are read one by one.
+        pub struct ForkFilter { pub entries: Vec<ForkFilterEntry> }
+        pub struct ForkFilterEntry { pub table: u8, pub selector: u8, pub ids: Option<fork_filter_entry::Ids> }
+        pub mod fork_filter_entry {
+            use super::{Empty, IdRange};
+            pub enum Ids { Range(IdRange), EveryId(Empty) }
+        }
+        pub struct IdRange { pub start: Option<Vec<u8>>, pub end: Option<id_range::End> }
+        pub mod id_range {
+            use super::Empty;
+            pub enum End { Before(Vec<u8>), Unbounded(Empty) }
         }
         pub struct SealTerminalRequest {
             pub database_id: Vec<u8>, pub expected_head: u8, pub capture_digest: u8, pub retry_key: u8, pub mode: u8,
