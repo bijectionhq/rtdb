@@ -2572,9 +2572,9 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "a fork header appends only the filter digest",
-            "bytes.extend(birth.canonical_bytes());",
-            ("bytes.extend(birth.canonical_bytes());\n"
-             "        if let Some(filter) = &birth.filter { bytes.extend(filter.split_bytes()?); }",),
+            "let bytes = birth.canonical_bytes();",
+            ("let mut bytes = birth.canonical_bytes();\n"
+             "                if let Some(filter) = &birth.filter { bytes.extend(filter.split_bytes()?); }",),
         )
 
     def test_restored_puncture_exemption_requires_decoded_record_kind(self):
@@ -2754,9 +2754,9 @@ class HistoryShellTests(ShellCase):
             ("the trail's peaks merge once per trailing set bit of its size (R79 §3.1)",
              "for _ in 0..self.size.trailing_ones() {", ("for _ in 0..self.size.count_ones() {",)),
             ("the variant byte carries PLACED only for continuing placed frames (R79 §3.1)",
-             "_ if variant == CONTINUING | PLACED => (true, true, false),",
-             ("_ if variant & PLACED != 0 => (variant & !PLACED == CONTINUING, true),",
-              "_ if variant == GENESIS | PLACED => (false, true, false),\n            _ if variant == CONTINUING | PLACED => (true, true, false),")),
+             "if front.variant == PLACED_CONTINUING { return true; }",
+             ("if front.variant & 0x80 != 0 { return true; }",
+              "if front.variant == PLACED_CONTINUING || front.variant == GENESIS | 0x80 { return true; }")),
         ):
             self.check_rejected_replacements("mark-fold", law, original, mutants)
 

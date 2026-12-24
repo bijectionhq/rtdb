@@ -1,0 +1,140 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as logkeeper_contract;
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/value/src/framing.rs"]
+pub mod framing;
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/codec.rs"]
+pub mod codec;
+#[path = "../../../rust/crates/value/src/varint.rs"]
+pub mod varint;
+#[path = "../../../rust/crates/value/src/submessage.rs"]
+pub mod submessage;
+#[path = "../../../rust/crates/value/src/proto_field.rs"]
+pub mod proto_field;
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+pub mod coord {
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};
+}
+pub use line::Lsn;
+
+/// What the header carries and no checked function looks into, and the refusals, whose words nobody reads here. The codec of
+/// an idle Beacon's rounds promises nothing, so nothing is proved of them.
+mod carried {
+    use std::collections::BTreeMap;
+
+    use crate::{coordinates::FrameCoordinates, line::{Lsn, Version}, proto_field::FieldError};
+    use vstd::prelude::*;
+
+    verus! {
+    pub struct Anomaly(pub Vec<u8>);
+    pub struct IdleRound(pub Vec<u8>);
+    pub struct SegmentHeader(pub Vec<u8>);
+
+    #[derive(Clone, Copy)]
+    pub struct SegmentId(pub u128);
+
+    #[derive(Clone, Copy, PartialEq, Eq, Structural)]
+    pub struct ClockBounds { pub max_behind_us: u64, pub max_ahead_us: u64, pub max_rate_ppm: u32 }
+
+    impl ClockBounds {
+        pub const EXACT: ClockBounds = ClockBounds { max_behind_us: 0, max_ahead_us: 0, max_rate_ppm: 0 };
+
+        /// The rule of Logkeeper's own contract.
+        pub open spec fn valid(self) -> bool {
+            self.max_behind_us <= self.max_ahead_us && self.max_ahead_us <= MAX_CLOCK_BOUND_US
+                && self.max_rate_ppm <= MAX_CLOCK_RATE_PPM
+        }
+
+        pub fn is_valid(self) -> (out: bool)
+            ensures out == self.valid(),
+        {
+            self.max_behind_us <= self.max_ahead_us && self.max_ahead_us <= MAX_CLOCK_BOUND_US
+                && self.max_rate_ppm <= MAX_CLOCK_RATE_PPM
+        }
+    }
+
+    pub fn encode(
+        _out: &mut Vec<u8>, _segment: SegmentId, _floor: ClockBounds, _tail: Option<&BTreeMap<SegmentId, SegmentHeader>>,
+        _rounds: &[IdleRound],
+    ) -> Result<(), Anomaly> {
+        Err(malformed())
+    }
+
+    pub fn decode(
+        _bytes: &[u8], _segment: SegmentId,
+    ) -> Result<(ClockBounds, Vec<IdleRound>, BTreeMap<SegmentId, SegmentHeader>), Anomaly> {
+        Err(malformed())
+    }
+
+    pub fn malformed() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn extension_unsupported() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unmapped_version() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unaligned_cut() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unheld_version() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unsupported_stream(_at: FrameCoordinates) -> Anomaly { Anomaly(Vec::new()) }
+    pub fn misaligned(_at: Lsn, _version: Version, _offset: i64) -> Anomaly { Anomaly(Vec::new()) }
+    pub fn own_history() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unfit_import() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unknown_class() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unset_statement() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unread_birth(_error: FieldError) -> Anomaly { Anomaly(Vec::new()) }
+
+    pub const MAX_CLOCK_BOUND_US: u64 = 600_000_000;
+    pub const MAX_CLOCK_RATE_PPM: u32 = 5_000;
+
+    /// The limit of an extension's length. No contract names it.
+    pub const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = 125;
+    }
+}
+pub use carried::{ClockBounds, SegmentHeader, SegmentId};
+use carried::{
+    CONTINUING_FRAME_HEADER_MAX_BYTES, extension_unsupported, malformed, misaligned, own_history, unaligned_cut, unfit_import,
+    unheld_version, unknown_class, unmapped_version, unread_birth, unset_statement, unsupported_stream,
+};
+pub mod error {
+    pub use crate::carried::Anomaly;
+    pub type Result<T> = std::result::Result<T, Anomaly>;
+}
+mod idle { pub use crate::carried::{IdleRound, decode, encode}; }
+
+#[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
+mod version_line;
+#[path = "../../../rust/crates/history/src/frame_header/coordinates.rs"]
+mod coordinates;
+#[path = "../../../rust/crates/history/src/frame_header/commitment.rs"]
+mod commitment;
+#[path = "../../../rust/crates/history/src/frame_header/header.rs"]
+mod header;
+#[path = "../../../rust/crates/history/src/frame_header/layout.rs"]
+mod layout;
+#[path = "../../../rust/crates/history/src/frame_header/wire.rs"]
+mod wire;
+mod frame_header {
+    pub use crate::coordinates::{FrameCoordinates, FrameStream};
+    pub(crate) use crate::version_line::alignment;
+}
+
+#[path = "../../../rust/crates/history/src/lineage/statement.rs"]
+mod statement;
+#[path = "../../../rust/crates/history/src/lineage/imported.rs"]
+mod imported;
+#[path = "../../../rust/crates/history/src/lineage/birth.rs"]
+mod birth;
+#[path = "../../../rust/crates/history/src/lineage/birth_image.rs"]
+mod birth_image;
+mod lineage { pub use crate::{birth::Birth, birth_image}; }
+
+mod laws;
+
+fn main() {}

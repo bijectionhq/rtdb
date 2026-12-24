@@ -5,7 +5,7 @@ use logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, Pla
 use std::collections::{BTreeMap, BTreeSet};
 use crate::lineage::Birth;
 use crate::fork_filter::ForkFilter;
-use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 /// Aligned header fields supplied by the appender before committing to the payload.
 pub enum HeaderInput<'a> {
@@ -125,8 +125,6 @@ fn misaligned(at: Lsn, version: Version, offset: i64) -> Anomaly {
     ))
 }
 
-const HEADER_VERSION: u8 = 10;
-
 const PLAIN_HEADER: &[u8] = b"rtdb/plain-header/v1\0";
 const PLAIN_COMMIT: &[u8] = b"rtdb/plain-commit/v1\0";
 const _: () = assert!(rtdb_value::framing::apart(PLAIN_HEADER, PLAIN_COMMIT));
@@ -154,31 +152,10 @@ const FRAME_ENVELOPE_MAX_BYTES: usize = 12 + 4 + 4 + 32;
 pub const CONTINUING_FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES + CONTINUING_FRAME_HEADER_MAX_BYTES;
 /// The most any frame can add to its payload, including the opened representation and genesis birth evidence.
 pub const FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES + FRAME_HEADER_MAX_BYTES;
-const GENESIS: u8 = 0;
-const CONTINUING: u8 = 1;
-const IDLE_BEACON: u8 = 0x40;
-const HEADER_RESTORE: u8 = 2;
-const HEADER_DECISION: u8 = 4;
-/// R79 §3.1: `HEADER_CONTROL`, variant 3 of the commitment that follows the coordinates. Its low nibble is 3, and its high
-/// nibble names the control kind, so a control commitment is as long as a restore commitment.
-const HEADER_CONTROL: u8 = 3;
-const CONTROL_MARK: u8 = 0x10 | HEADER_CONTROL;
-const CONTROL_XACT: u8 = 0x20 | HEADER_CONTROL;
-/// R79 §3.1: bit 0x80 of the variant byte.
-/// It marks versioned Home frames from the first `Place`, every Control frame, and every frame of a non-home owner's own database.
-/// Only the continuing variant carries it: a genesis is never placed.
-const PLACED: u8 = 0x80;
-const TIME: u8 = 0x03;
-// Coordinate bit 0x04 is reserved (former custody commitment).
-/// R87 §2.10.6: the stream discriminator in the coordinate tag, separate from the R79 commitment kind.
-const CONTROL: u8 = 0x08;
-const OFFSET: u8 = 0x10;
-const SHARD: u8 = 0x20;
-const ORDINAL: u8 = 0x40;
-/// With [`OFFSET`]: the offset is negative and its bytes are its magnitude.
-const NEGATIVE: u8 = 0x80;
 
 mod idle;
+mod layout;
+mod wire;
 pub use idle::{IdleRound, RoundJudge};
 
 pub mod commitment;
@@ -192,8 +169,7 @@ impl HeaderCommitment {
         floor: logkeeper_contract::ClockBounds,
         tail: BTreeMap<SegmentId, SegmentHeader>,
     ) -> Option<Self> {
-        (floor != logkeeper_contract::ClockBounds::EXACT || !tail.is_empty())
-            .then_some(Self::IdleTail(IdleEvidence { floor, tail }))
+        wire::idle_commitment(floor, tail)
     }
 }
 
@@ -340,172 +316,6 @@ impl FrameHeader {
         (proven.as_micros() == lo.0).then_some(proven)
     }
 
-    /// The version, header variant and hiding digest precede the time and coordinate flags.
-    /// Present times and coordinates follow the flags, then any birth or control commitment.
-    pub fn encode(&self) -> Result<Vec<u8>> {
-        let mut bytes = vec![HEADER_VERSION];
-        let (time, commitment) = match self {
-            Self::Extension { tag, digest, bytes: ExtensionBytes { encoded, .. } } => {
-                if encoded.get(1) != Some(tag) || encoded.get(18..50) != Some(digest.as_slice()) {
-                    return Err(malformed());
-                }
-                return Ok(encoded.clone());
-            }
-            Self::Genesis { .. } => {
-                bytes.push(GENESIS);
-                (ContinuingTime::Untimed, None)
-            }
-            Self::Continuing(header) => {
-                let variant = match header.time {
-                    ContinuingTime::Idle(time)
-                        if header.idle_only_commitment()
-                            && header.idle_floor().is_valid()
-                            && !header.idle_rounds.is_empty()
-                            && time < Timestamp(i64::MAX - 1) =>
-                        CONTINUING | IDLE_BEACON,
-                    ContinuingTime::Idle(_) => return Err(malformed()),
-                    _ if !header.idle_rounds.is_empty()
-                        || matches!(header.commitment, Some(HeaderCommitment::IdleTail(_))) =>
-                        return Err(malformed()),
-                    _ => CONTINUING,
-                };
-                bytes.push(variant);
-                (header.time, header.commitment.as_ref())
-            }
-        };
-        bytes.extend(self.segment().0.to_be_bytes());
-        bytes.extend(self.digest());
-        let offset = self.coordinates()?.require_aligned()?.offset;
-        let mut tag = match time {
-            ContinuingTime::Untimed => 0,
-            ContinuingTime::Committed(_) | ContinuingTime::Idle(_) => 1,
-        };
-        if offset != 0 { tag |= OFFSET; }
-        bytes.push(tag);
-        if let ContinuingTime::Committed(time) | ContinuingTime::Idle(time) = time {
-            bytes.extend(time.0.to_be_bytes());
-        }
-        if offset != 0 { bytes.extend(offset.unsigned_abs().to_be_bytes()); }
-        if let Self::Continuing(next) = self
-            && matches!(time, ContinuingTime::Idle(_))
-        {
-            idle::encode(&mut bytes, next.segment, next.idle_floor(), next.idle_tail(), &next.idle_rounds)?;
-            return Ok(bytes);
-        }
-        match commitment {
-            None => {}
-            Some(HeaderCommitment::Restore(digest)) => {
-                if time != ContinuingTime::Untimed {
-                    return Err(malformed());
-                }
-                bytes.push(HEADER_RESTORE);
-                bytes.extend_from_slice(digest);
-                return Ok(bytes);
-            }
-            Some(HeaderCommitment::Decision(digest)) => {
-                if !matches!(time, ContinuingTime::Committed(_)) {
-                    return Err(malformed());
-                }
-                bytes.push(HEADER_DECISION);
-                bytes.extend_from_slice(digest);
-                return Ok(bytes);
-            }
-            Some(HeaderCommitment::IdleTail(_)) => return Err(malformed()),
-        }
-        if let Some(birth) = self.birth() {
-            if let Birth::Created { database, writer_epoch, .. } = birth
-                && (database == DatabaseId::default() || writer_epoch.0 == 0)
-            {
-                return Err(malformed());
-            }
-            bytes.extend(birth.canonical_bytes());
-        }
-        Ok(bytes)
-    }
-
-    pub fn decode(encoded: &[u8]) -> Result<Self> {
-        let mut bytes = encoded.strip_prefix(&[HEADER_VERSION]).ok_or_else(malformed)?;
-        let [variant] = take(&mut bytes)?;
-        let (continuing, placed, idle) = match variant {
-            GENESIS => (false, false, false),
-            CONTINUING => (true, false, false),
-            _ if variant == CONTINUING | PLACED => (true, true, false),
-            _ if variant == CONTINUING | IDLE_BEACON => (true, false, true),
-            _ => return Err(malformed()),
-        };
-        let segment = SegmentId(u128::from_be_bytes(take(&mut bytes)?));
-        let digest = take(&mut bytes)?;
-        let [tag] = take(&mut bytes)?;
-        if placed {
-            return Self::opaque(encoded, variant, segment, digest);
-        }
-        if tag & !(TIME | CONTROL | OFFSET | SHARD | ORDINAL | NEGATIVE) != 0 {
-            return Err(malformed());
-        }
-        let extension_coordinates = tag & !(1 | OFFSET) != 0;
-        if continuing && !idle && extension_coordinates {
-            return Self::opaque(encoded, variant, segment, digest);
-        }
-        if extension_coordinates {
-            return Err(malformed());
-        }
-        let time = match tag & TIME {
-            0 => ContinuingTime::Untimed,
-            1 => ContinuingTime::Committed(Timestamp(i64::from_be_bytes(take(&mut bytes)?))),
-            _ => return Err(malformed()),
-        };
-        let offset = if tag & OFFSET == 0 { 0 } else {
-            i64::try_from(nonzero(u64::from_be_bytes(take(&mut bytes)?))?).map_err(|_| malformed())?
-        };
-        let coordinates = FrameCoordinates::aligned(offset);
-        if !continuing {
-            if time != ContinuingTime::Untimed { return Err(malformed()); }
-            let birth = Birth::from_canonical_bytes(bytes).map_err(|_| malformed())?;
-            if let Birth::Created { database, writer_epoch, .. } = birth
-                && (database == DatabaseId::default() || writer_epoch.0 == 0)
-            {
-                return Err(malformed());
-            }
-            return Ok(Self::Genesis { segment, birth, coordinates, digest });
-        }
-        if idle {
-            let ContinuingTime::Committed(time) = time else { return Err(malformed()); };
-            if coordinates.require_aligned().is_err() || time >= Timestamp(i64::MAX - 1) {
-                return Err(malformed());
-            }
-            let (floor, idle_rounds, tail) = idle::decode(bytes, segment)?;
-            return Ok(Self::Continuing(ContinuingHeader { segment, idle_rounds, time: ContinuingTime::Idle(time),
-                coordinates, digest, commitment: HeaderCommitment::idle(floor, tail) }));
-        }
-        let commitment = match bytes.split_first() {
-            None => None,
-            Some((&HEADER_RESTORE, digest)) if time == ContinuingTime::Untimed =>
-                Some(HeaderCommitment::Restore(digest.try_into().map_err(|_| malformed())?)),
-            Some((&HEADER_DECISION, digest)) if matches!(time, ContinuingTime::Committed(_)) =>
-                Some(HeaderCommitment::Decision(digest.try_into().map_err(|_| malformed())?)),
-            Some((&CONTROL_MARK, _)) | Some((&CONTROL_XACT, _)) => return Self::opaque(encoded, variant, segment, digest),
-            _ => return Err(malformed()),
-        };
-        Ok(Self::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(), time, coordinates, digest, commitment }))
-    }
-
-    fn opaque(bytes: &[u8], variant: u8, segment: SegmentId, digest: [u8; 32]) -> Result<Self> {
-        if bytes.len() > CONTINUING_FRAME_HEADER_MAX_BYTES {
-            return Err(malformed());
-        }
-        Ok(Self::Extension { tag: variant, digest, bytes: ExtensionBytes { segment, encoded: bytes.to_vec() } })
-    }
-
-    pub fn decode_genesis(bytes: &[u8]) -> Result<Self> {
-        let header = Self::decode(bytes)?;
-        header.is_genesis().then_some(header).ok_or_else(malformed)
-    }
-
-    pub fn decode_continuing(bytes: &[u8]) -> Result<Self> {
-        let header = Self::decode(bytes)?;
-        (!header.is_genesis()).then_some(header).ok_or_else(malformed)
-    }
-
     /// What the writer's seal signs of this frame. A header whose bytes do not read back as itself has none, because two
     /// headers would then share one signature.
     pub fn commitment(&self, record_leaf: &[u8; 32]) -> Result<[u8; 32]> {
@@ -632,10 +442,6 @@ fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
     rtdb_value::field::array(bytes).ok_or_else(malformed)
 }
 
-fn nonzero(value: u64) -> Result<u64> {
-    if value == 0 { Err(malformed()) } else { Ok(value) }
-}
-
 fn malformed() -> Anomaly {
     Anomaly::from_code(crate::errors::FRAME_HEADER, "Invalid committed frame header")
 }
@@ -650,7 +456,8 @@ mod tests {
     use crate::lineage::{
         FilterDigest, ForkFilterOpening, ForkOrigin, ForkPoint, ForkedBirth, LossStart, fork_filter_digest, fork_filter_salt,
     };
-    use rtdb_value::coord::{Cut, TimedCut, WriterEpoch};
+    use super::layout::{CONTINUING, CONTROL_MARK, CONTROL_XACT, GENESIS, HEADER_VERSION, OFFSET, PLACED_CONTINUING};
+    use rtdb_value::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
     use uuid::Uuid;
 
     fn created() -> Birth {
@@ -1106,7 +913,8 @@ mod tests {
     fn aligned_frame_coordinates_refuse_retired_stream_bits_and_controls() {
         let header = continuing(ContinuingTime::Untimed, FrameCoordinates::default()).encode().unwrap();
         let coordinate_tag = 2 + 16 + 32;
-        for bit in [CONTROL, SHARD, ORDINAL] {
+        // Of the control stream (R87 2.10.6), of a shard's stream and of an ordinal.
+        for bit in [0x08, 0x20, 0x40] {
             let mut placed = header.clone();
             placed[coordinate_tag] |= bit;
             let read = FrameHeader::decode(&placed).unwrap();
@@ -1127,7 +935,7 @@ mod tests {
     fn placed_is_bit_0x80_and_only_the_continuing_variant_carries_it() {
         let header = continuing(ContinuingTime::Committed(Timestamp(3)), FrameCoordinates::aligned(2));
         let mut bytes = header.encode().unwrap();
-        bytes[1] |= PLACED;
+        bytes[1] = PLACED_CONTINUING;
         let placed = FrameHeader::decode(&bytes).unwrap();
         assert!(matches!(&placed, FrameHeader::Extension { tag: 0x81, digest, .. } if *digest == [1; 32]));
         assert_eq!(placed.encode().unwrap(), bytes);
@@ -1135,7 +943,7 @@ mod tests {
         assert_eq!(placed.system_time().unwrap_err().code, crate::errors::FRAME_EXTENSION_UNSUPPORTED);
         assert_ne!(placed.commitment(&[4; 32]).unwrap(), header.commitment(&[4; 32]).unwrap());
         let mut genesis_bytes = genesis(created(), FrameCoordinates::default()).encode().unwrap();
-        genesis_bytes[1] |= PLACED;
+        genesis_bytes[1] |= 0x80;
         assert_eq!(FrameHeader::decode(&genesis_bytes).unwrap_err().code, crate::errors::FRAME_HEADER);
         assert_eq!(FrameHeader::decode_genesis(&genesis_bytes).unwrap_err().code, crate::errors::FRAME_HEADER);
         assert_eq!(FrameHeader::decode_continuing(&genesis_bytes).unwrap_err().code, crate::errors::FRAME_HEADER);

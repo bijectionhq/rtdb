@@ -165,6 +165,193 @@
         }
       ]
     },
+    "a_point_is_read_as_unfiltered": {
+      "defect": "A child of a filtered point opens as if it had all rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "let out = Self { database, version, time, filter };",
+          "replace": "let out = Self { database, version, time, filter: None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_point_is_written_without_its_filter": {
+      "defect": "The filter of the cut is lost before it is signed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "filter: match point.filter { Some(digest) => Some(digest.0), None => None },",
+          "replace": "filter: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_point_is_opened_without_its_filter": {
+      "defect": "The filter of the cut is lost after the signature was checked.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "filter: match self.filter { Some(digest) => Some(FilterDigest(digest)), None => None },",
+          "replace": "filter: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_forgets_its_imported_root": {
+      "defect": "The signed bytes of a loss do not name the root that the child takes over.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "if let Some(root) = &self.imported_root { put_bytes(&mut out, 34, root); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_class_is_not_written": {
+      "defect": "The signed bytes do not say whether a database may be forked.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "        put_number(&mut out, 24, self.class);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_class_is_not_kept": {
+      "defect": "Every created database is read as an ordinary one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "let out = Self { database, writer_epoch, class, statement, audience };",
+          "replace": "let out = Self { database, writer_epoch, class: 0, statement, audience };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_loss_is_written_as_a_branch": {
+      "defect": "A child that replaces a lost database is signed as a branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "OriginRecord::Loss(loss) => put_bytes(&mut out, 26, loss.encode().as_slice()),",
+          "replace": "OriginRecord::Loss(loss) => put_bytes(&mut out, 18, loss.encode().as_slice()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_fork_is_read_with_the_wrong_audience": {
+      "defect": "The statement of a fork is taken for its audience.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "let out = Self { child, origin, statement, audience };",
+          "replace": "let out = Self { child, origin, statement, audience: statement };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_fork_is_written_as_a_creation": {
+      "defect": "A fork is signed as a database without a parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "Self::Forked(fork) => put_bytes(&mut out, 18, fork.encode().as_slice()),",
+          "replace": "Self::Forked(fork) => put_bytes(&mut out, 10, fork.encode().as_slice()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_image_is_empty": {
+      "defect": "A birth signs nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "        record.encode()\n",
+          "replace": "        Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "canonical_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_birth_is_refused": {
+      "defect": "A birth that was signed does not open.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "        let birth = record.birth();\n",
+          "replace": "        let birth: Result<Self> = Err(super::unset_statement());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "from_canonical_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_empty_start_has_content": {
       "defect": "Two images are read as one loss without history.",
       "mutate": [

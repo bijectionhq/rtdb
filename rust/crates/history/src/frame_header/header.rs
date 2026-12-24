@@ -116,6 +116,14 @@ impl FrameHeader {
         }
     }
 
+    pub open spec fn digest_said(self) -> Seq<u8> {
+        match self {
+            Self::Genesis { digest, .. } => digest@,
+            Self::Extension { digest, .. } => digest@,
+            Self::Continuing(next) => next.digest@,
+        }
+    }
+
     pub closed spec fn on_segment(self) -> SegmentId {
         match self {
             Self::Genesis { segment, .. } => segment,
@@ -205,6 +213,14 @@ impl ContinuingHeader {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FrameHeader {
+    /// A header that only its owner interprets, by the bytes that were read.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        !out.readable(), out.envelope() == Some(encoded@), out.on_segment() == segment, out.digest_said() == digest@,
+    ))]
+    pub(super) fn extension(tag: u8, segment: SegmentId, digest: [u8; 32], encoded: Vec<u8>) -> Self {
+        Self::Extension { tag, digest, bytes: ExtensionBytes { segment, encoded } }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Genesis)))]
     pub fn is_genesis(&self) -> bool {
         matches!(self, Self::Genesis { .. })

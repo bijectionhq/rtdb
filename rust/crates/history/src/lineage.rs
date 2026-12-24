@@ -1,5 +1,5 @@
 mod birth;
-mod birth_image;
+pub(crate) mod birth_image;
 pub mod fork_pins;
 mod fork_wire;
 mod imported;

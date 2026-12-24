@@ -12,10 +12,10 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/frame_header.rs"
+        "rust/crates/history/src/frame_header/layout.rs"
       ],
       "require": {
-        "the variant byte carries PLACED only for continuing placed frames (R79 \u00a73.1)": "GENESIS\\s+=>\\s+\\(false,\\s+false,\\s+false\\),\\s*CONTINUING\\s+=>\\s+\\(true,\\s+false,\\s+false\\),\\s*_\\s+if\\s+variant\\s+==\\s+CONTINUING\\s+\\|\\s+PLACED\\s+=>\\s+\\(true,\\s+true,\\s+false\\),"
+        "the variant byte carries PLACED only for continuing placed frames (R79 \u00a73.1)": "if\\s+front\\.variant\\s+==\\s+PLACED_CONTINUING\\s+\\{\\s+return\\s+true;\\s+\\}\\s+if\\s+front\\.variant\\s+!=\\s+CONTINUING\\s+\\{\\s+return\\s+false;\\s+\\}"
       }
     }
   ]

@@ -9957,3 +9957,32 @@ rust/crates/erase-ledger/src/erase_ledger.rs	settled_erases	verus	keep	r-w1-core
 rust/crates/fold-core/src/erasure/mask.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	inferred	active
 rust/crates/writer/src/pipeline/erasure.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	inferred	active
 rust/crates/lineage/src/lineage/lost_holds.rs	closed_mark_gate	verus	keep	r-w1-core	A legal hold that an ended issuer left ends only on record, and after the custodian's decision where somebody may have been told (closed_mark_gate)	design	active
+rust/crates/history/src/frame_header/layout.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/history/src/frame_header/wire.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/history/src/frame_header/header.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+verification/verus/header_image/area.json	-	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+verification/verus/header_image/area.json	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+verification/verus/header_image/laws.rs	-	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+verification/verus/header_image/laws.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+verification/verus/header_image/proof.rs	-	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+verification/verus/header_image/proof.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/codec-derive/Cargo.toml	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/codec-derive/src/lib.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/history/src/frame_header.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/history/src/frame_header/commitment.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/history/src/frame_header/coordinates.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/history/src/frame_header/version_line.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/history/src/lineage/birth.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/history/src/lineage/birth_image.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/history/src/lineage/imported.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/history/src/lineage/statement.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/value/src/big_endian.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/value/src/codec.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/value/src/coord/cut.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/value/src/coord/line.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/value/src/framing.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/value/src/proto_field.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/value/src/record_field.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/value/src/submessage.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/value/src/timestamp.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/value/src/varint.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active

@@ -1,0 +1,386 @@
+{
+  "summary": "The bytes of a frame's public header, which the writer's seal signs. What was written is what is read, one image is of one header, bytes that no header writes are refused, and a header with a mark of an extension goes to its owner with exactly the bytes that were signed. The rounds of an idle Beacon are bytes here: their codec has no contract yet.",
+  "macros": [
+    "codec-derive"
+  ],
+  "caller_sources": [
+    "rust/crates/history/src/frame_header.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::layout::front_binds": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::places_bind": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::one_sheet": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::without_a_front": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::is_plain": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::read_front": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::read_places": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::read_body": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::read_sheet": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::is_extension": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::read": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::Sheet::is_admitted": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::layout::Sheet::write": "rust/crates/history/src/frame_header/layout.rs",
+    "proof::header::FrameHeader::extension": "rust/crates/history/src/frame_header/header.rs",
+    "proof::wire::is_founded": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::wire::idle_commitment": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::wire::ContinuingHeader::encode": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::wire::ContinuingHeader::of": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::wire::FrameHeader::encode": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::wire::FrameHeader::decode": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::wire::FrameHeader::decode_genesis": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::wire::FrameHeader::decode_continuing": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::laws::no_two_headers_share_their_bytes": "verification/verus/header_image/laws.rs",
+    "proof::laws::what_was_written_is_what_is_read": "verification/verus/header_image/laws.rs",
+    "proof::laws::a_created_genesis_is_read": "verification/verus/header_image/laws.rs",
+    "proof::laws::an_extension_keeps_its_bytes": "verification/verus/header_image/laws.rs"
+  },
+  "controls": {
+    "an_offset_of_zero_is_read": {
+      "defect": "One frame has two signed headers: the offset zero is written in one and left out in the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "find": "if offset != 0 && offset <= i64::MAX as u64 {",
+          "replace": "if offset <= i64::MAX as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "function": "read_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_variant_is_a_continuing_frame": {
+      "defect": "A frame of a variant that nobody knows is replayed as an ordinary one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "find": "    if variant != CONTINUING { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "function": "read_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_has_a_commit_time": {
+      "defect": "A restore marker with a commit time passes, and its time is not the one it commits to.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "find": "if mark == HEADER_RESTORE && time.is_none() =>",
+          "replace": "if mark == HEADER_RESTORE =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "function": "read_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_idle_bound_has_no_room_above_it": {
+      "defect": "An idle Beacon closes the clock: no later commit has a time above its bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "find": "Some(bound) if bound < i64::MAX - 1 => Some(Body::Idle(bytes)),",
+          "replace": "Some(_) => Some(Body::Idle(bytes)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "function": "read_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_offset_is_not_signed": {
+      "defect": "The header says that an offset follows, and the version of the frame is not signed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "find": "if self.offset != 0 { (self.offset as u64).commit(&mut out); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "function": "write",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_idle_bound_is_a_commit_time": {
+      "defect": "A lower bound that keepers gave is taken for the time of a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "find": "time: ContinuingTime::Idle(Timestamp(bound))",
+          "replace": "time: ContinuingTime::Committed(Timestamp(bound))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_without_a_writer_is_born": {
+      "defect": "A genesis whose writer epoch is zero opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "find": "named && writer_epoch.0 != 0",
+          "replace": "named"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "function": "is_founded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_is_signed_as_a_restore": {
+      "defect": "The commitment to a decision is read as the opening of a restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "find": "Some(Commitment::Decision(digest)) => Body::Decision(*digest),",
+          "replace": "Some(Commitment::Decision(digest)) => Body::Restore(*digest),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "rounds_beside_a_commit_are_dropped": {
+      "defect": "A header with rounds and a commit time is signed without the rounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "find": "self.idle_rounds.is_empty() && !matches!",
+          "replace": "!matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_extension_loses_its_bytes": {
+      "defect": "The owner of an extension gets other bytes than were signed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "find": "let bytes = Framing::new(encoded).into_bytes();",
+          "replace": "let bytes = Framing::new(&[]).into_bytes();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_genesis_passes_as_a_continuing_frame": {
+      "defect": "A birth in the middle of a log is taken for an ordinary frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "find": "if header.is_genesis() { Err(super::malformed()) } else { Ok(header) }",
+          "replace": "Ok(header)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "function": "decode_continuing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_offset_behind_a_time_is_foreign": {
+      "defect": "A timed frame of an imported database is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "find": "fn is_plain(tag: u8) -> bool { tag == 0 || tag == TIMED || tag == OFFSET || tag == TIMED_OFFSET }",
+          "replace": "fn is_plain(tag: u8) -> bool { tag == 0 || tag == TIMED || tag == OFFSET }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "function": "is_plain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_without_a_time_is_written": {
+      "defect": "A decision is signed that no reader opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "find": "Body::Decision(_) => self.time.is_some(),",
+          "replace": "Body::Decision(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "function": "is_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_tag_of_a_header_is_dropped": {
+      "defect": "The reader does not see which coordinates follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "find": "Some((Front { variant, segment, digest, tag }, rest))",
+          "replace": "Some((Front { variant, segment, digest, tag: 0 }, rest))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "function": "read_front",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_forgets_its_offset": {
+      "defect": "A frame of an imported database is read at its log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "find": "Some(Sheet { segment: front.segment, digest: front.digest, time, offset, body })",
+          "replace": "Some(Sheet { segment: front.segment, digest: front.digest, time, offset: 0, body })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "function": "read_sheet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_foreign_header_is_an_extension": {
+      "defect": "A broken header is kept as one that some extension will read.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "find": "if is_extension(&front, inner) && bytes.len() <= limit",
+          "replace": "if bytes.len() <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_idle_beacon_is_an_extension": {
+      "defect": "A broken idle Beacon goes to an owner that does not exist.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "find": "if front.variant != CONTINUING { return false; }",
+          "replace": "if front.variant != CONTINUING { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/layout.rs",
+          "function": "is_extension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_continuing_frame_passes_as_a_genesis": {
+      "defect": "An ordinary frame is taken for the birth of a database.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "find": "if header.is_genesis() { Ok(header) } else { Err(super::malformed()) }",
+          "replace": "Ok(header)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "function": "decode_genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unfounded_genesis_is_signed": {
+      "defect": "A genesis is signed that no reader opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "find": "                if !is_founded(birth) { return Err(super::malformed()); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_folded_segment_is_dropped": {
+      "defect": "An idle Beacon loses the headers of the segments whose rounds it folds.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "find": "if floor == ClockBounds::EXACT && tail.is_empty() {",
+          "replace": "if floor == ClockBounds::EXACT {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/wire.rs",
+          "function": "idle_commitment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
