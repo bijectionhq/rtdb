@@ -244,7 +244,7 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
         database_id: Bytes::copy_from_slice(db.as_bytes()),
         retry_key: issued_key(7),
         statement: Bytes::from_static(&[0x5a; 32]),
-        ..Default::default()
+        class: proto::DatabaseClass::Data.into(), ..Default::default()
     };
     let req = DecodedCreate::try_from(req).unwrap();
     let created = caller.create(req.clone()).await.unwrap();
@@ -911,7 +911,7 @@ async fn a_grant_over_one_database_creates_only_the_database_that_it_names() {
     let create = |database: Uuid, feed_key: &'static [u8], name: String| DecodedCreate::try_from(proto::CreateRequest {
         name, pool_class: "installation".into(), database_id: Bytes::copy_from_slice(database.as_bytes()),
         retry_key: issued_key(7), feed_key: Bytes::from_static(feed_key), statement: Bytes::from_static(&[0x5a; 32]),
-        ..Default::default()
+        class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
     let named = |database: Uuid| format!("{}.data", database.simple());
     let forbidden = Reason::Forbidden(Empty {});
@@ -968,7 +968,7 @@ async fn a_create_without_a_feed_key_is_compared_under_the_id() {
     let create = DecodedCreate::try_from(proto::CreateRequest {
         name: format!("{}.data", own.simple()), pool_class: "installation".into(),
         database_id: Bytes::copy_from_slice(own.as_bytes()), retry_key: issued_key(7),
-        statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
+        statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
     assert!(grant.create(create).await.is_ok());
 }
@@ -982,7 +982,7 @@ async fn an_id_that_another_birth_holds_is_told_only_to_a_caller_that_reaches_it
     let create = |key: u8| DecodedCreate::try_from(proto::CreateRequest {
         name: format!("{}.data", own.simple()), pool_class: "installation".into(),
         database_id: Bytes::copy_from_slice(own.as_bytes()), retry_key: issued_key(key),
-        statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
+        statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
     let grant = assigned(&api, 8, RightSet::only(Right::Read), Access::RECOVER,
         Coverage::Database { id: own.into_bytes(), birth_key: own.as_bytes().to_vec(), labels: LabelCoverage::All });
@@ -1007,7 +1007,7 @@ async fn a_birth_that_ended_unborn_is_told_only_to_the_hosted_caller_that_ordere
     let create = |key: u8| DecodedCreate::try_from(proto::CreateRequest {
         name: format!("{}.data", own.simple()), pool_class: "installation".into(),
         database_id: Bytes::copy_from_slice(own.as_bytes()), retry_key: issued_key(key),
-        statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
+        statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
     let grant = assigned(&api, 8, RightSet::only(Right::Read), Access::RECOVER,
         Coverage::Database { id: own.into_bytes(), birth_key: own.as_bytes().to_vec(), labels: LabelCoverage::All });
@@ -1316,7 +1316,7 @@ async fn an_account_orders_no_birth_and_no_attach() {
     let db = Db(Uuid::from_u128(42));
     let create = DecodedCreate::try_from(proto::CreateRequest {
         name: "orders".into(), pool_class: "installation".into(), database_id: Bytes::copy_from_slice(db.0.as_bytes()),
-        retry_key: issued_key(7), statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
+        retry_key: issued_key(7), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
     let attach = DecodedAttach {
         child: db, fork_retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), name: None,
@@ -1622,7 +1622,7 @@ async fn a_repeated_create_refused_for_its_caller_may_have_applied() {
     let db = Uuid::from_u128(42);
     let create = DecodedCreate::try_from(proto::CreateRequest {
         name: "orders".into(), pool_class: "installation".into(), database_id: Bytes::copy_from_slice(db.as_bytes()),
-        retry_key: issued_key(7), statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
+        retry_key: issued_key(7), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     }).unwrap();
     let _ = lapsed.before.create(create.clone()).await;
     lapsed.assert_open(crate::protocol::Verb::Create, lapsed.after.create(create).await);

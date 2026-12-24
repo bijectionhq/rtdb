@@ -316,10 +316,12 @@ message ReactionEdit {
     bytes id = 1;
     // The enrollment can observe matching changes at its applied receipt version, inclusive.
     Table table = 2;
-    // Omit to observe every place of the table.
+    // Required.
     oneof members {
       Places places = 3;
       bytes family = 4;
+      // Observe every place of the table.
+      Empty every_place = 6;
     }
     KeyHashRange range = 5;
   }

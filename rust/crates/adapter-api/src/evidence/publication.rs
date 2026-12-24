@@ -117,7 +117,7 @@ mod tests {
             ..Default::default()
         };
         let bytes = Bytes::from(reply.encode_to_vec());
-        let request = proto::PublishRequest { manifest: Bytes::from_static(&[2; 32]), ..Default::default() };
+        let request = proto::PublishRequest { manifest: Bytes::from_static(&[2; 32]), within: Some(proto::HistoryWindow::open()), ..Default::default() };
         let mut commitment = proto::PublicationReplyCommitment {
             database_id: reply.database_id.clone(), receipt_key: Bytes::from_static(&[1; 32]), manifest: request.manifest.clone(),
             length: bytes.len() as u64, reply_sha256: Bytes::copy_from_slice(&Sha256::digest(&bytes)), seal: Bytes::new(),

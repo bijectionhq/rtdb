@@ -10,6 +10,53 @@ pub mod data {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/rtdb.data.v1.rs"));
 
+        use rtdb_wire::told::{field::Refused, reach::{Reach, limit_of, reach}};
+
+        impl HistoryWindow {
+            /// The window from `not_before` on and until `before`. An end without a limit is said to have none.
+            pub fn between(not_before: Option<i64>, before: Option<i64>) -> Self {
+                use history_window::{End, Start};
+                Self {
+                    start: Some(match reach(not_before) { Reach::Everything => Start::FromAny(Empty {}), Reach::To(at) => Start::NotBefore(at) }),
+                    end: Some(match reach(before) { Reach::Everything => End::ToAny(Empty {}), Reach::To(at) => End::Before(at) }),
+                }
+            }
+
+            /// The window of a write that may land at any time.
+            pub fn open() -> Self { Self::between(None, None) }
+
+            /// The two limits of `window`. A window that was left out is refused, and so is one that leaves out an end.
+            pub fn limits(window: Option<&Self>) -> Result<(Option<i64>, Option<i64>), Refused> {
+                use history_window::{End, Start};
+                let window = rtdb_wire::told::field::present("within", window)?;
+                let start = window.start.as_ref().map(|start| match start { Start::FromAny(_) => Reach::Everything, Start::NotBefore(at) => Reach::To(*at) });
+                let end = window.end.as_ref().map(|end| match end { End::ToAny(_) => Reach::Everything, End::Before(at) => Reach::To(*at) });
+                Ok((limit_of("within.start", start)?, limit_of("within.end", end)?))
+            }
+        }
+
+        impl changes_open::Until {
+            /// The end of a feed at `through`, or of one that follows the database.
+            pub fn of(through: Option<u64>) -> Self {
+                match reach(through) { Reach::Everything => Self::Live(Empty {}), Reach::To(version) => Self::Through(version) }
+            }
+
+            pub fn limit(until: Option<&Self>) -> Result<Option<u64>, Refused> {
+                limit_of("changes_open.until", until.map(|until| match until { Self::Live(_) => Reach::Everything, Self::Through(version) => Reach::To(*version) }))
+            }
+        }
+
+        impl sealed_changes_request::Until {
+            /// The end of a sealed read at `through`, or at the terminal cut.
+            pub fn of(through: Option<u64>) -> Self {
+                match reach(through) { Reach::Everything => Self::Terminal(Empty {}), Reach::To(version) => Self::Through(version) }
+            }
+
+            pub fn limit(until: Option<&Self>) -> Result<Option<u64>, Refused> {
+                limit_of("sealed_changes.until", until.map(|until| match until { Self::Terminal(_) => Reach::Everything, Self::Through(version) => Reach::To(*version) }))
+            }
+        }
+
         /// Whether a refused adapter operation may have mutated durable state.
         ///
         /// Cannot represent `EFFECT_UNSPECIFIED`, making unspecified wire refusals unconstructible.

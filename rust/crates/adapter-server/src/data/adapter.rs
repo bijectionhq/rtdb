@@ -2349,7 +2349,7 @@ mod tests {
                     bound_debits: Vec::new(),
                     op: Some(proto::mutation::Op::Define(proto::TableDef { table: Some(table()), ..Default::default() })),
                 }],
-                ..Default::default()
+                within: Some(proto::HistoryWindow::open()), ..Default::default()
             };
             let submit = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             writer.adapter_submit(bound.epoch, [0; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation)
@@ -2377,7 +2377,7 @@ mod tests {
 
         fn typed_changes() -> crate::protocol::decode::data::DecodedChangesOpen {
             crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
-                database_id: to_wire(TENANT), ..Default::default()
+                database_id: to_wire(TENANT), until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
             }).unwrap()
         }
 
@@ -2639,7 +2639,7 @@ mod tests {
                     after: Some(proto::ChangeEventPosition { event_key: vec![7; 32].into(), interest: 8 }),
                     limit_events: 1, limit_bytes: 4096,
                 }),
-                ..Default::default()
+                until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
             }).unwrap();
             port.advanced(
                 FeedRead { interests: &interests, after: before, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None },
@@ -2926,7 +2926,7 @@ mod tests {
             assert!(head > cause);
             let invalidated = async |interests: &InterestIndex<crate::data::adapter::ReadCall>, after: u64, through: Option<u64>, head: u64| {
                 let open = crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
-                    database_id: to_wire(TENANT), through, ..Default::default()
+                    database_id: to_wire(TENANT), until: Some(proto::changes_open::Until::of(through)), ..Default::default()
                 }).unwrap();
                 let read_feed = FeedRead { interests, after, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None };
                 let FeedPage::Read(answer, advances, _) = port.change_page(read_feed).await.unwrap()
@@ -3450,7 +3450,7 @@ mod tests {
                         ..Default::default()
                     })),
                 }],
-                ..Default::default()
+                within: Some(proto::HistoryWindow::open()), ..Default::default()
             };
             let define = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             let declaration = writer.adapter_submit(epoch, [7; 32], define, None,

@@ -293,7 +293,7 @@ impl World {
                 table: Some(table(name)),
                 arrow_ipc: typed::rows::encode(&definition, &rows, None).unwrap(),
             }],
-            ..Default::default()
+            within: Some(data::HistoryWindow::open()), ..Default::default()
         };
         self.commit_data(user, body).await;
     }
@@ -324,7 +324,7 @@ impl World {
                 table: Some(table(TYPED_GOVERNED)),
                 arrow_ipc: typed::rows::encode(&definition, &[typed_text_row(id, place, Some(label), body)], None).unwrap(),
             }],
-            ..Default::default()
+            within: Some(data::HistoryWindow::open()), ..Default::default()
         }).await;
     }
 

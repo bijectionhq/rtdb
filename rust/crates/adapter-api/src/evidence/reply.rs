@@ -109,10 +109,10 @@ impl<'a> ReplyVerifier<'a> {
             return Err(Invalid::Malformed.anomaly());
         };
         if reply.database_id.as_ref() != self.database || scope.cell != self.cell { return Err(Invalid::Identity.anomaly()); }
-        let stated = reply.class.and_then(|class| cell::DatabaseClass::try_from(class).ok())
+        let stated = reply.class.and_then(|class| cell::DatabaseClass::try_from(class).ok()).and_then(class_of)
             .ok_or_else(|| Invalid::Malformed.anomaly())?;
         let birth = self.birth(required(&reply.birth)?)?;
-        if birth.class() != expected || class_of(stated) != expected { return Err(Invalid::Identity.anomaly()); }
+        if birth.class() != expected || stated != expected { return Err(Invalid::Identity.anomaly()); }
         Ok(birth)
     }
 
@@ -328,9 +328,10 @@ impl<'a> ReplyVerifier<'a> {
     }
 }
 
-fn class_of(wire: cell::DatabaseClass) -> DatabaseClass {
+fn class_of(wire: cell::DatabaseClass) -> Option<DatabaseClass> {
     match wire {
-        cell::DatabaseClass::Data => DatabaseClass::Data,
-        cell::DatabaseClass::Ledger => DatabaseClass::Ledger,
+        cell::DatabaseClass::Data => Some(DatabaseClass::Data),
+        cell::DatabaseClass::Ledger => Some(DatabaseClass::Ledger),
+        cell::DatabaseClass::Unspecified => None,
     }
 }

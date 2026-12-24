@@ -616,7 +616,7 @@ message Refusal {
   // Only recorded_cut closes the key, so a caller with an unanswered attempt settles it on a recorded refusal.
   // A caller that knows no other exchange used the key can settle it on appended_nothing instead.
   // Any other caller can close the key itself: it sends another request under it, with one mutation and with
-  // within.before_micros = 0. The answer OutsideWindow (SIDE_LATE) with a recorded_cut says that the original was not applied
+  // within.before = 0. The answer OutsideWindow (SIDE_LATE) with a recorded_cut says that the original was not applied
   // and never will be. KeyConflict says that the original was decided first, and an exact retry returns that decision while
   // its answer is retained (Applied.sealed says how long).
   // Any other answer, KeyExpired too, settles nothing. A closed key stays closed however late the original arrives: from

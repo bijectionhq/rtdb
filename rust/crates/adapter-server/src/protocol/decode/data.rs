@@ -491,7 +491,8 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
         if let Some(after) = &event {
             require(open.after != 0 && after.event_key.len() == 32, "invalid event cursor")?;
         }
-        require(open.through.is_none_or(|through| open.after < through), "a bounded change feed ends after its opening cursor")?;
+        let through = proto::changes_open::Until::limit(open.until.as_ref()).map_err(field_refused)?;
+        require(through.is_none_or(|through| open.after < through), "a bounded change feed ends after its opening cursor")?;
         require_pair(open.cursor_account.is_some(), Bound::Needs, open.cursor_pin_id.is_some(), "a cursor account requires cursor enrollment")?;
         require_pair(open.pin_id.is_some(), Bound::Excludes, open.cursor_pin_id.is_some(), "a change feed binds at most one pin")?;
         let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
@@ -508,11 +509,11 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             event_limits: open.event_pages.as_ref().map(|options| ChangeLimits {
                 groups: 0, events: options.limit_events, bytes: options.limit_bytes,
             }),
-            cut_evidence: open.require_seal_evidence || open.through.is_some() || owner_scope.is_some(),
+            cut_evidence: open.require_seal_evidence || through.is_some() || owner_scope.is_some(),
             cursor_pin_id: open.cursor_pin_id,
             cursor_account: open.cursor_account.as_ref().map(rtdb_adapter_api::typed::feed_pin_account).transpose()?,
             owner_scope,
-            through: open.through,
+            through,
             pin_id: open.pin_id,
             holds_nothing: open.holds_nothing,
             work: Default::default(),
@@ -826,7 +827,8 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
     fn try_from(request: proto::SealedChangesRequest) -> std::result::Result<Self, Status> {
         require_read_request_budget(request.encoded_len())?;
         let database = database(&request.database_id)?;
-        require(request.through.is_none_or(|through| request.after <= through),
+        let through = proto::sealed_changes_request::Until::limit(request.until.as_ref()).map_err(field_refused)?;
+        require(through.is_none_or(|through| request.after <= through),
             "adapter sealed changes cursor is above the requested cut")?;
         let interests = SealedInterests::decode(&request.interests)?;
         let owner_scope = request.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
@@ -839,7 +841,7 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
             array.copy_from_slice(digest.as_ref());
             array
         });
-        let range = SealedChangeRange { database, after: request.after, through: request.through,
+        let range = SealedChangeRange { database, after: request.after, through,
             limit_groups: request.limit_groups, indexed: interests.is_indexed(), owner_scoped: owner_scope.is_some(),
             pin_id: request.pin_id };
         Ok(Self { range, interests, owner_scope, expected_registry_digest, work: Default::default() })
@@ -1207,7 +1209,7 @@ mod tests {
         assert_retired_field_is_refused::<cell::ForkRequest>(&[15]);
         assert_retired_field_is_refused::<cell::ForkRequest>(&[14, 11]);
         assert_retired_field_is_refused::<cell::RestoreRequest>(&[7]);
-        let request = cell::CreateRequest { custody_edep: Some(0), ..Default::default() };
+        let request = cell::CreateRequest { custody_edep: Some(0), class: cell::DatabaseClass::Data.into(), ..Default::default() };
         assert_eq!(decode_checked_request::<cell::CreateRequest>(request.encode_to_vec().into(), &DecodeMemory::alone()).unwrap().custody_edep, Some(0));
     }
 
@@ -1319,7 +1321,7 @@ mod tests {
             cursor_pin_id: Some(0),
             cursor_account: None,
             owner_scope: None,
-            through: None,
+            until: Some(proto::changes_open::Until::of(None)),
             pin_id: None,
             holds_nothing: false,
             require_seal_evidence: true,
@@ -1348,12 +1350,14 @@ mod tests {
         open.event_pages = None;
         open.require_seal_evidence = false;
         assert!(!DecodedChangesOpen::try_from(&open).unwrap().cut_evidence);
+        open.until = None;
+        assert_eq!(DecodedChangesOpen::try_from(&open).err().unwrap().message(), "changes_open.until is missing", "a feed says that it has no end");
     }
 
     #[test]
     fn changes_open_binds_a_named_pin_without_enrolling_a_cursor_pin() {
         let mut open = proto::ChangesOpen {
-            database_id: Bytes::from_static(&[6; 16]), after: 12, through: Some(19), pin_id: Some(27),
+            database_id: Bytes::from_static(&[6; 16]), after: 12, until: Some(proto::changes_open::Until::of(Some(19))), pin_id: Some(27),
             ..Default::default()
         };
         let admitted = DecodedChangesOpen::try_from(&open).unwrap();
@@ -1365,7 +1369,7 @@ mod tests {
     #[test]
     fn a_reader_who_holds_nothing_continues_no_earlier_feed() {
         let open = proto::ChangesOpen {
-            database_id: Bytes::from_static(&[6; 16]), after: 12, holds_nothing: true, ..Default::default()
+            database_id: Bytes::from_static(&[6; 16]), after: 12, holds_nothing: true, until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
         };
         assert!(DecodedChangesOpen::try_from(&open).unwrap().holds_nothing);
         let pages = |after| Some(proto::ChangePageOptions { after, limit_events: 9, limit_bytes: 4096 });
@@ -1393,7 +1397,7 @@ mod tests {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 cells: Some(proto::CellWindow { start: 5, end: Some(9) }), owner_hint: Some(2),
             }),
-            ..Default::default()
+            until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
         };
         let decoded = DecodedChangesOpen::try_from(&open).unwrap();
         assert_eq!(decoded.pin_id, Some(27));

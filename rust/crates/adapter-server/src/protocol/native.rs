@@ -7,7 +7,7 @@ use rtdb_tx::publication::{Part, PartError};
 use rtdb_tx::transact::FencePremises;
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
-use rtdb_wire::told::{field::present, holds::{Placement, placed}, unit::{Unit, UnitForm, unit_of}};
+use rtdb_wire::told::{field::present, holds::{Placement, placed}, reach::{Reach, limit_of}, unit::{Unit, UnitForm, unit_of}};
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
@@ -51,10 +51,9 @@ pub fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Submi
     let client_admission_tag = decode_client_admission_tag(request.client_admission_tag.as_ref())?;
     let generation_lease = decode_generation_lease(&request.generation_lease)?;
     let basis = request.basis_generation.as_ref().map(rtdb_adapter_api::typed::speculative_generation).transpose()?;
-    let within = request.within.as_ref().map(|window| {
-        HistoryWindow::from_bounds(window.not_before_micros.map(Timestamp), window.before_micros.map(Timestamp))
-            .map_err(|_| invalid_request_status("adapter history window requires not_before_micros < before_micros"))
-    }).transpose()?.flatten();
+    let (not_before, before) = proto::HistoryWindow::limits(request.within.as_ref()).map_err(field_refused)?;
+    let within = HistoryWindow::from_bounds(not_before.map(Timestamp), before.map(Timestamp))
+        .map_err(|_| invalid_request_status("adapter history window requires not_before < before"))?;
     let append_bytes = match append::framing(request, wire_bytes, AppendMode::Submission) {
         Ok(usage) => Some(usage.bytes),
         Err(AppendEnvelopeError::EnvelopeExceeded) => None,
@@ -675,18 +674,21 @@ fn removal_units(wire: &[Bytes]) -> Result<std::collections::BTreeSet<Vec<u8>>, 
 
 fn lower_retract(retract: &proto::Retract) -> Result<tx::Mutation, Status> {
     use proto::valid_time_bound::Bound;
-    let bound = |value: &proto::ValidTimeBound| match value.bound.as_ref() {
-        Some(Bound::AtMicros(micros)) => Ok(tx::Instant::At(*micros)),
-        Some(Bound::CommitTimePlusMicros(plus_micros)) => Ok(tx::Instant::CommitTime { plus_micros: *plus_micros }),
-        None => Err(invalid_request_status("missing adapter valid-time bound")),
+    let bound = |field, value: Option<&proto::ValidTimeBound>| {
+        let told = value.and_then(|value| value.bound.as_ref()).map(|bound| match bound {
+            Bound::Unbounded(_) => Reach::Everything,
+            Bound::AtMicros(micros) => Reach::To(tx::Instant::At(*micros)),
+            Bound::CommitTimePlusMicros(plus_micros) => Reach::To(tx::Instant::CommitTime { plus_micros: *plus_micros }),
+        });
+        limit_of(field, told).map_err(field_refused)
     };
     let row = retract.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter retract row"))?;
     Ok(tx::Mutation::Retract {
         table: typed_wire::table(row.table.as_ref())?,
         place: row.place.to_vec(),
         id: row.id.to_vec(),
-        from: retract.from.as_ref().map(bound).transpose()?,
-        to: retract.to.as_ref().map(bound).transpose()?,
+        from: bound("retract.from", retract.from.as_ref())?,
+        to: bound("retract.to", retract.to.as_ref())?,
         units: removal_units(&retract.units)?,
     })
 }
@@ -892,7 +894,7 @@ mod tests {
 
         let mut request = proto::SubmitRequest {
             database_id: to_wire(DatabaseId([6; 16])), retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         for (version, len) in [(0, 0), (1, 1025)] {
             request.client_admission_tag = Some(ClientAdmissionTag { version, payload: vec![0; len] });
@@ -916,7 +918,7 @@ mod tests {
             database_id: to_wire(DatabaseId([6; 16])),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
             reserve_dedicated_turn_before_micros: Some(12),
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         let order = DecodedSubmit::decode(&request, request.encoded_len()).unwrap().order.unwrap();
         assert_eq!(order.reserve_dedicated_turn_before, Some(Timestamp(12)));
@@ -937,7 +939,7 @@ mod tests {
                 generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]), hold: None,
                 requested_micros: None,
             })) }],
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         let decoded = DecodedSubmit::decode(&request, request.encoded_len()).unwrap();
         assert_eq!(decoded.database, database);
@@ -1247,6 +1249,26 @@ mod tests {
     }
 
     #[test]
+    fn a_window_and_a_removal_say_where_they_have_no_limit() {
+        use proto::{HistoryWindow, ValidTimeBound, valid_time_bound::Bound};
+        assert_eq!(HistoryWindow::limits(Some(&HistoryWindow::open())), Ok((None, None)));
+        assert_eq!(HistoryWindow::limits(Some(&HistoryWindow::between(Some(3), Some(0)))), Ok((Some(3), Some(0))));
+        assert_eq!(HistoryWindow::limits(None).unwrap_err().to_string(), "within is missing");
+        let endless = HistoryWindow { end: None, ..HistoryWindow::open() };
+        assert_eq!(HistoryWindow::limits(Some(&endless)).unwrap_err().to_string(), "within.end is missing");
+
+        let table = proto::Table { schema: "app".into(), name: "rows".into() };
+        let row = proto::RowId { table: Some(table), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"row") };
+        let bound = |bound| Some(ValidTimeBound { bound });
+        let retract = |from, to| lower_retract(&proto::Retract { row: Some(row.clone()), from, to, units: Vec::new() });
+        let open = || bound(Some(Bound::Unbounded(proto::Empty {})));
+        assert!(matches!(retract(open(), bound(Some(Bound::AtMicros(0)))),
+            Ok(tx::Mutation::Retract { from: None, to: Some(tx::Instant::At(0)), .. })));
+        assert_eq!(retract(None, open()).unwrap_err().message(), "retract.from is missing");
+        assert_eq!(retract(open(), bound(None)).unwrap_err().message(), "retract.to is missing");
+    }
+
+    #[test]
     fn a_hold_says_where_its_copies_go() {
         use proto::hold::At;
         let hold = |at| lower_hold(&proto::Hold { id: Bytes::from_static(b"hold"), at, on: Vec::new() });
@@ -1295,7 +1317,7 @@ mod tests {
         let expectations = wanted.into_iter().map(|record| proto::ExpectGlobal {
             record: Some(proto::GlobalRef { record: Some(record) }), generation: Some(7),
         }).collect();
-        let request = proto::SubmitRequest { expect_global: expectations, ..Default::default() };
+        let request = proto::SubmitRequest { expect_global: expectations, within: Some(proto::HistoryWindow::open()), ..Default::default() };
         let lowered = decode_transaction(&request, None, 0).unwrap();
         assert_eq!(lowered.guards, vec![
             tx::Guard::Global { record: tx::GlobalRef::Definition(table), generation: Version(7) },

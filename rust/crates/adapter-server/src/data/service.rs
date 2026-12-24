@@ -2960,7 +2960,7 @@ mod tests {
                     requested_micros: None,
                 })),
             }],
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         }
     }
 

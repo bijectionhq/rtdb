@@ -106,7 +106,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let changes = proto::SealedChangesRequest {
         database_id: query(allowed).database_id, limit_groups: 10,
         interests: vec![proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table), ..Default::default() })) }],
-        ..Default::default()
+        until: Some(proto::sealed_changes_request::Until::Terminal(proto::Empty {})), ..Default::default()
     };
     assert!(matches!(bound.sealed_changes(changes.try_into().unwrap()).await, Err(Reason::Unauthorized(_))));
     let malformed = Bytes::from_static(&[0; 15]);
@@ -343,7 +343,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     let request = proto::SealedChangesRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()),
         after: 0,
-        through: None,
+        until: Some(proto::sealed_changes_request::Until::of(None)),
         limit_groups: 10,
         interests: vec![proto::Interest {
             id: 1,

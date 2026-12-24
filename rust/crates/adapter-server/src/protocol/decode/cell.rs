@@ -681,7 +681,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
         let class = match proto::DatabaseClass::try_from(request.class) {
             Ok(proto::DatabaseClass::Data) => DatabaseClass::Data,
             Ok(proto::DatabaseClass::Ledger) => DatabaseClass::Ledger,
-            Err(_) => return Err(Malformed(invalid_request_status("adapter create names a known database class"))),
+            Ok(proto::DatabaseClass::Unspecified) | Err(_) => return Err(Malformed(invalid_request_status("adapter create names a known database class"))),
         };
         require(!request.name.is_empty(), "adapter create requires a name").map_err(Malformed)?;
         let pool_class = PoolClass::parse(&request.pool_class)
@@ -847,7 +847,7 @@ impl DecodedFork {
             cut: TerminalCut { position: cut.position, time_micros: cut.time_micros },
             filter,
             custody_edep: request.custody_edep,
-            mode: proto::LifecycleMode::try_from(request.mode).ok(),
+            mode: lifecycle_mode(request.mode),
             feed_key: request.feed_key.to_vec(),
             retry_key,
             evidence,
@@ -966,6 +966,11 @@ pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Re
     Ok(HoldStatement { dropped: id(dropped), listed: id(listed), decision })
 }
 
+/// The mode that a lifecycle request states. One that was left out is no mode, and so is an unknown number.
+fn lifecycle_mode(told: i32) -> Option<proto::LifecycleMode> {
+    proto::LifecycleMode::try_from(told).ok().filter(|mode| *mode != proto::LifecycleMode::Unspecified)
+}
+
 /// The cut that an order names in `field`, which is one of `database`. An order that leaves out the position is refused.
 fn named_cut(field: &'static str, wire: Option<&proto::NamedCut>, database: Db) -> Result<TerminalCut, Status> {
     let refused = |refused: Refused| invalid_request_status(format!("{field}: {refused}"));
@@ -1019,7 +1024,7 @@ impl TryFrom<proto::RestoreRequest> for DecodedRestore {
                 fence,
             },
         };
-        let mode = proto::LifecycleMode::try_from(request.mode).ok();
+        let mode = lifecycle_mode(request.mode);
         let keep_name = match request.keep_undone {
             None => None,
             Some(keep) => {
@@ -1068,7 +1073,7 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
         let retain_for = request.retain_for
             .ok_or_else(|| Malformed(invalid_request_status("adapter seal_terminal requires a retention duration in seconds")))?;
         let cut = named_cut("expected_head", request.expected_head.as_ref(), database).map_err(Malformed)?;
-        let mode = proto::LifecycleMode::try_from(request.mode).ok();
+        let mode = lifecycle_mode(request.mode);
         let (successor, split_children, split_source) = match &request.cause {
             Some(Cause::SuccessorDatabaseId(successor)) => {
                 let successor = uuid::Uuid::from_bytes(decode_database_id(successor).map_err(Malformed)?.0);
@@ -1295,6 +1300,7 @@ mod tests {
         assert_eq!(decoded.placement.census, rtdb_format::census::CensusRegister::ungrouped());
 
         assert_eq!(decoded.placement.statement.bytes(), [0x5a; 32]);
+        assert!(DecodedCreate::try_from(proto::CreateRequest { class: 0, ..request.clone() }).is_err(), "a create says its class");
         for statement in [Bytes::new(), Bytes::from_static(&[0; 32]), Bytes::from_static(&[0x5a; 33])] {
             assert!(matches!(DecodedCreate::try_from(proto::CreateRequest { statement, ..request.clone() }),
                 Err(LifecycleDecodeError::Malformed(status)) if status.code() == tonic::Code::InvalidArgument));
@@ -1397,6 +1403,8 @@ mod tests {
         assert_eq!(decoded.parent, Db(uuid::Uuid::from_u128(7)));
         assert_eq!(decoded.cut, TerminalCut { position: 2, time_micros: Some(23) });
         assert_eq!(decoded.mode, Some(proto::LifecycleMode::ReplayOnly));
+        let silent = proto::ForkRequest { mode: 0, ..request.clone() };
+        assert_eq!(DecodedFork::decode(&silent).unwrap().mode, None, "a mode that was left out orders nothing");
         assert_eq!(decoded.retry_key.wire_bytes().as_slice(), request.retry_key.as_ref());
         assert_eq!(decoded.feed_key, b"fork-feed");
         assert_eq!((decoded.statement, decoded.audience), (None, None), "absent terms repeat the parent's");

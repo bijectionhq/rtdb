@@ -101,7 +101,7 @@ fn submit(tag: i64) -> proto::SubmitRequest {
         retry_identity: Some(proto::RetryKey {
             kind: Some(proto::retry_key::Kind::Perpetual(Bytes::copy_from_slice(&key))),
         }),
-        ..Default::default()
+        within: Some(proto::HistoryWindow::open()), ..Default::default()
     }
 }
 
@@ -1509,7 +1509,7 @@ type FeedCommands = futures::channel::mpsc::UnboundedSender<Result<proto::Change
 type FeedReplies = BoxStream<'static, Result<proto::ChangesReply, Status>>;
 
 fn feed_open(after: u64) -> proto::ChangesOpen {
-    proto::ChangesOpen { database_id: Bytes::from_static(&DATABASE), after, ..Default::default() }
+    proto::ChangesOpen { database_id: Bytes::from_static(&DATABASE), after, until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default() }
 }
 
 /// A feed on `backend` opened by `open`, its interests charged to a budget of `memory` bytes.
@@ -1895,7 +1895,7 @@ async fn a_bounded_feed_waits_then_certifies_the_exact_limit_and_closes() {
     use proto::changes_reply::Outcome;
 
     let backend = FeedBackend::at(3);
-    let open = proto::ChangesOpen { through: Some(5), ..feed_open(3) };
+    let open = proto::ChangesOpen { until: Some(proto::changes_open::Until::of(Some(5))), ..feed_open(3) };
     let (commands, mut replies) = open_feed(&backend, open, 1 << 20);
     register(&commands, 1, at_home());
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
@@ -1931,7 +1931,7 @@ async fn a_bounded_feed_delivers_a_witness_invalidation_observed_at_its_limit_be
     use proto::changes_reply::Outcome;
 
     let backend = FeedBackend { witness_invalidated_at: Some(5), ..FeedBackend::at(3) };
-    let open = proto::ChangesOpen { through: Some(5), ..feed_open(3) };
+    let open = proto::ChangesOpen { until: Some(proto::changes_open::Until::of(Some(5))), ..feed_open(3) };
     let (commands, mut replies) = open_feed(&backend, open, 1 << 20);
     let registration = proto::RegisterInterest {
         interest: Some(proto::Interest { id: 1, target: Some(proto::interest::Target::Witnessed(Bytes::from_static(b"sealed"))) }),
@@ -1952,7 +1952,7 @@ async fn a_bounded_feed_delivers_a_witness_invalidation_observed_at_its_limit_be
 
 #[test]
 fn a_bounded_feed_refuses_a_page_past_the_limit_or_certified_below_it() {
-    let open = DecodedChangesOpen::try_from(&proto::ChangesOpen { through: Some(5), ..feed_open(3) }).unwrap();
+    let open = DecodedChangesOpen::try_from(&proto::ChangesOpen { until: Some(proto::changes_open::Until::of(Some(5))), ..feed_open(3) }).unwrap();
     let interests = crate::protocol::interests::InterestIndex::<()>::default();
     let mut page = proto::RowChangePage {
         after: 3, through: Some(cut(5)),
@@ -4030,7 +4030,7 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
     let request = proto::SealedChangesRequest {
         database_id: to_wire(BOUND),
         after: 2,
-        through: Some(5),
+        until: Some(proto::sealed_changes_request::Until::of(Some(5))),
         owner_scope: Some(proto::OwnerScope {
             table: Some(table.clone()), cells: Some(proto::CellWindow { start: 6, end: None }), owner_hint: Some(1),
         }),
@@ -4119,7 +4119,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     let request = proto::SealedChangesRequest {
         database_id: to_wire(BOUND),
         after: 1,
-        through: Some(3),
+        until: Some(proto::sealed_changes_request::Until::of(Some(3))),
         limit_groups: 2,
         interests: vec![proto::Interest { id: 9, target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })) }],
         ..Default::default()
@@ -4128,6 +4128,8 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     let range = DecodedSealedChanges::try_from(request.clone()).unwrap().range;
     let bad_bounds = proto::SealedChangesRequest { after: 4, ..request.clone() };
     assert!(DecodedSealedChanges::try_from(bad_bounds).is_err());
+    let endless = proto::SealedChangesRequest { until: None, ..request.clone() };
+    assert_eq!(DecodedSealedChanges::try_from(endless).err().unwrap().message(), "sealed_changes.until is missing");
     let no_interest = proto::SealedChangesRequest { interests: Vec::new(), ..request.clone() };
     let refusal = crate::protocol::status::decode_status_refusal(&DecodedSealedChanges::try_from(no_interest).err().unwrap()).unwrap();
     assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(_))), "an empty list exceeds no limit");
@@ -4494,7 +4496,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     let request = proto::SubmitRequest {
         database_id: Bytes::copy_from_slice(&database.0),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[9; 16]))) }),
-        ..Default::default()
+        within: Some(proto::HistoryWindow::open()), ..Default::default()
     };
     let receipt = |evidence| AdapterReceipt {
         basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),

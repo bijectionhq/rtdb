@@ -86,7 +86,7 @@ message CreateRequest {
   bytes feed_key = 8;
   // The initial census declaration. Absent selects version 1 with all keys ungrouped.
   CensusRegister census_register = 9;
-  // The database's class, fixed at birth and never changed. Unset creates a data database.
+  // Required. The database's class, fixed at birth and never changed.
   DatabaseClass class = 10;
   // The placement class of the serving pools. The release classes are "cell" and "installation".
   // RTDB chooses an Open pool of the requested class.
@@ -157,8 +157,10 @@ message IdentitySelector {
 
 // What a database is for, recorded immutably with its birth.
 enum DatabaseClass {
+  // Refused. The caller states one of the two.
+  DATABASE_CLASS_UNSPECIFIED = 0;
   // An ordinary database: it may be forked, restored, rewound and succeeded after a declared loss.
-  DATABASE_CLASS_DATA = 0;
+  DATABASE_CLASS_DATA = 2;
   // A ledger database: RTDB never forks, restores, rewinds or succeeds it
   // from surviving history: each such request naming it is refused Refusal.ledger_class. Reads, writes,
   // erasure and capability admission treat it as any other database.
@@ -279,8 +281,10 @@ message DropReply {
 // same request.
 
 enum LifecycleMode {
+  // Refused. The caller states whether the request may order anything.
+  LIFECYCLE_MODE_UNSPECIFIED = 0;
   // Decide the request, or answer the decision its retry key already holds.
-  LIFECYCLE_MODE_ORDER = 0;
+  LIFECYCLE_MODE_ORDER = 2;
   // Answer an existing decision and order nothing. NoDecision is said only
   // where RTDB knows that there is none. The order can still arrive while its
   // key lives, so only a repeat in LIFECYCLE_MODE_ORDER decides it. Whatever

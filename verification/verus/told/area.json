@@ -1,11 +1,13 @@
 {
-  "summary": "What a message says after it has crossed the wire, where a slip destroys something: the decision about legal holds over a drop and over a lost region, the place of a held copy, the cut that a restore, a seal or a resume names, the generation that an erase closes, and the issuer of a fence. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
+  "summary": "What a message says after it has crossed the wire, where a slip destroys something: the decision about legal holds over a drop and over a lost region, the place of a held copy, the cut that a restore, a seal or a resume names, the generation that an erase closes, the issuer of a fence, and how far a request reaches that may also reach everything. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
   "caller_sources": [
     "rust/crates/adapter-api/src/lib.rs",
     "rust/crates/adapter-api/src/typed/fences.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
     "rust/crates/adapter-server/src/admin/cell_operator.rs",
     "rust/crates/adapter-server/src/protocol/decode/cell.rs",
+    "rust/crates/adapter-server/src/protocol/decode/data.rs",
+    "rust/crates/adapter-server/src/data/adapter/publication.rs",
     "rust/crates/adapter-server/src/protocol/native.rs",
     "rust/crates/fold-persisted/src/history/fence_floors.rs"
   ],
@@ -21,6 +23,8 @@
     "holds",
     "--verify-module",
     "unit",
+    "--verify-module",
+    "reach",
     "--verify-module",
     "issued",
     "--verify-module",
@@ -46,6 +50,9 @@
     "proof::issued::one_issued": "rust/crates/typed/src/fence/issued.rs",
     "proof::issued::issued_form": "rust/crates/typed/src/fence/issued.rs",
     "proof::issued::issued_of": "rust/crates/typed/src/fence/issued.rs",
+    "proof::reach::one_limit": "rust/crates/wire/src/told/reach.rs",
+    "proof::reach::reach": "rust/crates/wire/src/told/reach.rs",
+    "proof::reach::limit_of": "rust/crates/wire/src/told/reach.rs",
     "proof::laws::a_hold_decision_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_decision_without_its_reading_drops_nothing": "verification/verus/told/laws.rs",
     "proof::laws::silence_drops_nothing": "verification/verus/told/laws.rs",
@@ -58,6 +65,8 @@
     "proof::laws::a_unit_without_its_generation_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::an_issuer_crosses": "verification/verus/told/laws.rs",
     "proof::laws::an_issuer_without_its_epoch_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_limit_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::silence_reaches_nothing": "verification/verus/told/laws.rs",
     "proof::laws::a_placement_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_hold_without_a_place_is_refused": "verification/verus/told/laws.rs"
   },
@@ -561,6 +570,108 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "an_issuer_without_its_epoch_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "everything_is_read_as_silence": {
+      "defect": "A request that says it has no limit is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/reach.rs",
+          "find": "        Reach::Everything => Ok(None),",
+          "replace": "        Reach::Everything => Err(Refused { field, lack: rtdb_value::needed::Lack::Missing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/reach.rs",
+          "function": "limit_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_limit_is_dropped": {
+      "defect": "The reader of a limit takes it for none, so a removal takes the whole history.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/reach.rs",
+          "find": "        Reach::To(end) => Ok(Some(end)),",
+          "replace": "        Reach::To(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/reach.rs",
+          "function": "limit_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "silence_is_everything": {
+      "defect": "A limit that was left out is read as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/reach.rs",
+          "find": "    match present(field, told)? {\n",
+          "replace": "    let told = match told { Some(told) => told, None => Reach::Everything };\n    match told {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/reach.rs",
+          "function": "limit_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_drops_a_limit": {
+      "defect": "The writer tells a limit as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/reach.rs",
+          "find": "        Some(end) => Reach::To(end),",
+          "replace": "        Some(_) => Reach::Everything,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/reach.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_a_limit_promises_nothing": {
+      "defect": "The reader of a limit does not say when it refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/reach.rs",
+          "find": "    out matches Err(refused) ==> told is None && refused.field == field,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_limit_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_limit_may_invent": {
+      "defect": "The reader of a limit does not say that it reads what was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/reach.rs",
+          "find": "    out matches Ok(limit) ==> says(told, limit),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "silence_reaches_nothing",
           "category": "assertion failed"
         }
       ]

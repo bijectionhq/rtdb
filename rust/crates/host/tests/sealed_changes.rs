@@ -201,7 +201,7 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
     proto::SealedChangesRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()),
         after,
-        through,
+        until: Some(proto::sealed_changes_request::Until::of(through)),
         limit_groups,
         interests: vec![proto::Interest {
             id: 1,
@@ -1637,7 +1637,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let Outcome::Refusal(refusal) = reply(request.clone()).await.unwrap().reply().outcome.clone().unwrap() else { panic!("the old pin cannot reopen") };
     assert!(matches!(refusal.reason, Some(Reason::InvalidReadWitness(_))));
     request.expected_registry_digest = Some(pin.digest);
-    request.through = Some(tail);
+    request.until = Some(proto::sealed_changes_request::Until::of(Some(tail)));
     let Outcome::IndexedPage(page) = reply(request).await.unwrap().reply().outcome.clone().unwrap() else { panic!("expected a replacement page") };
     let page = page.page.unwrap();
     assert_exact_seal(&page, tail);

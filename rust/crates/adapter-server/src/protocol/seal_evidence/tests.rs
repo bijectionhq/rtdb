@@ -1336,7 +1336,7 @@ mod birth_cut {
         let verifier = ReplyVerifier::new("cell", child().0, &trust);
         let interests = crate::protocol::interests::InterestIndex::<()>::default();
         let feed = |after| crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
-            database_id: Bytes::copy_from_slice(&child().0), after, require_seal_evidence: true, ..Default::default()
+            database_id: Bytes::copy_from_slice(&child().0), after, require_seal_evidence: true, until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
         }).unwrap();
         let served = |page: &proto::RowChangePage, after| crate::verbs::data::change_page(page, &feed(after), after, None, &interests).is_ok();
         let ordinary = |page: &proto::RowChangePage, after| rtdb_adapter_api::evidence::certificate::verify_change_page(
@@ -1414,7 +1414,7 @@ mod birth_cut {
             assert!(provenance(wrong).is_err(), "the frame is not of version {wrong}");
         }
         let feed = proto::ChangesOpen {
-            database_id: Bytes::copy_from_slice(&child().0), after: VERSION + 1, require_seal_evidence: true, ..Default::default()
+            database_id: Bytes::copy_from_slice(&child().0), after: VERSION + 1, require_seal_evidence: true, until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
         };
         let feed = crate::protocol::decode::data::DecodedChangesOpen::try_from(&feed).unwrap();
         let interests = crate::protocol::interests::InterestIndex::<()>::default();

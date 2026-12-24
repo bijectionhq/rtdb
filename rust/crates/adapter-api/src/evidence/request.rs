@@ -81,7 +81,7 @@ mod tests {
     fn a_submit_digest_changes_with_the_write_and_not_with_the_attempt() {
         let request = proto::SubmitRequest {
             database_id: Bytes::from_static(&[1; 16]), mutations: vec![proto::Mutation::default()],
-            custody_edep: Some(3), ..Default::default()
+            custody_edep: Some(3), within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         let digest = submit_digest(&request);
         let attempts: [fn(&mut proto::SubmitRequest); 8] = [
@@ -129,7 +129,7 @@ mod tests {
             target: Some(proto::PublicationTarget {
                 database: "app".into(), writer_epoch: Some(2), database_id: Bytes::from_static(&[1; 16]), ..Default::default()
             }),
-            manifest: Bytes::from_static(&[2; 32]), ..Default::default()
+            manifest: Bytes::from_static(&[2; 32]), within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         let digest = publish_digest(&request);
         let attempts: [fn(&mut proto::PublishRequest); 5] = [

@@ -138,6 +138,10 @@ A field that was left out used to read as zero, and zero is a valid version, gen
 * `Hold` has one choice `at` with `place` and `source_place`. A hold with neither, or with an empty place, is refused. Until now its copies went to the empty place. `Hold.On.stands` is required, true or false.
 * `Lineage.generation` and `Lineage.store_epoch` have presence and are required, and so is `LineageStamp.ledger`. An issuer without its epoch was read as one from before the register was rebuilt. The first epoch is zero, and it is said.
 * `RaiseFloorRequest.floor`, `PinFeedRequest.pin_id` and `after`, `ReleaseFeedPinRequest.pin_id` and `PinAccount.quota` have presence and are required. A release without its pin id gave up pin 0, and an account without its quota admitted no pin.
+* "Everything" and "without a limit" are said by the sender, and silence is refused.
+`SubmitRequest.within` and `PublishRequest.within` are required, and `HistoryWindow` names both its ends (`start` and `end`, numbers 3 to 6; 1 and 2 are reserved). `HistoryWindow::open()` is the window of a write that may land at any time.
+`Retract.from` and `Retract.to` are required, with `ValidTimeBound.unbounded`. `ReactionEdit.Enroll.members` is required, with `every_place`. `ChangesOpen.until` is `through` or `live`, and `SealedChangesRequest.until` is `through` or `terminal`.
+* `CreateRequest.class` and the `mode` of a fork, a restore and a terminal seal are required. `DATABASE_CLASS_DATA` and `LIFECYCLE_MODE_ORDER` have the number 2, and 0 is `UNSPECIFIED`, which is refused.
 
 An error (`rtdb.error.v1.Error`) that does not say its effect, or says one that the reader does not know, counts as `MAY_HAVE_APPLIED`. Resolve such a write under its key, and do not send it again under another one.
 

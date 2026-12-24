@@ -144,7 +144,7 @@ impl Adapter {
                 holder: Bytes::from_static(b"conformance-cursors"), quota: Some(4),
             }),
             owner_scope: None,
-            through: None,
+            until: Some(wire::changes_open::Until::of(None)),
             pin_id: None,
             holds_nothing: false,
         }
@@ -459,7 +459,7 @@ impl Runner for Adapter {
         let request = self.request(wire::SealedChangesRequest {
             database_id: Bytes::copy_from_slice(&self.target.id), after, limit_groups: 32,
             interests: vec![wire::Interest { id: 1, target: Some(wire::interest::Target::Selection(typed::selection_to_wire(selection))) }],
-            ..Default::default()
+            until: Some(wire::sealed_changes_request::Until::Terminal(wire::Empty {})), ..Default::default()
         });
         let reply = self.data.sealed_changes(request).await?.into_inner();
         let keys = |page: Option<&wire::RowChangePage>| -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
@@ -977,7 +977,7 @@ impl Adapter {
                         },
                     )),
                 }],
-                ..Default::default()
+                within: Some(wire::HistoryWindow::open()), ..Default::default()
             };
             let (reply, decided) = match self.submit_terminal(request).await? {
                 SubmitTerminal::Reply(reply, decided) => (reply, decided),

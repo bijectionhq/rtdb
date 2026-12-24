@@ -135,7 +135,7 @@ fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPa
         fence_claims: part.fence_claims,
         expect_global: part.expect_global,
         expected_incarnation: target.expected_incarnation.map(|incarnation| Bytes::copy_from_slice(&incarnation.bytes())),
-        ..Default::default()
+        within: Some(proto::HistoryWindow::open()), ..Default::default()
     }, wire_bytes).map_err(|error| match error {
         DataSubmitError::EnvelopeExceeded => refusal(verb, Reason::AppendEnvelopeExceeded(proto::Empty {}), false),
         DataSubmitError::UnitIdTooShort => refusal(verb, Reason::UnitIdTooShort(proto::Empty {}), false),
@@ -221,10 +221,9 @@ impl WriteCall {
     ) -> Result<PublishOrder, Status> {
         let epoch = target.writer_epoch.ok_or_else(|| invalid_request_status("Publish requires a writer epoch"))?;
         let manifest = digest(&request.manifest)?;
-        let within = request.within.as_ref().map(|window| {
-            HistoryWindow::from_bounds(window.not_before_micros.map(Timestamp), window.before_micros.map(Timestamp))
-                .map_err(invalid_request_status)
-        }).transpose()?.flatten();
+        let (not_before, before) = proto::HistoryWindow::limits(request.within.as_ref())
+            .map_err(rtdb_adapter_api::status::field_refused)?;
+        let within = HistoryWindow::from_bounds(not_before.map(Timestamp), before.map(Timestamp)).map_err(invalid_request_status)?;
         // SHARD-v2 R40: the reservation turn the assembled decision is ordered by, decoded as Submit's is.
         let turn = crate::protocol::dedicated_turn(request.dedicated_turn.as_ref())
             .map_err(|reason| refusal(Verb::Publish, reason, false))?;
@@ -494,7 +493,7 @@ mod tests {
         assert!(part(continuation.clone()).is_ok());
         assert!(part(proto::Alternative::default()).is_err());
         assert!(rtdb_adapter_api::typed::append::framing(&proto::SubmitRequest {
-            alternative: Some(continuation), ..Default::default()
+            alternative: Some(continuation), within: Some(proto::HistoryWindow::open()), ..Default::default()
         }, 256, rtdb_adapter_api::typed::append::AppendMode::Submission).is_err());
     }
 

@@ -96,11 +96,13 @@ message ValidTimeBound {
   oneof bound {
     sint64 at_micros = 1;
     sint64 commit_time_plus_micros = 2;
+    // No bound on this side.
+    Empty unbounded = 3;
   }
 }
 
-// Remove the overlapping valid-time slices of one row at ordering. Omitted
-// bounds are unbounded. The lower bound is inclusive and the upper exclusive.
+// Remove the overlapping valid-time slices of one row at ordering. Both bounds
+// are required, and one that is open says so. The lower bound is inclusive and the upper exclusive.
 message Retract {
   RowId row = 1;
   ValidTimeBound from = 2;
@@ -312,11 +314,20 @@ message Alternative {
   repeated Mutation on_false = 3;
 }
 
+// Both ends are required. An end without a limit says so, and one that is left out is refused.
 message HistoryWindow {
-  // Inclusive lower bound in microseconds since Unix epoch.
-  optional sint64 not_before_micros = 1;
-  // Exclusive upper bound in microseconds since Unix epoch.
-  optional sint64 before_micros = 2;
+  reserved 1, 2;
+  reserved "not_before_micros", "before_micros";
+  oneof start {
+    // Inclusive lower bound in microseconds since Unix epoch.
+    sint64 not_before = 3;
+    Empty from_any = 4;
+  }
+  oneof end {
+    // Exclusive upper bound in microseconds since Unix epoch.
+    sint64 before = 5;
+    Empty to_any = 6;
+  }
 }
 
 message SubmitRequest {
@@ -328,7 +339,8 @@ message SubmitRequest {
   Alternative alternative = 6;
   reserved 7;
   reserved "seal_evidence";
-  // Optional witnessed history-time window judged against the RTDB-assigned time.
+  // Required. The witnessed history-time window judged against the RTDB-assigned time.
+  // A write that may land at any time says so with an open window.
   // A window that ended before every recorded time closes a retry key whose first send had no answer (Refusal.Effect).
   HistoryWindow within = 9;
   // The rows puts name, one entry per table.
@@ -467,6 +479,7 @@ message PublishRequest {
   PublicationTarget target = 1;
   // The exact SHA-256 manifest returned by AdmitPublicationPart.
   bytes manifest = 2;
+  // Required, as in SubmitRequest.
   HistoryWindow within = 3;
   reserved 4;
   reserved "seal_evidence";

@@ -174,8 +174,13 @@ message ChangesOpen {
   PinAccount cursor_account = 14;
   // Reads one installed owner of this logical database over one table and cell window.
   OwnerScope owner_scope = 10;
-  // Inclusive final version, strictly greater than after. Presence requests evidence.
-  optional uint64 through = 11;
+  // Required.
+  oneof until {
+    // Inclusive final version, strictly greater than after. It requests evidence.
+    uint64 through = 11;
+    // The feed follows the database and ends at no version.
+    Empty live = 16;
+  }
   // A named PinFeed hold of the opener, already admitted through the selected history.
   // Refuses FeedPinLapsed once the hold ended or was replaced, and CursorExpired.anew for a cursor before the hold.
   optional uint64 pin_id = 12;
@@ -621,9 +626,12 @@ message SealedChangesRequest {
   bytes database_id = 1;
   // Exclusive starting cursor C (pinned floor <= after <= terminal).
   uint64 after = 2;
-  // Optional inclusive upper cut (after <= through <= terminal).
-  // Absent selects through the terminal cut.
-  optional uint64 through = 3;
+  // Required.
+  oneof until {
+    // Inclusive upper cut (after <= through <= terminal).
+    uint64 through = 3;
+    Empty terminal = 14;
+  }
   reserved 4, 5, 7, 8;
   reserved "ranges", "projection", "table", "selections";
   // Maximum selected batch groups per page. Zero selects the server default.

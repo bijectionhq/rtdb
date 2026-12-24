@@ -10,7 +10,7 @@ use rtdb_typed::{
 use rtdb_typed::submit::reaction::{OwedWork, ReactionInterest, ReactionMutation, reaction_id};
 use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::GenerationUnit};
 use rtdb_domain::{cell::KeyHashRange};
-use rtdb_wire::told::{field::present, holds::{Placement, placed}, unit::{Unit, UnitForm, unit_form}};
+use rtdb_wire::told::{field::present, holds::{Placement, placed}, reach::{Reach, limit_of, reach}, unit::{Unit, UnitForm, unit_form}};
 use tonic::Status;
 
 use crate::status::field_refused;
@@ -58,11 +58,12 @@ fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Stat
         ReactionMutation::Enroll(interest) => {
             let enrollment = Enroll {
                 id: Bytes::copy_from_slice(interest.id.as_bytes()), table: Some(table_to_wire(&interest.table)),
-                members: interest.members.as_ref().map(|members| match members {
-                    Selector::Places(places) => Members::Places(Places {
+                members: Some(match reach(interest.members.as_ref()) {
+                    Reach::Everything => Members::EveryPlace(proto::Empty {}),
+                    Reach::To(Selector::Places(places)) => Members::Places(Places {
                         place: places.iter().map(|place| Bytes::copy_from_slice(place)).collect(),
                     }),
-                    Selector::Family(family) => Members::Family(Bytes::copy_from_slice(family)),
+                    Reach::To(Selector::Family(family)) => Members::Family(Bytes::copy_from_slice(family)),
                 }),
                 range: interest.range.map(|range| KeyHashRange { start: range.start(), end: range.end() }),
             };
@@ -101,14 +102,18 @@ fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<ReactionIn
     use proto::reaction_edit::enroll::Members;
 
     let id = reaction_id(&enroll.id).ok_or_else(invalid_reaction_id)?;
-    let members = match &enroll.members {
+    let told = enroll.members.as_ref().map(|members| match members {
+        Members::EveryPlace(_) => Reach::Everything,
+        members => Reach::To(members),
+    });
+    let members = match limit_of("enroll.members", told).map_err(field_refused)? {
         Some(Members::Places(places)) => {
             let unique: BTreeSet<_> = places.place.iter().map(|place| place.to_vec()).collect();
             if unique.len() != places.place.len() { return Err(invalid("reaction member places must be distinct")); }
             Some(Selector::Places(unique))
         }
         Some(Members::Family(family)) => Some(Selector::Family(family.to_vec())),
-        None => None,
+        Some(Members::EveryPlace(_)) | None => None,
     };
     let range = enroll.range.as_ref().map(|range| KeyHashRange::new(range.start, range.end)
         .ok_or_else(|| invalid("invalid reaction hash range"))).transpose()?;
@@ -278,8 +283,8 @@ pub fn submit_to_wire(
             HistoryWindow::Before(at) => (None, Some(at.0)),
             HistoryWindow::Between { not_before, before } => (Some(not_before.0), Some(before.0)),
         };
-        proto::HistoryWindow { not_before_micros, before_micros }
-    });
+        proto::HistoryWindow::between(not_before_micros, before_micros)
+    }).unwrap_or_else(proto::HistoryWindow::open);
 
     Ok(proto::SubmitRequest {
         fence_lineage: submit.fence_lineage.as_ref().map(|name| name.as_str().to_owned()),
@@ -296,7 +301,7 @@ pub fn submit_to_wire(
         expect_global,
         mutations,
         alternative,
-        within,
+        within: Some(within),
         rows,
         dedicated_turn: None,
         reserve_dedicated_turn_before_micros: None,
@@ -386,13 +391,14 @@ fn mutations_to_wire<'a>(
             Mutation::Retract { table, place, id, from, to, units } => {
                 use proto::valid_time_bound::Bound;
 
-                let bound = |instant| proto::ValidTimeBound {
-                    bound: Some(match instant {
-                        Instant::At(at) => Bound::AtMicros(at),
-                        Instant::CommitTime { plus_micros } => Bound::CommitTimePlusMicros(plus_micros),
+                let bound = |limit: Option<Instant>| Some(proto::ValidTimeBound {
+                    bound: Some(match reach(limit) {
+                        Reach::Everything => Bound::Unbounded(proto::Empty {}),
+                        Reach::To(Instant::At(at)) => Bound::AtMicros(at),
+                        Reach::To(Instant::CommitTime { plus_micros }) => Bound::CommitTimePlusMicros(plus_micros),
                     }),
-                };
-                Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: from.map(bound), to: to.map(bound), units: units_to_wire(units) })
+                });
+                Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: bound(from), to: bound(to), units: units_to_wire(units) })
             }
             Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => return Err(invalid("a maintenance operation requires the writer's maintenance port")),
             Mutation::SetGlobal { key, value_digest } => Op::SetGlobal(proto::SetGlobal {

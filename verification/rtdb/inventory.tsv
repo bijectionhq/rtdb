@@ -10467,3 +10467,6 @@ verification/verus/one_step/laws.rs	-	verus	keep	r-w2-fold	ONE-STEP-1/2/3: the s
 verification/verus/one_step/laws.rs	one_step	verus	keep	r-w2-fold	ONE-STEP-1/2/3: the state after a commit is the state after a replay of the same records, and a changed key is seen by the conflict check	design	active
 verification/verus/one_step/proof.rs	-	verus	keep	r-w2-fold	ONE-STEP-1/2/3: the state after a commit is the state after a replay of the same records, and a changed key is seen by the conflict check	design	active
 verification/verus/one_step/proof.rs	one_step	verus	keep	r-w2-fold	ONE-STEP-1/2/3: the state after a commit is the state after a replay of the same records, and a changed key is seen by the conflict check	design	active
+rust/crates/wire/src/told/reach.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/adapter-server/src/protocol/decode/data.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/adapter-server/src/data/adapter/publication.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active

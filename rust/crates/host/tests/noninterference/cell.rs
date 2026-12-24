@@ -212,7 +212,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
             table: Some(table(TYPED_PUBLIC)),
             arrow_ipc: typed::rows::encode(&definition, &[typed_text_row(3, b"one", None, "retained report")], None).unwrap(),
         }],
-        ..Default::default()
+        within: Some(data::HistoryWindow::open()), ..Default::default()
     }).await;
     let row_cut = tenant.handle().applied_head().await.unwrap().cut().basis.position();
     assert!(row_cut > retained_after);
@@ -232,7 +232,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let request = data::SealedChangesRequest {
         database_id: db.0.as_bytes().to_vec().into(),
         after: retained_after,
-        through: Some(row_cut),
+        until: Some(data::sealed_changes_request::Until::of(Some(row_cut))),
         interests: vec![data::Interest {
             id: 1,
             target: Some(data::interest::Target::Selection(data::Selection {

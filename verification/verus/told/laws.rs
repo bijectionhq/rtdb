@@ -6,6 +6,7 @@ use crate::holds::{
     Ruling, RulingForm, Statement, StatementForm,
 };
 use crate::issued::{issued_form, issued_of, one_issued, Issued, IssuedForm};
+use crate::reach::{limit_of, one_limit, reach, says};
 use crate::unit::{one_unit, unit_form, unit_of, Unit, UnitForm};
 use vstd::prelude::*;
 
@@ -120,6 +121,23 @@ fn an_issuer_without_its_epoch_is_refused(form: IssuedForm<'_>)
     requires form.store_epoch is None,
 {
     let read = issued_of(form);
+    assert(read is Err);
+}
+
+/// The limit that was written is the one that is read, and to have none is written too.
+fn a_limit_crosses<T>(field: &'static str, limit: Option<T>) {
+    let ghost sent = limit;
+    let told = Some(reach(limit));
+    assert(says(told, sent));
+    let read = limit_of(field, told);
+    assert(read is Ok);
+    proof { one_limit(told, read->Ok_0, sent); }
+    assert(read->Ok_0 == sent);
+}
+
+/// Silence is never "everything".
+fn silence_reaches_nothing<T>(field: &'static str) {
+    let read = limit_of::<T>(field, None);
     assert(read is Err);
 }
 

@@ -409,7 +409,7 @@ async fn scoped_feed_refusals(world: &World) -> (Refusal, Refusal) {
             database: MAIN.into(),
             database_id: database_id(MAIN).to_vec().into(),
             limit_groups: 1,
-            ..Default::default()
+            until: Some(data::changes_open::Until::Live(data::Empty {})), ..Default::default()
         })),
     };
     let request = authenticated(READER, futures::stream::iter([open]));

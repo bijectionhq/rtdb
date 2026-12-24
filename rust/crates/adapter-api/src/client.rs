@@ -240,7 +240,7 @@ where
     /// /// The request that closes the key of `original`. Its window ended long ago, so it changes nothing.
     /// fn closing(original: &SubmitRequest) -> SubmitRequest {
     ///     SubmitRequest {
-    ///         within: Some(HistoryWindow { not_before_micros: None, before_micros: Some(0) }),
+    ///         within: Some(HistoryWindow::between(None, Some(0))),
     ///         guards: Vec::new(),
     ///         alternative: None,
     ///         fence_claims: Vec::new(),

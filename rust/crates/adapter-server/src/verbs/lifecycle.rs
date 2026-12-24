@@ -676,7 +676,7 @@ mod seal_terminal_tests {
                 selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(vec![0xff].into())) }),
                 ids: None,
             }],
-            ..Default::default()
+            mode: proto::LifecycleMode::Order.into(), ..Default::default()
         };
         let reply = |fork: &proto::ForkRequest| ForkedChild {
             child: Db(uuid::Uuid::from_bytes([3; 16])),

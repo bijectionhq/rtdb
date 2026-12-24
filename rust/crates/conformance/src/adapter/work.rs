@@ -219,7 +219,7 @@ impl Adapter {
                     kind: Some(wire::retry_key::Kind::Perpetual(retry_key.into())),
                 }),
                 guards,
-                ..Default::default()
+                within: Some(wire::HistoryWindow::open()), ..Default::default()
             }
         };
         let admitted = self.submit_refusal(body(20, vec![guard(per_operation + 1)])).await?;

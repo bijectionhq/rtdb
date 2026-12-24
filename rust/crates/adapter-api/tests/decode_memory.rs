@@ -93,7 +93,7 @@ fn a_walk_covers_what_prost_allocates() {
 fn a_real_request_is_charged_a_few_times_its_size() {
     let put = data::Mutation { op: Some(data::mutation::Op::Put(data::Put::default())), ..Default::default() };
     let rows = data::TableRows { arrow_ipc: vec![1; 1 << 20].into(), ..Default::default() };
-    let request = data::SubmitRequest { mutations: vec![put; 100], rows: vec![rows], ..Default::default() }.encode_to_vec();
+    let request = data::SubmitRequest { mutations: vec![put; 100], rows: vec![rows], within: Some(data::HistoryWindow::open()), ..Default::default() }.encode_to_vec();
     let walked = check_request_fields::<data::SubmitRequest>(&request).unwrap();
     assert!(walked.memory < 4 * request.len(), "{} for {}", walked.memory, request.len());
 }

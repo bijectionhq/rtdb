@@ -297,7 +297,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let (commands, received) = futures::channel::mpsc::unbounded();
     let send = |command| commands.unbounded_send(proto::ChangesCommand { command: Some(command) }).unwrap();
     send(Command::Open(proto::ChangesOpen {
-        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), after, ..Default::default()
+        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), after, until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
     }));
     for (handle, credential) in [(1, authority(chain(read.clone()))), (2, authority(chain(protected.clone()))), (3, authority(String::new()))] {
         send(Command::RegisterAuthority(proto::RegisterAuthority { handle, credential: Some(credential) }));
@@ -440,7 +440,7 @@ fn ordered_submit(database: &str, time: i64) -> proto::SubmitRequest {
         database: database.into(),
         database_id: Bytes::copy_from_slice(&super::support::database_id(database)),
         retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from(vec![time as u8; 16]))) }),
-        ..Default::default()
+        within: Some(proto::HistoryWindow::open()), ..Default::default()
     }
 }
 
@@ -464,7 +464,7 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
         ..ordered_submit("tenant", tag)
     };
     let closed_window = proto::SubmitRequest {
-        within: Some(proto::HistoryWindow { not_before_micros: None, before_micros: Some(1) }),
+        within: Some(proto::HistoryWindow::between(None, Some(1))),
         report_work: true,
         ..ordered_submit("tenant", 53)
     };
@@ -791,7 +791,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let commands = [
         Command::Open(proto::ChangesOpen {
             database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), after: opening.version,
-            through: Some(ceiling.version),
+            until: Some(proto::changes_open::Until::of(Some(ceiling.version))),
             owner_scope: Some(proto::OwnerScope {
                 table: Some(table.clone()), cells: Some(proto::CellWindow { start: window.start, end: window.end }),
                 owner_hint: Some(rtdb_value::coord::HOME_OWNER),
@@ -1690,7 +1690,7 @@ async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
     ).await;
     let create = proto::CreateRequest {
         name: "ledger".into(), pool_class: "installation".into(), retry_key: vec![7; 16].into(),
-        database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
+        database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
     };
     for credentials in [Some("reader:secret"), None] {
         let mut client = Cell::connect(&running.server, credentials).await;
@@ -1733,7 +1733,7 @@ async fn a_cell_lifecycle_action_is_unimplemented_where_no_lifecycle_route_is_se
     )
     .await;
     let mut client = Cell::connect(&running.server, Some("rtdb:secret")).await;
-    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "installation".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), ..Default::default() };
+    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "installation".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default() };
     let refused = client.client.create(client.request(create)).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");
@@ -2055,7 +2055,7 @@ mod writer_scope {
                 bound_debits: Vec::new(),
                 op: Some(proto::mutation::Op::Define(proto::TableDef { table: Some(table()), ..Default::default() })),
             }],
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
         writer.placed().adapter_submit(bound.epoch, [0; 32], submit, None, DecisionVisibility::unrestricted(), &cancellation)
@@ -2115,7 +2115,7 @@ mod writer_scope {
     }
 
     fn typed_changes() -> proto::ChangesOpen {
-        proto::ChangesOpen { database_id: Bytes::from_static(&TENANT.0), ..Default::default() }
+        proto::ChangesOpen { database_id: Bytes::from_static(&TENANT.0), until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default() }
     }
 
     #[tokio::test]
@@ -2266,7 +2266,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![retry; 16].into())) }),
             mutations: mutations.into_iter().map(|op| proto::Mutation { op: Some(op), bound_debits: Vec::new() }).collect(),
             rows,
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         }
     }
 
@@ -2668,7 +2668,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(proto::PublishRequest {
             target: Some(target), manifest: held.manifest,
             terminal: Some(proto::PublicationPart { guards: vec![guard], ..Default::default() }),
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         });
         let refused = client.client.publish(request).await.unwrap().into_inner();
         assert!(matches!(refused.outcome, Some(submit_reply::Outcome::Refusal(refused)) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
@@ -2741,7 +2741,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(proto::PublishRequest {
             target: Some(target), manifest: staged.manifest,
             terminal: Some(proto::PublicationPart { guards: vec![tail], ..Default::default() }),
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         });
         let published = client.client.publish(request).await.unwrap().into_inner();
         assert!(matches!(published.outcome, Some(submit_reply::Outcome::Applied(_))));
@@ -2790,7 +2790,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             ..Default::default()
         });
         let staged = client.client.admit_publication_part(part).await.unwrap().into_inner();
-        let publication = client.request(proto::PublishRequest { target: Some(target), manifest: staged.manifest, ..Default::default() });
+        let publication = client.request(proto::PublishRequest { target: Some(target), manifest: staged.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() });
         let Some(submit_reply::Outcome::Applied(first)) = client.client.publish(publication).await.unwrap().into_inner().outcome
             else { panic!("published global edit") };
         let submit_reply::Outcome::Applied(second) = send(&mut client, write(2)).await else { panic!("second global edit") };
@@ -2826,7 +2826,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     #[tokio::test]
     async fn both_publication_verbs_commit_keyed_layout_and_program_head_at_one_cut() {
         use std::sync::atomic::{AtomicI64, Ordering};
-        use proto::reaction_edit::{Edit, Enroll, EnrollKeyed, Repartition};
+        use proto::reaction_edit::{Edit, Enroll, EnrollKeyed, Repartition, enroll::Members};
         use rtdb_cell_due::due_runner::CellDueReporter;
         use rtdb_store::register::Pool;
 
@@ -2856,7 +2856,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let reaction = |edit| proto::mutation::Op::Reaction(proto::ReactionEdit { edit: Some(edit) });
         let define = proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition(), None));
         let enroll = reaction(Edit::EnrollKeyed(EnrollKeyed {
-            enrollment: Some(Enroll { id: id.clone(), table: Some(table()), members: None, range: None }),
+            enrollment: Some(Enroll { id: id.clone(), table: Some(table()), members: Some(Members::EveryPlace(proto::Empty {})), range: None }),
             key: Some(proto::ChangeKeySelector { by: Some(proto::change_key_selector::By::RowId(proto::Empty {})) }),
             lane_count: Some(1),
         }));
@@ -2903,7 +2903,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let before = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
         assert_eq!(before.layout_generation, initial.layout_generation);
         assert_eq!(publication_count(&running.server, None).await, 0);
-        let publish = proto::PublishRequest { target: Some(target(3)), manifest: first.manifest, ..Default::default() };
+        let publish = proto::PublishRequest { target: Some(target(3)), manifest: first.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() };
         let request = client.request(publish.clone());
         let Some(submit_reply::Outcome::Applied(applied)) = client.client.publish(request).await.unwrap().into_inner().outcome else {
             panic!("expected an applied unary publication");
@@ -2918,7 +2918,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(second.lane_count, Some(2));
         assert_eq!(publication_count(&running.server, Some(unary_cut.position)).await, 1);
 
-        let request = client.request(proto::PublishRequest { target: Some(target(2)), manifest: stale.manifest, ..Default::default() });
+        let request = client.request(proto::PublishRequest { target: Some(target(2)), manifest: stale.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() });
         let reply = client.client.publish(request).await.unwrap().into_inner();
         assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Refusal(refused))
             if matches!(&refused.reason, Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0))));
@@ -2933,7 +2933,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let publish = proto::PublishRequest {
             target: Some(target(4)), manifest: staged.manifest,
             terminal: Some(proto::PublicationPart { mutations: vec![repartition(second.layout_generation, 4)], ..Default::default() }),
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         let request = client.request(publish.clone());
         let mut pages = client.client.publish_pages(request).await.unwrap().into_inner();
@@ -2963,7 +2963,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(other.clone());
         let competing = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let request = client.request(proto::PublishRequest {
-            target: Some(target(5)), manifest: competing.manifest, ..Default::default()
+            target: Some(target(5)), manifest: competing.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default()
         });
         let error = client.client.publish(request).await.unwrap_err();
         let refusal = decode_status_refusal(&error).unwrap();
@@ -2981,7 +2981,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         });
         let repaired = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let request = client.request(proto::PublishRequest {
-            target: Some(target(5)), manifest: repaired.manifest, ..Default::default()
+            target: Some(target(5)), manifest: repaired.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default()
         });
         let Some(submit_reply::Outcome::Applied(applied)) = client.client.publish(request).await.unwrap().into_inner().outcome else {
             panic!("expected the repaired publication to apply");
@@ -3063,7 +3063,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let publish = proto::PublishRequest {
             target: Some(target(2)), manifest,
             client_admission_tag: Some(ClientAdmissionTag { version: 1, payload: vec![0xff, 0, 3] }),
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         let invalid = client.request(proto::PublishRequest {
             client_admission_tag: Some(ClientAdmissionTag { version: 2, payload: vec![1] }), ..publish.clone()
@@ -3153,7 +3153,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             target: Some(target(3)),
             manifest: staged.manifest.clone(),
             terminal: Some(proto::PublicationPart { mutations: erase(3, &[PRIVATE_UNIT]).mutations, ..Default::default() }),
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         });
         let status = client.client.publish(publish).await.unwrap_err();
         let refusal = decode_status_refusal(&status).unwrap();
@@ -3185,7 +3185,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let offered = proto::PublishRequest {
             target: Some(target(5)), manifest: staged.manifest,
             reserve_dedicated_turn_before_micros: Some(200_000),
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         let request = client.request(offered);
         let reply = client.client.publish(request).await.unwrap().into_inner();
@@ -3201,7 +3201,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let ticketed = proto::PublishRequest {
             target: Some(target(5)), manifest: staged.manifest, dedicated_turn: grant.ticket,
-            ..Default::default()
+            within: Some(proto::HistoryWindow::open()), ..Default::default()
         };
         let request = client.request(ticketed.clone());
         let reply = client.client.publish(request).await.unwrap().into_inner();
@@ -3309,7 +3309,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             ..Default::default()
         });
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
-        let publish = proto::PublishRequest { target: Some(target), manifest: staged.manifest, custody_edep: Some(41), ..Default::default() };
+        let publish = proto::PublishRequest { target: Some(target), manifest: staged.manifest, custody_edep: Some(41), within: Some(proto::HistoryWindow::open()), ..Default::default() };
         let request = client.request(publish.clone());
         let Some(submit_reply::Outcome::Applied(published)) = client.client.publish(request).await.unwrap().into_inner().outcome
             else { panic!("stamped Publish must apply"); };
@@ -3830,7 +3830,7 @@ async fn a_publish_refused_before_the_receipt_lookup_leaves_its_key_unsettled() 
         publication_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(vec![1; 16].into())) }),
         expected_incarnation: None,
     };
-    let publish = |target| proto::PublishRequest { target: Some(target), manifest: vec![0; 32].into(), ..Default::default() };
+    let publish = |target| proto::PublishRequest { target: Some(target), manifest: vec![0; 32].into(), within: Some(proto::HistoryWindow::open()), ..Default::default() };
     let malformed = proto::PublishRequest {
         dedicated_turn: Some(proto::DedicatedTurnTicket::default()), ..publish(target.clone())
     };
@@ -3872,7 +3872,7 @@ async fn a_submit_refused_before_the_receipt_lookup_leaves_the_applied_key_to_an
         mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
             key: Bytes::from_static(b"submit-once"), value_digest: Bytes::from_static(&[8; 32]),
         })) }],
-        ..Default::default()
+        within: Some(proto::HistoryWindow::open()), ..Default::default()
     };
     let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
     // The caller lost this reply.
@@ -3930,7 +3930,7 @@ async fn a_refusal_that_appended_nothing_settles_a_first_send_and_not_a_key_two_
         mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
             key: Bytes::copy_from_slice(&[key]), value_digest: Bytes::from_static(&[8; 32]),
         })) }],
-        ..Default::default()
+        within: Some(proto::HistoryWindow::open()), ..Default::default()
     };
     let mut first = Data::connect(&running.server, Some("rtdb:secret")).await;
     let mut second = Data::connect(&running.server, Some("rtdb:secret")).await;
@@ -3986,7 +3986,7 @@ async fn publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary
         ..Default::default()
     });
     let staged = fixture.data.admit_publication_part(request).await.unwrap().into_inner();
-    let publish = proto::PublishRequest { target: Some(target(1)), manifest: staged.manifest, ..Default::default() };
+    let publish = proto::PublishRequest { target: Some(target(1)), manifest: staged.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() };
     let request = fixture.request(publish.clone());
     let original = fixture.data.publish(request).await.unwrap().into_inner();
     let Some(Outcome::Applied(applied)) = original.outcome else { panic!("expected an applied publication") };
