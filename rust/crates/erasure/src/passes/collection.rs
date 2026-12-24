@@ -2293,12 +2293,33 @@ impl Reclamation<'_> {
 
     /// Whether the lost `db` left a root past the point where its successor starts and nobody has decided about the legal holds
     /// yet. The root can hold the only copy of a lost commit, and it reads files that no record of the log claims, so until
-    /// the decision no object of `db` goes. After it the root goes with the rest.
+    /// the decision no object of `db` goes. After it the root goes with the rest. Each pass asks this first, so what came after
+    /// the loss was closed as empty is told here.
     async fn holds_leftover_root(&self, db: Uuid) -> Result<bool> {
         match self.loss_remains(db).await? {
-            LossRemains::Kept { end, .. } => self.leaves_root_past(db, end).await,
+            LossRemains::Kept { end, .. } => {
+                self.tell_late_remains(db).await?;
+                self.leaves_root_past(db, end).await
+            }
             LossRemains::Free => Ok(false),
         }
+    }
+
+    /// Tells the operator of remains of the lost `db` that came after a pass had found nothing left and closed the wait. They
+    /// stay until somebody decides, and nothing else says that a decision is needed again.
+    async fn tell_late_remains(&self, db: Uuid) -> Result<()> {
+        use rtdb_reclaim_ledger::collection::LossHoldState;
+
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        let Some(holds) = records.loss_holds(db).await? else { return Ok(()) };
+        let LossHoldState::NothingLeft { since_micros } = holds.state else { return Ok(()) };
+        if records.loss_leaves_objects(&holds).await? || self.leaves_root_past(db, holds.end_at).await? {
+            super::erasure::ErasureIncident::DisposalWaits {
+                database: db,
+                wait: disposal_evidence::UnreadWait::LossHolds { successor: holds.loss.successor, end_version: holds.loss.end_version, since_micros },
+            }.raise(self.storage.incidents());
+        }
+        Ok(())
     }
 
     /// Whether a root of `db` past `end` is stored or can still arrive. Each name gives the position, so a root that does not
@@ -3244,7 +3265,7 @@ impl Reclamation<'_> {
         // the decision came since.
         if let Some(ended) = collection.stored_ending(db_id).await?
             && ended.ending() == DisposalEnd::DeclaredLoss
-            && (collection.loss_remains(&ended).await?.kept() || collection.holds_staged_payloads(db_id).await?)
+            && (collection.loss_waits(&ended).await? || collection.holds_staged_payloads(db_id).await?)
         {
             return Ok((collected, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
@@ -3558,6 +3579,11 @@ impl Reclamation<'_> {
         // Keep progress until it can no longer be needed to close an orphan's targets.
         let outstanding = collection.claims(db_id).await?;
         if let Some(object) = outstanding.iter().find_map(|(key, claims)| claims.iter().any(leased_swap_claim).then_some(key)) {
+            return Ok(self.waits_for_uploads(db_id, object, outstanding.len()));
+        }
+        // A claim comes before its object, so these claims show each listed object that a legal hold may still protect.
+        let remains = self.loss_remains(db_id).await?;
+        if let Some(object) = outstanding.iter().find_map(|(key, claims)| remains.keeps(claims).then_some(key)) {
             return Ok(self.waits_for_uploads(db_id, object, outstanding.len()));
         }
         if !crate::progress::EraseProgressRecords::new(store, self.storage.domain_name())

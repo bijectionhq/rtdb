@@ -1,6 +1,6 @@
 //! What is left of a lost log stays until one decision about its legal holds is recorded, and that decision lasts.
 
-use super::loss_step::{Claimed, LossRemains, Reading, Recorded, Standing, Verdict, covers, judge, remains};
+use super::loss_step::{Claimed, LossRemains, Reading, Recorded, Stage, Standing, Verdict, covers, judge, remains};
 use vstd::prelude::*;
 
 verus! {
@@ -24,10 +24,22 @@ fn an_open_loss_keeps_an_upload_that_can_hold_a_lost_commit(record: Option<(u64,
     assert(upload && rewrite);
 }
 
-/// LOSS-STEP-5: nothing is kept for ever. Once a decision or an empty loss is recorded, no claim keeps its object.
-fn a_settled_loss_keeps_nothing(end: u64, end_version: u64, claimed: Claimed) {
-    let kept = remains(true, Some(Recorded { settled: true, end, end_version })).keeps_claimed(claimed);
+/// LOSS-STEP-5: nothing is kept for ever. Once a decision is recorded, no claim keeps its object.
+fn a_decided_loss_keeps_nothing(end: u64, end_version: u64, claimed: Claimed) {
+    let kept = remains(true, Some(Recorded { stage: Stage::Decided, end, end_version })).keeps_claimed(claimed);
     assert(!kept);
+}
+
+/// LOSS-STEP-6: a loss that was closed as empty frees nothing. An upload that is claimed after the close stays exactly as it
+/// would have before it, whatever the order of the claim and the close, and a decision can still free it.
+fn an_empty_loss_frees_no_late_upload(end: u64, end_version: u64, claimed: Claimed, reading: Option<Reading>)
+    requires reading matches Some(reading) ==> covers(reading),
+{
+    let closed = remains(true, Some(Recorded { stage: Stage::NothingLeft, end, end_version })).keeps_claimed(claimed);
+    let open = remains(true, Some(Recorded { stage: Stage::Waiting, end, end_version })).keeps_claimed(claimed);
+    assert(closed == open);
+    let decided = judge(true, Standing::<u64>::NothingLeft, reading);
+    assert(decided is Record);
 }
 
 fn unsettled(record: Option<(u64, u64)>) -> (out: LossRemains)
@@ -37,7 +49,7 @@ fn unsettled(record: Option<(u64, u64)>) -> (out: LossRemains)
     }),
 {
     match record {
-        Some((end, end_version)) => remains(true, Some(Recorded { settled: false, end, end_version })),
+        Some((end, end_version)) => remains(true, Some(Recorded { stage: Stage::Waiting, end, end_version })),
         None => remains(true, None),
     }
 }

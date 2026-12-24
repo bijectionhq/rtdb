@@ -982,7 +982,8 @@ message LossHoldState {
     LossHoldDecision decision = 1;
     sint64 since_micros = 2;
   }
-  // RTDB established that nothing of the remains exists any more. No decision is recorded or needed.
+  // RTDB found nothing of the remains any more, so it waits for no decision. This frees nothing: what a slow writer stores
+  // later stays, the operator is told, and a decision is then judged and recorded as in `waiting`.
   message NothingLeft { sint64 since_micros = 1; }
   oneof state {
     Waiting waiting = 1;

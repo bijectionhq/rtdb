@@ -2772,7 +2772,8 @@ impl FlushRead<'_> {
 
     /// Like [`Self::publications`], tagged with `writer_epoch`: a cold restore cuts its root under the head's version with no
     /// writer seated. Each upload's claim names the version its content is taken from: the pending cut's while one is
-    /// open, since its files and its root hold the state there, and the head's otherwise.
+    /// open, since its files and its root hold the state there, and the head's otherwise. What is written from the head while a
+    /// cut can be open goes under [`Self::publications_at_head`].
     pub fn publications_under(&self, writer_epoch: AppendAuthority) -> Result<Publications> {
         self.publications_under_leased(writer_epoch, 0)
     }
@@ -2781,13 +2782,29 @@ impl FlushRead<'_> {
         let state = self.database.require_prefix()?;
         let head = state.transactions.head().cut().basis.version();
         let projected = state.cut.as_ref().map_or(head, |cut| cut.meta.head().basis.version().min(head));
+        Ok(self.publications_projected(writer_epoch, upload_expires, projected))
+    }
+
+    /// Like [`Self::publications_under_leased`], for content that is taken from the state at the head, whether or not a cut is
+    /// open: a census, or pages of the staging directory. An erase takes the version of a claim for one that the content
+    /// reaches, and a declared loss for one that the content does not lie above. While a record past the head is under way
+    /// neither the head nor a later version is both, so the claim names none.
+    pub(crate) fn publications_at_head(&self, writer_epoch: AppendAuthority, upload_expires: u64) -> Result<Publications> {
+        let state = self.database.require_prefix()?;
+        let settled = self.database.seat.phase.writer().is_none_or(|writer|
+            crate::acknowledged::settled(state.head, writer.acknowledged, writer.next, writer.pipeline.in_flight()));
+        let projected = if settled { state.transactions.head().cut().basis.version() } else { Version(0) };
+        Ok(self.publications_projected(writer_epoch, upload_expires, projected))
+    }
+
+    fn publications_projected(&self, writer_epoch: AppendAuthority, upload_expires: u64, projected: Version) -> Publications {
         let tag = UploadTag::writer_leased(
             Arc::clone(&self.database.store),
             self.database.options.database,
             writer_epoch.epoch,
             upload_expires,
         ).projected_at(projected);
-        Ok(Publications { units: self.database.options.units.clone(), tag })
+        Publications { units: self.database.options.units.clone(), tag }
     }
 
     fn require_settled_root(&self, epoch: AppendAuthority) -> Result<()> {
@@ -3041,6 +3058,32 @@ pub(super) mod publication_tests {
         assert_eq!(writer.flush_read().settled_authority().unwrap().unwrap().epoch, epoch.epoch);
         writer.flush_writer().flush().await.unwrap().unwrap();
         assert!(writer.state().cut.is_none());
+    }
+
+    /// The files of a cut hold the state at the cut, and what is written from the head beside it can hold a later commit.
+    #[tokio::test]
+    async fn an_upload_from_the_head_names_the_heads_version_while_a_cut_is_open() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&put(1, 1, "in the cut")).await.unwrap();
+        let epoch = writer.authority().unwrap();
+        let _upload = writer.flush_writer().begin_cut(epoch, Trigger::Policy).await.unwrap().unwrap();
+        writer.apply_transaction(&put(2, 2, "after the cut")).await.unwrap();
+        let cut = writer.state().cut.as_ref().unwrap().meta.head().basis.version();
+        let head = writer.head().cut().basis.version();
+        assert!(cut < head);
+        let read = writer.flush_read();
+        for (name, publications, version) in [
+            ("cut", read.publications_under_leased(epoch, u64::MAX).unwrap(), cut),
+            ("head", read.publications_at_head(epoch, u64::MAX).unwrap(), head),
+        ] {
+            let object = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/{name}", DATABASE.simple())).unwrap();
+            let unit = rtdb_unit_store::unit_name::UnitName::new(object.clone()).unwrap();
+            publications.publication().store.put_unit(&unit, &rtdb_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
+            let claims = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap();
+            assert_eq!(claims[&object][0].claimant, rtdb_unit_store::publication::claims::Claimant::WriterEpoch { epoch: epoch.epoch, projected: version, expires: u64::MAX }, "{name}");
+        }
     }
 
     #[tokio::test]

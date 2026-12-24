@@ -96,7 +96,7 @@ impl WriterCore {
         let expires = self.flush_read().upload_lease_expires().await?;
         Ok(PublicationPages {
             reader: Arc::clone(&self.store),
-            output: self.flush_read().publications_under_leased(authority, expires)?.publication(),
+            output: self.flush_read().publications_at_head(authority, expires)?.publication(),
             allocator: self.store.object_allocator()?,
             database: self.options.database,
             epoch: authority.epoch.0,

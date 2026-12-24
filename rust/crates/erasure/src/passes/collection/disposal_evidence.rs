@@ -128,7 +128,8 @@ impl std::fmt::Display for UnreadWait {
                         segment and the objects outside the log that can hold a lost commit are kept, as far as they still exist. Erases that \
                         they may contain are not proven complete. It continues once `decide_loss_holds` records a decision for exactly this \
                         loss, or once every keeper of the segment says that it stores nothing or is recorded as destroyed, and no such \
-                        object is left."),
+                        object is left. If the record says that nothing was left, an object came after that, and only a decision ends \
+                        its wait."),
             Self::LossStart { code } => {
                 write!(f, "The record of this declared loss does not say where its successor starts, because ")?;
                 match code {

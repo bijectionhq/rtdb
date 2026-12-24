@@ -530,7 +530,7 @@ impl WriterCore {
         upload_expires: u64,
     ) -> Result<StoredCensus> {
         let tag = self.flush_read()
-            .publications_under_leased(writer_epoch, upload_expires)?
+            .publications_at_head(writer_epoch, upload_expires)?
             .tracked_tag();
         let (keys_ring, store) = self.options.units.publication(tag.clone());
         let (digest, keys) = rtdb_fold_persisted::catalog::write_census_snapshot(

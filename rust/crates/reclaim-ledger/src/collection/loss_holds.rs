@@ -7,10 +7,12 @@
 //!
 //! A legal hold may protect them, and RTDB does not know the holds. So they stay until the custodian of the holds decides
 //! about exactly this loss: this lost database, this successor and this end. No decision, whatever the reason, keeps them.
-//! They also stop waiting once nothing of them exists any more, which RTDB establishes itself.
+//! The wait also ends once nothing of them exists any more, which RTDB establishes itself. That frees nothing: a writer that
+//! stood still can store a file later, and the file then stays until somebody decides.
 //!
-//! The record at `collection/loss-holds/<lost db>` changes once, from [`Waiting`](LossHoldState::Waiting) to one of the two
-//! other states, and never back. An exact repeat of the decision gets the same answer, and another decision is refused.
+//! The record at `collection/loss-holds/<lost db>` goes from [`Waiting`](LossHoldState::Waiting) to
+//! [`Decided`](LossHoldState::Decided), at once or over [`NothingLeft`](LossHoldState::NothingLeft), and never back. An exact
+//! repeat of the decision gets the same answer, and another decision is refused.
 //!
 //! The record holds ids, positions, times and a digest. It outlives what is left of the lost log, so that a repeat still
 //! gets its answer. Nothing ends it today, because RTDB never deletes the birth record of a lost database either.
@@ -27,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub use super::loss_step::LossRemains;
-use super::loss_step::{Claimed, Reading, Recorded, Standing, Verdict, judge, remains};
+use super::loss_step::{Claimed, Reading, Recorded, Stage, Standing, Verdict, judge, remains};
 use super::{COLLECTION_FORMAT, Claim, CollectionKey, CollectionRecords, DisposalEnd, StoredEnding, malformed_retirement};
 
 /// How long a loss waits for its decision before each pass over it raises an incident.
@@ -71,8 +73,8 @@ pub enum LossHoldDecision {
 pub enum LossHoldState {
     Waiting { since_micros: i64 },
     Decided { decision: LossHoldDecision, since_micros: i64 },
-    /// Every keeper of the lost segment holds nothing of it or is recorded as destroyed, and no object outside the log is
-    /// left, so there is nothing to decide about.
+    /// Every keeper of the lost segment holds nothing of it or is recorded as destroyed, and a pass found no object outside
+    /// the log, so nobody has to decide. An object that comes later stays, and a decision can still be recorded for it.
     NothingLeft { since_micros: i64 },
 }
 
@@ -155,7 +157,7 @@ impl std::fmt::Display for LossDecisionRefusal {
 
 impl LossHolds {
     /// The state after `decision` about `named`, taken at `now`. The recorded decision answers its exact repeat and refuses
-    /// any other. Where nothing was left to decide, that answers every decision and none is recorded.
+    /// any other. Where a pass found nothing left, a decision is recorded all the same, for what came after that pass.
     pub fn decide(&self, named: LossNamed, decision: LossHoldDecision, now: i64) -> std::result::Result<Self, LossDecisionRefusal> {
         let standing = match self.state {
             LossHoldState::Decided { decision: standing, .. } if standing == decision => Standing::Repeated,
@@ -190,11 +192,16 @@ impl LossHolds {
         if self.settled() { *self } else { Self { state: LossHoldState::NothingLeft { since_micros: now }, ..*self } }
     }
 
-    /// Whether the remains may be destroyed.
+    /// Whether nothing waits any more: the segments of the lost log may go. The objects outside it ask [`LossRemains`].
     pub fn settled(&self) -> bool { !matches!(self.state, LossHoldState::Waiting { .. }) }
 
     fn recorded(&self) -> Recorded {
-        Recorded { settled: self.settled(), end: self.end_at, end_version: self.loss.end_version.0 }
+        let stage = match self.state {
+            LossHoldState::Waiting { .. } => Stage::Waiting,
+            LossHoldState::NothingLeft { .. } => Stage::NothingLeft,
+            LossHoldState::Decided { .. } => Stage::Decided,
+        };
+        Recorded { stage, end: self.end_at, end_version: self.loss.end_version.0 }
     }
 
     /// Since when a loss that is overdue at `now` waits.
@@ -270,6 +277,12 @@ impl CollectionRecords<'_> {
         Ok(remains(lost, record.map(|record| record.recorded())))
     }
 
+    /// Whether the disposal of a database that ended as `ended` says still waits for its loss record to settle.
+    pub async fn loss_waits(&self, ended: &StoredEnding) -> Result<bool> {
+        Ok(ended.ending() == DisposalEnd::DeclaredLoss
+            && self.loss_holds(ended.database()).await?.is_none_or(|record| !record.settled()))
+    }
+
     /// What is recorded about `lost`. `None` before a pass opened the wait.
     pub async fn recorded_loss(&self, lost: LostEnd) -> Result<Option<LossHolds>> {
         match self.loss_holds(lost.db()).await? {
@@ -306,7 +319,8 @@ impl CollectionRecords<'_> {
         }))
     }
 
-    /// Ends the wait of `lost` because nothing of its remains exists any more. The caller established that.
+    /// Ends the wait of `lost` because the caller found nothing of its remains. The record permits no deletion, so nothing is
+    /// lost where a slow writer claims a file after the caller read the claims.
     pub async fn close_empty_loss(&self, lost: LostEnd, now: i64) -> Result<()> {
         let Some((held, tag)) = self.tagged_loss_holds(lost.db()).await? else { return Ok(()) };
         if !held.is_of(lost)? { return Err(malformed_retirement()); }
@@ -412,7 +426,24 @@ mod tests {
         let decided = waiting(AboveEnd::Unknown).decide(LOSS, released, 6).unwrap();
         assert_eq!(decided.nothing_left(7), decided);
         let empty = waiting(AboveEnd::Unknown).nothing_left(6);
-        assert_eq!(empty.decide(LOSS, LossHoldDecision::NoInstallation, 7), Ok(empty));
+        let late = empty.decide(LOSS, LossHoldDecision::NoInstallation, 7).unwrap();
+        assert_eq!(late.state, LossHoldState::Decided { decision: LossHoldDecision::NoInstallation, since_micros: 7 });
+        assert_eq!(late.nothing_left(8), late, "a decision is never closed over");
+        let early = none_stands(2, 109, NoneStandsBasis::ConfirmedByCustody);
+        assert_eq!(empty.decide(LOSS, early, 7), Err(LossDecisionRefusal::ReadTooEarly), "the reading is judged as before");
+    }
+
+    /// A writer that stood still claims its file after a pass found nothing left. Only a decision frees the file.
+    #[test]
+    fn an_empty_loss_keeps_what_comes_later_until_somebody_decides() {
+        let late = [Claim {
+            db: LOSS.database, claimant: Claimant::WriterEpoch { epoch: WriterEpoch(3), projected: Version(110), expires: 5 },
+            object: ObjectKey::new("~objects/file").unwrap(), ring: None, key: ObjectKey::new("claim").unwrap(),
+        }];
+        let empty = waiting(AboveEnd::Unknown).nothing_left(6);
+        assert!(empty.settled() && remains(true, Some(empty.recorded())).keeps(&late));
+        let decided = empty.decide(LOSS, LossHoldDecision::Released { statement: [1; 32] }, 7).unwrap();
+        assert!(!remains(true, Some(decided.recorded())).keeps(&late));
     }
 
     /// The files of a flush that never ended have only the claim of its writer. An upload at the end holds what the successor

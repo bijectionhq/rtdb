@@ -2494,6 +2494,46 @@ async fn a_file_of_a_flush_that_never_ended_waits_for_the_hold_decision_and_goes
     for (key, _) in files { assert!(!left.contains_key(key), "nothing keeps a claim after the decision: {key}"); }
 }
 
+/// A writer stands still before it claims a file, and meanwhile a pass finds nothing left of the lost log and closes the wait.
+/// The file that the writer then stores can be the only copy of a lost commit, so the closed wait does not free it.
+#[tokio::test]
+async fn a_file_that_a_slow_writer_claims_after_the_loss_was_closed_as_empty_still_waits_for_a_decision() {
+    use rtdb_reclaim_ledger::collection::{LossHoldDecision, LossHoldState};
+    use rtdb_unit_store::publication::claims::Claimant;
+    use rtdb_value::coord::{Version, WriterEpoch};
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let records = CollectionRecords::new(store.as_ref());
+    let log = cell.lose(CHILD).await;
+    records.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
+    let pass = async || cell.reclamation(CHILD).collect_db(&log).await.unwrap();
+    pass().await;
+    let head = log.head().await.unwrap();
+    let lost = log.surviving(&head, LostEnd::checked(CHILD, &head.value).unwrap()).await.unwrap();
+    records.close_empty_loss(lost, 20).await.unwrap();
+
+    let late = ObjectKey::new(format!("~objects/{}/late", CHILD.simple())).unwrap();
+    let upload = Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(2), expires: 5 };
+    records.claim(CHILD, upload, None, late.clone()).await.unwrap();
+    cell.publish_unit(CHILD, CHILD, &late, Bytes::from_static(b"lost rows")).await;
+    let alerts = || cell.incidents.count(crate::incidents::DISPOSAL_WAITS_TOTAL);
+    for _ in 0..3 {
+        let before = alerts();
+        assert!(pass().await.pending > 0, "the pass stays owed");
+        assert!(cell.raw.holds(&late).await, "nobody decided");
+        assert!(alerts() > before, "each pass says that a decision is needed again");
+    }
+    let closed = records.loss_holds(CHILD).await.unwrap().unwrap();
+    assert_eq!(closed.state, LossHoldState::NothingLeft { since_micros: 20 });
+
+    let decision = LossHoldDecision::Released { statement: [7; 32] };
+    let decided = records.decide_loss_holds(closed.loss, decision, 30).await.unwrap().unwrap().unwrap();
+    assert_eq!(decided.state, LossHoldState::Decided { decision, since_micros: 30 });
+    for _ in 0..2 { pass().await; }
+    assert!(!cell.raw.holds(&late).await, "the decision is recorded");
+}
+
 #[test]
 fn collection_refuses_an_inventory_that_exceeds_its_workspace() {
     assert_eq!(super::admit_reach_entries(super::REACH_ENTRIES - 2, 2).unwrap(), super::REACH_ENTRIES);

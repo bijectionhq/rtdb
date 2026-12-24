@@ -13,7 +13,7 @@ pub(super) enum Standing<D> {
     Repeated,
     /// Another decision `D` is recorded.
     Other(D),
-    /// Nothing of the remains existed any more, so nothing was decided.
+    /// A pass found nothing of the remains, so nobody decided. What came later still waits for a decision.
     NothingLeft,
 }
 
@@ -54,9 +54,9 @@ pub(super) open spec fn covers(reading: Reading) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !same_loss <==> out is OtherLoss,
     same_loss ==> (match standing {
-        Standing::Repeated | Standing::NothingLeft => out is Stands,
+        Standing::Repeated => out is Stands,
         Standing::Other(decided) => out == Verdict::AlreadyDecided(decided),
-        Standing::Waiting => match reading {
+        Standing::Waiting | Standing::NothingLeft => match reading {
             None => out is Record,
             Some(reading) => (out is Record <==> covers(reading)) && (out is Record || out is UnreadAboveEnd || out is ReadTooEarly),
         },
@@ -65,9 +65,9 @@ pub(super) open spec fn covers(reading: Reading) -> bool {
 pub(super) fn judge<D>(same_loss: bool, standing: Standing<D>, reading: Option<Reading>) -> Verdict<D> {
     if !same_loss { return Verdict::OtherLoss; }
     match standing {
-        Standing::Repeated | Standing::NothingLeft => Verdict::Stands,
+        Standing::Repeated => Verdict::Stands,
         Standing::Other(decided) => Verdict::AlreadyDecided(decided),
-        Standing::Waiting => match reading {
+        Standing::Waiting | Standing::NothingLeft => match reading {
             Some(reading) if reading.rests_on_the_end && reading.end_unknown => Verdict::UnreadAboveEnd,
             Some(reading) if reading.before_the_successor => Verdict::ReadTooEarly,
             _ => Verdict::Record,
@@ -133,27 +133,37 @@ impl LossRemains {
     }
 }
 
+/// How far the record of a loss is.
+#[derive(Clone, Copy)]
+pub(super) enum Stage {
+    Waiting,
+    /// A pass found nothing of the remains. A writer that stood still can bring some later.
+    NothingLeft,
+    Decided,
+}
+
 /// The recorded state of a loss, as a pass reads it.
 #[derive(Clone, Copy)]
 pub(super) struct Recorded {
-    pub(super) settled: bool,
+    pub(super) stage: Stage,
     pub(super) end: u64,
     pub(super) end_version: u64,
 }
 
-/// What may go of a database, lost or not, whose loss record says whether it is settled and where the loss ends. Before a
-/// pass opened the record no end is known, so everything that can hold a commit stays.
+/// What may go of a database, lost or not, whose loss record says how far it is and where the loss ends. Before a pass
+/// opened the record no end is known, so everything that can hold a commit stays. Only a decision frees anything: a claim
+/// comes before its object, so an upload that lands after a pass found nothing left shows itself to every later deletion.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Free <==> !lost || (record matches Some(record) && record.settled),
-    lost ==> (record matches Some(record) ==> (!record.settled
+    out is Free <==> !lost || (record matches Some(record) && record.stage is Decided),
+    lost ==> (record matches Some(record) ==> (!(record.stage is Decided)
         ==> out == LossRemains::Kept { end: record.end, end_version: record.end_version })),
     lost && record is None ==> out == (LossRemains::Kept { end: 0, end_version: 0 }),
 ))]
 pub(super) fn remains(lost: bool, record: Option<Recorded>) -> LossRemains {
     if !lost { return LossRemains::Free; }
     match record {
-        Some(Recorded { settled: true, .. }) => LossRemains::Free,
-        Some(Recorded { settled: false, end, end_version }) => LossRemains::Kept { end, end_version },
+        Some(Recorded { stage: Stage::Decided, .. }) => LossRemains::Free,
+        Some(Recorded { stage: Stage::Waiting | Stage::NothingLeft, end, end_version }) => LossRemains::Kept { end, end_version },
         None => LossRemains::Kept { end: 0, end_version: 0 },
     }
 }

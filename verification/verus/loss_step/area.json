@@ -13,7 +13,8 @@
     "proof::loss_step::LossRemains::keeps_claimed": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::laws::an_open_loss_keeps_what_lies_above_its_end": "verification/verus/loss_step/laws.rs",
     "proof::laws::an_open_loss_keeps_an_upload_that_can_hold_a_lost_commit": "verification/verus/loss_step/laws.rs",
-    "proof::laws::a_settled_loss_keeps_nothing": "verification/verus/loss_step/laws.rs",
+    "proof::laws::a_decided_loss_keeps_nothing": "verification/verus/loss_step/laws.rs",
+    "proof::laws::an_empty_loss_frees_no_late_upload": "verification/verus/loss_step/laws.rs",
     "proof::laws::unsettled": "verification/verus/loss_step/laws.rs",
     "proof::laws::a_recorded_decision_lasts": "verification/verus/loss_step/laws.rs",
     "proof::laws::a_reading_that_misses_holds_records_nothing": "verification/verus/loss_step/laws.rs"
@@ -58,8 +59,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
-          "find": "Standing::Other(decided) => Verdict::AlreadyDecided(decided),\n        Standing::Waiting",
-          "replace": "Standing::Other(_) => Verdict::Record,\n        Standing::Waiting"
+          "find": "Standing::Other(decided) => Verdict::AlreadyDecided(decided),\n        Standing::Waiting | Standing::NothingLeft",
+          "replace": "Standing::Other(_) => Verdict::Record,\n        Standing::Waiting | Standing::NothingLeft"
         }
       ],
       "expect": [
@@ -172,13 +173,30 @@
         }
       ]
     },
-    "a_settled_loss_keeps_for_ever": {
+    "an_empty_loss_is_free": {
+      "defect": "What a slow writer claims after the loss was closed as empty is destroyed without a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "        Some(Recorded { stage: Stage::Decided, .. }) => LossRemains::Free,\n        Some(Recorded { stage: Stage::Waiting | Stage::NothingLeft, end,",
+          "replace": "        Some(Recorded { stage: Stage::Decided | Stage::NothingLeft, .. }) => LossRemains::Free,\n        Some(Recorded { stage: Stage::Waiting, end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "remains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decided_loss_keeps_for_ever": {
       "defect": "The remains stay after the decision is recorded.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
-          "find": "        Some(Recorded { settled: true, .. }) => LossRemains::Free,",
-          "replace": "        Some(Recorded { settled: true, end, end_version }) => LossRemains::Kept { end, end_version },"
+          "find": "        Some(Recorded { stage: Stage::Decided, .. }) => LossRemains::Free,",
+          "replace": "        Some(Recorded { stage: Stage::Decided, end, end_version }) => LossRemains::Kept { end, end_version },"
         }
       ],
       "expect": [
