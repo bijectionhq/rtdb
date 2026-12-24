@@ -1215,6 +1215,34 @@ mod tests {
         assert_eq!(receipt.commit.as_ref().unwrap().position, 1);
     }
 
+    /// A delete that shows a label reader the image it ended, and is not visible itself, is what an erased put leaves. It says
+    /// nothing to a selection that did not take the image. An ordinary delete, which is visible, names its row there too.
+    #[tokio::test]
+    async fn an_erased_put_is_told_only_to_a_selection_that_took_the_image_it_ended() {
+        use rtdb_typed::{filter::{Column, Compare, Filter}, model::Value};
+
+        let mut interests = InterestIndex::with_scope(ReaderScope::Unrestricted);
+        for (interest, id) in [(1, b"one"), (2, b"two")] {
+            let filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) });
+            interests.register(interest, rtdb_typed::interest::Selection { filter, ..selection("items", &[b"home"]) }, 0, None).unwrap();
+        }
+        for (visible, expected) in [(false, &[1][..]), (true, &[1, 2])] {
+            let cells = rtdb_value::ordered::StructFields::from([(
+                rtdb_typed::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(b"home".to_vec()),
+            )]);
+            let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
+                origin: PutOrigin::Unstated, transition_cut: None, admission: None,
+                at: 1, event_key: [1; 32], key: rtdb_value::place::row_key(b"home", b"one"),
+                change: AdapterChange::Delete, before: vec![(Interval::ALL, cells)], visible, withheld: false, latest_erasure: None,
+            }], Vec::new());
+            let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
+            let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+                else { panic!("a row change page") };
+            let told = page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest).collect::<Vec<_>>();
+            assert_eq!(told, expected);
+        }
+    }
+
     #[tokio::test]
     async fn full_interests_share_an_image_across_the_page() {
         let place = b"home";

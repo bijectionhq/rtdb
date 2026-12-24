@@ -1472,7 +1472,8 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         } else if matches!(change, AdapterChange::Delete) && !matches!(event.operation, StoredOperation::Delete(_)) {
             // An erase hides the image that this commit wrote, and the commit ended the images before it. Only here can their
             // reader be told: the erase names the labels of its own images alone, and a merge at a later floor drops the older
-            // ones. The cursor lies before this commit and at or above the floor, so this page still holds them.
+            // ones. The cursor lies before this commit and at or above the floor, so this page still holds them. The images alone
+            // say that the reader may be told, so a selection that takes none of them hears nothing.
             let replaced = prior_images(prior.map(|previous| {
                 let image = match &previous.operation {
                     StoredOperation::Put(cells)
@@ -1486,7 +1487,6 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 let cells = request.retained_image(cells, budget)?;
                 before.push((Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?, cells));
             }
-            visible |= !before.is_empty();
         } else if matches!(event.operation, StoredOperation::Delete(_)) && !erased_from.covers(event)
             && erasures.slot(event) == Some(Slot::Tombstone)
         {
@@ -2685,7 +2685,8 @@ mod tests {
                 assert_eq!(redacted.event_key, writer_change_key(&table, latest.header()));
                 assert_eq!(redacted.change, if request.scope == ReaderScope::Unrestricted { AdapterChange::ErasedImage } else { AdapterChange::Delete });
                 // The reader of the row before it is told here that it ended, and one who could not read it is told nothing.
-                assert_eq!(redacted.visible, request.scope != stranger);
+                // The image alone tells of it, so the change itself is visible to a reader of the whole table only.
+                assert_eq!(redacted.visible, request.scope == ReaderScope::Unrestricted);
                 assert!(redacted.admission.is_none() && redacted.transition_cut.is_none());
                 let ended = redacted.before.iter().map(|(_, cells)| cells.get("hold").cloned()).collect::<Vec<_>>();
                 assert_eq!(ended, if request.scope == scoped { vec![Some(Value::Binary(vec![7]))] } else { Vec::new() });

@@ -1533,6 +1533,7 @@ fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
 /// alone. A reader of the first one, who comes late, still learns that his row ended, and as a plain delete.
 #[test]
 fn a_reader_learns_that_a_row_left_his_label_by_a_put_that_an_erase_removed() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
     use rtdb_value::labels::LabelScope;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -1544,9 +1545,9 @@ fn a_reader_learns_that_a_row_left_his_label_by_a_put_that_an_erase_removed() {
         row.columns.insert("label".into(), Term::Value(Value::Binary(label.to_vec())));
         Mutation::Put { table, row }
     };
-    let told = |db: &MemoryDatabase, label: &[u8]| {
+    let told_of = |db: &MemoryDatabase, label: &[u8], filter| {
         let scope = ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), ..Default::default() });
-        let rows = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
+        let rows = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter,
             projection: rtdb_typed::interest::ChangeProjection::Full };
         match db.changes(ChangeCursor::Commit(Version(2)), None, ChangeLimits::default(), &rows, &scope).unwrap() {
             Changes::Page { groups, .. } => Some(groups.into_iter().flat_map(|group| group.events.into_iter()
@@ -1555,16 +1556,23 @@ fn a_reader_learns_that_a_row_left_his_label_by_a_put_that_an_erase_removed() {
             Changes::Restored { .. } => panic!("no restore"),
         }
     };
+    let told = |db: &MemoryDatabase, label: &[u8]| told_of(db, label, None);
+    let body = |text: &str| Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8(text.into()) });
+    // The selection of one body takes the image that the put ended, and the other takes none.
+    let selected = |db: &MemoryDatabase| [body("fox"), body("owl")].map(|filter| told_of(db, b"first", filter));
     apply(&mut db, 2, vec![labelled(b"first", b"unit/one")]);
     apply(&mut db, 3, vec![labelled(b"second", b"unit/two")]);
     let left = Some(vec![(3, ChangeAction::Delete, 1)]);
     assert_eq!(told(&db, b"first"), left);
+    assert_eq!(selected(&db), [left.clone(), Some(Vec::new())]);
     apply(&mut db, 4, vec![erase_unit(b"unit/two")]);
     assert_eq!(told(&db, b"first"), left, "the erase changes nothing of what he is told");
+    assert_eq!(selected(&db), [left.clone(), Some(Vec::new())], "nor of what a selection is told");
     assert_eq!(told(&db, b"second"), None, "his feed ends, because he may hold the erased row");
     assert_eq!(told(&db, b"third"), Some(Vec::new()));
     let reopened = MemoryDatabase::from_full_snapshot_bytes([9; 32], &db.export_full_snapshot_bytes().unwrap()).unwrap();
     assert_eq!(told(&reopened, b"first"), left);
+    assert_eq!(selected(&reopened), [left, Some(Vec::new())]);
 }
 
 /// A definition that changes what a reader is shown is told to every reader, before the rows of its commit and on every

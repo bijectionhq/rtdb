@@ -374,7 +374,7 @@ impl State {
             EventOperation::Delete(units) => (ChangeAction::Delete, units.iter().map(|unit| UnitDigest::of(unit)).collect()),
             EventOperation::Erased => unreachable!("a batch writes no purged version"),
         };
-        let removal = Removal { units, masked: false, masks_image };
+        let removal = Removal { units, masked: false, masks_image, masked_put: false };
         feed.push(StoredChange { series_ordinal: 0, removal, visibility: storage.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
             table: table.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
         } });

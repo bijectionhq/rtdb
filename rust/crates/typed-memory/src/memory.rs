@@ -824,6 +824,8 @@ struct Removal {
     masked: bool,
     /// Whether a predecessor slice, or the image of a put that the purge took, was masked, including after purge.
     masks_image: bool,
+    /// Whether the change was a put, whose image the purge took. It is kept as a delete.
+    masked_put: bool,
 }
 
 /// Orders the changes of one commit. The edits of a series keep the order of the submission, as they do in the persisted store,
@@ -2365,12 +2367,15 @@ impl StoredChange {
         let access = scope.for_table(visibility.is_some());
         let admitted = |row: &Row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column)));
         let (mut change, ended) = self.masked(erased, access == RowAccess::All, admitted);
+        // A put that an erase hides is told by the images that it ended alone, as a put of a label that the reader lacks. A
+        // selection that takes none of them hears nothing.
+        let masked_put = self.removal.masked_put || matches!(&self.change.action, ChangeAction::Put(row) if row_erased(row, erased));
         let visible = match &change.action {
             ChangeAction::InstantSeries(edit) => rtdb_typed::changes::admits_series_event(edit, scope, visibility),
             ChangeAction::Put(row) => admitted(row),
-            ChangeAction::Delete | ChangeAction::Erased => ended || access == RowAccess::All
-                || visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place)))
-                || change.before.iter().any(|row| admitted(row)),
+            ChangeAction::Delete | ChangeAction::Erased => access == RowAccess::All
+                || !masked_put && (ended || change.before.iter().any(|row| admitted(row)))
+                || visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place))),
             ChangeAction::Touched | ChangeAction::ErasedAddress => access == RowAccess::All,
             // It names the table alone, and a reader whom the new declaration excludes must learn of it.
             ChangeAction::Schema => true,
@@ -2456,6 +2461,7 @@ impl StoredChange {
             ChangeAction::Put(row) if row_erased(row, erased) => {
                 self.change.action = ChangeAction::Delete;
                 self.removal.masks_image = true;
+                self.removal.masked_put = true;
                 self.change.before.retain(|row| !row_erased(row, erased));
             }
             ChangeAction::Delete => {
