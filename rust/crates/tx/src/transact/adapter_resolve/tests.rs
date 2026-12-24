@@ -1063,7 +1063,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
         let (told, reads) = ended(&here).await?;
         let expected: BTreeSet<_> = soon.iter().filter(|(_, expires)| since_basis(*expires)).map(|(id, _)| vec![*id]).collect();
         assert_eq!(told, expected, "{commit:?}");
-        let sought: usize = PlaceSeeks::of(&here).expiry_ranges(Some(61), expiry::sought_until(commit)).iter()
+        let sought: usize = PlaceSeeks::of(&here).expiry_ranges(Some(61), predecessor_step::sought_until(commit.0)).iter()
             .filter_map(|(lo, hi)| reads.seek(&entries, lo, hi).ok()).map(<[_]>::len).sum();
         assert!(sought <= soon.len(), "{sought} entries read, and 100 rows end later");
         assert_eq!(sought == 0, commit.0 == 60);

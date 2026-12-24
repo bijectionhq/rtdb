@@ -63,6 +63,7 @@ mod lowering;
 mod page_step;
 mod part_room;
 mod predecessor;
+mod predecessor_step;
 mod replay;
 
 pub use binding::probe_single_log_descendant_bindings;
@@ -77,6 +78,7 @@ use binding::{BindingUnitStatus, binding_unit_state, unit_binding_state};
 pub(super) use judgment::recorded_refusal;
 use lowering::reclaim_effects;
 pub(super) use predecessor::Piece;
+pub(super) use predecessor_step::is_closed;
 use predecessor::{GuardSeek, ViewPredecessor, definitions_at};
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use rtdb_fold_core::erasure::{LedgerBoundary, LedgerTarget};
 use rtdb_index::derive::row_changes::{Left, told};
 use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
 
-use super::{basis_held, whole_change::whole_change, *};
+use super::{basis_held, predecessor_step::{EditAt, edit_at}, whole_change::whole_change, *};
 
 /// The events of one entity of `table`, newest first, as the lineage's erase ledgers leave them: without the versions
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an
@@ -291,11 +291,11 @@ fn change_position(event: &StoredEvent, basis: Cut, latest: Version) -> std::res
         StoredOperation::Put(stored) => cells::written_position(stored),
         _ => None,
     });
-    match position {
-        Some(at) => judge_step::image_in_window(basis.basis.position(), latest.0, at)
-            .map(|after| after.then_some(Version(at))).ok_or(ChangeError::Unavailable),
-        None if event.system_from < basis.system_time => Ok(None),
-        None => Err(ChangeError::untold(basis.basis.version(), latest)),
+    match edit_at(position, event.system_from.0, basis.basis.position(), basis.system_time.0, latest.0) {
+        EditAt::Before => Ok(None),
+        EditAt::Told(at) => Ok(Some(Version(at))),
+        EditAt::Ahead => Err(ChangeError::Unavailable),
+        EditAt::Untold => Err(ChangeError::untold(basis.basis.version(), latest)),
     }
 }
 

@@ -190,8 +190,7 @@ impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
             return Ok(true);
         }
         let marked = self.stored(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some());
-        // The marker is a definite answer where the masks have to look the unit up.
-        if marked { Ok(true) } else { in_family }
+        super::adapter_resolve::is_closed(in_family, marked)
     }
 }
 

@@ -14,7 +14,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "H.15.7 a pre-copied version that is also an issuer version is marked PresentLocal, so neither path copies it again (§2.10-H.15.7)": "if\\s*version\\.presence\\s*!=\\s*adapter::CopyPresence::Absent\\s*&&\\s*seen\\.insert\\(\\(version\\.database\\.0,\\s*key\\),\\s*image\\)\\.is_none\\(\\)\\s*\\{\\s*selected\\.push\\(adapter::FamilyHoldVersion\\s*\\{\\s*presence:\\s*adapter::CopyPresence::PresentLocal,"
+        "H.15.7 a pre-copied version that is also an issuer version is marked PresentLocal, so neither path copies it again (§2.10-H.15.7)": "let prior = seen\\.get\\(&slot\\)\\.map\\(\\|prior\\| \\*prior == image\\);\\s*match copied\\(own, prior, version\\.presence == adapter::CopyPresence::Absent\\) \\{\\s*Copied::Contradicted => return Err\\(Refusal::EvidenceUnavailable\\),\\s*Copied::Held => \\{\\}\\s*Copied::Taken \\{ local \\} => \\{\\s*seen\\.insert\\(slot, image\\);\\s*(?://[^\\n]*\\s*)*let presence = if local \\{ adapter::CopyPresence::PresentLocal \\} else \\{ version\\.presence \\};\\s*selected\\.push\\(adapter::FamilyHoldVersion \\{ presence, \\.\\.version\\.clone\\(\\) \\}\\);"
       }
     }
   ]

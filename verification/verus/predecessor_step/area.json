@@ -1,0 +1,213 @@
+{
+  "summary": "The steps by which the predecessor of a submission is read. A seek of the expiry index covers every row that ended in the window of a guard, and its filter keeps no other. An edit after the basis of a guard is told or refused, also where it states no position. A unit is closed by its marker or by the ledgers, and a question that the ledgers cannot answer is never taken for an open unit. A hold takes one copy of a version, and none where two readings of it differ.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/expiry.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
+    "rust/crates/tx/src/transact/candidate.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::predecessor_step::sought_until": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::predecessor_step::sought_ends": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::predecessor_step::ends_in": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::predecessor_step::edit_at": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::predecessor_step::is_closed": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::predecessor_step::copied": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::laws::a_row_that_ends_in_the_window_is_read": "verification/verus/predecessor_step/laws.rs",
+    "proof::laws::a_later_edit_is_told_or_refused": "verification/verus/predecessor_step/laws.rs",
+    "proof::laws::a_marked_unit_is_closed_whatever_the_ledgers_answer": "verification/verus/predecessor_step/laws.rs",
+    "proof::laws::a_version_that_was_named_is_not_copied_again": "verification/verus/predecessor_step/laws.rs"
+  },
+  "controls": {
+    "a_seek_stops_before_the_commit": {
+      "defect": "The seek stops at the start of the slot that holds the commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "next.checked_mul(SLOT_US)",
+          "replace": "slot.checked_mul(SLOT_US)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "sought_until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_of_one_instant_is_not_sought": {
+      "defect": "A row that ended one instant after the basis is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "if last <= after {",
+          "replace": "if last <= from {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "sought_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_without_an_end_is_not_sought": {
+      "defect": "No row is sought where nothing bounds the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "None => Some((from, None)),",
+          "replace": "None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "sought_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_that_ends_at_the_commit_is_live": {
+      "defect": "A row that ends at the commit itself is not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "Some(last) => expires <= last,",
+          "replace": "Some(last) => expires < last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "ends_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edit_at_the_time_of_the_basis_is_passed_over": {
+      "defect": "An edit without a position that shares the time of the basis is taken for one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "None => if time < clock {",
+          "replace": "None => if time <= clock {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "edit_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edit_past_the_judged_version_is_told": {
+      "defect": "An edit after the judged version is told as a change of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "if known > latest { EditAt::Ahead } else if since",
+          "replace": "if since"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "edit_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_marker_waits_for_the_ledgers": {
+      "defect": "A marked unit is not closed while the ledgers cannot answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "if marked { Ok(true) } else { ledgers }",
+          "replace": "ledgers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "is_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unanswered_question_is_an_open_unit": {
+      "defect": "A unit that the ledgers cannot look up is told open.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "if marked { Ok(true) } else { ledgers }",
+          "replace": "if marked { Ok(true) } else { match ledgers { Ok(closed) => Ok(closed), Err(_) => Ok(false) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "is_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_is_copied_as_its_own_and_as_the_family_s": {
+      "defect": "A version that this database copies as its own is copied for the family too.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "(Some(true), None) => if absent { Copied::Held } else { Copied::Taken { local: true } },",
+          "replace": "(Some(true), None) => Copied::Taken { local: true },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_contradiction_is_held": {
+      "defect": "A version that two members read differently counts as held.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "(None, Some(false)) => Copied::Contradicted,",
+          "replace": "(None, Some(false)) => Copied::Held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copy_of_this_database_is_left_out": {
+      "defect": "A pre-copied version that this database has too is not named, so nobody counts its copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "else { Copied::Taken { local: true } }",
+          "replace": "else { Copied::Held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "function": "copied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

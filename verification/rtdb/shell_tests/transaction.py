@@ -49,7 +49,7 @@ class TransactionShellTests(ShellCase):
             (edges, "else { return Ok(false); };\n    for image in images", "else { return Ok(true); };\n    for image in images"),
             (told, "Masks::read(left(erasures.slot(&table, event.iid, source.time, source.version, source.ordinal)))", "Masks::read(Left::Whole)"),
             (told, "masks = masks.erased(since.0, at.0, slot_left(replacement));", ""),
-            (basis, "None if event.system_from < basis.system_time", "None if event.system_from <= basis.system_time"),
+            (basis, "EditAt::Untold => Err(ChangeError::untold(basis.basis.version(), latest)),", "EditAt::Untold => Ok(None),"),
             (basis, "at: at.map(|at| at.0), written: event", "at: None, written: event"),
             (basis, "if !row_images(&mut changes, defined, id, since, after, &stored, superseded || older)? { return Ok(Err(untold)); }",
              "let _ = row_images(&mut changes, defined, id, since, after, &stored, superseded || older)?;"),
@@ -289,8 +289,8 @@ class TransactionShellTests(ShellCase):
              'if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {',
              ('if true {',)),
             (large, 'H.15.7 a pre-copied version that is also an issuer version is marked PresentLocal, so neither path copies it again (\u00a72.10-H.15.7)',
-             'presence: adapter::CopyPresence::PresentLocal,',
-             ('presence: adapter::CopyPresence::Present,',)),
+             'if local { adapter::CopyPresence::PresentLocal }',
+             ('if local { adapter::CopyPresence::Present }',)),
             # U10: own freeze refuses its pre-copy
             # G9 on pre-copies
             (older, 'G9 a pre-copy at p survives an erase older by version than v decided after p: a copy carries the hold unit and only the generation units the erase leaves open (\u00a72.10-H.19 G9, FINAL RULE)',

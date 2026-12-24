@@ -14,7 +14,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "The Home marker remains part of the ordered erasure check": "if self.closing.contains\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*let marked = self.stored\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version.cells.is_some\\(\\)\\);[\\s\\S]*?if marked \\{ Ok\\(true\\) \\} else \\{ in_family \\}"
+        "The Home marker remains part of the ordered erasure check": "if self.closing.contains\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*let marked = self.stored\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version.cells.is_some\\(\\)\\);[\\s\\S]*?is_closed\\(in_family, marked\\)"
       }
     },
     {

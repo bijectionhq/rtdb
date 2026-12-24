@@ -1,6 +1,6 @@
 //! Read selection and the typed predecessor supplied to the judge.
 
-use super::*;
+use super::{*, predecessor_step::{Copied, copied}};
 use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead, WitnessError};
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
@@ -677,8 +677,7 @@ pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<b
     let marked = view.reads.events(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter()
         .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
         .any(|event| matches!(event.operation, StoredOperation::Put(_)));
-    // The marker is a definite answer where the masks have to look the unit up.
-    if marked { Ok(true) } else { in_family }
+    is_closed(in_family, marked)
 }
 
 impl ViewPredecessor<'_, '_> {
@@ -860,22 +859,19 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         for version in named.into_iter().filter_map(|at| versions.get(at)) {
             let key = (version.source.table.clone(), version.source.key.clone(), version.source.version);
             let image = (&version.source.row, version.label_column.as_deref());
-            if version.database.0 == issuer
-                && let Some(local) = lookup.local.get(&key).and_then(|at| self.unit_versions.get(*at))
-            {
-                if (&local.row, self.label_column(&version.source.table)) != image {
-                    return Err(Refusal::EvidenceUnavailable);
+            let own = if version.database.0 == issuer { lookup.local.get(&key).and_then(|at| self.unit_versions.get(*at)) } else { None };
+            let own = own.map(|local| (&local.row, self.label_column(&version.source.table)) == image);
+            let slot = (version.database.0, key);
+            let prior = seen.get(&slot).map(|prior| *prior == image);
+            match copied(own, prior, version.presence == adapter::CopyPresence::Absent) {
+                Copied::Contradicted => return Err(Refusal::EvidenceUnavailable),
+                Copied::Held => {}
+                Copied::Taken { local } => {
+                    seen.insert(slot, image);
+                    // §2.10-H.15.7: a pre-copied version that is also the issuer's own is judged here once, and copied by neither path.
+                    let presence = if local { adapter::CopyPresence::PresentLocal } else { version.presence };
+                    selected.push(adapter::FamilyHoldVersion { presence, ..version.clone() });
                 }
-                // §2.10-H.15.7: a pre-copied version that is also the issuer's own is judged here once, and copied by neither path.
-                if version.presence != adapter::CopyPresence::Absent && seen.insert((version.database.0, key), image).is_none() {
-                    selected.push(adapter::FamilyHoldVersion { presence: adapter::CopyPresence::PresentLocal, ..version.clone() });
-                }
-                continue;
-            }
-            if let Some(prior) = seen.insert((version.database.0, key), image) {
-                if prior != image { return Err(Refusal::EvidenceUnavailable); }
-            } else {
-                selected.push(version.clone());
             }
         }
         Ok(selected)
