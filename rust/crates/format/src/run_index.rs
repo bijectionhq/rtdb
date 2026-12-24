@@ -2,7 +2,7 @@ use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN, frame_digest};
-use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 
 use crate::{
     field, iid_block,
@@ -19,12 +19,15 @@ use one_parent::OneParent;
 pub(crate) mod page_leaves;
 use page_leaves::PageLeaves;
 mod prefix;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod topology;
+pub use topology::PointNode;
+use topology::ABSENT_CHILD;
 
 const LEGACY: &[u8; 8] = b"RTDBIDX1";
 const MAGIC: &[u8; 8] = b"RTDBIDX2";
 
 const HEADER_LENGTH: usize = prefix::HEADER as usize;
-const ABSENT_CHILD: u32 = u32::MAX;
 
 pub(crate) fn has_magic(bytes: &[u8]) -> bool { bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY) }
 
@@ -143,14 +146,6 @@ pub struct PointDirectory {
     pub decoder: Arc<PageDecoder>,
 }
 
-#[derive(Debug)]
-pub enum PointNode {
-    Nil,
-    IidBranch([Option<usize>; 4]),
-    RecencyBranch(Vec<(Timestamp, usize)>),
-    Leaf { page: usize, rows: usize },
-}
-
 impl PointDirectory {
     pub fn has_membership(&self) -> bool { self.blocks.is_some() }
 
@@ -265,76 +260,17 @@ impl PointDirectory {
         let mut header = header.get(12..).unwrap_or_default();
         let node_count = take_u32(&mut header)? as usize;
         let directory_length = take_u32(&mut header)? as usize;
-        let (directory, mut topology) = body.split_at_checked(directory_length)
+        let (directory, topology) = body.split_at_checked(directory_length)
             .ok_or_else(|| damaged("Run index directory is truncated"))?;
         let (pages, decoder) = PageDirectory::decode_bytes(directory, charge)?;
-        // Every node has a tag and every non-root has a four-byte reference.
-        // Bound the node inventory before allocating even on a malformed run of nil tags.
-        if node_count > topology.len() || node_count.saturating_sub(1) > (topology.len() - node_count) / 4 {
-            return Err(damaged("Run index node count exceeds the topology"));
-        }
-        let mut nodes = Vec::with_capacity(node_count);
-        let mut statistics = bytes.len() as u64;
-        let mut blocks = exact.then(|| Vec::with_capacity(decoder.page_count()));
-        let mut leaves = PageLeaves::of(decoder.page_count());
-        let mut parents = OneParent::of(node_count);
-        for parent in 0..node_count {
-            let mut child = |raw: u32| {
-                let child = raw as usize;
-                if parents.adopt(child, parent) { Ok(child) } else { Err(damaged(NOT_ONE_PARENT)) }
-            };
-            let [tag] = take::<1>(&mut topology)?;
-            let node = match tag {
-                0 => PointNode::Nil,
-                1 => {
-                    let mut children = [None; 4];
-                    for slot in &mut children {
-                        let raw = take_u32(&mut topology)?;
-                        if raw != ABSENT_CHILD { *slot = Some(child(raw)?); }
-                    }
-                    PointNode::IidBranch(children)
-                }
-                2 => {
-                    let count = take_u32(&mut topology)? as usize;
-                    if count > topology.len() / 12 {
-                        return Err(damaged("Run index recency count exceeds the topology"));
-                    }
-                    let mut edges = Vec::with_capacity(count);
-                    for _ in 0..count {
-                        let upper = Timestamp(i64::from_le_bytes(take(&mut topology)?));
-                        if edges.last().is_some_and(|(earlier, _)| *earlier > upper) {
-                            return Err(damaged("Run index recency ceilings must be nondecreasing"));
-                        }
-                        edges.push((upper, child(take_u32(&mut topology)?)?));
-                    }
-                    PointNode::RecencyBranch(edges)
-                }
-                3 => {
-                    let page = take_u32(&mut topology)? as usize;
-                    let rows = take_u32(&mut topology)?;
-                    if !leaves.take(page) { return Err(damaged(NOT_ONE_LEAF)); }
-                    if let Some(blocks) = &mut blocks {
-                        let start = statistics;
-                        statistics = prefix::block_end(start, rows)
-                            .ok_or_else(|| damaged("Physical IID extent overflow"))?;
-                        blocks.push((page, IidBlock { range: start..statistics, digest: take(&mut topology)? }));
-                    }
-                    PointNode::Leaf { page, rows: rows as usize }
-                }
-                _ => return Err(damaged("Unknown run index node")),
-            };
-            nodes.push(node);
-        }
-        if topology.len() >= prefix::ALIGNMENT as usize || topology.iter().any(|byte| *byte != 0) || leaves.missing().is_some()
-            || parents.orphan().is_some()
-        {
-            return Err(damaged("Run index does not cover its topology and pages"));
-        }
-        let blocks = blocks.map(|mut blocks| {
-            blocks.sort_unstable_by_key(|(page, _)| *page);
-            blocks.into_iter().map(|(_, block)| block).collect()
+        let read = topology::read(topology, node_count, decoder.page_count(), exact, bytes.len() as u64)
+            .map_err(|why| damaged(why.reason()))?;
+        let mut blocks = read.blocks;
+        blocks.sort_unstable_by_key(|block| block.page);
+        let blocks = exact.then(|| {
+            blocks.into_iter().map(|block| IidBlock { range: block.start..block.end, digest: block.digest }).collect()
         });
-        Ok(Self { blocks, statistics, nodes, pages: Arc::new(pages), decoder: Arc::new(decoder) })
+        Ok(Self { blocks, statistics: read.end, nodes: read.nodes, pages: Arc::new(pages), decoder: Arc::new(decoder) })
     }
 }
 
@@ -378,11 +314,7 @@ fn put_u32(bytes: &mut Vec<u8>, value: usize) -> Result<()> {
     Ok(())
 }
 
-fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
-    field::array(bytes).ok_or_else(|| damaged("Run index topology is truncated"))
-}
-
-fn take_u32(bytes: &mut &[u8]) -> Result<u32> { Ok(u32::from_le_bytes(take(bytes)?)) }
+fn take_u32(bytes: &mut &[u8]) -> Result<u32> { field::u32_le(bytes).ok_or_else(|| damaged("Run index topology is truncated")) }
 
 const NOT_ONE_PARENT: &str = "Run index child must precede its parent and have one parent";
 const NOT_ONE_LEAF: &str = "Run index leaf must name a page of the file that has no other leaf";

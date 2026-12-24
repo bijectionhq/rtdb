@@ -1,0 +1,110 @@
+{
+  "summary": "The nodes of a run index that is read are one tree with its root last and one leaf for each page of the file, so a walk from the root reaches the rows of every page. Its blocks lie one behind the other.",
+  "caller_sources": [
+    "rust/crates/format/src/run_index.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::topology::one_more_slot": "rust/crates/format/src/run_index/topology.rs",
+    "proof::topology::one_more_edge": "rust/crates/format/src/run_index/topology.rs",
+    "proof::topology::one_more_node": "rust/crates/format/src/run_index/topology.rs",
+    "proof::topology::adopt": "rust/crates/format/src/run_index/topology.rs",
+    "proof::topology::read_slots": "rust/crates/format/src/run_index/topology.rs",
+    "proof::topology::read_edges": "rust/crates/format/src/run_index/topology.rs",
+    "proof::topology::is_zero": "rust/crates/format/src/run_index/topology.rs",
+    "proof::topology::read": "rust/crates/format/src/run_index/topology.rs",
+    "proof::laws::a_walk_reaches_every_node": "verification/verus/run_topology/laws.rs",
+    "proof::laws::a_walk_reaches_every_page": "verification/verus/run_topology/laws.rs",
+    "proof::laws::blocks_are_apart": "verification/verus/run_topology/laws.rs",
+    "proof::laws::a_read_index_hides_no_page": "verification/verus/run_topology/laws.rs"
+  },
+  "controls": {
+    "a_second_parent_is_accepted": {
+      "defect": "A child that has a parent already is given to another.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "if parents.adopt(child, parent) { Ok(child) } else { Err(Misread::Parent) }",
+          "replace": "if parents.adopt(child, parent) { Ok(child) } else { Ok(child) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "function": "adopt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_loses_a_child": {
+      "defect": "A slot is left empty although its child was given a parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "        children[slot] = next;",
+          "replace": "        children[slot] = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "function": "read_slots",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "ceilings_may_descend": {
+      "defect": "The edges of a recency branch are read out of order.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "        if earlier > ceiling { return Err(Misread::Order); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "function": "read_edges",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "bytes_behind_the_topology_are_ignored": {
+      "defect": "The byte after the first one that is not zero is not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "        if bytes[at] != 0 { return false; }",
+          "replace": "        if bytes[0] != 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "function": "is_zero",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_page_without_a_leaf_is_accepted": {
+      "defect": "An index that leads to no leaf of a page is read, and the rows of the page are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": " || leaves.missing().is_some() || parents",
+          "replace": " || parents"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

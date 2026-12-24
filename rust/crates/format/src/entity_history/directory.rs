@@ -248,6 +248,7 @@ impl HistoryRoot {
         proof! {
             numbers_have_one_form();
             lemma_auto_spec_u64_to_from_le_bytes();
+            assert(spec_u64_to_le_bytes(spec_u64_from_le_bytes(bytes@.subrange(0, 8))) == bytes@.subrange(0, 8));
             assert(spec_u64_to_le_bytes(offset) == bytes@.subrange(0, 8));
             assert(bytes32(length) == bytes@.subrange(8, 12));
             assert(bytes@ =~= laid_root(root));
