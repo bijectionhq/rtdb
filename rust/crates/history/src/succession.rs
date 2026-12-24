@@ -114,8 +114,6 @@ pub enum Timer {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Told {
-    /// `ErasureIssuedByAncestor`, with the id of the database that issued the erase.
-    IssuedByAncestor,
     /// `RetryHistoryLost`.
     RetryHistoryLost,
     /// `ReservationSucceeded`.
@@ -240,8 +238,8 @@ pub fn inherit(succession: Succession, owed: Owed) -> Fate {
             Branch | Continue => Ended(ParentPays),
             // The passes over the lost parent make the receipt or record what has no proof, and the successor answers with it.
             Loss => TakenOver { form: Form::AtHead, timer: Timer::Unneeded },
-            // The records are in the lost region, and nobody confirms the erase to the one who ordered it.
-            Region => Lost(Told::IssuedByAncestor),
+            // The image names each erase without a receipt, and the statement about the lost region settles it.
+            Region => TakenOver { form: Form::AtCut, timer: Timer::Unneeded },
             Restore => TakenOver { form: Form::AtHead, timer: Timer::Stands },
         },
         Owed::CondemnedRewrites => match succession {

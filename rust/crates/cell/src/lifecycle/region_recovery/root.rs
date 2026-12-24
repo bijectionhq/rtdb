@@ -79,6 +79,24 @@ impl ImportedRoots {
         }
     }
 
+    /// Records the erases of `source` that had no receipt when its image was made, so that the replacement can answer for them.
+    /// It answers only for an erase that it was born masked under, since its own files can hold the rows of any other.
+    async fn keep_open_erases(&self, source: Uuid, image: &CertifiedImage) -> Result<()> {
+        let open = rtdb_erase_ledger::carried::decode(&image.base().open_erases)?;
+        if open.is_empty() { return Ok(()); }
+        let marks = self.databases.opener().masking_marks()
+            .ok_or_else(|| rtdb_erase_ledger::erase_ledger::unmarked_domain(source))?;
+        for erase in open {
+            if erase.is_masked_by(source, image.closures()) {
+                marks.carried().record(source, &erase).await?;
+            } else {
+                tracing::warn!(%source, position = erase.position,
+                    "the image names an open erase that its replacement does not mask, so its status will name the lost database alone");
+            }
+        }
+        Ok(())
+    }
+
     /// The replacement's published birth root, if any: the same import's on a retry, refused otherwise.
     async fn published(&self, replacement: Uuid, binding: &ImageBinding, image: &CertifiedImage) -> Result<Option<ColdImage>> {
         let storage = self.databases.opener();
@@ -127,6 +145,8 @@ impl ReplacementRoot for ImportedRoots {
                     return Err(disposed(*replacement));
                 }
                 let cold = storage.import_image(*replacement, image, binding, &self.realm()?).await?;
+                // Before the birth root, so a replacement that serves never lacks one of them.
+                self.keep_open_erases(*source, image).await?;
                 // The import has no bound in time, so the root is published by an attempt of its own.
                 let published = self.recording(*replacement, async {
                     if storage.disposal_admitted(*replacement).await? { return Err(disposed(*replacement)); }
@@ -223,7 +243,10 @@ pub(in crate::lifecycle) mod tests {
     }
 
     /// The source's certified image at its committed head, as a replacement Cell opens it from the shipped objects.
-    pub(in crate::lifecycle) async fn certified(logs: &CellLogs) -> CertifiedImage {
+    pub(in crate::lifecycle) async fn certified(logs: &CellLogs) -> CertifiedImage { certified_with(logs, None).await }
+
+    /// The same with `open` in place of the open erases that the source has.
+    async fn certified_with(logs: &CellLogs, open: Option<Vec<u8>>) -> CertifiedImage {
         let storage = logs.storage();
         let head = logs.observer(SOURCE).head().await.unwrap();
         let at = storage.committed_cut(logs.observer(SOURCE), head.clone()).await.unwrap();
@@ -237,6 +260,7 @@ pub(in crate::lifecycle) mod tests {
             root_publish: exported.base.root_publish.clone(),
             units: exported.base.units.clone(),
             deadlines: exported.deadlines.clone(),
+            open_erases: open.map_or_else(|| exported.open_erases.clone(), Into::into),
             birth: ImageBirth { realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open,
                 statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap() },
             founder: FounderBound::Declared(0),
@@ -352,5 +376,33 @@ pub(in crate::lifecycle) mod tests {
         image.apply_closure(SOURCE, 1, &erase.encode().unwrap()).unwrap();
         assert_eq!(binding, image.binding([9; 32]));
         assert!(roots.reopen(REPLACEMENT, &binding, &image).await.is_err());
+    }
+
+    /// Unrun.
+    #[tokio::test]
+    async fn a_replacement_keeps_the_open_erases_that_it_was_born_masked_under_and_no_other() {
+        use rtdb_erase_ledger::carried::{CarriedErase, units_digest};
+
+        let source = HostedCell::new(Arc::new(|| Timestamp(10)));
+        source.create(SOURCE).await;
+        source.writer(SOURCE, 1).await.retained_root(None).await.unwrap();
+        let erase = |position| CarriedErase {
+            position, t_e: Timestamp(20), requested_at: None, erase_by: Timestamp(30), erase_ordinals: [0].into(),
+            held_losses: Default::default(), units: units_digest(&[[6; 32]].into()),
+        };
+        let open = rtdb_store::value_envelope::encode_value(1, &vec![erase(1), erase(2)]).unwrap();
+        let mut image = certified_with(source.logs(), Some(open)).await;
+        let closure = rtdb_keys::family_head::recovery::family_state::FamilyEraseEffect {
+            t_e: Timestamp(20), erase_by: Timestamp(30), inflight_micros: 5, units: [[6; 32]].into(),
+        };
+        image.apply_closure(SOURCE, 1, &closure.encode().unwrap()).unwrap();
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let roots = ImportedRoots::new(rtdb_store::register::Cell::new("cell"), Databases::of(&cell), cell.logs().observer_pool(), DueStore::in_memory(), "node-1".into());
+        roots.keep_open_erases(SOURCE, &image).await.unwrap();
+        roots.keep_open_erases(SOURCE, &image).await.unwrap();
+        let kept = cell.storage().masking_marks().unwrap().carried();
+        assert_eq!(kept.read(SOURCE, 1).await.unwrap(), Some(erase(1)));
+        assert_eq!(kept.read(SOURCE, 2).await.unwrap(), None, "its own files can hold the rows of this one");
     }
 }

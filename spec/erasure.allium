@@ -182,6 +182,8 @@ entity EraseStatusAnswer {
     -- That the purge is still owed at that cut is the serving node's word, unlike a signed attestation of a finished erase.
     -- A cut without a committed erase entry answers NoDecision, including when a prepared entry lies beyond the live mark.
     -- A cut that the database inherited answers ErasureIssuedByAncestor and never NoDecision: a fork, the successor of a declared loss and a regional replacement hold no entry for an erase of the history that they began with.
+    -- Where a kept receipt, a kept last word, the issuer's ledger or the open erases of a recovery image still speak for the erase, that is the answer in place of the refusal, and it names the issuer.
+    -- For an erase that a recovery image brought, the receipt rests on the signed statement that each lost region is destroyed. Until then it is pending.
     -- That refusal names the database whose own line holds the cut. Over several births it is the one that wrote the cut and not the direct parent. The id is absent where no kept birth record names it.
     -- It says nothing of whether an erase stands there, and only a caller that may ask for an erase of the database hears it.
     -- NoDecision above the head needs a head confirmed after the request, so a deposed writer refuses the route instead.

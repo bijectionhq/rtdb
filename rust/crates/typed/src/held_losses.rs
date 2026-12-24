@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::{model::MAX_KEY_BYTES, submit::{HeldUnit, Hold}};
 
@@ -68,6 +69,8 @@ pub struct HeldLosses {
     /// Strictly ascending.
     unfound: Vec<u32>,
     unfound_omitted: u64,
+    /// Whether each hold is a digest of its id and not the id itself.
+    digested: bool,
 }
 
 /// How many copies all operations of one erase made for the holds.
@@ -86,6 +89,18 @@ pub struct LossRecord {
     pub outside: u64,
     pub unfound: Vec<u32>,
     pub unfound_omitted: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub digested: bool,
+}
+
+/// What stands for the hold `id` in losses that left the region of their database: a digest over the database that issued the
+/// erase and the id. Whoever holds the id can compute it again.
+fn hold_digest(issuer: [u8; 16], id: &[u8]) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.held-loss.hold.v1\0");
+    hash.update(issuer);
+    hash.update(id);
+    hash.finalize().into()
 }
 
 impl HeldLosses {
@@ -103,6 +118,18 @@ impl HeldLosses {
     pub fn unfound(&self) -> &[u32] { &self.unfound }
     /// How many further units were met nowhere: the list is whole only at zero.
     pub fn unfound_omitted(&self) -> u64 { self.unfound_omitted }
+
+    /// Whether the lines name each hold by its digest.
+    pub fn holds_digested(&self) -> bool { self.digested }
+
+    /// The same losses with each hold as its digest under `issuer`, the database that erased.
+    pub fn digested(self, issuer: [u8; 16]) -> Self {
+        if self.digested { return self; }
+        let mut lines: Vec<_> = self.lines.into_iter()
+            .map(|line| HeldLoss { hold: HoldName(hold_digest(issuer, &line.hold.0).to_vec()), ..line }).collect();
+        lines.sort_unstable_by(|a, b| (a.kind, &a.hold).cmp(&(b.kind, &b.hold)));
+        Self { lines, digested: true, ..self }
+    }
 
     /// Whether an erase under `hold` can have counted this. One without a hold copies nothing and misses nothing.
     pub fn fits(&self, hold: Option<&Hold>) -> bool {
@@ -126,7 +153,7 @@ impl From<HeldLosses> for LossRecord {
             counted: losses.counted.into_iter().map(LossKind::number).collect(),
             lines: losses.lines.into_iter().map(|line| (line.hold.0, line.kind.number(), line.versions)).collect(),
             omitted: losses.omitted, copies: losses.copies,
-            outside: losses.outside, unfound: losses.unfound, unfound_omitted: losses.unfound_omitted,
+            outside: losses.outside, unfound: losses.unfound, unfound_omitted: losses.unfound_omitted, digested: losses.digested,
         }
     }
 }
@@ -144,6 +171,7 @@ impl TryFrom<LossRecord> for HeldLosses {
             && lines.is_sorted_by(|a, b| (a.kind, &a.hold) < (b.kind, &b.hold))
             && lines.iter().all(|line| {
                 line.versions > 0 && counted.contains(&line.kind) && !line.hold.0.is_empty() && line.hold.0.len() <= MAX_KEY_BYTES
+                    && (!record.digested || line.hold.0.len() == 32)
             })
             && lines.len() <= MAX_LINES && lines.iter().map(|line| line.hold.0.len()).sum::<usize>() <= MAX_HOLD_BYTES
             && record.unfound.is_sorted_by(|a, b| a < b) && record.unfound.len() <= MAX_UNFOUND
@@ -151,7 +179,7 @@ impl TryFrom<LossRecord> for HeldLosses {
         if !valid { return Err(INVALID); }
         Ok(Self {
             counted: counted.into_iter().collect(), lines, omitted: record.omitted, copies: record.copies,
-            outside: record.outside, unfound: record.unfound, unfound_omitted: record.unfound_omitted,
+            outside: record.outside, unfound: record.unfound, unfound_omitted: record.unfound_omitted, digested: record.digested,
         })
     }
 }
@@ -191,7 +219,7 @@ impl LossTally {
         unfound.truncate(MAX_UNFOUND);
         HeldLosses {
             counted: LossKind::ALL.into(), omitted: total - lines.len() as u64, lines, copies: self.copies,
-            outside: self.outside, unfound, unfound_omitted,
+            outside: self.outside, unfound, unfound_omitted, digested: false,
         }
     }
 }
@@ -236,7 +264,7 @@ mod tests {
     fn a_record_out_of_its_one_form_is_refused_and_no_debug_output_prints_a_hold() {
         let line = |hold: &[u8], kind, versions| (hold.to_vec(), kind, versions);
         let record = |counted: &[u32], lines: Vec<_>| HeldLosses::try_from(LossRecord {
-            counted: counted.to_vec(), lines, omitted: 0, copies: 0, outside: 0, unfound: Vec::new(), unfound_omitted: 0,
+            counted: counted.to_vec(), lines, omitted: 0, copies: 0, outside: 0, unfound: Vec::new(), unfound_omitted: 0, digested: false,
         });
         let losses = record(&[1, 2], vec![line(b"secret", 1, 4), line(b"a", 2, 1)]).unwrap();
         assert!(!format!("{losses:?}").contains("secret") && !format!("{losses:?}").contains("115"));
@@ -252,6 +280,27 @@ mod tests {
         for (unfound, unfound_omitted) in [(vec![1, 1], 0), (vec![2, 1], 0), (vec![1], 1), ((0..=MAX_UNFOUND as u32).collect(), 0)] {
             assert!(HeldLosses::try_from(LossRecord { unfound, unfound_omitted, ..whole.clone() }).is_err());
         }
+    }
+
+    /// Unrun.
+    #[test]
+    fn digested_losses_name_no_hold_and_keep_their_counts() {
+        let mut tally = LossTally::default();
+        for hold in [&b"first"[..], b"second", b"third"] { tally.add(LossKind::Removed, hold); }
+        tally.add(LossKind::NotCopied, b"first");
+        tally.copied(2);
+        let losses = tally.finish();
+        let digested = losses.clone().digested([1; 16]);
+        assert!(digested.holds_digested() && !losses.holds_digested());
+        assert_eq!((digested.copies(), digested.lines().len()), (2, 4));
+        let named = |kind, id: &[u8]| digested.lines().iter().any(|line| line.kind == kind && line.hold.as_bytes() == hold_digest([1; 16], id));
+        assert!(named(LossKind::NotCopied, b"first") && named(LossKind::Removed, b"third") && !named(LossKind::NotCopied, b"third"));
+        assert_ne!(digested, losses.digested([2; 16]), "the same hold has another digest in another database");
+        assert_eq!(digested.clone().digested([1; 16]), digested);
+        assert_eq!(HeldLosses::try_from(LossRecord::from(digested.clone())), Ok(digested.clone()));
+        let mut clear = LossRecord::from(digested);
+        clear.lines = vec![(b"first".to_vec(), 2, 1)];
+        assert!(HeldLosses::try_from(clear).is_err());
     }
 
     /// Unrun.

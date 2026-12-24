@@ -190,6 +190,9 @@ A relative that lives on can publish a root over files of an older mask, with th
 A root that is owed after the last word is told beside it (`EraseUnproven.may_remain`, with the database and the time). While it names a database, nobody says that the content is destroyed. It names none once an audit judged the roots or the database is gone.
 Everything else of the ended database is swept while the ledger waits. The disposal settles later by that wait, without such a relative at most until the legal deadline, and so does an erase of an ancestor that needs the settled disposal.
 A damaged record of an erase keeps its ledger until the bytes are restored, and an operator is told. A ledger whose masking mark is lost gets no last word.
+A regional replacement answers for its source too, although the source's ledger went with its region. The certified image names each erase at or below its cut that had no receipt yet (`rtdb_erase_ledger::carried`): the position, the times, the operations, and what the erase took from the holds. No unit, no name, no asker and no hold's id is in it: a hold is a digest (`HeldLosses.holds_digested`). An image that cannot name them all is not made.
+The import keeps an erase only where the replacement was born masked under it with every unit (`erase-carried/<domain>/<issuer>/<position>`), because then no file of the replacement holds its rows. The receipt rests on the statements that the lost regions are destroyed (`settlement/carried.rs`). Until each is on record the erase stays pending and names those regions.
+Such a receipt states no key home, so a verifier that accepts attested key homes alone refuses it.
 `ErasureIssuedByAncestor` is left for a position for which nothing kept speaks, and for an ancestry of which a birth record is gone. In the embedded engine that is `rtdb.adapter/erase-issued-by-ancestor`.
 
 The receipt states where its keys lay (`PurgeReceipt.key_home`): in two attested buckets or in local files.

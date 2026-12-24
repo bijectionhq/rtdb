@@ -84,7 +84,7 @@
         "rust/crates/typed/src/held_losses.rs"
       ],
       "require": {
-        "a list of held losses that its bound cuts tells how many lines it left out, and no debug output prints a hold": "impl std::fmt::Debug for HoldName \\{\\s*fn fmt\\([^\\n]*f\\.write_str\\(\"HoldName\\(\\.\\.\\)\"\\) \\}[\\s\\S]*?let\\s*unfound_omitted\\s*=\\s*unfound\\.len\\(\\)\\.saturating_sub\\(MAX_UNFOUND\\)\\s*as\\s*u64;\\s*unfound\\.truncate\\(MAX_UNFOUND\\);\\s*HeldLosses\\s*\\{\\s*counted:\\s*LossKind::ALL\\.into\\(\\),\\s*omitted:\\s*total\\s*\\-\\s*lines\\.len\\(\\)\\s*as\\s*u64,\\s*lines,\\s*copies:\\s*self\\.copies,\\s*outside:\\s*self\\.outside,\\s*unfound,\\s*unfound_omitted,\\s*\\}"
+        "a list of held losses that its bound cuts tells how many lines it left out, and no debug output prints a hold": "impl std::fmt::Debug for HoldName \\{\\s*fn fmt\\([^\\n]*f\\.write_str\\(\"HoldName\\(\\.\\.\\)\"\\) \\}[\\s\\S]*?let\\s*unfound_omitted\\s*=\\s*unfound\\.len\\(\\)\\.saturating_sub\\(MAX_UNFOUND\\)\\s*as\\s*u64;\\s*unfound\\.truncate\\(MAX_UNFOUND\\);\\s*HeldLosses\\s*\\{\\s*counted:\\s*LossKind::ALL\\.into\\(\\),\\s*omitted:\\s*total\\s*\\-\\s*lines\\.len\\(\\)\\s*as\\s*u64,\\s*lines,\\s*copies:\\s*self\\.copies,\\s*outside:\\s*self\\.outside,\\s*unfound,\\s*unfound_omitted,\\s*digested:\\s*false,\\s*\\}"
       }
     },
     {

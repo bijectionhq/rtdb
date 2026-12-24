@@ -76,7 +76,12 @@ impl DatabaseHandle {
                 };
                 (state, lost(&entry.entry().held_losses))
             }
-            Some(KeptErase::Receipt(_) | KeptErase::Unproven(_) | KeptErase::Entry(_)) | None => return Ok(None),
+            // The issuer's own records went with its region, and the image of this family can have brought the erase.
+            None => match records.carried(position, site.database).await? {
+                Some(carried) if asked(&carried.erase_ordinals) => (carried.state, lost(&carried.held_losses)),
+                Some(_) | None => return Ok(None),
+            },
+            Some(KeptErase::Receipt(_) | KeptErase::Unproven(_) | KeptErase::Entry(_)) => return Ok(None),
         };
         Ok(self.writes.births_from(issuer).await?.map(|births| InheritedErase { state, held_losses, births }))
     }

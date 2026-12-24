@@ -7,6 +7,7 @@
 //! A family imported from a lost region stays pending and names that region ([`source_region`]) until an operator's signed
 //! statement that its storage is destroyed is on record.
 
+mod carried;
 pub(crate) mod lost_regions;
 mod member_log;
 mod missing;
@@ -27,7 +28,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use self::{lost_regions::LostRegions, source_region::{PurgeStanding, purge_standing}};
+use self::{lost_regions::{LostRegions, outstanding_since}, source_region::{PurgeStanding, purge_standing}};
 use crate::progress::{EraseEvidence, EraseProgressRecords, RewriteWork};
 use crate::receipt::{Discharge, FamilyReceipt, Owed, Position, settle, standing::{Archived, Claim, Shown, still_stands}};
 
@@ -255,13 +256,7 @@ impl<'a> ErasureRecords<'a> {
         match (purge_standing(settled.is_some(), !lost.outstanding.is_empty()), settled) {
             (PurgeStanding::Purged, Some(observed)) => Ok(ErasureState::Purged { erased, requested_at, observed: observed.max(parts), target, erase_by, evidence }),
             (standing, _) => {
-                let mut regions = BTreeMap::new();
-                if standing == PurgeStanding::SourceOutstanding {
-                    for lost in lost.outstanding {
-                        let since = regions.entry(lost.region().to_owned()).or_insert(lost.since());
-                        *since = lost.since().min(*since);
-                    }
-                }
+                let regions = if standing == PurgeStanding::SourceOutstanding { outstanding_since(lost.outstanding) } else { BTreeMap::new() };
                 Ok(ErasureState::Pending { erased, requested_at, target, erase_by, family_masked, replica_unavailable_regions: regions })
             }
         }

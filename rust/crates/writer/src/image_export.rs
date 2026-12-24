@@ -61,6 +61,8 @@ pub struct ExportedHistory {
     pub suffix: Vec<ImageSuffix>,
     /// The source's deadline slots at exactly the cut, encoded for [`rtdb_keys::family_head::recovery::image::ImageBase`].
     pub deadlines: Zeroizing<Vec<u8>>,
+    /// The source's erases at or below the cut that have no receipt yet, as [`rtdb_erase_ledger::carried`] encodes them.
+    pub open_erases: Zeroizing<Vec<u8>>,
 }
 
 impl ExportedHistory {
@@ -119,7 +121,8 @@ impl DatabaseOpener {
 
         let base = self.export_base(database, &root, published, roots).await?;
         let deadlines = self.export_deadlines(&log, &head, version).await?;
-        let history = ExportedHistory { base, suffix: split(database, records), deadlines };
+        let open_erases = self.export_open_erases(database, version).await?;
+        let history = ExportedHistory { base, suffix: split(database, records), deadlines, open_erases };
         if history.through() != (at.position.0, at.recorded_time) {
             return Err(unreachable_cut(ScanError::Gap));
         }
@@ -143,7 +146,16 @@ impl DatabaseOpener {
         let base = self.export_base(database, root, Published::default(), roots).await?;
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         let deadlines = self.export_deadlines(log, &head, publish.frontier).await?;
-        Ok(ExportedHistory { base, suffix: Vec::new(), deadlines })
+        let open_erases = self.export_open_erases(database, publish.frontier).await?;
+        Ok(ExportedHistory { base, suffix: Vec::new(), deadlines, open_erases })
+    }
+
+    /// The database's open erases through `at`. No list is longer than the memory that the database's own ledger may take, and
+    /// an image that cannot name them all is refused here, while the source still has them.
+    async fn export_open_erases(&self, database: Uuid, at: Version) -> Result<Zeroizing<Vec<u8>>> {
+        rtdb_erase_ledger::carried::open_erases(
+            self.store(), self.domain_name(), self.masking_marks(), database, at, self.settings().erase_ledger_bytes,
+        ).await.map(Zeroizing::new)
     }
 
     /// What `log`'s slots at the observed `head` hold for a replacement born at `at`. The head was observed at or after

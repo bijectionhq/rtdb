@@ -34,6 +34,7 @@ fn base() -> ImageBase {
         ],
         root_publish: b"publish".to_vec(),
         deadlines: Zeroizing::new(b"deadlines".to_vec()),
+        open_erases: Zeroizing::new(b"open erases".to_vec()),
         birth: birth(),
         founder: FounderBound::Declared(30),
         replaced: ReplacedRegions::default(),
@@ -132,6 +133,10 @@ fn the_base_carries_the_source_birth_facts_exactly_and_refuses_a_ceiling_outside
     ])).unwrap();
     let slotless = ImageBase { deadlines: Zeroizing::new(Vec::new()), ..base() };
     assert!(slotless.encode(&ImageSalt::FIXTURE).is_err(), "an image without the source's deadline slots is refused");
+    let silent = ImageBase { open_erases: Zeroizing::new(Vec::new()), ..base() };
+    assert!(silent.encode(&ImageSalt::FIXTURE).is_err(), "an image that says nothing of the source's open erases is refused");
+    let other = ImageBase { open_erases: Zeroizing::new(b"other".to_vec()), ..base() }.encode(&ImageSalt::FIXTURE).unwrap();
+    assert_ne!(Sha256::digest(&other), Sha256::digest(base().encode(&ImageSalt::FIXTURE).unwrap()), "the inventoried digest covers them");
     let mut outside = base();
     outside.birth.access = ImageAccess::Restricted { identities: narrower, ceilings };
     assert!(outside.encode(&ImageSalt::FIXTURE).is_err());

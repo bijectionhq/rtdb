@@ -4033,6 +4033,17 @@ mod erase_retirement {
             collector.name_lost_regions(DATABASE).await.unwrap();
             collector.name_lost_regions(CHILD).await.unwrap();
 
+            // An erase that the image of a lost issuer brought waits for the same regions, and only for them.
+            let lost_issuer = Uuid::from_u128(0xf0);
+            let brought = rtdb_erase_ledger::carried::CarriedErase {
+                position: 5, t_e: ERASED, requested_at: None, erase_by: ERASE_BY, erase_ordinals: [0].into(), held_losses: Default::default(), units: [6; 32],
+            };
+            cell.erasure.masking_marks().unwrap().carried().record(lost_issuer, &brought).await.unwrap();
+            let of_lost = ErasureRecords::new(&cell.store, DOMAIN, lost_issuer, cell.erasure.masking_marks());
+            assert!(of_lost.carried(6, DATABASE).await.unwrap().is_none());
+            let ErasureState::Pending { replica_unavailable_regions, .. } = of_lost.carried(5, DATABASE).await.unwrap().unwrap().state else { panic!("two regions are outstanding") };
+            assert_eq!(replica_unavailable_regions.len(), 2);
+
             // One statement ends the wait for one region. The receipt is dated by the last one and names both.
             let destroyed = async |region: &str, loss, at| {
                 let statement = SignedDestroyedRegion {
@@ -4049,10 +4060,15 @@ mod erase_retirement {
             };
             let ErasureState::Pending { replica_unavailable_regions, .. } = destroyed("east", 0xe1, 900).await else { panic!("west remains") };
             assert_eq!(replica_unavailable_regions, std::collections::BTreeMap::from([("west".to_owned(), Timestamp(19))]));
+            assert!(matches!(of_lost.carried(5, DATABASE).await.unwrap().unwrap().state, ErasureState::Pending { .. }), "west remains");
             let ErasureState::Purged { observed, evidence, .. } = destroyed("west", 0xe2, 901).await else { panic!("nothing remains") };
             assert_eq!(observed, Timestamp(901));
             assert_eq!(evidence.lost_regions.iter().map(|lost| (lost.cell.as_str(), lost.recorded_at)).collect::<Vec<_>>(),
                 [("east-cell", Timestamp(900)), ("west-cell", Timestamp(901))]);
+            let ErasureState::Purged { observed, evidence: of_statements, .. } = of_lost.carried(5, DATABASE).await.unwrap().unwrap().state else { panic!("both are stated") };
+            assert_eq!(observed, Timestamp(901).max(ERASED));
+            assert_eq!(of_statements.lost_regions, evidence.lost_regions);
+            assert!(of_statements.well_formed());
             assert!(records.purge_landed(8).await.unwrap());
             assert_eq!(collector.review_lost_regions(DATABASE, 8).await.unwrap(), crate::Standing::Settled);
         }

@@ -109,7 +109,7 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/succession.rs",
-          "find": "            Region => Lost(Told::IssuedByAncestor),",
+          "find": "            Region => TakenOver { form: Form::AtCut, timer: Timer::Unneeded },",
           "replace": "            Region => Ended(ParentPays),"
         }
       ],

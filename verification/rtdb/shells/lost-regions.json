@@ -112,6 +112,38 @@
       "require": {
         "a destroyed region is stated only with a decision about legal holds": "holds: decode_holds\\(body\\.holds\\)\\?,[\\s\\S]*?fn decode_holds\\([\\s\\S]*?match region_of\\(form\\)\\.map_err\\(field_refused\\)\\? \\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/image_export.rs"
+      ],
+      "require": {
+        "an image names the open erases of its source at its own cut, or is not made": "let open_erases = self\\.export_open_erases\\(database, version\\)\\.await\\?;\\s*let history = ExportedHistory \\{[\\s\\S]*?let open_erases = self\\.export_open_erases\\(database, publish\\.frontier\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erase-ledger/src/carried.rs"
+      ],
+      "require": {
+        "the open erases of an image are all of them, up to the room of the ledger": "if let Some\\(short\\) = short \\{ return Err\\(short\\); \\}[\\s\\S]*?if encoded\\.len\\(\\) as u64 > room \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/root.rs"
+      ],
+      "require": {
+        "an import keeps an open erase only where its replacement masks it, and before the birth root": "if erase\\.is_masked_by\\(source, image\\.closures\\(\\)\\) \\{\\s*marks\\.carried\\(\\)\\.record\\(source, &erase\\)\\.await\\?;[\\s\\S]*?self\\.keep_open_erases\\(\\*source, image\\)\\.await\\?;[\\s\\S]*?put_birth_root\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/settlement/carried.rs"
+      ],
+      "require": {
+        "the receipt of a carried erase waits for the statement about every lost region": "LostRegions::read\\(self\\.store, replacement\\)\\.await\\?;[\\s\\S]*?match \\(purge_standing\\(imported, !lost\\.outstanding\\.is_empty\\(\\)\\), evidence\\.record_at\\(\\)\\) \\{"
+      }
     }
   ]
 }

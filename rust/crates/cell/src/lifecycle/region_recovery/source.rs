@@ -160,7 +160,7 @@ impl WriterImageSource {
     async fn assemble(
         &self, writer_epoch: NonZeroU64, history: ExportedHistory, authority: CaptureAuthority, writer: Arc<dyn Signer>,
     ) -> Result<SourceCapture> {
-        let ExportedHistory { base, suffix, deadlines } = history;
+        let ExportedHistory { base, suffix, deadlines, open_erases } = history;
         let CaptureAuthority { family, bucket, bucket_time, certified, retired_effects } = authority;
         let birth = self.birth(bucket.database).await?;
         let founder = self.founder(bucket.founder).await?;
@@ -179,6 +179,7 @@ impl WriterImageSource {
             root_publish: base.root_publish,
             units: base.units,
             deadlines,
+            open_erases,
             birth,
             founder,
             replaced,

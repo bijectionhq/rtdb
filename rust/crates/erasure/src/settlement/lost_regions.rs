@@ -2,10 +2,12 @@
 //! statement that its storage is destroyed is on record here, under a signature of this Cell's Control that the reading
 //! node checks.
 
+use std::collections::BTreeMap;
+
 use rtdb_lineage::lineage_secrets::{ReplacedRegion, region_destruction, replaced_regions};
 use rtdb_typed::purge::DestroyedLostRegion;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -38,4 +40,14 @@ impl LostRegions {
         }
         Ok(regions)
     }
+}
+
+/// Each region with an undestroyed loss, with the time of its earliest certified cut.
+pub(super) fn outstanding_since(outstanding: Vec<ReplacedRegion>) -> BTreeMap<String, Timestamp> {
+    let mut regions = BTreeMap::new();
+    for lost in outstanding {
+        let since = regions.entry(lost.region().to_owned()).or_insert(lost.since());
+        *since = lost.since().min(*since);
+    }
+    regions
 }

@@ -80,6 +80,7 @@ async fn image_objects(
         root_publish: exported.base.root_publish.clone(),
         units: exported.base.units.clone(),
         deadlines: exported.deadlines.clone(),
+        open_erases: exported.open_erases.clone(),
         founder: FounderBound::Unregistered,
         replaced: Default::default(),
         destroyed: Vec::new(),
@@ -1173,6 +1174,19 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
     assert_eq!(imported.owed, image.closures().to_vec(), "the birth root carries the erases the image applied");
+
+    // An image above the erase names it for its receipt, and one below it does not.
+    let open = |base: &ImageBase| rtdb_erase_ledger::carried::decode(&base.open_erases).unwrap();
+    assert!(open(image.base()).is_empty());
+    let above = committed_cut(&source_cell).await;
+    let (_, objects) = image_objects(&source_cell, above, committed).await;
+    let named = open(&ImageBase::decode(&objects[0]).unwrap());
+    let [erase] = named.as_slice() else { panic!("the image names the open erase") };
+    assert_eq!((erase.position, erase.t_e, erase.erase_by), (position.0, recorded.t_e, recorded.erase_by));
+    assert_eq!(erase.erase_ordinals, recorded.erase_ordinals);
+    assert!(erase.is_masked_by(DATABASE, image.closures()));
+    assert!([&b"unit/erase-seal"[..], &unit].iter().all(|secret| !objects[0].windows(secret.len()).any(|bytes| bytes == *secret)),
+        "the base object names no unit of the erase, in clear or as its digest");
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
 
     let reader = cell.reader(REPLACEMENT).await;

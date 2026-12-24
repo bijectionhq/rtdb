@@ -427,6 +427,8 @@ Its retirement is the retirement of any other keyring, and counts only once `Uni
   Without a decision there is no statement. Nothing else waits for it: the replacement is imported and serves, and the erases go on waiting.
 - An erase that waits for a lost region past its deadline misses a legal deadline, or a hold excuses it. RTDB cannot tell which, so it reminds once a day and asks for the decision about holds first. The issuer's frame follow-up reviews the lost regions every hour, and from seven days before the deadline it raises `rtdb_erasure_lost_region_held_total` with each lost Cell and declared loss.
   A drop raises the same incident on each pass of its disposal. The disposal does not wait for the lost region, and `Dropped.unreadable_by_micros` says nothing about it.
+- The replacement answers for the source's own erases that had no receipt yet, because the image names them. Each stays pending until every lost region is stated destroyed, and then it has a receipt that rests on those statements ([Erasure](erasure.md)).
+  It does not answer for an erase whose receipt the source had already published, for one that stood only in the image of an earlier loss, or for an erase of the source's own ancestors. There the status names the issuer (`ErasureIssuedByAncestor`).
 - A second loss forgets nothing. The certified image carries the lost regions of its own source, and the import adds the source to them. Each needs its own statement.
   The image also carries the statements that the source's Control had taken. The importing Control signs each for its own Cell and records it before the birth (`ImportedHistory::take_over_destroyed`). A statement that the source took after the image was made is not carried, and the operator repeats it.
 

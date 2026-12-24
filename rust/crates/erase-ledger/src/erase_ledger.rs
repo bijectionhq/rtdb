@@ -349,6 +349,11 @@ impl MaskingMarks {
         super::unproven::UnprovenErases::new(self.registers.objects(), &self.domain)
     }
 
+    /// The open erases that recovery images brought here.
+    pub fn carried(&self) -> super::carried::CarriedErases<'_> {
+        super::carried::CarriedErases::new(self.registers.objects(), &self.domain)
+    }
+
     /// `db`'s mark as read within [`L_KEY`], else read afresh: what a descendant reads of an ancestor's masking.
     pub async fn leased(&self, db: Uuid) -> Result<MaskingMark> {
         if rtdb_effects::buggify!("erase_ledger.mask.bypass_lease_cache", 120_000) {

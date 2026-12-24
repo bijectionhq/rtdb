@@ -512,6 +512,9 @@ message HeldLosses {
   repeated uint32 unfound = 6;
   // How many further units were found nowhere.
   uint64 unfound_omitted = 7;
+  // Loss.hold is a digest and not the id: SHA-256 over the ASCII text "rtdb.held-loss.hold.v1", a zero byte, the 16 bytes of the
+  // database that issued the erase, and the id. A replacement of a lost region answers so, because no hold's id leaves its region.
+  bool holds_digested = 8;
 }
 
 // Current recovery evidence for the exact database and writer generation.

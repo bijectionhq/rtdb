@@ -16,6 +16,7 @@
 //! It carries the family founder's stale-work bound as the source Cell's Control held it at capture, from which the
 //! replacement Cell re-establishes the inherited family's founder authority.
 //! It carries every region the family was taken from before, so that a loss of the source does not forget an earlier one.
+//! It carries the source's erases that have no receipt yet, because the source's ledger goes with its region.
 //! The base's issuer marks and retirement effects are what the closure already reflects; every closure committed to the
 //! family head after them is applied to the checked image as the family erase its effect encodes
 //! ([`super::family_state::FamilyEraseEffect`]), and the replacement owes each a resolution of its own history.
@@ -49,7 +50,7 @@ use super::family_state::FamilyEraseEffect;
 use super::fence_step::closure_follows;
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v12";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v13";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v2";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
@@ -179,6 +180,9 @@ pub struct ImageBase {
     /// What the source's deadline slots hold for its replacement at the certified cut, which lies at or above this
     /// closure's, as `rtdb-row-deadlines` encodes it. No unit holds it, so an image without it is refused.
     pub deadlines: Zeroizing<Vec<u8>>,
+    /// The source's erases at or below the certified cut that have no receipt yet, as `rtdb_erase_ledger::carried` encodes them.
+    /// A source without one still says so, and an image that says nothing is refused.
+    pub open_erases: Zeroizing<Vec<u8>>,
     pub birth: ImageBirth,
     /// The family founder's stale-work bound in the source Cell at capture.
     pub founder: FounderBound,
@@ -266,6 +270,7 @@ impl ImageBase {
             || self.units.iter().any(|unit| unit.name.is_empty())
             || self.root_publish.is_empty()
             || self.deadlines.is_empty()
+            || self.open_erases.is_empty()
             || !self.birth.check()
             || !self.replaced.admits(&self.destroyed)
         {
@@ -275,7 +280,7 @@ impl ImageBase {
     }
 
     fn write(&self, salt: &ImageSalt, out: &mut Writer) {
-        out.array(14).str(BASE_DOMAIN);
+        out.array(15).str(BASE_DOMAIN);
         salt.write(out);
         out.bytes(self.database.as_bytes())
             .u64(self.position);
@@ -288,7 +293,7 @@ impl ImageBase {
         for unit in &self.units {
             out.array(3).str(&unit.name).bytes(&unit.sealed_digest).bytes(&unit.bytes);
         }
-        out.bytes(&self.deadlines);
+        out.bytes(&self.deadlines).bytes(&self.open_erases);
         write_birth(out, &self.birth);
         write_founder(out, self.founder);
         self.replaced.write(out);
@@ -297,7 +302,7 @@ impl ImageBase {
     }
 
     fn read(input: &mut Reader<'_>) -> Option<Self> {
-        array(input, 14)?;
+        array(input, 15)?;
         (input.str()? == BASE_DOMAIN).then_some(())?;
         ImageSalt::skip(input)?;
         Some(Self {
@@ -316,6 +321,7 @@ impl ImageBase {
                 })
             })?,
             deadlines: Zeroizing::new(input.bytes()?.to_vec()),
+            open_erases: Zeroizing::new(input.bytes()?.to_vec()),
             birth: read_birth(input)?,
             founder: read_founder(input)?,
             replaced: ReplacedRegions::read(input)?,
