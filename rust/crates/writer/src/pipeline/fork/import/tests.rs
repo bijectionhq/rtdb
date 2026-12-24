@@ -1246,21 +1246,28 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
         t_e: recorded.t_e, erase_by: recorded.erase_by, inflight_micros: recorded.inflight_micros, units: units.iter().copied().collect(),
     }.encode().unwrap();
     let sealed = |issuer, position, units: &[[u8; 32]]| Some((issuer, position, effect(units)));
-    let above = committed_cut(&source_cell).await;
+    // An image stands on the newest root of its time, so those with the erase in their suffix are made before the next root.
+    let cut = committed_cut(&source_cell).await;
+    let mut above = Vec::new();
+    for _ in 0..5 { above.push(certified(&source_cell, cut).await); }
     issuer.forks().retained_root(None).await.unwrap();
-    let covered = committed_cut(&source_cell).await;
+    let cut = committed_cut(&source_cell).await;
+    let mut covered = Vec::new();
+    for _ in 0..2 { covered.push(certified(&source_cell, cut).await); }
+    let stands_above = |image: &CertifiedImage| image.suffix().iter().any(|record| record.version == at);
+    assert!(above.iter().all(stands_above), "the base root is older than the erase");
+    assert!(covered.iter().all(|image| !stands_above(image) && image.base().cut.basis.version().0 >= at), "the base root holds the erase");
 
-    for (cut, sealed, admitted) in [
-        (above, None, false),
-        (above, sealed(DATABASE, at, &units[..1]), false),
-        (above, sealed(DATABASE, at - 1, &units), false),
-        (above, sealed(Uuid::from_u128(0x5eed), at, &units), false),
-        (above, sealed(DATABASE, at, &units), true),
-        (covered, None, false),
-        (covered, sealed(DATABASE, at, &units), true),
-    ] {
-        let mut image = certified(&source_cell, cut).await;
-        assert_eq!(image.suffix().iter().any(|record| record.version == at), cut == above, "whether the erase stands above the base root");
+    let seals = [
+        (None, false),
+        (sealed(DATABASE, at, &units[..1]), false),
+        (sealed(DATABASE, at - 1, &units), false),
+        (sealed(Uuid::from_u128(0x5eed), at, &units), false),
+        (sealed(DATABASE, at, &units), true),
+        (None, false),
+        (sealed(DATABASE, at, &units), true),
+    ];
+    for (mut image, (sealed, admitted)) in above.into_iter().chain(covered).zip(seals) {
         if let Some((issuer, position, effect)) = &sealed { image.apply_closure(*issuer, *position, effect).unwrap(); }
         let cell = partner().await;
         let born = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await;
