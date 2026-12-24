@@ -61,6 +61,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_unfinished_walk_is_certified": {
+      "defect": "A walk that did not reach the end is certified.",
+      "mutate": [
+        {
+          "file": "verification/verus/held_tail/laws.rs",
+          "find": "    through == end\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/held_tail/laws.rs",
+          "function": "a_certified_walk_leaves_no_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

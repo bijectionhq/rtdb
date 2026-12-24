@@ -385,6 +385,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_met_round_keeps_its_upper_end": {
+      "defect": "A round keeps an upper end below the floor that it met.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "find": "(lower, enclosing(lower, round.1))",
+          "replace": "(lower, round.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "function": "a_met_round_is_no_tighter_than_its_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_span_is_told_for_ever": {
+      "defect": "Later quorums are read and left out.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "find": "        at = at + 1;\n    }\n    span\n",
+          "replace": "        at = at + 1;\n    }\n    joined(None, first)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "function": "no_quorum_takes_an_instant_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_lower_end_is_told_as_the_upper": {
+      "defect": "The upper end leaves the readings out.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "find": "        at = at + 1;\n    }\n    upper\n",
+          "replace": "        at = at + 1;\n    }\n    lower\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "function": "the_upper_end_covers_every_reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

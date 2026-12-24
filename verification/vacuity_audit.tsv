@@ -58,14 +58,6 @@ control	rust/crates/index/src/section/blocks.rs	owed	Reach::nothing Reach::with	
 control	rust/crates/index/src/spatial/leaf_range.rs	owed	first_meeting		No negative control breaks the promise yet.
 control	rust/crates/lineage/src/lineage/chain.rs	owed	take		No negative control breaks the promise yet.
 control	rust/crates/log-release/src/trim_cut.rs	owed	TrimCut::checkpoint		No negative control breaks the promise yet.
-control	rust/crates/log/src/clock_envelope.rs	owed	ClockEnvelope::authenticated ClockEnvelope::fleet_bounds ClockEnvelope::new join		No negative control breaks the promise yet.
-control	rust/crates/log/src/released_record.rs	owed	ReleasedRecord::at		No negative control breaks the promise yet.
-control	rust/crates/log/src/scoped_head/annex_step.rs	owed	accounted is		No negative control breaks the promise yet.
-control	rust/crates/log/src/scoped_head/cut.rs	owed	RecordedCut::parked reopen		No negative control breaks the promise yet.
-control	rust/crates/log/src/scoped_head/restore.rs	owed	basis ends issue_end untouched		No negative control breaks the promise yet.
-control	rust/crates/log/src/seal_pack/header.rs	owed	Header::birth Header::index Header::offsets_end Header::openings		No negative control breaks the promise yet.
-control	rust/crates/log/src/segment_log/cover.rs	owed	Cover::seals		No negative control breaks the promise yet.
-control	rust/crates/log/src/time/deadline.rs	owed	WitnessedDeadline::as_timestamp WitnessedDeadline::at		No negative control breaks the promise yet.
 control	rust/crates/maintenance/src/compact/same_time_step.rs	owed	PartsSeen::none		No negative control breaks the promise yet.
 control	rust/crates/maintenance/src/merge/dealt.rs	owed	Dealt::none		No negative control breaks the promise yet.
 control	rust/crates/pool-feed/src/following.rs	owed	Following::new		No negative control breaks the promise yet.
@@ -151,7 +143,6 @@ control	verification/verus/actor_passes/laws.rs	owed	no_run_has_two_passes		No n
 control	verification/verus/adapter_submit_judge/laws.rs	owed	a_condition_is_the_fold_of_its_guards a_version_the_judge_passed_answers_the_same an_admitted_batch_left_no_guard_in_conflict plan_operations record_operation		No negative control breaks the promise yet.
 control	verification/verus/anomaly_kind/laws.rs	owed	the_fate_of_a_kind		No negative control breaks the promise yet.
 control	verification/verus/answer_delivery/proof.rs	owed	Authorized::reader_scope ReaderScope::clone		No negative control breaks the promise yet.
-control	verification/verus/append_landing/laws.rs	owed	a_current_seat_speaks_for_its_groups		No negative control breaks the promise yet.
 control	verification/verus/attach_turns/laws.rs	owed	no_run_scans_a_pool_twice_at_a_time		No negative control breaks the promise yet.
 control	verification/verus/attachment_access/proof.rs	owed	TenantSelectors::admits TenantSelectors::contains_audience		No negative control breaks the promise yet.
 control	verification/verus/basis_selection/laws.rs	owed	an_admitted_version_stays_open both_ends_of_a_restore_open		No negative control breaks the promise yet.
@@ -173,7 +164,6 @@ control	verification/verus/compaction_step/merge_order.rs	owed	asked the_outputs
 control	verification/verus/compaction_step/visit_cells.rs	owed	a_merge_keeps_what_a_read_can_show opened shown taken		No negative control breaks the promise yet.
 control	verification/verus/contributor_page/proof.rs	owed	clock_witness expiry_agrees expiry_transition same_charge		No negative control breaks the promise yet.
 control	verification/verus/counter/laws.rs	owed	a_line_with_room_goes_on no_number_is_given_twice		No negative control breaks the promise yet.
-control	verification/verus/covered_drop/laws.rs	owed	a_pass_may_stop_after_any_drop		No negative control breaks the promise yet.
 control	verification/verus/cow_range/laws.rs	owed	a_child_passed_over_holds_no_key a_range_read_of_a_leaf_is_exact		No negative control breaks the promise yet.
 control	verification/verus/dated_file/laws.rs	owed	an_added_value_is_found		No negative control breaks the promise yet.
 control	verification/verus/decided_once/proof.rs	owed	a_control_record_keeps_the_cut appends_in_time applies_a_record applies_in_time applies_in_turn compact decides_at_its_own_head folds_a_record inherited keeping lookup reopen replace restores_to_its_end row_at stages_each_row takes_the_place		No negative control breaks the promise yet.
@@ -198,17 +188,14 @@ control	verification/verus/feed_freshness/laws.rs	owed	a_current_follower_is_not
 control	verification/verus/feed_wait/laws.rs	owed	a_posting_stands_while_a_registration_does an_uncertain_version_goes_back_to_the_page every_new_version_is_looked_at		No negative control breaks the promise yet.
 control	verification/verus/filter_meaning/leaf.rs	owed	compare		No negative control breaks the promise yet.
 control	verification/verus/finished_erase/laws.rs	owed	a_receipt_waits_for_every_database an_owed_erase_is_answered no_puncture_is_forgotten what_is_remembered_settled		No negative control breaks the promise yet.
-control	verification/verus/floor_raise/laws.rs	owed	a_raise_keeps_what_a_recovery_reads		No negative control breaks the promise yet.
 control	verification/verus/fold/foldable_log.rs	owed	visited_checkpoint		No negative control breaks the promise yet.
 control	verification/verus/fold/journal_checkpoint.rs	owed	applied_root_chain replayed_root_chain resident_root_chain scanned_root_chain seeded_root_chain		No negative control breaks the promise yet.
 control	verification/verus/fold/journal_pages.rs	owed	any_answers clipped_deliveries		No negative control breaks the promise yet.
 control	verification/verus/fold/laws.rs	owed	replay_charges shown_holds_every_decision_once		No negative control breaks the promise yet.
 control	verification/verus/fold/root_rotation.rs	owed	a_journalled_publication_lies_inside_the_prefix applied_publication_keeps_two_distinct_roots the_opening_publication_is_not_journalled trim_forgets_only_older_roots_below_the_floor		No negative control breaks the promise yet.
 control	verification/verus/fresh_cut/laws.rs	owed	a_leased_answer_holds_every_earlier_commit a_prefix_that_holds_the_read_holds_every_earlier_commit an_answer_holds_every_earlier_commit the_round_of_a_read_is_sent_after_it		No negative control breaks the promise yet.
-control	verification/verus/head_round/laws.rs	owed	only_another_writer_fences_the_seat		No negative control breaks the promise yet.
 control	verification/verus/header_commitment/laws.rs	owed	header_commits_record names_what_its_body_reads sealed_header written_opens		No negative control breaks the promise yet.
 control	verification/verus/held_seat/laws.rs	owed	an_answer_is_final		No negative control breaks the promise yet.
-control	verification/verus/held_tail/laws.rs	owed	a_certified_walk_leaves_no_gap		No negative control breaks the promise yet.
 control	verification/verus/history_floor/laws.rs	owed	a_pin_at_the_cap_stays a_raise_keeps_no_more a_renewed_cursor_keeps_its_origin		No negative control breaks the promise yet.
 control	verification/verus/host_supervision/laws.rs	owed	a_stopped_process_stays_stopped		No negative control breaks the promise yet.
 control	verification/verus/iid_block/laws.rs	owed	a_written_block_hides_no_row		No negative control breaks the promise yet.
@@ -229,7 +216,6 @@ control	verification/verus/one_parent/laws.rs	owed	accepts		No negative control 
 control	verification/verus/one_table/laws.rs	owed	a_change_leaves_every_other_table		No negative control breaks the promise yet.
 control	verification/verus/ordered_selection/keys.rs	owed	a_comparison_reads_the_rows_that_answer_it values_compare_as_their_entries_sort		No negative control breaks the promise yet.
 control	verification/verus/owed_end/laws.rs	owed	at_most_one_settled_sample_is_unsealed each_sample_ends_at_the_next_edit		No negative control breaks the promise yet.
-control	verification/verus/page_end/laws.rs	owed	a_committed_record_is_never_quiet a_short_page_hides_no_row		No negative control breaks the promise yet.
 control	verification/verus/page_facts/laws.rs	owed	a_folded_page_skipped_by_its_stems_has_no_answer a_page_skipped_by_its_marks_has_no_answer a_page_skipped_by_its_slots_has_no_answer a_page_skipped_by_its_stems_has_no_answer		No negative control breaks the promise yet.
 control	verification/verus/page_instants/laws.rs	owed	a_page_that_a_scan_skips_by_its_times_shows_no_row a_row_that_a_rewrite_admits_was_never_passed_over a_row_that_is_looked_for_keeps_its_page		No negative control breaks the promise yet.
 control	verification/verus/page_leaves/laws.rs	owed	accepts		No negative control breaks the promise yet.
@@ -286,7 +272,6 @@ control	verification/verus/slot_table/laws.rs	owed	a_stored_cell_is_found growth
 control	verification/verus/sql_key_order/laws.rs	owed	a_float_walk_is_in_sql_order from_native		No negative control breaks the promise yet.
 control	verification/verus/sql_resolution_candidate/proof.rs	owed	bounded_add_projects		No negative control breaks the promise yet.
 control	verification/verus/staged_payload/proof.rs	owed	visit		No negative control breaks the promise yet.
-control	verification/verus/stale_nomination/laws.rs	owed	a_gap_is_told_only_of_what_it_reaches		No negative control breaks the promise yet.
 control	verification/verus/standing_discharge/laws.rs	owed	a_yes_rests_on_the_named_job no_later_pass_withdraws_a_discharge		No negative control breaks the promise yet.
 control	verification/verus/stepped_line/laws.rs	owed	a_change_that_leaves_still_counts		No negative control breaks the promise yet.
 control	verification/verus/system_time/laws.rs	owed	given later_events_take_later_ordinals		No negative control breaks the promise yet.
@@ -307,7 +292,6 @@ control	verification/verus/unseen_entry/laws.rs	owed	an_entry_past_the_valid_tim
 control	verification/verus/valid_selection/laws.rs	owed	a_retract_ends_the_slices_within_its_interval a_write_changes_only_the_instants_it_covers an_instant_has_what_the_last_write_over_it_left		No negative control breaks the promise yet.
 control	verification/verus/value_line/laws.rs	owed	a_higher_value_enters an_undone_value_is_gone the_value_at_the_floor_stays		No negative control breaks the promise yet.
 control	verification/verus/visible_slices/laws.rs	owed	a_closed_run_moves_no_start a_closure_decides_the_window a_row_shows_its_timeline a_row_shows_its_winners a_version_left_out_is_spare a_write_names_the_images_it_replaced		No negative control breaks the promise yet.
-control	verification/verus/witness_floor/laws.rs	owed	a_met_round_is_no_tighter_than_its_evidence no_quorum_takes_an_instant_back the_upper_end_covers_every_reading		No negative control breaks the promise yet.
 control	verification/verus/witness_record/laws.rs	owed	a_floor_never_goes_back an_admitted_loss_keeps_naming_the_newest_cut an_expired_newest_rules_out_the_older an_exposure_never_goes_back no_renewal_shortens_a_grant		No negative control breaks the promise yet.
 control	verification/verus/write_discipline/laws.rs	owed	a_register_loses_only_what_its_discipline_gives_up		No negative control breaks the promise yet.
 control	verification/verus/zone_skip/laws.rs	owed	a_skipped_page_has_no_answer		No negative control breaks the promise yet.

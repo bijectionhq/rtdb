@@ -62,6 +62,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_lagging_round_fences": {
+      "defect": "A seat that ran out of rounds counts as fenced.",
+      "mutate": [
+        {
+          "file": "verification/verus/head_round/laws.rs",
+          "find": "        next = next + 1;\n    }\n    false\n",
+          "replace": "        next = next + 1;\n    }\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/head_round/laws.rs",
+          "function": "only_another_writer_fences_the_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

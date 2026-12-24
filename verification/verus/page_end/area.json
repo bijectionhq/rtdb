@@ -63,6 +63,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "news_are_read_as_quiet": {
+      "defect": "A commit past the cursor is told as nothing more.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_end/laws.rs",
+          "find": "After::News(_) | After::Unread => false,",
+          "replace": "After::News(_) | After::Unread => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_end/laws.rs",
+          "function": "a_committed_record_is_never_quiet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_released_page_is_told_as_rows": {
+      "defect": "A page of released rows is told as rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_end/laws.rs",
+          "find": "    assert(at > 0 && !passed ==> rows@[0] is Open);\n    if passed { Page::Trimmed(at) } else { Page::Rows(at) }",
+          "replace": "    assert(at > 0 && !passed ==> rows@[0] is Open);\n    Page::Rows(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_end/laws.rs",
+          "function": "a_short_page_hides_no_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

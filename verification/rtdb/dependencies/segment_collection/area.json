@@ -7979,6 +7979,193 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "released_record_at_another_position": {
+      "defect": "A released record names another position than its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/released_record.rs",
+          "find": "ensures out == self.position()",
+          "replace": "ensures out != self.position()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/released_record.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "annex_unnamed_segment_unaccounted": {
+      "defect": "A head without a segment owes the account of one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "accounted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "annex_any_named_segment_counts": {
+      "defect": "Any named segment counts as the one asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "Some(named) => named == segment,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "function": "is",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parked_cut_without_its_frame": {
+      "defect": "A parked cut does not say which frame it ends at.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/cut.rs",
+          "find": "Self { time_micros, frame_digest: Some(frame_digest), pending: None }",
+          "replace": "Self { time_micros, frame_digest: None, pending: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/cut.rs",
+          "function": "parked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reopened_cut_is_not_admitted": {
+      "defect": "A stored cut is taken without asking whether its head permits it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/cut.rs",
+          "find": "let (cut, tail) = decoded?;\n    if !permitted(through, private, cut, tail) { return None; }",
+          "replace": "let (cut, tail) = decoded?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/cut.rs",
+          "function": "reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_over_a_base_that_is_not_parked": {
+      "defect": "A restore begins over a base that is not parked.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "same_owner && cold && bounded_epoch(epoch, version)",
+          "replace": "same_owner && bounded_epoch(epoch, version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_ended_by_another_input": {
+      "defect": "An object is ended by an input that it was not issued for.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "        if input@ == revision@ { assert(equal); }\n    }\n    equal\n",
+          "replace": "        if input@ == revision@ { assert(equal); }\n    }\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_revision_read_one_byte_early": {
+      "defect": "The revision is read one byte early.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "let start = RESTORE_TAG.len() + 1;\n    Some(&bytes[start..start + ENDING])",
+          "replace": "let start = RESTORE_TAG.len();\n    Some(&bytes[start..start + ENDING])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "issue_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_that_moved_counts_as_untouched": {
+      "defect": "A restore that moved its working head counts as untouched.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "            assert(unchanged);\n        }\n    }\n    unchanged\n",
+          "replace": "            assert(unchanged);\n        }\n    }\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "function": "untouched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deadline_read_as_another_time": {
+      "defect": "A deadline is read as another time.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/deadline.rs",
+          "find": "ensures out == self.instant(),",
+          "replace": "ensures out != self.instant(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/deadline.rs",
+          "function": "as_timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deadline_set_at_another_time": {
+      "defect": "A deadline stands at another time than the one asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/time/deadline.rs",
+          "find": "out.instant() == timestamp,",
+          "replace": "out.instant() != timestamp,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/time/deadline.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [

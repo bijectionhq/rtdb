@@ -62,6 +62,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_pass_goes_one_segment_further": {
+      "defect": "A pass counts one segment more than it dropped.",
+      "mutate": [
+        {
+          "file": "verification/verus/covered_drop/laws.rs",
+          "find": "        kept += 1;\n    }\n    kept\n",
+          "replace": "        kept += 1;\n    }\n    kept + 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/covered_drop/laws.rs",
+          "function": "a_pass_may_stop_after_any_drop",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

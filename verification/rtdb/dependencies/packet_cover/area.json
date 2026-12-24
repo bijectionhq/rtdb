@@ -251,6 +251,159 @@
     "proof::carried::carried_end_is_carried": "rust/crates/log/src/segment_continuity/carried.rs"
   },
   "controls": {
+    "clock_join_keeps_the_first": {
+      "defect": "The join of two bounds leaves the second out.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/clock_envelope.rs",
+          "find": "pub fn join(a: ClockBounds, b: ClockBounds) -> ClockBounds {\n",
+          "replace": "pub fn join(a: ClockBounds, b: ClockBounds) -> ClockBounds {\n    let b = a;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/clock_envelope.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clock_authenticated_without_the_floor": {
+      "defect": "The authenticated envelope leaves the floor of the policy out.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/clock_envelope.rs",
+          "find": "Some(observed) => Some(join(self.floor, observed)),",
+          "replace": "Some(observed) => Some(observed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/clock_envelope.rs",
+          "function": "authenticated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clock_fleet_without_the_floor": {
+      "defect": "The fleet envelope is only what was observed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/clock_envelope.rs",
+          "find": "Some(observed) => join(self.floor, observed),",
+          "replace": "Some(observed) => observed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/clock_envelope.rs",
+          "function": "fleet_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clock_configured_counts_as_observed": {
+      "defect": "A configuration counts as a reading of a keeper.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/clock_envelope.rs",
+          "find": "Self { floor: configured, observed: None }",
+          "replace": "Self { floor: configured, observed: Some(configured) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/clock_envelope.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seal_header_birth_inverted": {
+      "defect": "A pack without a birth seal is told to have one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "pub fn birth(&self) -> bool { self.birth }",
+          "replace": "pub fn birth(&self) -> bool { !self.birth }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seal_header_index_covers_the_genesis": {
+      "defect": "The index begins before the genesis bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "        start..start + self.indexed().bytes()",
+          "replace": "        HEADER_BYTES..start + self.indexed().bytes()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seal_header_payload_starts_in_the_offsets": {
+      "defect": "The payload begins where the openings do.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "self.index().end + self.openings().bytes()",
+          "replace": "self.index().end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "offsets_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seal_header_loses_the_last_opening": {
+      "defect": "The last frame has no opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "find": "count: (self.last.0 - self.first.0 + 1) as u32",
+          "replace": "count: (self.last.0 - self.first.0) as u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seal_pack/header.rs",
+          "function": "openings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cover_reply_without_its_seals": {
+      "defect": "A path from a reply comes back empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "pub(super) fn seals(self) -> &'a [BatchSeal] {\n        match self { Self::Held(path) | Self::Reply(path) => path }",
+          "replace": "pub(super) fn seals(self) -> &'a [BatchSeal] {\n        match self { Self::Held(path) => path, Self::Reply(_) => &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "seals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "any_packet_opens_a_checkpoint": {
       "defect": "A packet opens a checkpoint without a check.",
       "mutate": [

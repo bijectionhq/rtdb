@@ -119,6 +119,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_covered_group_has_no_authority": {
+      "defect": "A group that a recorded roll covers is judged as if none did.",
+      "mutate": [
+        {
+          "file": "verification/verus/append_landing/laws.rs",
+          "find": "            rolled_past,\n        })),",
+          "replace": "            rolled_past: false,\n        })),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/append_landing/laws.rs",
+          "function": "a_current_seat_speaks_for_its_groups",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

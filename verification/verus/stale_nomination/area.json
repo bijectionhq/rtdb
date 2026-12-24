@@ -61,6 +61,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_gap_is_told_released": {
+      "defect": "Every position below a gap is told released.",
+      "mutate": [
+        {
+          "file": "verification/verus/stale_nomination/laws.rs",
+          "find": "    told(at, dropped, gap)\n",
+          "replace": "    let _ = told(at, dropped, gap);\n    Told::Released\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stale_nomination/laws.rs",
+          "function": "a_gap_is_told_only_of_what_it_reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

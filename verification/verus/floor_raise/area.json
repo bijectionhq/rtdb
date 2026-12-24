@@ -81,6 +81,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_reserved_group_is_passed": {
+      "defect": "A raise passes a group that an append reserved.",
+      "mutate": [
+        {
+          "file": "verification/verus/floor_raise/laws.rs",
+          "find": "matches!(judge(found, target, at), Raise::Open) && !held_by(reserved, at)",
+          "replace": "matches!(judge(found, target, at), Raise::Open)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/floor_raise/laws.rs",
+          "function": "a_raise_keeps_what_a_recovery_reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
