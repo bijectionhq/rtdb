@@ -301,11 +301,6 @@ impl<'a> Directory<'a> {
         within: Option<HistoryWindow>, visibility: DecisionVisibility, snapshot: &Snapshot, predecessor_position: u64,
     ) -> Result<GuardedWrite> {
         let entries = self.require_manifest(root, id, expected).await?;
-        let units = entries.values().flat_map(|entry| entry.units().iter().map(|unit| unit.0));
-        if rtdb_erase_ledger::erase_ledger::closes_one(snapshot.lineage_erasures(), units)? {
-            let kind = Kind::Conflict(ConflictKind::StagedErased { position: predecessor_position, released_bytes: None });
-            return Err(Anomaly::from_code(kind.code(), "The staged manifest carries a closed unit"));
-        }
         let live_until = manifest_lease(&entries)?;
         let bytes = entries.values().try_fold(0usize, |used, part| {
             used.checked_add(usize::try_from(part.body_bytes).ok()?)
@@ -319,6 +314,11 @@ impl<'a> Directory<'a> {
         if visibility.row_answers() == RowAnswers::Refused && parts.iter().chain(tail).any(Part::reads_rows) {
             return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
                 "The publication reads stored rows, and its caller may not read this database"));
+        }
+        let units = entries.values().flat_map(|entry| entry.units().iter().map(|unit| unit.0));
+        if rtdb_erase_ledger::erase_ledger::closes_one(snapshot.lineage_erasures(), units)? {
+            let kind = Kind::Conflict(ConflictKind::StagedErased { position: predecessor_position, released_bytes: None });
+            return Err(Anomaly::from_code(kind.code(), "The staged manifest carries a closed unit"));
         }
         let submit = publication::join(id.database, id.key.clone(), within, parts.iter().chain(tail))
             .map_err(|_| invalid("The publication parts do not form one submission"))?;

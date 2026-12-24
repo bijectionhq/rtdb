@@ -206,6 +206,7 @@
       "require": {
         "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, initial writes included": "for\\s*\\(mutation,\\s*write\\)\\s+in\\s+initial\\.into_iter\\(\\)\\.enumerate\\(\\)\\s*\\{\\s*if let Write::Put \\{ table, row \\} = &write && !table\\.is_legal_hold\\(\\) \\{[\\s\\S]*?\\}\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\.map_err\\(\\|cause\\|\\s*\\{\\s*if condition\\.is_empty\\(\\) \\{ cause \\} else \\{ cause\\.at\\(SubmitSite::Condition\\) \\}\\s*\\}\\)\\?;(?:\\s*//[^\\n]*)*\\s*cancellations\\.removes\\(view,\\s*0,\\s*&write\\)\\?;[\\s\\S]*?append\\(",
         "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included": "for\\s+write\\s+in\\s+emitted\\s*\\{\\s*//[^\\n]*\\s*if let Write::Put \\{ table, row \\} = &write && !table\\.is_legal_hold\\(\\) \\{\\s*raised\\.require\\(predecessor_floor, judged\\.generations, &row\\.units, mutation\\)\\?;\\s*\\}\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\?;\\s*cancellations\\.removes\\(view,\\s*ordinal,\\s*&write\\)\\?;\\s*append\\(",
+        "a removal is judged by the rights to its row before its units are asked for": "if stands \\{ judged\\.require_ended_writes\\([^\\n]*\\n\\s*(?://[^\\n]*\\s*)*admit_removal\\(view, &raised, judged\\.generations, &closing, units, mutation\\)\\?;\\s*if stands \\{[\\s\\S]*?judged\\.require_row_write\\(column, row\\)\\?;\\s*intervals\\.insert\\(overlap\\);\\s*\\}\\s*\\}\\s*admit_removal\\(view, &raised, judged\\.generations, &closing, units, mutation\\)\\?;",
         "a put whose units meet the batch's own erases is refused whatever the order": "open_units\\(&units, \\|unit\\| closing\\.contains\\(\\*unit\\), \\|unit\\| view\\.is_erased\\(unit\\)\\)\\.map_err\\(\\|barred\\| match barred \\{\\s*Barred::Closed\\(unit\\) => Refusal::Erased \\{ mutation, unit: unit\\.to_vec\\(\\) \\},"
       }
     },
@@ -215,6 +216,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
+        "the rights and the guards of a write are judged before it is told that a unit has to be looked up": "(?s)if_known\\(erased_unit\\(view, &unit\\)\\)\\?.*?None => \\{ predecessor\\.not_known\\.insert\\(unit\\); \\}.*?if_known\\(self\\.load_unit_binding\\(binding, locator, time\\)\\)\\?.*?if !self\\.not_known\\.contains\\(unit\\) \\{ return Err\\(super::super::db_writer::need_reads\\(\\)\\); \\}\\s*self\\.awaited\\.get_or_init",
         "The judge checks the committed family mask before the local marker": "(?s)fn erased_unit\\(view: &View.*?let digest = .*?let in_family = rtdb_erase_ledger::erase_ledger::closes_one\\(view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), \\[digest\\]\\);\\s*if matches!\\(in_family, Ok\\(true\\)\\) \\{\\s*return Ok\\(true\\);\\s*\\}.*?if marked \\{ Ok\\(true\\) \\} else \\{ in_family \\}"
       }
     },

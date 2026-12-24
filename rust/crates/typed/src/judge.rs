@@ -1827,13 +1827,15 @@ fn materialize<'v, V: Predecessor>(
             Mutation::Delete { table, place, id, units } => {
                 let def = overlay.defined(table)?;
                 if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
-                admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
                 let column = overlay.label_column(table);
                 judged.require_place_write(column, place)?;
                 let key = row_key(place, id);
-                if overlay.row(table, &key)?.is_some() {
-                    let valid = if def.valid_time() { DeleteValidTime::FromCommit } else { DeleteValidTime::All };
-                    judged.require_ended_writes(column, valid.at(identity.time.0), || Ok(overlay.slices(table, &key)?.into_owned()))?;
+                let valid = if def.valid_time() { DeleteValidTime::FromCommit } else { DeleteValidTime::All };
+                let stands = overlay.row(table, &key)?.is_some();
+                if stands { judged.require_ended_writes(column, valid.at(identity.time.0), || Ok(overlay.slices(table, &key)?.into_owned()))?; }
+                // Whoever may not delete the row hears nothing of its units.
+                admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
+                if stands {
                     emitted.push(Write::Delete { table: table.clone(), key, valid, units: units.clone() });
                 }
             }
@@ -1846,7 +1848,6 @@ fn materialize<'v, V: Predecessor>(
                     return Err(invalid());
                 }
                 let valid = Instant::retract_interval(*from, *to, identity.time).ok_or_else(invalid)?;
-                admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
                 let column = overlay.label_column(table);
                 judged.require_place_write(column, place)?;
                 let key = row_key(place, id);
@@ -1860,6 +1861,7 @@ fn materialize<'v, V: Predecessor>(
                         intervals.insert(overlap);
                     }
                 }
+                admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
                 emitted.extend(intervals.into_iter().map(|valid| Write::Delete {
                     table: table.clone(), key: key.clone(), valid: DeleteValidTime::Interval(valid), units: units.clone(),
                 }));

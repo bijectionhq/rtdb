@@ -141,6 +141,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             .clone()
     };
     let resolved = loop {
+        predecessor.awaited.take();
         predecessor.lacking.take();
         match SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, assign,
             Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),
@@ -195,8 +196,11 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         Err(Refusal::StoredContradiction { table }) => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
         Err(refusal) => {
-            if *refusal.site_and_cause().1 == Refusal::EvidenceUnavailable && let Some((piece, table)) = predecessor.lacking.take() {
-                return Err(super::super::checked::evidence_not_read(view.cut.basis, piece, &table, &submit.tables()));
+            if *refusal.site_and_cause().1 == Refusal::EvidenceUnavailable {
+                if let Some(error) = predecessor.awaited.take() { return Err(error); }
+                if let Some((piece, table)) = predecessor.lacking.take() {
+                    return Err(super::super::checked::evidence_not_read(view.cut.basis, piece, &table, &submit.tables()));
+                }
             }
             let reservation_guard = match &refusal {
                 Refusal::AssertFailed { guard, .. } => submit.all_guards().nth(*guard).cloned(),

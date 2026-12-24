@@ -207,6 +207,9 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     family_lookup: std::sync::OnceLock<FamilyLookup>,
     /// Each unit read, with whether an erase at or before the head closed it.
     erased: BTreeMap<Vec<u8>, bool>,
+    /// The units that only a page of the closed units knows. The page is being fetched. The caller hears of it only where the judge
+    /// comes to such a unit, which is after the rights and the guards: a filter admits few units that no erase closed.
+    not_known: BTreeSet<Vec<u8>>,
     /// Coverage at the decision basis for each new projection a define names.
     coverage: BTreeMap<(TableName, [u8; 32]), SectionCoverage>,
     /// The row deadlines armed at the head on each row a branch may remove (by key) and each table it may drop (no
@@ -218,6 +221,16 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     has_open_ancestor: bool,
     /// The first piece that the judge asked for in this round and that was not read.
     pub(super) lacking: std::sync::OnceLock<(Piece, TableName)>,
+    /// The refusal of the unit of [`Self::not_known`] that the judge came to in this round.
+    pub(super) awaited: std::sync::OnceLock<Anomaly>,
+}
+
+/// `None` where the answer needs a unit that only a page of the closed units knows.
+fn if_known<T>(read: Result<T>) -> Result<Option<T>> {
+    match read {
+        Err(error) if error.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN => Ok(None),
+        read => read.map(Some),
+    }
 }
 
 /// Where the versions stand that the erases of a batch copy into their holds.
@@ -262,10 +275,10 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             binding_time: Default::default(),
             binding_adoption: request.binding_adoption.clone(),
             unique_counts: BTreeMap::new(), scoped_holders: BTreeMap::new(), sought: BTreeMap::new(),
-            changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(),
+            changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
             hold_family: request.hold_family.clone(), family_lookup: Default::default(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(), asked: BTreeMap::new(),
-            has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors, lacking: Default::default(),
+            has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors, lacking: Default::default(), awaited: Default::default(),
         };
         if rtdb_typed::bound::require_fit_authority(submit, request.visibility.bound_authority()).is_err() {
             return Ok(predecessor);
@@ -329,10 +342,15 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let unique_units: BTreeSet<Vec<u8>> = submit.put_units().into_iter().chain(read_units).chain(held_attachments)
             .filter(|unit| !predecessor.erased.contains_key(unit)).collect();
         let closed_units = all_read(unique_units.into_iter().map(|unit| {
-            let closed = erased_unit(view, &unit)?;
+            let closed = if_known(erased_unit(view, &unit))?;
             Ok((unit, closed))
         }))?;
-        predecessor.erased.extend(closed_units);
+        for (unit, closed) in closed_units {
+            match closed {
+                Some(closed) => { predecessor.erased.insert(unit, closed); }
+                None => { predecessor.not_known.insert(unit); }
+            }
+        }
         if let Some(time) = assigned {
             let locator = crate::typed::placer::Locator::new(view.head, typed_places);
             predecessor.preload_unit_bindings(submit, &locator, time)?;
@@ -489,10 +507,11 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             return Ok(());
         }
         let loaded = all_read(bindings.into_iter().map(|binding| {
-            self.load_unit_binding(binding, locator, time).map(|entry| (binding.clone(), entry))
+            Ok((binding.clone(), if_known(self.load_unit_binding(binding, locator, time))?))
         }))?;
+        // The judge asks again for a binding whose unit is not known, once it comes to it.
         for (binding, entry) in loaded {
-            self.apply_unit_binding(binding, entry);
+            if let Some(entry) = entry { self.apply_unit_binding(binding, entry); }
         }
         Ok(())
     }
@@ -622,7 +641,10 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
 impl rtdb_typed::erase::ErasedUnits for ViewPredecessor<'_, '_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
-        self.erased.get(unit).copied().ok_or_else(super::super::db_writer::need_reads)
+        if let Some(closed) = self.erased.get(unit) { return Ok(*closed); }
+        if !self.not_known.contains(unit) { return Err(super::super::db_writer::need_reads()); }
+        self.awaited.get_or_init(rtdb_erase_ledger::erase_ledger::unit_not_known);
+        Err(rtdb_erase_ledger::erase_ledger::unit_not_known())
     }
 }
 

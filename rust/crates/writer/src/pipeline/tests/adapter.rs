@@ -11927,9 +11927,158 @@ async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
     let late = entry.inflight().unwrap().duration() + 10 * second;
     cell.reach(entry.t_e.0 + i64::try_from(late.as_micros()).unwrap());
     let now = cell.keeper_time(DATABASE).witness().await.unwrap();
-    let eligible = retirement::retire_through(DATABASE, position, &entry, &subjects, Some(&archive), enabled, now, None)
+    let previous = retirement::frontier(&cell.store, domain, DATABASE).await.unwrap();
+    let eligible = retirement::retire_through(DATABASE, position, &entry, &subjects, Some(&archive), enabled, now, previous)
         .expect("the erase has settled and its windows are over");
     retirement::publish(&cell.store, domain, eligible).await.unwrap();
+}
+
+/// A root that was restored to a cut before two erases of 64 units each. It holds no marker of them, so once an entry has retired
+/// only the runs of closed units know its units.
+struct ClosedBehind {
+    cell: Cell,
+    root: WriterCore,
+    epoch: u64,
+    /// The entries of both erases, by number.
+    erases: [u64; 2],
+}
+
+impl ClosedBehind {
+    fn unit(erase: usize, number: usize) -> Vec<u8> { format!("unit/{erase}/{number}").into_bytes() }
+
+    async fn open() -> Self {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, epoch) = writer_with_history(&cell).await;
+        let kept = submission(&cell, &root, 1, vec![], vec![put_value(b"kept", b"value")]);
+        let kept = submit(&mut root, epoch, kept).await;
+        let mut erases = [0; 2];
+        for (erase, position) in erases.iter_mut().enumerate() {
+            let units = (0..64).map(|number| Self::unit(erase, number)).collect();
+            let erased = adapter::Mutation::Erase(adapter::EraseUnits { units, permit: [7; 32], hold: None, requested_at: None });
+            let erased = submission(&cell, &root, 2 + u8::try_from(erase).unwrap(), vec![], vec![erased]);
+            assert!(matches!(submit(&mut root, epoch, erased).await.adapter, Some(Evidence::Applied { .. })));
+            *position = newest_erase(&root, DATABASE).await;
+        }
+        root.forks().restore_to(kept.system_time).await.unwrap();
+        Self { cell, root, epoch, erases }
+    }
+
+    /// Writes the units of the first erases, through `erase`, into a run and retires its entry, as the collection does.
+    async fn retire(&mut self, erase: usize) {
+        use rtdb_erase_ledger::{closed_units, settled::Settled};
+
+        let (store, domain, position) = (&self.cell.store, self.root.options.domain.clone(), self.erases[erase]);
+        let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(
+            Arc::clone(store.keys()), rtdb_keys::names::LineageId(DATABASE.into_bytes())));
+        let marking = store.sealing(Arc::clone(&keys), rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(store), DATABASE, 0));
+        let settled = Settled { through: position, entries: erase as u64 + 1 };
+        closed_units::close(store, &keys, &marking, &domain, DATABASE, settled, true).await.unwrap();
+        retire_erase(&self.cell, &domain, position).await;
+        self.root.erasure_work().refresh_ledgers_now().await.unwrap();
+    }
+
+    fn masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> {
+        Arc::clone(self.root.erasure_reader.reading().unwrap().erasures())
+    }
+
+    /// Units that no erase closed and that a filter admits all the same.
+    fn admitted_by_mistake(&self) -> impl Iterator<Item = Vec<u8>> + use<> {
+        let masks = self.masks();
+        (0_u64..).map(|number| format!("unit/open/{number}").into_bytes()).filter(move |unit| {
+            masks.closes(&rtdb_value::unit_digest::UnitDigest::of(unit).0) == rtdb_fold_core::erasure::Closes::Ask
+        })
+    }
+
+    async fn attempt(&mut self, request: &adapter::Submit) -> Result<Receipt> {
+        self.root.writes().adapter_submit(self.epoch, PRINCIPAL, request.clone(), DecisionVisibility::unrestricted()).await
+    }
+
+    /// Sends `request` until it is decided, as a caller does who is told to come back.
+    async fn repeat(&mut self, request: &adapter::Submit) -> Receipt {
+        for _ in 0..1_000 {
+            match self.attempt(request).await {
+                Err(refused) if refused.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN => tokio::task::yield_now().await,
+                decided => return decided.unwrap(),
+            }
+        }
+        panic!("the repeats never end");
+    }
+
+    fn put(&self, retry: u8, guards: Vec<Guard>, unit: &[u8]) -> adapter::Submit {
+        submission(&self.cell, &self.root, retry, guards, vec![put_unit(&[retry], b"late", unit)])
+    }
+}
+
+/// Unrun. No decision reads the page in its turn. The first refusal is the same for a closed unit and for one that the filter
+/// admits by mistake, and the repeat of the same request is decided.
+#[tokio::test]
+async fn a_write_whose_unit_is_looked_up_is_refused_once_and_its_repeat_is_decided() {
+    let mut behind = ClosedBehind::open().await;
+    behind.retire(0).await;
+
+    let closed = ClosedBehind::unit(0, 7);
+    let mistaken = behind.admitted_by_mistake().next().unwrap();
+    let (late, free) = (behind.put(10, vec![], &closed), behind.put(11, vec![], &mistaken));
+    let (first, other) = (behind.attempt(&late).await.unwrap_err(), behind.attempt(&free).await.unwrap_err());
+    assert_eq!(first.code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+    assert_eq!((&first.code, first.to_string(), first.effect()), (&other.code, other.to_string(), OutcomeEffect::NotApplied));
+
+    let refused = behind.repeat(&late).await;
+    assert!(matches!(&refused.adapter, Some(Evidence::Unrecorded(Refusal::Erased { unit, .. })) if *unit == closed), "{refused:?}");
+    assert!(matches!(behind.repeat(&free).await.adapter, Some(Evidence::Applied { .. })));
+
+    // Whoever fails a guard hears of the guard, and not that his unit has to be looked up.
+    let guarded = behind.put(12, vec![absent(b"kept")], &ClosedBehind::unit(0, 8));
+    let refused = behind.attempt(&guarded).await.unwrap();
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { .. }))), "{refused:?}");
+}
+
+/// Unrun. The second entry retires between the first question and the repeat. The answers of the old runs are not used, and
+/// nothing is lost: the new runs hold the units of both.
+#[tokio::test]
+async fn a_write_is_decided_although_the_runs_change_before_its_repeat() {
+    let mut behind = ClosedBehind::open().await;
+    behind.retire(0).await;
+    let mistaken = behind.admitted_by_mistake().next().unwrap();
+    let writes = [behind.put(10, vec![], &ClosedBehind::unit(0, 7)), behind.put(11, vec![], &mistaken)];
+    for write in &writes {
+        assert_eq!(behind.attempt(write).await.unwrap_err().code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+    }
+
+    behind.retire(1).await;
+    let [closed, open] = [behind.repeat(&writes[0]).await, behind.repeat(&writes[1]).await];
+    assert!(matches!(closed.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))), "{closed:?}");
+    assert!(matches!(open.adapter, Some(Evidence::Applied { .. })), "{open:?}");
+    let later = behind.put(12, vec![], &ClosedBehind::unit(1, 7));
+    assert!(matches!(behind.repeat(&later).await.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))));
+}
+
+/// Unrun. Others hold every place and stand in the line. A write that needs one more is refused, never admitted, and is decided
+/// once their places are free again.
+#[tokio::test]
+async fn a_write_waits_its_turn_where_every_place_is_taken() {
+    use rtdb_value::unit_digest::UnitDigest;
+
+    let mut behind = ClosedBehind::open().await;
+    behind.retire(0).await;
+    let mut mistaken = behind.admitted_by_mistake();
+    // The node of the test has 384 places.
+    let others: Vec<_> = mistaken.by_ref().take(400).map(|unit| UnitDigest::of(&unit).0).collect();
+    let ask = |behind: &ClosedBehind| rtdb_erase_ledger::erase_ledger::closes_one(&behind.masks(), others.iter().copied());
+    assert_eq!(ask(&behind).unwrap_err().code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+
+    let writes = [behind.put(10, vec![], &ClosedBehind::unit(0, 7)), behind.put(11, vec![], &mistaken.next().unwrap())];
+    for _ in 0..50 {
+        for write in &writes {
+            assert_eq!(behind.attempt(write).await.unwrap_err().code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+        }
+        tokio::task::yield_now().await;
+    }
+    behind.cell.past_lease();
+    // The answers of the others were kept long enough, and nobody stands in the line any more.
+    assert!(matches!(behind.repeat(&writes[0]).await.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))));
+    assert!(matches!(behind.repeat(&writes[1]).await.adapter, Some(Evidence::Applied { .. })));
 }
 
 /// A fork that took an erase of its parent over after its birth, and that has written since.
