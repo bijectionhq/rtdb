@@ -1,0 +1,99 @@
+{
+  "summary": "The type of + - * / over decimals. A sum and a product have room for each fraction digit, a quotient for one digit more than the product and at least six, and a scale past the range has no type (arithmetic_shape). The precision is 32 or 64, and the width holds it. That a result with more digits than that is refused is a check on big integers in value_ops.rs and is read, not proved. The planner has its own copy of the rule for the scale (rust/crates/plan/src/expr.rs).",
+  "caller_sources": [
+    "rust/crates/lang/src/value_ops.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::decimal_shape::arithmetic_shape": "rust/crates/lang/src/decimal_shape.rs"
+  },
+  "controls": {
+    "a_product_loses_fraction_digits": {
+      "defect": "A product of two decimals keeps the fraction digits of one factor only.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "find": "DecimalOp::Product => one + other,",
+          "replace": "DecimalOp::Product => if one >= other { one } else { other },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "function": "arithmetic_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sum_takes_the_coarser_scale": {
+      "defect": "A sum has no room for the fraction of the finer operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "find": "DecimalOp::Sum => if one >= other { one } else { other },",
+          "replace": "DecimalOp::Sum => if one >= other { other } else { one },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "function": "arithmetic_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quotient_has_fewer_than_six_digits": {
+      "defect": "One third of an integer has a single fraction digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "find": "if one + other + 1 >= 6 { one + other + 1 } else { 6 },\n    };\n    if",
+          "replace": "one + other + 1,\n    };\n    if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "function": "arithmetic_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scale_past_the_range_wraps": {
+      "defect": "The scale of a product past the range becomes a negative one.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "find": "scale < i32::MIN as i64 || scale > i32::MAX as i64",
+          "replace": "scale < i32::MIN as i64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "function": "arithmetic_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_long_operand_gets_the_short_type": {
+      "defect": "Sixty digits are planned into thirty-two.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "find": "left.0 <= 32 && right.0 <= 32 { (32",
+          "replace": "left.0 <= 32 || right.0 <= 32 { (32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "function": "arithmetic_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -24,6 +24,7 @@ use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, Resul
 use crate::context::EvalContext;
 use crate::errors::overflow;
 use crate::kernel::{Kernel, Operand, RowFn};
+use crate::value_ops::DecimalArithmetic;
 use crate::volatility::Volatility;
 
 use super::temporal::{TemporalArithOp, temporal_arithmetic_type};
@@ -76,10 +77,39 @@ fn binary_num(
     Ok(floating_value(flt_op(fa, fb)?, &result))
 }
 
-fn eval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    if let [left, right] = args && let Some(result) = crate::value_ops::decimal_add_sub(left, right, false) {
-        return result;
+/// The result over a decimal, or none where no operand is one or one is no exact number.
+fn exact(op: DecimalArithmetic, args: &[Value]) -> Option<Result<Value>> {
+    let [left, right] = args else { return None; };
+    crate::value_ops::decimal_arithmetic(op, left, right)
+}
+
+/// The type of `%` and MOD, leg by leg, which is the one that a plan gives `%`. A remainder is no longer than the
+/// divisor and no longer than the dividend, so the common type of two exact numbers holds it.
+fn remainder_type(args: &[LogicalType]) -> Result<LogicalType> {
+    let [left, right] = args else { return Err(type_mismatch("MOD expects 2 arguments")); };
+    if args.contains(&LogicalType::Nothing) { return Ok(LogicalType::Nothing); }
+    let real = |leg: &LogicalType| matches!(leg, LogicalType::Scalar(scalar) if crate::types::is_float_scalar(scalar));
+    let mut results = Vec::new();
+    for left in left.legs() {
+        for right in right.legs() {
+            if left == LogicalType::Null || right == LogicalType::Null {
+                results.push(LogicalType::Null);
+                continue;
+            }
+            let pair = [left.clone(), right.clone()];
+            let common = if real(&left) || real(&right) {
+                crate::types::least_upper_bound(&pair)
+            } else {
+                LogicalType::least_upper_bound(&pair).or_else(|| crate::types::least_upper_bound(&pair))
+            };
+            results.push(common.ok_or_else(|| type_mismatch("MOD requires numeric operands"))?);
+        }
     }
+    Ok(LogicalType::join_all(&results))
+}
+
+fn eval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if let Some(result) = exact(DecimalArithmetic::Add, args) { return result; }
     binary_num(
         args,
         |a, b| a.checked_add(b).ok_or_else(overflow),
@@ -119,9 +149,7 @@ fn eval_interval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 }
 
 fn eval_sub(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    if let [left, right] = args && let Some(result) = crate::value_ops::decimal_add_sub(left, right, true) {
-        return result;
-    }
+    if let Some(result) = exact(DecimalArithmetic::Subtract, args) { return result; }
     binary_num(
         args,
         |a, b| a.checked_sub(b).ok_or_else(overflow),
@@ -234,6 +262,7 @@ fn eval_date_difference(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value>
 }
 
 fn eval_mul(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if let Some(result) = exact(DecimalArithmetic::Multiply, args) { return result; }
     binary_num(
         args,
         |a, b| a.checked_mul(b).ok_or_else(overflow),
@@ -314,10 +343,12 @@ fn float_mod(a: f64, b: f64) -> Result<f64> {
 }
 
 fn eval_div(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if let Some(result) = exact(DecimalArithmetic::Divide, args) { return result; }
     binary_num(args, integer_div, float_div)
 }
 
 fn eval_mod(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if let Some(result) = exact(DecimalArithmetic::Remainder, args) { return result; }
     binary_num(args, integer_mod, float_mod)
 }
 
@@ -898,7 +929,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("mod"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
-                result: ResultRule::PromoteArgs,
+                result: ResultRule::Derived(remainder_type),
                 kernel: Kernel::column(mod_column, eval_mod),
                 volatility: Volatility::Immutable,
             }]),

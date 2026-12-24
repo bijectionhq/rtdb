@@ -22,6 +22,7 @@ pub mod cast;
 mod interval_cast;
 pub mod catalog;
 pub mod context;
+pub mod decimal_shape;
 pub mod env;
 pub mod functions;
 pub mod kernel;

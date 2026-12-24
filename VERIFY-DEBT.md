@@ -8734,3 +8734,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the Verus area `page_choice` with 16 controls, the shell `version-time` with its planted errors, and the build and tests of `rtdb-fold-persisted` (`persisted::`).
   The zone maps, the bloom filters and the membership blocks of a page still choose beside this step.
   Owes the area `row_runs` with three new controls, `probe_rows`, which mounts the same file, and the build and tests of `rtdb-columnar`.
+- **Decimal `*`, `/`, `%` and MOD are exact and have the planned type (lang, 2026-12-25, by reading).** They were computed as a DOUBLE under a planned DECIMAL, so a selected product was refused as a column type mismatch and a compared one was rounded. `decimal_shape.rs` holds the rule for the type. A result of `+ - * / %` with more digits than its precision is an overflow now, also for `+` and `-`.
+  Owes the new area `decimal_shape` with five controls, the build of the workspace with all targets, and the tests of `rtdb-lang`, `rtdb-eval`, `rtdb-plan` and `rtdb-sql`, of them new `decimal_arithmetic_is_exact_and_has_the_planned_type`.
+  Read, not proved: the coefficients, which are big integers. The planner keeps its own copy of the rule for the scale (`plan/src/expr.rs`, `decimal_arithmetic_scale`) and should call `arithmetic_shape`.

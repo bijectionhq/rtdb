@@ -37,7 +37,9 @@ use rtdb_value::{
 };
 
 use crate::{
-    CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant, };
+    CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant,
+    decimal_shape::{DecimalOp, arithmetic_shape},
+};
 
 fn overflow() -> Anomaly {
     Anomaly::from_code(OVERFLOW_ERROR, "Arithmetic or size overflow")
@@ -526,8 +528,14 @@ fn align(value: BigInt, shift: i64, maximum: usize) -> Result<BigInt> {
     Ok(value * power10(shift)?)
 }
 
-/// Adds or subtracts exact numeric operands when either operand is decimal.
-pub(crate) fn decimal_add_sub(left: &Value, right: &Value, subtract: bool) -> Option<Result<Value>> {
+/// The five operators over exact numbers.
+#[derive(Clone, Copy)]
+pub(crate) enum DecimalArithmetic { Add, Subtract, Multiply, Divide, Remainder }
+
+/// `+ - * / %` over exact numbers when one of them is a decimal, else none. The result has the type that the plan gives
+/// it: [`arithmetic_shape`], and for `%` the common type of the two. A result with more digits than the precision of
+/// that type is an overflow.
+pub(crate) fn decimal_arithmetic(op: DecimalArithmetic, left: &Value, right: &Value) -> Option<Result<Value>> {
     fn parts(value: &Value) -> Option<(BigInt, i32, i32)> {
         match value {
             Value::Decimal(value) => Some((coefficient(value), value.precision, value.scale)),
@@ -542,21 +550,86 @@ pub(crate) fn decimal_add_sub(left: &Value, right: &Value, subtract: bool) -> Op
     if !matches!(left, Value::Decimal(_)) && !matches!(right, Value::Decimal(_)) {
         return None;
     }
-    let (left, left_precision, left_scale) = parts(left)?;
-    let (right, right_precision, right_scale) = parts(right)?;
-    let (precision, width) = if left_precision <= 32 && right_precision <= 32 {
-        (32, 128)
+    let (one, other) = (parts(left)?, parts(right)?);
+    Some(if matches!(op, DecimalArithmetic::Remainder) {
+        LogicalType::least_upper_bound(&[left.logical_type(), right.logical_type()])
+            .ok_or_else(overflow)
+            .and_then(|common| decimal_remainder((one.0, one.2), (other.0, other.2), &common))
     } else {
-        (64, 256)
+        decimal_result(op, one, other)
+    })
+}
+
+fn decimal_result(op: DecimalArithmetic, left: (BigInt, i32, i32), right: (BigInt, i32, i32)) -> Result<Value> {
+    let shaped = match op {
+        DecimalArithmetic::Multiply => DecimalOp::Product,
+        DecimalArithmetic::Divide => DecimalOp::Quotient,
+        _ => DecimalOp::Sum,
     };
-    let scale = left_scale.max(right_scale);
-    Some((|| {
-        let maximum = physical_digits(width)?;
-        let left = align(left, i64::from(scale) - i64::from(left_scale), maximum)?;
-        let right = align(right, i64::from(scale) - i64::from(right_scale), maximum)?;
-        let coefficient = if subtract { left - right } else { left + right };
-        Ok(Value::Decimal(store_coefficient(coefficient, precision, scale, width)?))
-    })())
+    let shape = arithmetic_shape(shaped, (left.1, left.2), (right.1, right.2)).ok_or_else(overflow)?;
+    let (left_shift, right_shift) = (i64::from(shape.scale) - i64::from(left.2), i64::from(shape.scale) - i64::from(right.2));
+    let coefficient = match op {
+        DecimalArithmetic::Multiply => left.0 * right.0,
+        DecimalArithmetic::Divide => decimal_quotient(left.0, right.0, left_shift + i64::from(right.2))?,
+        _ => {
+            // Operands of opposite signs may cancel, so each is aligned within all digits of 256 bits.
+            let left = align(left.0, left_shift, physical_digits(256)?)?;
+            let right = align(right.0, right_shift, physical_digits(256)?)?;
+            if matches!(op, DecimalArithmetic::Subtract) { left - right } else { left + right }
+        }
+    };
+    within_precision(coefficient, shape.precision, shape.scale, shape.bit_width)
+}
+
+/// The decimal of this type, or an overflow where the number has more digits than the precision.
+fn within_precision(coefficient: BigInt, precision: i32, scale: i32, bit_width: u16) -> Result<Value> {
+    if !coefficient.is_zero() && digits(&coefficient) as i64 > i64::from(precision) { return Err(overflow()); }
+    Ok(Value::Decimal(store_coefficient(coefficient, precision, scale, bit_width)?))
+}
+
+fn zero_divisor() -> Anomaly {
+    Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "data exception - division by zero")
+}
+
+/// The whole number nearest to `dividend * 10^shift / divisor`, a half away from zero.
+fn decimal_quotient(dividend: BigInt, divisor: BigInt, shift: i64) -> Result<BigInt> {
+    if divisor.is_zero() { return Err(zero_divisor()); }
+    if dividend.is_zero() { return Ok(dividend); }
+    let (dividend, divisor) = if shift >= 0 {
+        // A result past the digits of 256 bits is refused before its power of ten is built.
+        if digits(&dividend) as i64 + shift > digits(&divisor) as i64 + physical_digits(256)? as i64 + 1 { return Err(overflow()); }
+        (dividend * power10(shift)?, divisor)
+    } else {
+        // Below a tenth of the last digit, the nearest whole number is zero.
+        if -shift > digits(&dividend) as i64 + 1 { return Ok(BigInt::zero()); }
+        (dividend, divisor * power10(-shift)?)
+    };
+    let (quotient, rest) = (&dividend / &divisor, &dividend % &divisor);
+    if rest.magnitude() * 2u8 < *divisor.magnitude() { return Ok(quotient); }
+    Ok(if dividend.sign() == divisor.sign() { quotient + 1 } else { quotient - 1 })
+}
+
+/// What the truncated quotient leaves, with the sign of the dividend, as a decimal of the type `common`.
+fn decimal_remainder(left: (BigInt, i32), right: (BigInt, i32), common: &LogicalType) -> Result<Value> {
+    let LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }) = common else { return Err(overflow()); };
+    if right.0.is_zero() { return Err(zero_divisor()); }
+    let finer = left.1.max(right.1);
+    let most = 2 * physical_digits(256)?;
+    let dividend = align(left.0, i64::from(finer) - i64::from(left.1), most)?;
+    let rest = dividend % align(right.0, i64::from(finer) - i64::from(right.1), most)?;
+    let shift = i64::from(*scale) - i64::from(finer);
+    let coefficient = if shift >= 0 {
+        align(rest, shift, most)?
+    } else if rest.is_zero() {
+        rest
+    } else {
+        // A common type with fewer fraction digits than an operand takes the remainder only where it loses none.
+        if -shift > most as i64 { return Err(overflow()); }
+        let power = power10(-shift)?;
+        if !(&rest % &power).is_zero() { return Err(overflow()); }
+        rest / power
+    };
+    within_precision(coefficient, *precision, *scale, *bit_width)
 }
 
 /// What a decimal adds to a sum at `scale`: its coefficient there, in 256 bits of two's complement, the lowest limb

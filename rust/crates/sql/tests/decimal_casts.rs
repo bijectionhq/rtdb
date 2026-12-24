@@ -160,3 +160,36 @@ async fn a_decimal_sum_declares_every_digit_that_its_width_holds() {
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
+
+/// (Unrun.)
+#[tokio::test]
+async fn decimal_arithmetic_is_exact_and_has_the_planned_type() {
+    for (expression, coefficient, precision, scale, bit_width) in [
+        ("'1.10'::DECIMAL(5, 2) * '1.10'::DECIMAL(5, 2)", 12_100, 32, 4, 128),
+        ("'9007199254740993'::DECIMAL(16, 0) * 3", 27_021_597_764_222_979, 32, 0, 128),
+        ("2 * '-0.5'::DECIMAL(40, 1)", -10, 64, 1, 256),
+        ("'2.00'::DECIMAL(3, 2) / 3", 666_667, 32, 6, 128),
+        ("'-2.00'::DECIMAL(3, 2) / 3", -666_667, 32, 6, 128),
+        ("'0.000001'::DECIMAL(7, 6) / 2", 5, 32, 7, 128),
+        ("'0.000001'::DECIMAL(7, 6) / 20", 1, 32, 7, 128),
+        ("'-0.000001'::DECIMAL(7, 6) / 20", -1, 32, 7, 128),
+        ("'0.000001'::DECIMAL(7, 6) / 21", 0, 32, 7, 128),
+        ("'7.25'::DECIMAL(5, 2) % 2", 125, 5, 2, 128),
+        ("'-7.25'::DECIMAL(5, 2) % 2", -125, 5, 2, 128),
+        ("MOD('7.25'::DECIMAL(5, 2), 2)", 125, 5, 2, 128),
+    ] {
+        assert_eq!(query(&format!("SELECT {expression} AS v")).await.unwrap(),
+            (LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }), decimal(coefficient, precision, scale, bit_width)), "{expression}");
+    }
+    assert_eq!(query("SELECT '0.1'::DECIMAL(2, 1) * '0.1'::DECIMAL(2, 1) = '0.01'::DECIMAL(3, 2) AS v").await.unwrap().1, Value::Bool(true));
+    let nines = "9".repeat(32);
+    for overflowing in [
+        format!("'{nines}'::DECIMAL(32, 0) + 1"),
+        "'99999999999999999999'::DECIMAL(20, 0) * '99999999999999999999'::DECIMAL(20, 0)".to_owned(),
+    ] {
+        assert_eq!(query(&format!("SELECT {overflowing} AS v")).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR, "{overflowing}");
+    }
+    for refused in ["'1'::DECIMAL(3, 0) / 0", "'1'::DECIMAL(3, 0) % 0"] {
+        assert_eq!(query(&format!("SELECT {refused} AS v")).await.unwrap_err().code.name, "rtdb.lang/division-by-zero", "{refused}");
+    }
+}
