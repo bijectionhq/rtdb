@@ -512,15 +512,41 @@ proof fn an_answer_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x:
     }
 }
 
+proof fn grouped(first: Seq<u8>, second: Seq<u8>, rest: Seq<u8>)
+    ensures (first + second) + rest == first + (second + rest),
+{
+    assert((first + second) + rest =~= first + (second + rest));
+}
+
+/// A joined snapshot is its left snapshot and then the parts of its own.
+proof fn left_comes_first<R: Coded>(of: RankedSnapshot<R>, x: Seq<u8>)
+    ensures
+        match of {
+            RankedSnapshot::JoinedLeft { left, left_complete } => body(of) + x == answer_bytes(*left) + (left_complete.code() + x),
+            RankedSnapshot::Joined { left, pairs, omitted, has_more, left_complete } =>
+                body(of) + x == answer_bytes(*left) + ((pairs, (omitted, (has_more, left_complete))).code() + x),
+            _ => true,
+        },
+{
+    match of {
+        RankedSnapshot::JoinedLeft { left, left_complete } => grouped(answer_bytes(*left), left_complete.code(), x),
+        RankedSnapshot::Joined { left, pairs, omitted, has_more, left_complete } =>
+            grouped(answer_bytes(*left), (pairs, (omitted, (has_more, left_complete))).code(), x),
+        _ => {}
+    }
+}
+
 proof fn joined_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x: Seq<u8>, y: Seq<u8>)
     requires kind(a) == 5 || kind(a) == 6, kind(b) == kind(a), body(a) + x == body(b) + y,
     ensures same_answer(a, b), x == y,
     decreases a, 0nat,
 {
+    // The bytes of the left snapshot stand here as one part. What they are made of is the claim of `an_answer_ends`.
+    hide(answer_bytes);
+    left_comes_first(a, x);
+    left_comes_first(b, y);
     match (a, b) {
         (RankedSnapshot::JoinedLeft { left, left_complete }, RankedSnapshot::JoinedLeft { left: l, left_complete: c }) => {
-            assert(body(a) + x =~= answer_bytes(*left) + (left_complete.code() + x));
-            assert(body(b) + y =~= answer_bytes(*l) + (c.code() + y));
             an_answer_ends(*left, *l, left_complete.code() + x, c.code() + y);
             bool::ends(left_complete, c, x, y);
         }
@@ -529,8 +555,6 @@ proof fn joined_ends<R: Coded>(a: RankedSnapshot<R>, b: RankedSnapshot<R>, x: Se
             RankedSnapshot::Joined { left: l, pairs: p, omitted: o, has_more: m, left_complete: c },
         ) => {
             let (rest, other) = ((pairs, (omitted, (has_more, left_complete))), (p, (o, (m, c))));
-            assert(body(a) + x =~= answer_bytes(*left) + (rest.code() + x));
-            assert(body(b) + y =~= answer_bytes(*l) + (other.code() + y));
             an_answer_ends(*left, *l, rest.code() + x, other.code() + y);
             <(Pairs<R>, (u64, (bool, bool)))>::ends(rest, other, x, y);
         }

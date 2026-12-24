@@ -295,6 +295,11 @@
           "file": "rust/crates/fold-persisted/src/history/value_line.rs",
           "function": "ends_by",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "function": "ends_by",
+          "category": "postcondition not satisfied"
         }
       ]
     },

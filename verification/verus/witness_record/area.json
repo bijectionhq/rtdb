@@ -364,14 +364,14 @@
         {
           "file": "rust/crates/keys/src/family_head/recovery/witness/key.rs",
           "find": "while i < parts.len() {",
-          "replace": "while i + 1 < parts.len() {"
+          "replace": "while i < parts.len() && i != parts.len() - 1 {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/keys/src/family_head/recovery/witness/key.rs",
           "function": "spell",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

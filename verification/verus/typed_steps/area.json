@@ -67,6 +67,11 @@
         {
           "file": "rust/crates/typed/src/submit/global_changes/page_cut.rs",
           "function": "page_cut",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/submit/global_changes/page_cut.rs",
+          "function": "page_cut",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

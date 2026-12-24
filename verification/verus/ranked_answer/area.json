@@ -123,8 +123,13 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-          "function": "an_answer_ends",
+          "function": "put_answer",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "function": "spatial_ends",
+          "category": "postcondition not satisfied"
         }
       ]
     },

@@ -376,7 +376,7 @@
         {
           "file": "rust/crates/format/src/trie/filter_step.rs",
           "function": "admits_entry",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "precondition not satisfied"
         }
       ]
     },

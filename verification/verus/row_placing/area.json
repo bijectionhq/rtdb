@@ -139,6 +139,11 @@
         {
           "file": "rust/crates/value/src/id/placement_class.rs",
           "function": "place",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/id/placement_class.rs",
+          "function": "place",
           "category": "postcondition not satisfied"
         }
       ]

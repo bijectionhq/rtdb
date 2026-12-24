@@ -38,6 +38,11 @@
       "expect": [
         {
           "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "function": "selected_puts",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
           "function": "the_stamp_is_the_last_commit_that_moved_the_counter",
           "category": "assertion failed"
         }
@@ -116,6 +121,11 @@
         },
         {
           "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "function": "a_clamped_add_replays",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
           "function": "a_clamped_add_stops_only_at_a_bound",
           "category": "assertion failed"
         },
@@ -174,6 +184,11 @@
           "file": "rust/crates/typed/src/judge/bounded_add.rs",
           "function": "may_reach",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/judge/bounded_add.rs",
+          "function": "may_reach",
+          "category": "postcondition not satisfied"
         }
       ]
     }

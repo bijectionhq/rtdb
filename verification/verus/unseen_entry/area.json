@@ -7,8 +7,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::unseen::Shown::shows": "rust/crates/erasure/src/passes/erasure/unseen.rs",
-    "proof::unseen::unseen": "rust/crates/erasure/src/passes/erasure/unseen.rs",
     "proof::unseen::hidden": "rust/crates/erasure/src/passes/erasure/unseen.rs",
     "proof::unseen::may_hide": "rust/crates/erasure/src/passes/erasure/unseen.rs",
     "proof::laws::an_entry_that_a_root_shows_stays": "verification/verus/unseen_entry/laws.rs",

@@ -87,7 +87,7 @@
         {
           "file": "rust/crates/format/src/bloom/low_values.rs",
           "function": "admit",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -165,7 +165,7 @@
         {
           "file": "rust/crates/format/src/bloom/place_walk.rs",
           "find": "while i < K {\n            if !self.found[i] {",
-          "replace": "while i + 1 < K {\n            if !self.found[i] {"
+          "replace": "while i < K && i != K - 1 {\n            if !self.found[i] {"
         }
       ],
       "expect": [

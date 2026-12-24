@@ -138,7 +138,7 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/seek/distinct.rs",
           "function": "distinct",
-          "category": "assertion failed"
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

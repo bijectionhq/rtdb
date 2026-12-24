@@ -121,42 +121,12 @@
       "expect": [
         {
           "file": "verification/verus/refusal_effect/laws.rs",
-          "function": "a_keyed_write_refused_before_handoff_may_have_applied",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/refusal_effect/laws.rs",
-          "function": "an_ended_submit_may_have_applied_at_every_boundary",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/refusal_effect/laws.rs",
-          "function": "an_order_that_is_not_settled_may_have_applied",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/refusal_effect/laws.rs",
-          "function": "a_settled_order_is_not_applied",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/refusal_effect/laws.rs",
-          "function": "an_unknown_outcome_after_handoff_may_have_applied",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/refusal_effect/laws.rs",
-          "function": "a_read_refusal_is_definite",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/refusal_effect/laws.rs",
           "function": "a_definite_reason_after_handoff_is_not_applied",
           "category": "assertion failed"
         },
         {
           "file": "verification/verus/refusal_effect/laws.rs",
-          "function": "before_handoff_only_a_keyed_write_or_an_order_is_open",
+          "function": "a_keyed_write_refused_before_handoff_may_have_applied",
           "category": "assertion failed"
         },
         {
@@ -166,17 +136,52 @@
         },
         {
           "file": "verification/verus/refusal_effect/laws.rs",
-          "function": "an_enrolment_answers_as_pin_feed",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/refusal_effect/laws.rs",
           "function": "a_lost_submit_ends_its_session",
           "category": "assertion failed"
         },
         {
           "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_read_refusal_is_definite",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
           "function": "a_session_never_passes_an_open_submit",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_settled_order_is_not_applied",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "an_ended_submit_may_have_applied_at_every_boundary",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "an_enrolment_answers_as_pin_feed",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "an_open_order_says_so_in_its_detail",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "an_order_that_is_not_settled_may_have_applied",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "an_unknown_outcome_after_handoff_may_have_applied",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "before_handoff_only_a_keyed_write_or_an_order_is_open",
           "category": "assertion failed"
         }
       ]

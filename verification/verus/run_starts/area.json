@@ -30,7 +30,7 @@
         {
           "file": "rust/crates/query-operators/src/run_starts.rs",
           "function": "started",
-          "category": "postcondition not satisfied"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     },

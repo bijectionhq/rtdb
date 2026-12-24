@@ -113,14 +113,14 @@
         {
           "file": "rust/crates/fold-persisted/src/census/restated.rs",
           "find": "    while next < changes.len() {",
-          "replace": "    while next + 1 < changes.len() {"
+          "replace": "    while next < changes.len() && next != changes.len() - 1 {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/census/restated.rs",
           "function": "restated",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

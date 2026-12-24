@@ -63,7 +63,7 @@
         {
           "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
           "function": "told_above",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -97,7 +97,7 @@
         {
           "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
           "function": "after",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

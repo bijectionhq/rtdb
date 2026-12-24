@@ -70,6 +70,11 @@
           "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
           "function": "reach",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "function": "reach",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },

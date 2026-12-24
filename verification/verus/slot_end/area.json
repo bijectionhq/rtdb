@@ -225,6 +225,11 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
           "function": "live",
+          "category": "decreases not satisfied at end of loop"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "function": "live",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

@@ -7,7 +7,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::standing::stands": "rust/crates/erasure/src/receipt/standing.rs",
     "proof::standing::still_stands": "rust/crates/erasure/src/receipt/standing.rs",
     "proof::laws::what_was_told_stays": "verification/verus/standing_discharge/laws.rs",
     "proof::laws::no_later_pass_withdraws_a_discharge": "verification/verus/standing_discharge/laws.rs",

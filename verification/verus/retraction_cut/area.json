@@ -118,7 +118,7 @@
         {
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
           "function": "rewind",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -275,13 +275,13 @@
         }
       ]
     },
-    "write_delta_always_true": {
-      "defect": "`write_delta` always ends with the answer `true`.",
+    "write_delta_tells_a_too_long_bitmap_stored": {
+      "defect": "`write_delta` answers that a bitmap over the limit is stored, and writes nothing.",
       "mutate": [
         {
           "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
-          "find": "stored\n}",
-          "replace": "true\n}"
+          "find": "    if frame.bitmap.len() as u64 > MAX_BITMAP_BYTES { return false; }\n    field::put_u64(out, frame.version.0);",
+          "replace": "    if frame.bitmap.len() as u64 > MAX_BITMAP_BYTES { return true; }\n    field::put_u64(out, frame.version.0);"
         }
       ],
       "expect": [
@@ -315,7 +315,7 @@
         {
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
           "find": "    while at < seen {\n        if names_row",
-          "replace": "    while at + 1 < seen {\n        if names_row"
+          "replace": "    while at < seen && at != seen - 1 {\n        if names_row"
         }
       ],
       "expect": [

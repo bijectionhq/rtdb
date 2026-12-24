@@ -9,6 +9,8 @@
     "--rlimit",
     "60",
     "--verify-module",
+    "lex",
+    "--verify-module",
     "window"
   ],
   "required_functions": {

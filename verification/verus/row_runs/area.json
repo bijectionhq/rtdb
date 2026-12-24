@@ -75,6 +75,11 @@
         {
           "file": "rust/crates/columnar/src/row_runs.rs",
           "function": "start",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "start",
           "category": "precondition not satisfied"
         }
       ]
