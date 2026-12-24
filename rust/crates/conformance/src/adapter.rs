@@ -141,7 +141,7 @@ impl Adapter {
             event_pages: positioned.then(wire::ChangePageOptions::default),
             cursor_pin_id: cursor_pin,
             cursor_account: cursor_pin.map(|_| wire::PinAccount {
-                holder: Bytes::from_static(b"conformance-cursors"), quota: 4,
+                holder: Bytes::from_static(b"conformance-cursors"), quota: Some(4),
             }),
             owner_scope: None,
             through: None,
@@ -368,7 +368,7 @@ impl Runner for Adapter {
         use wire::pin_feed_reply::Outcome;
 
         let request = self.request(wire::PinFeedRequest {
-            database_id: Bytes::copy_from_slice(&self.target.id), pin_id: pin, after,
+            database_id: Bytes::copy_from_slice(&self.target.id), pin_id: Some(pin), after: Some(after),
             until_micros: Some(until.0), database: self.target.name.clone(),
             pin_class: rtdb_history::history_pin::PinClass::Read.number(), settlement: None, account: None,
         });
@@ -490,7 +490,7 @@ impl Runner for Adapter {
         use wire::release_feed_pin_reply::Outcome;
 
         let request = self.request(wire::ReleaseFeedPinRequest {
-            database_id: Bytes::copy_from_slice(&self.target.id), pin_id: pin, database: self.target.name.clone(),
+            database_id: Bytes::copy_from_slice(&self.target.id), pin_id: Some(pin), database: self.target.name.clone(),
         });
         match self.data.release_feed_pin(request).await?.into_inner().outcome {
             Some(Outcome::Released(_)) => Ok(()),
@@ -743,7 +743,7 @@ impl Runner for Adapter {
             database: self.target.name.clone(),
             database_id: Bytes::copy_from_slice(&self.target.id),
             writer_epoch: self.target.writer_epoch,
-            floor: through,
+            floor: Some(through),
         });
         let reply = self.data.raise_floor(request).await?.into_inner();
         let Some(wire::raise_floor_reply::Outcome::Raised(raised)) = reply.outcome else {

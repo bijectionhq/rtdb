@@ -1362,7 +1362,7 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let first = maintenance.applied_head().await.unwrap().cut();
     let request = |database: DatabaseId| proto::PinFeedRequest {
-        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: 3, after: first.basis.position(),
+        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: Some(3), after: Some(first.basis.position()),
         until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32, settlement: None, account: None,
     };
     let proto::pin_feed_reply::Outcome::Recorded(cut) = pin_feed(&mut client, request(database)).await else { panic!("expected a recorded hold") };
@@ -1370,7 +1370,7 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
     assert_eq!(maintenance.applied_head().await.unwrap().meta.pins().count(), 1);
     let proto::pin_feed_reply::Outcome::Refusal(refusal) = pin_feed(&mut client, request(DatabaseId([18; 16]))).await else { panic!("expected a refusal") };
     assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Gone(_))));
-    let ended = proto::PinFeedRequest { pin_id: 4, until_micros: Some(first.system_time.0), ..request(database) };
+    let ended = proto::PinFeedRequest { pin_id: Some(4), until_micros: Some(first.system_time.0), ..request(database) };
     let proto::pin_feed_reply::Outcome::Refusal(refusal) = pin_feed(&mut client, ended).await else { panic!("expected a refusal") };
     let Some(proto::refusal::Reason::OutOfWindow(window)) = refusal.reason else { panic!("expected the window: {refusal:?}") };
     assert!(window.earliest_until_micros.unwrap() > first.system_time.0);
@@ -1378,7 +1378,7 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
 }
 
 async fn release_feed_pin(client: &mut Data, database: DatabaseId, pin_id: u64) -> proto::release_feed_pin_reply::Outcome {
-    let request = client.request(proto::ReleaseFeedPinRequest { database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id });
+    let request = client.request(proto::ReleaseFeedPinRequest { database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: Some(pin_id) });
     let reply = client.client.release_feed_pin(request).await.unwrap().into_inner();
     assert_eq!(reply.database_id, Bytes::copy_from_slice(&database.0));
     reply.outcome.unwrap()
@@ -1398,7 +1398,7 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let first = maintenance.applied_head().await.unwrap().cut();
     let request = proto::PinFeedRequest {
-        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: 3, after: first.basis.position(),
+        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: Some(3), after: Some(first.basis.position()),
         until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32, settlement: None, account: None,
     };
     let proto::pin_feed_reply::Outcome::Recorded(recorded) = pin_feed(&mut owner, request).await else { panic!("expected a recorded hold") };
@@ -2676,7 +2676,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let anchor = seat.maintenance().applied_head().await.unwrap().cut();
         let request = proto::PinFeedRequest {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            pin_id: 81, after: anchor.basis.position(), until_micros: Some(anchor.system_time.0 + 60_000_000),
+            pin_id: Some(81), after: Some(anchor.basis.position()), until_micros: Some(anchor.system_time.0 + 60_000_000),
             pin_class: proto::PinClass::Read as i32, settlement: None, account: None,
         };
         assert!(matches!(super::pin_feed(&mut client, request).await, proto::pin_feed_reply::Outcome::Recorded(_)));

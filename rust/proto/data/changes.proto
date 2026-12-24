@@ -696,8 +696,9 @@ message PinFeedRequest {
   // A later expiry within the maximum history window renews the pin.
   // An earlier or equal expiry leaves the pin unchanged.
   // The same identity with another cursor is refused PinConflict.
-  uint64 pin_id = 2;
-  uint64 after = 3;
+  // Required, as is after. Zero is an identity and a cursor like any other, and it is said.
+  optional uint64 pin_id = 2;
+  optional uint64 after = 3;
   // Required. The pin expires once the folded keeper-witnessed lower bound on
   // now reaches this instant, never by a node's clock. An absent until, or one
   // more than the maximum history window (36,525 days) after the pinned time, is
@@ -725,7 +726,8 @@ message PinFeedRequest {
 // A pin's quota account, scoped to the authenticated principal: the holder's own name for it and its installed quota.
 message PinAccount {
   bytes holder = 1;
-  uint32 quota = 2;
+  // Required. A quota of zero admits no pin.
+  optional uint32 quota = 2;
 }
 
 // The submission a pin is settled by: its retry identity, scoped to the authenticated principal as its receipt is, and
@@ -763,8 +765,8 @@ message PinFeedReply {
 
 message ReleaseFeedPinRequest {
   bytes database_id = 1;
-  // The pin id under this request's authenticated principal.
-  uint64 pin_id = 2;
+  // The pin id under this request's authenticated principal. Required.
+  optional uint64 pin_id = 2;
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 3;
 }

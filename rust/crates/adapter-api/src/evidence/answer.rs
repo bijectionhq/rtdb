@@ -294,7 +294,7 @@ mod tests {
     fn a_register_statement_binds_the_accounts_it_was_asked_about() {
         let signer = PoolSigner::new(1, &[7; 32]);
         let slot = signer.slot();
-        let account = |holder: &'static [u8]| proto::PinAccount { holder: Bytes::from_static(holder), quota: 4 };
+        let account = |holder: &'static [u8]| proto::PinAccount { holder: Bytes::from_static(holder), quota: Some(4) };
         let answer = proto::PinRegister::default();
         let mut evidence = proto::AnswerEvidence::default();
         seal_register(&mut evidence, &answer, &[6; 16], &[account(b"orders")], ORIGIN, &signer).unwrap();

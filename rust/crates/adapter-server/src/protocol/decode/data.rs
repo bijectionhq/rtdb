@@ -5,7 +5,8 @@ use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::{Ar
 use bytes::{Buf, Bytes};
 use prost::{Message, Name};
 use rtdb_adapter_api::evidence::retired_wire::{Walked, check_request_choices, check_request_fields};
-use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_adapter_api::status::{field_refused, invalid_request_status};
+use rtdb_adapter_api::told::field::present;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedPinRequest;
 use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
@@ -372,21 +373,25 @@ pub enum PinFeedOrder {
     UnboundDatabase,
 }
 
-impl From<&proto::PinFeedRequest> for DecodedPinFeed {
-    fn from(request: &proto::PinFeedRequest) -> Self {
+impl TryFrom<&proto::PinFeedRequest> for DecodedPinFeed {
+    type Error = Status;
+
+    fn try_from(request: &proto::PinFeedRequest) -> std::result::Result<Self, Status> {
+        present("pin_feed.pin_id", request.pin_id).map_err(field_refused)?;
+        present("pin_feed.after", request.after).map_err(field_refused)?;
         let order = if request.until_micros.is_none() {
             PinFeedOrder::MissingExpiry
         } else if rtdb_history::history_pin::PinClass::from_number(request.pin_class).is_err() {
             PinFeedOrder::Unclassed
         } else {
             match typed_wire::feed_pin_terms(request) {
-                // With an expiry, a class and a valid settlement, the codec can refuse only the database identifier.
+                // With an identity, a cursor, an expiry, a class and a valid settlement, the codec can refuse only the database identifier.
                 Ok(settlement) => FeedPinRequest::try_from(request)
                     .map_or(PinFeedOrder::UnboundDatabase, |hold| PinFeedOrder::Record(hold, settlement)),
                 Err(_) => PinFeedOrder::InvalidSettlement,
             }
         };
-        Self { name: request.database.clone(), reply_id: request.database_id.clone(), order }
+        Ok(Self { name: request.database.clone(), reply_id: request.database_id.clone(), order })
     }
 }
 
@@ -397,14 +402,16 @@ pub struct DecodedReleaseFeedPin {
     pub pin_id: u64,
 }
 
-impl From<&proto::ReleaseFeedPinRequest> for DecodedReleaseFeedPin {
-    fn from(request: &proto::ReleaseFeedPinRequest) -> Self {
-        Self {
+impl TryFrom<&proto::ReleaseFeedPinRequest> for DecodedReleaseFeedPin {
+    type Error = Status;
+
+    fn try_from(request: &proto::ReleaseFeedPinRequest) -> std::result::Result<Self, Status> {
+        Ok(Self {
             name: request.database.clone(),
             reply_id: request.database_id.clone(),
             database: DatabaseId::from_slice(&request.database_id),
-            pin_id: request.pin_id,
-        }
+            pin_id: present("release_feed_pin.pin_id", request.pin_id).map_err(field_refused)?,
+        })
     }
 }
 
@@ -450,7 +457,8 @@ impl TryFrom<&proto::RaiseFloorRequest> for DecodedRaiseFloor {
     type Error = Status;
 
     fn try_from(request: &proto::RaiseFloorRequest) -> std::result::Result<Self, Status> {
-        Ok(Self { database: database(&request.database_id)?, floor: Version(request.floor) })
+        let floor = present("raise_floor.floor", request.floor).map_err(field_refused)?;
+        Ok(Self { database: database(&request.database_id)?, floor: Version(floor) })
     }
 }
 

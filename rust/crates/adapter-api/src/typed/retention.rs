@@ -9,7 +9,8 @@ use crate::{
         PinAccount as WirePinAccount, PinFeedRequest, PinRegister as WirePinRegister, PinRegisterAccount, PinRegisterClass,
         ReadPinRegisterRequest,
     },
-    status::invalid_request_status,
+    status::{field_refused, invalid_request_status},
+    told::field::present,
 };
 
 impl TryFrom<&PinFeedRequest> for FeedPinRequest {
@@ -25,8 +26,8 @@ impl TryFrom<&PinFeedRequest> for FeedPinRequest {
             .map_err(|_| invalid_request_status("adapter feed pin must name its register class"))?;
         Ok(Self {
             database,
-            client_id: request.pin_id,
-            after: Version(request.after),
+            client_id: present("pin_feed.pin_id", request.pin_id).map_err(field_refused)?,
+            after: Version(present("pin_feed.after", request.after).map_err(field_refused)?),
             until: Timestamp(until),
             class,
         })
@@ -79,7 +80,8 @@ pub fn feed_pin_account(account: &WirePinAccount) -> Result<FeedPinAccount, Stat
     if account.holder.is_empty() {
         return Err(invalid_request_status("adapter feed pin account must name its holder"));
     }
-    Ok(FeedPinAccount { holder: account.holder.to_vec(), quota: account.quota })
+    let quota = present("pin_account.quota", account.quota).map_err(field_refused)?;
+    Ok(FeedPinAccount { holder: account.holder.to_vec(), quota })
 }
 
 /// The quota accounts a register read names (`ReadPinRegister`), in request order, before scoping each to the
@@ -162,7 +164,12 @@ mod tests {
             "adapter feed pin must name its register class"
         );
         request.pin_class = PinClass::Durable.number();
+        assert_eq!(FeedPinRequest::try_from(&request).unwrap_err().message(), "pin_feed.pin_id is missing");
+        request.pin_id = Some(0);
+        assert_eq!(FeedPinRequest::try_from(&request).unwrap_err().message(), "pin_feed.after is missing");
+        request.after = Some(0);
         let decoded = FeedPinRequest::try_from(&request).unwrap();
+        assert_eq!((decoded.client_id, decoded.after), (0, Version(0)));
         assert_eq!((decoded.until, decoded.class), (Timestamp(-1), PinClass::Durable));
     }
 
@@ -198,11 +205,13 @@ mod tests {
 
     #[test]
     fn a_register_read_names_each_account_by_a_nonempty_holder() {
-        let account = |holder: &'static [u8]| WirePinAccount { holder: bytes::Bytes::from_static(holder), quota: 3 };
+        let account = |holder: &'static [u8]| WirePinAccount { holder: bytes::Bytes::from_static(holder), quota: Some(3) };
         let request = ReadPinRegisterRequest { accounts: vec![account(b"orders"), account(b"invoices")], ..Default::default() };
         let accounts = pin_register_accounts(&request).unwrap();
         assert_eq!(accounts.iter().map(|account| account.holder.as_slice()).collect::<Vec<_>>(), [&b"orders"[..], b"invoices"]);
         let empty = ReadPinRegisterRequest { accounts: vec![account(b"")], ..Default::default() };
         assert!(pin_register_accounts(&empty).is_err());
+        let silent = WirePinAccount { quota: None, ..account(b"orders") };
+        assert_eq!(feed_pin_account(&silent).unwrap_err().message(), "pin_account.quota is missing");
     }
 }

@@ -758,8 +758,8 @@ message RaiseFloorRequest {
   // The writer epoch the call is bound to; absent for a call under the
   // database's own authority.
   optional uint64 writer_epoch = 3;
-  // The position of the batch the floor is raised to.
-  uint64 floor = 4;
+  // The position of the batch the floor is raised to. Required: history below it is given up.
+  optional uint64 floor = 4;
 }
 
 enum FloorHolder {

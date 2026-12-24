@@ -1894,7 +1894,7 @@ impl DataService {
             request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
-                let request = DecodedPinFeed::from(&body);
+                let request = DecodedPinFeed::try_from(&body)?;
                 let held = verbs::pin_feed(bound, request, |request, settlement| call.pin_feed(request, settlement));
                 let mut answered = held.await?;
                 if let Some(proto::pin_feed_reply::Outcome::Recorded(cut)) = &answered.reply.outcome {
@@ -1918,7 +1918,7 @@ impl DataService {
             request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
-                let request = DecodedReleaseFeedPin::from(&body);
+                let request = DecodedReleaseFeedPin::try_from(&body)?;
                 let released = verbs::release_feed_pin(bound, request, |pin_id| call.release_feed_pin(pin_id));
                 let answered = released.await?;
                 Ok(answered.reply)

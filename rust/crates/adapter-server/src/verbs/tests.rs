@@ -298,11 +298,11 @@ impl TestBackend {
     }
 
     async fn pin_feed_verb(&self, request: proto::PinFeedRequest) -> Result<Answered<proto::PinFeedReply>, Status> {
-        verbs::pin_feed(BOUND, DecodedPinFeed::from(&request), |request, settlement| self.pin_feed(request, settlement)).await
+        verbs::pin_feed(BOUND, DecodedPinFeed::try_from(&request)?, |request, settlement| self.pin_feed(request, settlement)).await
     }
 
     async fn release_feed_pin_verb(&self, request: proto::ReleaseFeedPinRequest) -> Result<Answered<proto::ReleaseFeedPinReply>, Status> {
-        verbs::release_feed_pin(BOUND, DecodedReleaseFeedPin::from(&request), |pin_id| self.release_feed_pin(pin_id)).await
+        verbs::release_feed_pin(BOUND, DecodedReleaseFeedPin::try_from(&request)?, |pin_id| self.release_feed_pin(pin_id)).await
     }
 }
 
@@ -721,8 +721,8 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
     assert!(reads.next().await.is_none());
     let hold = backend.pin_feed_verb(proto::PinFeedRequest {
             database_id: Bytes::from_static(&DATABASE),
-            pin_id: 3,
-            after: 1,
+            pin_id: Some(3),
+            after: Some(1),
             until_micros: Some(99),
             pin_class: rtdb_history::history_pin::PinClass::Read.number(),
             ..Default::default()
@@ -735,7 +735,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
         hold.outcome,
         Some(proto::pin_feed_reply::Outcome::Recorded(cut(2)))
     );
-    let unhold = backend.release_feed_pin_verb(proto::ReleaseFeedPinRequest { database_id: to_wire(BOUND), pin_id: 3, ..Default::default() },
+    let unhold = backend.release_feed_pin_verb(proto::ReleaseFeedPinRequest { database_id: to_wire(BOUND), pin_id: Some(3), ..Default::default() },
     ).await.unwrap().reply;
     assert_eq!(unhold.database_id, to_wire(BOUND));
     assert_eq!(unhold.outcome, Some(proto::release_feed_pin_reply::Outcome::Released(proto::Empty {})));
@@ -853,7 +853,7 @@ async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
 async fn a_raise_refused_after_it_was_recorded_may_have_applied() {
     use proto::{raise_floor_reply::Outcome, refusal::{Effect, Reason}};
 
-    let request = proto::RaiseFloorRequest { database_id: Bytes::copy_from_slice(&DATABASE), floor: 9, ..Default::default() };
+    let request = proto::RaiseFloorRequest { database_id: Bytes::copy_from_slice(&DATABASE), floor: Some(9), ..Default::default() };
     let effect = async |request: &proto::RaiseFloorRequest, refused: WriteRefused| {
         let decoded = DecodedRaiseFloor::try_from(request).unwrap();
         let reply = verbs::raise_floor(BOUND, decoded, |_| async move { Err(refused) }).await.unwrap();
@@ -873,8 +873,8 @@ async fn adapter_control_replies_reject_a_feed_pin_at_or_before_its_cursor() {
     backend.recorded_hold = cut(1);
     let request = proto::PinFeedRequest {
         database_id: Bytes::from_static(&DATABASE),
-        pin_id: 3,
-        after: 1,
+        pin_id: Some(3),
+        after: Some(1),
         until_micros: Some(99),
         pin_class: rtdb_history::history_pin::PinClass::Read.number(),
         ..Default::default()
@@ -1644,7 +1644,7 @@ async fn pinned_changes_warn_while_idle_and_move_only_on_a_delivered_acknowledge
     use rtdb_value::coord::Version;
 
     let backend = FeedBackend::at(4);
-    let (commands, mut replies) = open_feed(&backend, proto::ChangesOpen { cursor_pin_id: Some(23), cursor_account: Some(proto::PinAccount { holder: Bytes::from_static(b"reader"), quota: 2 }), ..feed_open(1) }, 1 << 20);
+    let (commands, mut replies) = open_feed(&backend, proto::ChangesOpen { cursor_pin_id: Some(23), cursor_account: Some(proto::PinAccount { holder: Bytes::from_static(b"reader"), quota: Some(2) }), ..feed_open(1) }, 1 << 20);
     let Outcome::CursorPinned(pinned) = next_outcome(&mut replies).await else { panic!("pin admission"); };
     assert_eq!(pinned.cursor.unwrap().position, 1);
     register(&commands, 1, at_home());
@@ -2261,8 +2261,8 @@ async fn a_selection_registration_uses_the_byte_envelope_and_keeps_the_feed_open
 async fn adapter_hold_without_an_until_is_out_of_window() {
     let reply = TestBackend::new().pin_feed_verb(proto::PinFeedRequest {
             database_id: Bytes::from_static(&DATABASE),
-            pin_id: 3,
-            after: 1,
+            pin_id: Some(3),
+            after: Some(1),
             until_micros: None,
             ..Default::default()
         },
@@ -2282,13 +2282,13 @@ async fn adapter_hold_without_an_until_is_out_of_window() {
 #[tokio::test]
 async fn hold_and_unhold_refuse_a_rebound_database_before_dispatch() {
     for database_id in [Bytes::from_static(&[8; 16]), Bytes::from_static(&[8; 15])] {
-        let hold = DecodedPinFeed::from(&proto::PinFeedRequest {
-            database_id: database_id.clone(), until_micros: Some(23),
+        let hold = DecodedPinFeed::try_from(&proto::PinFeedRequest {
+            database_id: database_id.clone(), pin_id: Some(3), after: Some(1), until_micros: Some(23),
             pin_class: rtdb_history::history_pin::PinClass::Read.number(), ..Default::default()
-        });
-        let unhold = DecodedReleaseFeedPin::from(&proto::ReleaseFeedPinRequest {
-            database_id: database_id.clone(), ..Default::default()
-        });
+        }).unwrap();
+        let unhold = DecodedReleaseFeedPin::try_from(&proto::ReleaseFeedPinRequest {
+            database_id: database_id.clone(), pin_id: Some(3), ..Default::default()
+        }).unwrap();
         let held = verbs::pin_feed(BOUND, hold, |_, _| async { panic!("dispatched a rebound hold") }).await.unwrap();
         let released = verbs::release_feed_pin(BOUND, unhold, |_| async { panic!("dispatched a rebound unhold") }).await.unwrap();
         assert!(!held.handed_off);
@@ -2302,13 +2302,27 @@ async fn hold_and_unhold_refuse_a_rebound_database_before_dispatch() {
     }
 }
 
+#[test]
+fn a_pin_a_release_and_a_floor_that_leave_a_field_out_are_refused_by_its_name() {
+    let database_id = Bytes::from_static(&DATABASE);
+    let pin = proto::PinFeedRequest { database_id: database_id.clone(), pin_id: Some(0), after: Some(0), ..Default::default() };
+    assert!(DecodedPinFeed::try_from(&pin).is_ok());
+    let refused = |request| DecodedPinFeed::try_from(&request).err().unwrap().message().to_owned();
+    assert_eq!(refused(proto::PinFeedRequest { pin_id: None, ..pin.clone() }), "pin_feed.pin_id is missing");
+    assert_eq!(refused(proto::PinFeedRequest { after: None, ..pin }), "pin_feed.after is missing");
+    let release = proto::ReleaseFeedPinRequest { database_id: database_id.clone(), ..Default::default() };
+    assert_eq!(DecodedReleaseFeedPin::try_from(&release).err().unwrap().message(), "release_feed_pin.pin_id is missing");
+    let raise = proto::RaiseFloorRequest { database_id, ..Default::default() };
+    assert_eq!(DecodedRaiseFloor::try_from(&raise).err().unwrap().message(), "raise_floor.floor is missing");
+}
+
 #[tokio::test]
 async fn a_hold_arming_an_invalid_settlement_is_refused_before_dispatch() {
-    let hold = DecodedPinFeed::from(&proto::PinFeedRequest {
-        database_id: Bytes::from_static(&DATABASE), until_micros: Some(23), pin_class: rtdb_history::history_pin::PinClass::Durable.number(),
+    let hold = DecodedPinFeed::try_from(&proto::PinFeedRequest {
+        database_id: Bytes::from_static(&DATABASE), pin_id: Some(3), after: Some(1), until_micros: Some(23), pin_class: rtdb_history::history_pin::PinClass::Durable.number(),
         settlement: Some(proto::PinSettlement { retry_key: None, settles_on: proto::PinSettlesOn::Refusal as i32, fence_micros: Some(20) }),
         ..Default::default()
-    });
+    }).unwrap();
     let held = verbs::pin_feed(BOUND, hold, |_, _| async { panic!("dispatched a hold with no settling identity") }).await.unwrap();
     let Some(proto::pin_feed_reply::Outcome::Refusal(refusal)) = held.reply.outcome else { panic!("expected PinFeed refusal") };
     assert_eq!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(Default::default())));
@@ -4440,7 +4454,7 @@ fn raised(requested: u64, raised_to: u64, clamp: Option<proto::FloorClamp>) -> p
 #[tokio::test]
 async fn a_raise_answers_where_it_went_and_refuses_an_answer_above_its_ask_or_off_its_clamp() {
     use proto::raise_floor_reply::Outcome;
-    let request = proto::RaiseFloorRequest { database_id: Bytes::copy_from_slice(&DATABASE), floor: 9, ..Default::default() };
+    let request = proto::RaiseFloorRequest { database_id: Bytes::copy_from_slice(&DATABASE), floor: Some(9), ..Default::default() };
     let decoded = DecodedRaiseFloor::try_from(&request).unwrap();
     let hold = Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 5 });
 
@@ -4655,7 +4669,7 @@ async fn read_pin_register_answers_the_bound_register_and_refuses_another_databa
         accounts: accounts.into_iter().map(|account| PinAccountOccupancy { holder: account.holder, quota: account.quota, live: 1 })
             .collect(),
     }), evidence.clone());
-    let orders = proto::PinAccount { holder: Bytes::from_static(b"orders"), quota: 4 };
+    let orders = proto::PinAccount { holder: Bytes::from_static(b"orders"), quota: Some(4) };
     let bound = proto::ReadPinRegisterRequest {
         database_id: Bytes::copy_from_slice(&DATABASE), database: String::new(), accounts: vec![orders.clone()],
     };
@@ -4670,7 +4684,7 @@ async fn read_pin_register_answers_the_bound_register_and_refuses_another_databa
     assert!(matches!(refused.outcome, Some(Outcome::Refusal(_))), "a body naming another database never reads the bound register");
     assert!(refused.evidence.is_none());
 
-    let unnamed = proto::ReadPinRegisterRequest { accounts: vec![proto::PinAccount { holder: Bytes::new(), quota: 1 }], ..bound };
+    let unnamed = proto::ReadPinRegisterRequest { accounts: vec![proto::PinAccount { holder: Bytes::new(), quota: Some(1) }], ..bound };
     assert!(verbs::read_pin_register(BOUND, &unnamed, |accounts| async move { Ok(answer(accounts)) }).await.is_err(),
         "an account with no holder is an invalid request");
 }

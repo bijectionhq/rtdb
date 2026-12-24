@@ -137,6 +137,7 @@ A field that was left out used to read as zero, and zero is a valid version, gen
 * The position in `RestoreRequest.to`, `RestoreRequest.fence_cut`, `SealTerminalRequest.expected_head` and `ResumeRequest.expected_head`. Their type is `NamedCut` now, with the fields and the numbers of `Cut`. Leave `time_micros` out only where the cut has no time.
 * `Hold` has one choice `at` with `place` and `source_place`. A hold with neither, or with an empty place, is refused. Until now its copies went to the empty place. `Hold.On.stands` is required, true or false.
 * `Lineage.generation` and `Lineage.store_epoch` have presence and are required, and so is `LineageStamp.ledger`. An issuer without its epoch was read as one from before the register was rebuilt. The first epoch is zero, and it is said.
+* `RaiseFloorRequest.floor`, `PinFeedRequest.pin_id` and `after`, `ReleaseFeedPinRequest.pin_id` and `PinAccount.quota` have presence and are required. A release without its pin id gave up pin 0, and an account without its quota admitted no pin.
 
 An error (`rtdb.error.v1.Error`) that does not say its effect, or says one that the reader does not know, counts as `MAY_HAVE_APPLIED`. Resolve such a write under its key, and do not send it again under another one.
 
