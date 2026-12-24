@@ -2099,6 +2099,7 @@
    "rtdb/log-flush-pressure",
    "rtdb/log-format",
    "rtdb/log-full",
+   "rtdb/log-history-split",
    "rtdb/log-malformed-request",
    "rtdb/log-record-compression",
    "rtdb/log-record-too-large",

@@ -315,6 +315,10 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |A keeper answered an append as equivocation. The writer is withdrawn and the database is in quarantine. The segment key is in other hands, or a process acted outside its code. The error line `Possible key compromise` has both seals.
 |`RtdbWriterEquivocated`
 
+|`rtdb_log_history_split_total`
+|A Beacon was refused because two keepers signed two histories of one log segment. One of the two keepers is wrong. The writer is not withdrawn. Compare the chains of both keepers with the votes at `lineage/<database>/split-history/<segment>-<position>`, and remove that object only afterwards.
+|`RtdbLogHistorySplit`
+
 |`rtdb_suspension_non_erase_record_total`
 |A record past the fence of a suspension commits more than an erase, which no write path admits.
 |None

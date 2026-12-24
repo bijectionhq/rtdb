@@ -97,7 +97,7 @@
         "rust/crates/log/src/refusal.rs"
       ],
       "require": {
-        "only deterministic validation codes are definite cut judgments": "const CUT_JUDGE_CODES: \\[Code; 7\\] = \\[\\s*FRAME_EXTENSION_UNSUPPORTED,\\s*RECORD_OPENING,\\s*FRAME_HEADER,\\s*VERSION_UNMAPPED,\\s*FENCE_CERTIFICATE,\\s*LOG_CORRUPTED,\\s*REFUSED_FAULT,\\s*\\];"
+        "only deterministic validation codes are definite cut judgments": "const CUT_JUDGE_CODES: \\[Code; 8\\] = \\[\\s*FRAME_EXTENSION_UNSUPPORTED,\\s*RECORD_OPENING,\\s*FRAME_HEADER,\\s*VERSION_UNMAPPED,\\s*FENCE_CERTIFICATE,\\s*LOG_CORRUPTED,\\s*LOG_HISTORY_SPLIT,\\s*REFUSED_FAULT,\\s*\\];"
       }
     },
     {

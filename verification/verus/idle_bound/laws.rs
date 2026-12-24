@@ -52,6 +52,17 @@ fn two_histories_are_refused(round: &IdleRound, at: Lsn, i: usize, j: usize) {
     assert(accepted ==> votes@[i as int].chain@ == votes@[j as int].chain@);
 }
 
+// LAW: where two votes of a round differ, two such votes are named. So a refusal can always carry its evidence.
+fn a_split_history_is_named(votes: &[SignedPosition], i: usize, j: usize) {
+    if i >= votes.len() || j >= votes.len() { return; }
+    let found = two_histories(votes);
+    assert(!agree(votes@[i as int], votes@[j as int]) ==> found is Some);
+    if let Some((one, other)) = found {
+        assert(votes@[one as int].accepted.0 == votes@[other as int].accepted.0);
+        assert(votes@[one as int].chain@ != votes@[other as int].chain@);
+    }
+}
+
 // LAW: no round is both the fresh one of a Beacon and an append before it. So a replayed acknowledgement never says that the
 // log was idle.
 proof fn a_replay_is_never_fresh(round: IdleRound, at: Lsn, other: Lsn)

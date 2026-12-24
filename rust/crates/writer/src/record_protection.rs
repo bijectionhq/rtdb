@@ -37,7 +37,9 @@ impl DomainRecordKeys {
 
     /// The protection of `db`'s log records, under its founder `founder`'s fork family.
     pub(crate) fn protection(&self, db: uuid::Uuid, founder: uuid::Uuid) -> LogRecordProtection {
-        LogRecordProtection { keys: self.log_record_keys(db, founder), incidents: Arc::clone(&self.incidents) }
+        LogRecordProtection {
+            keys: self.log_record_keys(db, founder), incidents: Arc::clone(&self.incidents), store: Arc::clone(&self.store),
+        }
     }
 
     /// Stages `filter` for the fork child `database` born on `fork`, under the parent's fork family.
@@ -84,6 +86,7 @@ impl DomainRecordKeys {
         let protection = LogRecordProtection {
             keys: self.log_record_keys(database, founder),
             incidents: Arc::clone(&self.incidents),
+            store: Arc::clone(&self.store),
         };
         let at = birth.witness.genesis.base;
         let frame = &birth.frame.opening;
@@ -103,6 +106,8 @@ fn birth_address(fork: &rtdb_fold_persisted::durable_roots::ForkRoot) -> Result<
 pub struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
     pub(crate) incidents: Arc<dyn rtdb_observe::IncidentSink>,
+    /// Where the votes of a split history are kept.
+    pub(crate) store: Arc<UnitStore>,
 }
 
 pub fn invalid_opening() -> Anomaly {
@@ -210,6 +215,38 @@ impl RecordProtection for LogRecordProtection {
         tracing::error!(target: "rtdb::incident", database = %db, position = at.0, code = rtdb_log::errors::WRITER_EQUIVOCATED.name,
             "A committed log record does not open its writer's plaintext commitment");
     }
+
+    async fn split_history(&self, at: Lsn, found: &rtdb_history::frame_header::SplitHistory) {
+        use rtdb_lineage::lineage::split_history::{KeeperVote, SplitHistory};
+
+        let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let vote = |vote: &logkeeper_contract::SignedPosition| {
+            let mut signed = Vec::new();
+            vote.put(&mut signed);
+            KeeperVote {
+                keeper: uuid::Uuid::from_u128(vote.keeper.0), store: uuid::Uuid::from_u128(vote.store.0),
+                chain: hex(&vote.chain), signed: hex(&signed),
+            }
+        };
+        let db = self.keys.database();
+        let record = SplitHistory {
+            database: db, segment: uuid::Uuid::from_u128(found.segment.0), position: found.one.accepted.0, beacon: at.0,
+            votes: [vote(&found.one), vote(&found.other)],
+        };
+        let stored = record.record(self.store.as_ref()).await;
+        self.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::LOG_HISTORY_SPLIT_TOTAL, rtdb_log::errors::LOG_HISTORY_SPLIT.name, found.to_string(),
+        ).with_database(db.to_string()));
+        tracing::error!(target: "rtdb::incident", database = %db, beacon = at.0, code = rtdb_log::errors::LOG_HISTORY_SPLIT.name,
+            segment = %record.segment, position = record.position,
+            one = %record.votes[0].keeper, one_chain = %record.votes[0].chain, one_signed = %record.votes[0].signed,
+            other = %record.votes[1].keeper, other_chain = %record.votes[1].chain, other_signed = %record.votes[1].signed,
+            "Two keepers signed two histories of one log segment, so one of them is wrong");
+        if let Err(error) = stored {
+            tracing::error!(target: "rtdb::incident", database = %db, code = %error.code.name,
+                "The votes of a split history are not stored; this log line has both, and the next attempt stores them");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -251,6 +288,7 @@ mod tests {
         let protection = Arc::new(LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
             incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
+            store: Arc::new(rtdb_unit_store::memory::units()),
         });
         let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).with_record_protection(protection.clone());
         let sections = rtdb_history::Entry::new(vec![
@@ -310,6 +348,7 @@ mod tests {
         let protection = Arc::new(LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
             incidents: incidents.clone(),
+            store: Arc::new(rtdb_unit_store::memory::units()),
         });
         let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).with_record_protection(protection.clone());
 
@@ -406,5 +445,42 @@ mod tests {
         protection.puncture(rtdb_log::ReleasedRecord::fixture(Lsn(2)), &direct_opening, &direct_sealed, &AlignedRecordFacts).await.unwrap();
         let direct_address = direct_opening.header.address(Lsn(2)).unwrap();
         assert!(protection.keys.open(direct_address, &direct_opening.header, &direct_commit, &direct_sealed).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn both_votes_of_a_split_history_are_kept_and_counted() {
+        use logkeeper_contract::{
+            ClockBounds, IdentitySignature, KeeperId, PositionState, SegmentId, SignedPosition, StoreIncarnation, ZERO_NONCE,
+        };
+
+        let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
+        let secondary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
+        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, keyhome::KeyRuntime::host()).await.unwrap();
+        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
+        let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
+        let db = Uuid::from_u128(1);
+        let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let store = Arc::new(rtdb_unit_store::memory::units());
+        let protection = LogRecordProtection {
+            keys: RecordKeys::new(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages)), LineageId([2; 16]), db),
+            incidents: incidents.clone(),
+            store: Arc::clone(&store),
+        };
+        let vote = |keeper: u128, chain: u8| SignedPosition {
+            keeper: KeeperId(keeper), store: StoreIncarnation(keeper + 10), state: PositionState::Open, accepted: Lsn(5),
+            chain: [chain; 32], at_us: 1, clock_bounds: ClockBounds::EXACT, nonce: ZERO_NONCE,
+            signature: IdentitySignature::new(vec![vec![1]], 0x0403, vec![1]).unwrap(),
+        };
+        let found = rtdb_history::frame_header::SplitHistory { segment: SegmentId(7), one: vote(1, 0xa), other: vote(2, 0xb) };
+        protection.split_history(Lsn(9), &found).await;
+        protection.split_history(Lsn(12), &found).await;
+
+        let kept = rtdb_lineage::lineage::split_history::SplitHistory::of(&store, db, Uuid::from_u128(7), 5).await.unwrap().unwrap();
+        assert_eq!((kept.beacon, kept.position), (9, 5), "the first evidence stays");
+        assert_eq!(kept.votes.each_ref().map(|vote| (vote.keeper.as_u128(), vote.chain.clone())), [(1, "0a".repeat(32)), (2, "0b".repeat(32))]);
+        let mut signed = Vec::new();
+        found.other.put(&mut signed);
+        assert_eq!(kept.votes[1].signed, signed.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+        assert_eq!(incidents.count(crate::incidents::LOG_HISTORY_SPLIT_TOTAL), 2);
     }
 }

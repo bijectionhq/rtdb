@@ -1228,6 +1228,8 @@ mod tests {
         ) -> Result<()> { unreachable!() }
 
         async fn fault(&self, _: &logkeeper_contract::SegmentRef, _: Lsn, _: logkeeper_contract::BatchSeal) { unreachable!() }
+
+        async fn split_history(&self, _: Lsn, _: &rtdb_history::frame_header::SplitHistory) { unreachable!() }
     }
 
     #[tokio::test]

@@ -65,6 +65,9 @@ pub trait RecordProtection: Send + Sync {
     async fn puncture(&self, released: crate::ReleasedRecord, opening: &FrameOpening, sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts) -> Result<()>;
 
     async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal);
+
+    /// Keeps both votes of `found` until an operator has seen them. The Beacon that shows them stands at `at`.
+    async fn split_history(&self, at: Lsn, found: &rtdb_history::frame_header::SplitHistory);
 }
 
 pub struct StoredFrame<'a> {

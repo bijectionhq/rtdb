@@ -166,8 +166,10 @@ mod idle;
 mod idle_bound;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
+mod split_history;
 mod wire;
 pub use idle::{IdleRound, RoundJudge};
+pub use split_history::{IdleRefusal, SplitHistory, split_history};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod commitment;
@@ -257,20 +259,20 @@ impl FrameHeader {
     /// `ContinuingTime::Idle` equals the exact derived lower bound.
     /// The witness of a stored frame. Kept evidence.
     pub fn checked_idle_witness(&self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn EvidenceVerifier) -> Option<Timestamp> {
-        self.checked_idle_witness_bound(genesis, at, verifier).map(|bound| Timestamp(bound.as_micros()))
+        self.checked_idle_witness_bound(genesis, at, verifier).ok().map(|bound| Timestamp(bound.as_micros()))
     }
 
     /// Verifies an idle Beacon header's signed rounds under its durable widening
     /// floor and returns its authenticated [`logkeeper_contract::SafeLowerBound`]
     /// (carrying the union of the signed keeper bounds and widening floor) iff
     /// `ContinuingTime::Idle` equals the exact derived lower bound from
-    /// [`derive_idle_witness`]. Kept evidence.
+    /// [`derive_idle_witness`]. The refusal carries what the rounds prove about their keepers. Kept evidence.
     pub fn checked_idle_witness_bound(
         &self,
         genesis: &SegmentHeader,
         at: Lsn,
         verifier: &dyn EvidenceVerifier,
-    ) -> Option<logkeeper_contract::SafeLowerBound> {
+    ) -> std::result::Result<logkeeper_contract::SafeLowerBound, IdleRefusal> {
         self.judged_idle_witness(genesis, at, RoundJudge::Kept(verifier))
     }
 
@@ -278,20 +280,25 @@ impl FrameHeader {
     pub fn sealed_idle_witness(
         &self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier,
     ) -> Option<logkeeper_contract::SafeLowerBound> {
-        self.judged_idle_witness(genesis, at, RoundJudge::Fresh(verifier))
+        self.judged_idle_witness(genesis, at, RoundJudge::Fresh(verifier)).ok()
     }
 
     /// The rule of both.
     fn judged_idle_witness(
         &self, genesis: &SegmentHeader, at: Lsn, judge: RoundJudge<'_>,
-    ) -> Option<logkeeper_contract::SafeLowerBound> {
-        let Self::Continuing(next) = self else { return None };
-        let lo = self.idle_witness()?;
+    ) -> std::result::Result<logkeeper_contract::SafeLowerBound, IdleRefusal> {
+        let Self::Continuing(next) = self else { return Err(IdleRefusal::Unproven) };
+        let lo = self.idle_witness().ok_or(IdleRefusal::Unproven)?;
         if self.segment() != genesis.id() {
-            return None;
+            return Err(IdleRefusal::Unproven);
         }
-        let proven = derive_idle_witness(genesis, next.idle_tail(), self.idle_rounds(), at, judge, next.idle_floor())?;
-        (proven.as_micros() == lo.0).then_some(proven)
+        let Some(proven) = derive_idle_witness(genesis, next.idle_tail(), self.idle_rounds(), at, judge, next.idle_floor()) else {
+            return Err(match split_history(genesis, next.idle_tail(), self.idle_rounds(), judge) {
+                Some(found) => IdleRefusal::SplitHistory(Box::new(found)),
+                None => IdleRefusal::Unproven,
+            });
+        };
+        if proven.as_micros() == lo.0 { Ok(proven) } else { Err(IdleRefusal::Unproven) }
     }
 
     /// What the writer's seal signs of this frame. A header whose bytes do not read back as itself has none, because two

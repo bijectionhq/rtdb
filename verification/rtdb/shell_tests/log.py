@@ -1824,8 +1824,8 @@ class LogShellTests(ShellCase):
             ("`checked_segment` judges kept evidence in 2 places",
              "certificate.verify_kept(&segment, HeadVersion(self.predecessor), verifier)?",
              "certificate.verify(&segment, HeadVersion(self.predecessor), verifier.now())?"),
-            ("`open_verified` judges kept evidence", "if frame.opening.header.checked_idle_witness(",
-             "if frame.opening.header.sealed_idle_witness("),
+            ("`open_verified` judges kept evidence", "match frame.opening.header.checked_idle_witness_bound(",
+             "match frame.opening.header.sealed_idle_witness("),
             ("`kept_fenced_end` judges kept evidence", "carried.check_kept(segment, verifier)",
              "carried.check(segment, verifier.now())"),
         ):

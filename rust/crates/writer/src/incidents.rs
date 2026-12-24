@@ -8,6 +8,9 @@ use rtdb_value::error::Code;
 
 /// Appends a keeper answered as equivocation (Logkeeper's `Refusal::Equivocated` or `UnknownCause::Equivocated`).
 pub const WRITER_EQUIVOCATED_TOTAL: &str = "rtdb_writer_equivocated_total";
+/// Beacons refused because two keepers signed two histories of one segment, once for each attempt to seal or to open one. The
+/// writer stays. Both votes are stored at `lineage/<database>/split-history/<segment>-<position>`.
+pub const LOG_HISTORY_SPLIT_TOTAL: &str = "rtdb_log_history_split_total";
 /// Records past a suspension's fence that commit more than erasure, which no write path admits.
 pub const SUSPENSION_NON_ERASE_RECORD_TOTAL: &str = "rtdb_suspension_non_erase_record_total";
 /// Roots or flushes of a suspended database that keep a turn that lapsed, whose footprint can name an erased key. The purge of
@@ -107,8 +110,9 @@ pub const ROOT_PAGE_LARGE_TOTAL: &str = "rtdb_root_page_large_total";
 pub const ROW_EXPIRY_STUCK_TOTAL: &str = "rtdb_row_expiry_stuck_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 29] = [
+pub const METRICS: [(&str, Code); 30] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
+    (LOG_HISTORY_SPLIT_TOTAL, rtdb_log::errors::LOG_HISTORY_SPLIT),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
     (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),

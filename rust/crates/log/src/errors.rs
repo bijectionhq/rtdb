@@ -45,6 +45,8 @@ pub const LOG_ENTRY: Code = Code::new("rtdb/log-entry", Kind::Fault(FaultKind::I
 pub const LOG_EXHAUSTED: Code = Code::new("rtdb/log-exhausted", Kind::Fault(FaultKind::Internal));
 pub const LOG_FORMAT: Code = Code::new("rtdb/log-format", Kind::Fault(FaultKind::Internal));
 pub const LOG_FULL: Code = Code::new("rtdb/log-full", Kind::Busy(BusyKind::LogFull));
+/// Two keepers signed two histories of one segment. An incident: one of them is wrong, and a retry finds the same votes.
+pub const LOG_HISTORY_SPLIT: Code = Code::new("rtdb/log-history-split", Kind::Fault(FaultKind::Internal));
 pub const LOG_MALFORMED_REQUEST: Code = Code::new("rtdb/log-malformed-request", Kind::Fault(FaultKind::Internal));
 pub const LOG_RECORD_COMPRESSION: Code = Code::new("rtdb/log-record-compression", Kind::Fault(FaultKind::Internal));
 /// The log moved backwards: its head is below what this process applied,

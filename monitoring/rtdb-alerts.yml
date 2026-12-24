@@ -83,6 +83,11 @@ groups:
         expr: increase(rtdb_writer_equivocated_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: A keeper holds a batch that contradicts the writer's under the same segment key, so the key is in other hands or a process acted outside its code. The database is in quarantine
+      - alert: RtdbLogHistorySplit
+        # The counter rises at each attempt to seal or open the Beacon, so the alert stays while the database meets the votes.
+        expr: increase(rtdb_log_history_split_total{job="rtdb"}[1d]) > 0
+        annotations:
+          summary: Two keepers signed two histories of one log segment, so one of them is wrong. The writer stays, and the Beacon that shows the votes is refused. The log line names both keepers, and both signed votes are kept at lineage/<database>/split-history/ until a person removes them
       - alert: RtdbIncidentUnregistered
         # Without it, an incident that no root registered would be counted and told to nobody.
         expr: increase(rtdb_unregistered_incident_total{job="rtdb"}[1h]) > 0

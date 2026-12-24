@@ -7,12 +7,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{ClockBounds, Lsn, PositionState, SafeLowerBound, SegmentId, ZERO_NONCE};
+use logkeeper_contract::{ClockBounds, Lsn, PositionState, SafeLowerBound, SegmentId, SignedPosition, ZERO_NONCE};
 
 use super::idle::IdleRound;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use logkeeper_contract::SignedPosition;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
@@ -157,7 +155,42 @@ pub(super) fn is_fresh(round: &IdleRound, at: Lsn) -> bool {
     true
 }
 
-/// Compares every pair: two votes for one position may stand with a vote for another between them.
+/// Two votes that name one position and not one chain. Every pair is compared, because a vote for another position may stand
+/// between the two.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    (out is None) == one_history(votes@),
+    out matches Some((one, other)) ==> one < other < votes@.len() && !agree(votes@[one as int], votes@[other as int]),
+))]
+pub(super) fn two_histories(votes: &[SignedPosition]) -> Option<(usize, usize)> {
+    let mut i = 0;
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        invariant
+            i <= votes@.len(),
+            forall|k: int, m: int| 0 <= k < i && 0 <= m < i ==> agree(#[trigger] votes@[k], #[trigger] votes@[m]),
+        decreases votes@.len() - i,
+    ))]
+    while i < votes.len() {
+        let vote = &votes[i];
+        let mut j = 0;
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+            invariant
+                j <= i, i < votes@.len(), *vote == votes@[i as int],
+                forall|k: int| 0 <= k < j ==> agree(#[trigger] votes@[k], *vote),
+            decreases i - j,
+        ))]
+        while j < i {
+            if votes[j].accepted.0 == vote.accepted.0 && !same(&votes[j].chain, &vote.chain) {
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof! { assert(!agree(votes@[j as int], votes@[i as int])); }
+                return Some((j, i));
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    None
+}
+
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == appended(*round, at)))]
 pub(super) fn is_append(round: &IdleRound, at: Lsn) -> bool {
     if round.through.0 >= at.0 || !is_unasked(&round.stamps.nonce) { return false; }
@@ -168,7 +201,6 @@ pub(super) fn is_append(round: &IdleRound, at: Lsn) -> bool {
             i <= votes@.len(), votes@ == round.stamps.stamps@,
             round.through.0 < at.0, unasked(round.stamps.nonce),
             forall|k: int| 0 <= k < i ==> holds(#[trigger] votes@[k], round.through, at),
-            forall|k: int, m: int| 0 <= k < i && 0 <= m < i ==> agree(#[trigger] votes@[k], #[trigger] votes@[m]),
         decreases votes@.len() - i,
     ))]
     while i < votes.len() {
@@ -180,24 +212,9 @@ pub(super) fn is_append(round: &IdleRound, at: Lsn) -> bool {
             proof! { assert(!holds(round.stamps.stamps@[i as int], round.through, at)); }
             return false;
         }
-        let mut j = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-            invariant
-                j <= i, i < votes@.len(), votes@ == round.stamps.stamps@, *vote == votes@[i as int],
-                forall|k: int| 0 <= k < j ==> agree(#[trigger] votes@[k], *vote),
-            decreases i - j,
-        ))]
-        while j < i {
-            if votes[j].accepted.0 == vote.accepted.0 && !same(&votes[j].chain, &vote.chain) {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                proof! { assert(!agree(round.stamps.stamps@[j as int], round.stamps.stamps@[i as int])); }
-                return false;
-            }
-            j += 1;
-        }
         i += 1;
     }
-    true
+    two_histories(votes.as_slice()).is_none()
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == among@.contains(segment)))]
@@ -352,7 +369,7 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::{IdentitySignature, KeeperId, SignedPosition, Stamps, StoreIncarnation};
+    use logkeeper_contract::{IdentitySignature, KeeperId, Stamps, StoreIncarnation};
 
     use super::*;
 
@@ -374,6 +391,9 @@ mod tests {
         let (a, b, c) = ((5, 0xa), (5, 0xb), (6, 0xc));
         for votes in [[a, c, b], [a, b, c], [c, a, b], [b, c, a], [b, a, c], [c, b, a]] {
             assert!(!is_append(&append(votes), Lsn(9)), "{votes:?}");
+            let (one, other) = two_histories(&append(votes).stamps.stamps).expect("both votes are named");
+            assert_eq!((votes[one].0, votes[other].0), (5, 5), "{votes:?}");
+            assert_ne!(votes[one].1, votes[other].1, "{votes:?}");
         }
         for votes in [[a, c, a], [a, a, c], [c, a, a]] {
             assert!(is_append(&append(votes), Lsn(9)), "{votes:?}");

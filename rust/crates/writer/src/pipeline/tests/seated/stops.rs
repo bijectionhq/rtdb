@@ -94,6 +94,10 @@ impl RecordProtection for StoppedKeys {
     async fn fault(&self, segment: &SegmentRef, at: logkeeper_contract::Lsn, seal: BatchSeal) {
         self.keys.fault(segment, at, seal).await;
     }
+
+    async fn split_history(&self, at: logkeeper_contract::Lsn, found: &rtdb_history::frame_header::SplitHistory) {
+        self.keys.split_history(at, found).await;
+    }
 }
 
 /// A key service that lets `left` more keys be destroyed and refuses the rest.

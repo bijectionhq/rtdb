@@ -17,7 +17,7 @@ use logkeeper_contract::{
 use rtdb_history::Entry as Sections;
 use rtdb_history::frame_header::{
     ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment,
-    HeaderInput, RestoredRecordOpening,
+    HeaderInput, IdleRefusal, RestoredRecordOpening,
 };
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_value::{coord::{DatabaseId, WriterEpoch}, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
@@ -168,6 +168,10 @@ pub enum SegmentLogError {
     Extension { at: Lsn, kind: ExtensionKind },
     /// Served data failed verification.
     Corrupted,
+    /// Never retried: two keepers signed two chains at one position of a segment, so one of them is wrong. The votes are the
+    /// only evidence of which, and [`commitment::RecordProtection::split_history`] keeps them. It says nothing against the
+    /// writer, which stays.
+    SplitHistory(Box<rtdb_history::frame_header::SplitHistory>),
     /// Never retried: a keeper answered an append whose seal equivocates with one of this writer's key it holds, so a
     /// writer bug or another process signing with the segment's key signed one of them.
     /// `held` is the keeper's seal, where it verified, and `sent` the writer's. Whether the batch landed is unknown either
@@ -190,7 +194,10 @@ pub enum DropDisposition {
 
 impl fmt::Display for SegmentLogError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self, formatter)
+        match self {
+            Self::SplitHistory(found) => fmt::Display::fmt(found, formatter),
+            _ => fmt::Debug::fmt(self, formatter),
+        }
     }
 }
 
@@ -1243,14 +1250,15 @@ impl SegmentLog {
             .policy_floor()
             .union(seat.log.policy_floor())
             .ok_or_else(invalid_entry)?;
-        let proven = rtdb_history::frame_header::derive_idle_witness(
-            &stand.segment.genesis.header(),
-            (!tail.is_empty()).then_some(&tail),
-            &rounds,
-            at,
-            rtdb_history::frame_header::RoundJudge::Fresh(seat.log.verifier.now()),
-            floor,
-        ).ok_or_else(invalid_entry)?;
+        let (genesis, tail_headers) = (stand.segment.genesis.header(), (!tail.is_empty()).then_some(&tail));
+        let judge = rtdb_history::frame_header::RoundJudge::Fresh(seat.log.verifier.now());
+        let Some(proven) = rtdb_history::frame_header::derive_idle_witness(&genesis, tail_headers, &rounds, at, judge, floor) else {
+            // Nothing is stored yet, so these votes are in this process alone.
+            return Err(match rtdb_history::frame_header::split_history(&genesis, tail_headers, &rounds, judge) {
+                Some(found) => segment_log_error(self.split_history(at, Box::new(found)).await),
+                None => invalid_entry(),
+            });
+        };
         if proven.as_micros() >= i64::MAX - 1 {
             return Err(invalid_entry());
         }
@@ -1408,12 +1416,14 @@ impl SegmentLog {
     ) -> SegmentLogResult<Option<Bytes>> {
         if frame.opening.header.idle_witness().is_some() {
             let seat = self.seated_on()?;
-            if frame.opening.header.checked_idle_witness(
+            match frame.opening.header.checked_idle_witness_bound(
                 &segment.genesis.header(),
                 at,
                 seat.log.verifier.as_ref(),
-            ).is_none() {
-                return Err(SegmentLogError::Corrupted);
+            ) {
+                Ok(_) => (),
+                Err(IdleRefusal::SplitHistory(found)) => return Err(self.split_history(at, found).await),
+                Err(IdleRefusal::Unproven) => return Err(SegmentLogError::Corrupted),
             }
         }
         match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext, self.record_facts(), purpose).await {
@@ -1451,6 +1461,12 @@ impl SegmentLog {
         if let Some(seat) = &self.seat { drop(seat.writer.withdraw().await); }
         if let Some(protection) = &self.protection { protection.fault(segment, at, seal).await; }
         SegmentLogError::Equivocated { held: None, sent: seal }
+    }
+
+    /// Hands on the evidence before the refusal leaves. The writer is not withdrawn: the votes are the keepers'.
+    async fn split_history(&self, at: Lsn, found: Box<rtdb_history::frame_header::SplitHistory>) -> SegmentLogError {
+        if let Some(protection) = &self.protection { protection.split_history(at, &found).await; }
+        SegmentLogError::SplitHistory(found)
     }
 
     /// Destroys the key of `segment`'s record at `at`, which `basis` must cover.
@@ -2554,6 +2570,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::Unavailable => crate::errors::LOG_UNAVAILABLE,
         SegmentLogError::Malformed => crate::errors::LOG_MALFORMED_REQUEST,
         SegmentLogError::Corrupted => crate::errors::LOG_CORRUPTED,
+        SegmentLogError::SplitHistory(_) => crate::errors::LOG_HISTORY_SPLIT,
         SegmentLogError::Equivocated { .. } => crate::errors::WRITER_EQUIVOCATED,
     };
     Anomaly::from_code(code, error.to_string())
@@ -2640,6 +2657,10 @@ mod tests {
 
         async fn fault(&self, _: &SegmentRef, _: Lsn, _: BatchSeal) {
             self.faults.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+
+        async fn split_history(&self, _: Lsn, _: &rtdb_history::frame_header::SplitHistory) {
+            panic!("a reader of these frames meets no idle Beacon")
         }
     }
 
@@ -3854,7 +3875,7 @@ mod tests {
         let epoch = WriterEpoch(head.version.0);
         let seat_writer = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now));
         let segment_log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard)
-            .with_record_protection(Arc::new(PassthroughProtection))
+            .with_record_protection(Arc::new(PassthroughProtection::default()))
             .seated(SeatedLog {
                 log, writer: seat_writer, epoch, witnessed: Arc::default(),
             });
@@ -4153,7 +4174,7 @@ mod tests {
         assert_eq!(FrameHeader::decode(&encoded).unwrap(), same_segment);
         assert_eq!(same_segment.checked_idle_witness(&genesis, at, identities.as_ref()), Some(Timestamp(widened_lo)));
         assert_eq!(
-            same_segment.checked_idle_witness_bound(&genesis, at, identities.as_ref()),
+            same_segment.checked_idle_witness_bound(&genesis, at, identities.as_ref()).ok(),
             logkeeper_contract::SafeLowerBound::from_widened(widened_lo, bounds),
         );
         for stamp in &fresh.stamps.stamps {
@@ -4290,7 +4311,7 @@ mod tests {
             commitment: HeaderCommitment::idle(b_500ms, Default::default()),
         });
         assert_eq!(FrameHeader::decode(&hdr_3s.encode().unwrap()).unwrap(), hdr_3s);
-        assert_eq!(hdr_3s.checked_idle_witness_bound(&genesis, at, &identities), Some(derived_3s));
+        assert_eq!(hdr_3s.checked_idle_witness_bound(&genesis, at, &identities), Ok(derived_3s));
         let plain = encode_entry(1, &[], b"beacon", None).unwrap();
         let folded = unframe_frame_payload(&plain, &hdr_3s).unwrap().witnessed;
         assert_eq!(folded[0].safe_lower().as_micros(), raw - 3_000_000);
@@ -4313,7 +4334,7 @@ mod tests {
         let decoded_floor_3s = FrameHeader::decode(&hdr_floor_3s.encode().unwrap()).unwrap();
         assert_eq!(decoded_floor_3s, hdr_floor_3s);
         assert_eq!(decoded_floor_3s.idle_floor(), Some(b_3s));
-        assert_eq!(decoded_floor_3s.checked_idle_witness_bound(&genesis, at, &identities), Some(derived_floor_3s));
+        assert_eq!(decoded_floor_3s.checked_idle_witness_bound(&genesis, at, &identities), Ok(derived_floor_3s));
         let folded_floor_3s = unframe_frame_payload(&plain, &decoded_floor_3s).unwrap().witnessed;
         assert_eq!(folded_floor_3s[0].safe_lower().as_micros(), raw - 3_000_000);
         assert_eq!(folded_floor_3s[0].durable_fact().widened_under(), b_3s);
@@ -4383,7 +4404,7 @@ mod tests {
             commitment: HeaderCommitment::idle(b_3s, tail_map.clone()),
         });
         assert_eq!(FrameHeader::decode(&rolled_hdr.encode().unwrap()).unwrap(), rolled_hdr);
-        assert_eq!(rolled_hdr.checked_idle_witness_bound(&genesis, at, &identities), Some(derived_rolled));
+        assert_eq!(rolled_hdr.checked_idle_witness_bound(&genesis, at, &identities), Ok(derived_rolled));
         let folded_rolled = unframe_frame_payload(&plain, &rolled_hdr).unwrap().witnessed;
         assert_eq!(folded_rolled[0].safe_lower().as_micros(), prior_raw - 6_000_000);
         assert_eq!(folded_rolled[0].durable_fact().widened_under(), b_6s);
@@ -4427,7 +4448,10 @@ mod tests {
         );
     }
 
-    struct PassthroughProtection;
+    #[derive(Default)]
+    struct PassthroughProtection {
+        splits: std::sync::Mutex<Vec<(Lsn, rtdb_history::frame_header::SplitHistory)>>,
+    }
 
     #[async_trait::async_trait]
     impl commitment::RecordProtection for PassthroughProtection {
@@ -4487,6 +4511,96 @@ mod tests {
         }
 
         async fn fault(&self, _: &SegmentRef, _: Lsn, _: BatchSeal) {}
+
+        async fn split_history(&self, at: Lsn, found: &rtdb_history::frame_header::SplitHistory) {
+            self.splits.lock().unwrap().push((at, found.clone()));
+        }
+    }
+
+    /// The writer that met the votes stays, and the refusal is neither an unreadable record nor an outage.
+    #[tokio::test]
+    async fn a_beacon_with_two_histories_is_refused_with_both_votes_and_keeps_the_writer() {
+        use logkeeper_contract::{CellId, ClockBounds, Next, NodeId, NoRoots, PositionState, Scope, Sealed, SignedPosition};
+        use logkeeper_testkit::{FaultLog, MemoryLog};
+        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameOpening, IdleRound};
+
+        let db = Uuid::from_u128(905);
+        let world = MemoryLog::world(std::time::Duration::from_millis(50));
+        let identities = world.lock().unwrap().identities();
+        world.lock().unwrap().set_time(100_000_000);
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let inner = MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots));
+        let db_log = crate::PoolLog::over(
+            rtdb_effects::system::monotonic(), Arc::new(FaultLog::new(inner)), world.lock().unwrap().segment_keys(),
+            identities.clone(), crate::CellLimits::TEST_DEFAULT, scope,
+        ).database(db);
+        let cold = db_log.heads.birth(&db_log.db, logkeeper_contract::Birth::empty(db_log.db.db, Bytes::from_static(b"root0")))
+            .await.unwrap();
+        let Sealed::Hot { head, writer } = db_log.heads.seal(
+            logkeeper_contract::SealEnvelope::new(&db_log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let segment = head.value.segment().unwrap();
+        let protection = Arc::new(PassthroughProtection::default());
+        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
+            .with_record_protection(protection.clone())
+            .seated(SeatedLog {
+                log: db_log, writer: Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now)),
+                epoch: WriterEpoch(head.version.0), witnessed: Arc::new(crate::WitnessedTime::new()),
+            });
+
+        let genesis = segment.genesis.header();
+        let votes = |accepted: Lsn, chains: [[u8; 32]; 2], nonce: [u8; 32]| genesis.members.iter().zip(chains).map(|(member, chain)| {
+            let signer = identities.issue(member.keeper, member.zone.clone());
+            SignedPosition::sign(&signer, member.store, segment.id, PositionState::Open, accepted, chain, 100_000_000, ClockBounds::DEFAULT, nonce)
+                .unwrap()
+        }).collect::<Vec<_>>();
+        let round = |through, nonce, stamps| IdleRound { through, stamps: Stamps { segment: segment.id, nonce, stamps } };
+        let at = Lsn(9);
+        let fresh = round(at, Some([8; 32]), votes(Lsn(8), [[7; 32]; 2], [8; 32]));
+        let time = rtdb_value::timestamp::Timestamp(100_000_000 - i64::try_from(ClockBounds::DEFAULT.max_ahead_us).unwrap());
+        let opened = |append: IdleRound| {
+            let opening = FrameOpening {
+                header: FrameHeader::Continuing(ContinuingHeader {
+                    segment: segment.id, idle_rounds: vec![append, fresh.clone()], time: ContinuingTime::Idle(time),
+                    coordinates: FrameCoordinates::default(), digest: [9; 32], commitment: None,
+                }),
+                record_leaf: [0; 32],
+            };
+            let commit = opening.commitment().unwrap();
+            let signer = logkeeper_contract::Signer::from_seed(&[1; 32]);
+            let chain = logkeeper_contract::chain_base(segment.id);
+            let root = logkeeper_contract::plain_root(at, [commit].into_iter()).unwrap();
+            let seal = BatchSeal::sign_batch(&signer, segment.id, at, Lsn(8), chain, chain, root, at);
+            let batch = logkeeper_contract::PlainBatch::new(seal, vec![commit]).unwrap();
+            let bytes = commitment::StoredFrame { opening: opening.clone(), ciphertext: b"sealed" }.encode().unwrap();
+            (opening, KeeperRecord::plain(bytes, commit), batch)
+        };
+        let whole = round(Lsn(5), None, votes(Lsn(5), [[7; 32]; 2], [0; 32]));
+        let split = round(Lsn(5), None, votes(Lsn(5), [[7; 32], [6; 32]], [0; 32]));
+        let mut unsigned = split.clone();
+        unsigned.stamps.stamps[1].chain = [5; 32];
+
+        for (append, expected) in [(whole, Ok(())), (split.clone(), Err(true)), (unsigned, Err(false))] {
+            let (opening, record, batch) = opened(append);
+            let frame = commitment::StoredFrame { opening, ciphertext: b"sealed" };
+            let answer = log.open_verified(
+                at, &record, &segment, &batch, &frame, protection.as_ref(), commitment::OpeningPurpose::Read,
+            ).await;
+            match expected {
+                Ok(()) => assert!(answer.is_ok(), "{answer:?}"),
+                // Votes that no keeper signed prove nothing about a keeper.
+                Err(false) => assert_eq!(answer, Err(SegmentLogError::Corrupted)),
+                Err(true) => {
+                    let Err(SegmentLogError::SplitHistory(found)) = answer else { panic!("{answer:?}") };
+                    assert_eq!((&found.one, &found.other), (&split.stamps.stamps[0], &split.stamps.stamps[1]));
+                    assert_eq!(*protection.splits.lock().unwrap(), [(at, (*found).clone())]);
+                    let error = segment_log_error(SegmentLogError::SplitHistory(found));
+                    assert_eq!((error.code, error.kind), (crate::errors::LOG_HISTORY_SPLIT, Kind::Fault(FaultKind::Internal)));
+                }
+            }
+            assert!(log.seat().unwrap().require_current().is_ok(), "the votes say nothing against the writer");
+        }
+        assert_eq!(protection.splits.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -4540,7 +4654,7 @@ mod tests {
             witnessed: Arc::new(crate::WitnessedTime::new()),
         };
         let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
-            .with_record_protection(Arc::new(PassthroughProtection))
+            .with_record_protection(Arc::new(PassthroughProtection::default()))
             .seated(seat1.clone());
 
         let sample = log.sample_idle_time().await.unwrap();
@@ -4634,7 +4748,7 @@ mod tests {
         let s2 = second.value.segment().unwrap();
         let epoch2 = WriterEpoch(second.version.0);
         let log_reopen = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
-            .with_record_protection(Arc::new(PassthroughProtection))
+            .with_record_protection(Arc::new(PassthroughProtection::default()))
             .seated(SeatedLog {
                 log: db_log_reopen.clone(),
                 writer: Arc::new(crate::seat::Seat::new(w2, vec![s1.clone()], std::time::Instant::now)),
@@ -4705,7 +4819,7 @@ mod tests {
             w.skew(members[2].keeper, 6_000_000);
         }
         let log_wide = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
-            .with_record_protection(Arc::new(PassthroughProtection))
+            .with_record_protection(Arc::new(PassthroughProtection::default()))
             .seated(SeatedLog {
                 log: db_log_wide,
                 writer: Arc::new(crate::seat::Seat::new(w3, vec![s1, s2], std::time::Instant::now)),
@@ -4760,7 +4874,7 @@ mod tests {
             };
             writer.send(Lsn(1), vec![good, bad]).unwrap().await.unwrap();
             let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
-                .with_record_protection(Arc::new(PassthroughProtection)).seated(SeatedLog {
+                .with_record_protection(Arc::new(PassthroughProtection::default())).seated(SeatedLog {
                     log: db_log,
                     writer: Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now)),
                     epoch: WriterEpoch(head.version.0),
@@ -4810,7 +4924,7 @@ mod tests {
             .unwrap().await.unwrap();
 
         let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
-            .with_record_protection(Arc::new(PassthroughProtection)).seated(SeatedLog {
+            .with_record_protection(Arc::new(PassthroughProtection::default())).seated(SeatedLog {
             log: db_log,
             writer: Arc::new(crate::seat::Seat::new(w2, vec![s1], std::time::Instant::now)),
             epoch: WriterEpoch(second.version.0),
@@ -4918,7 +5032,7 @@ mod tests {
         ]).unwrap().await.unwrap();
 
         let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
-            .with_record_protection(Arc::new(PassthroughProtection)).seated(SeatedLog {
+            .with_record_protection(Arc::new(PassthroughProtection::default())).seated(SeatedLog {
             log: db_log.clone(),
             writer: Arc::new(crate::seat::Seat::new(w3, vec![s1.clone(), s2.clone()], std::time::Instant::now)),
             epoch: WriterEpoch(h3.version.0),
@@ -4955,7 +5069,7 @@ mod tests {
         ).await.unwrap() else { unreachable!() };
         assert_eq!(h4.value.segment().unwrap().genesis.base, Lsn(6));
         let with_empty_tail = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
-            .with_record_protection(Arc::new(PassthroughProtection)).seated(SeatedLog {
+            .with_record_protection(Arc::new(PassthroughProtection::default())).seated(SeatedLog {
             log: db_log,
             writer: Arc::new(crate::seat::Seat::new(w4, vec![s1, s2, s3], std::time::Instant::now)),
             epoch: WriterEpoch(h4.version.0),
@@ -5023,7 +5137,7 @@ mod tests {
             witnessed: Arc::new(crate::WitnessedTime::new()),
         };
         let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
-            .with_record_protection(Arc::new(PassthroughProtection))
+            .with_record_protection(Arc::new(PassthroughProtection::default()))
             .seated(seat1.clone());
 
         // 1. C05-9 mixed fleet: configured 1.5s, k0/k1 signed (21.5s, 1.5s), k2 signed (30.0s, 10.0s).
@@ -5162,7 +5276,7 @@ mod tests {
             witnessed: Arc::new(crate::WitnessedTime::new()),
         };
         let log2 = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
-            .with_record_protection(Arc::new(PassthroughProtection))
+            .with_record_protection(Arc::new(PassthroughProtection::default()))
             .seated(seat2.clone());
         {
             let mut w = world.lock().unwrap();
@@ -5239,7 +5353,7 @@ mod tests {
             };
             let next_seg = next_head.value.segment().unwrap();
             let reopened = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
-                .with_record_protection(Arc::new(PassthroughProtection))
+                .with_record_protection(Arc::new(PassthroughProtection::default()))
                 .seated(SeatedLog {
                     log: db_log_cfg,
                     writer: Arc::new(crate::seat::Seat::new(next_writer, tail.clone(), std::time::Instant::now)),
