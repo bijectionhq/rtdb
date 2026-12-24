@@ -8,6 +8,9 @@ pub mod timestamp;
 #[path = "../../../rust/crates/fold-persisted/src/history/retention/floor.rs"]
 mod floor;
 
+#[path = "../../../rust/crates/history/src/restored_claims.rs"]
+mod restored_claims;
+
 mod laws;
 
 fn main() {}

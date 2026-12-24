@@ -16,7 +16,8 @@ mod readable_window;
 
 pub use floor::RaisedFloor;
 pub(crate) use floor::{BadOrigin, floor_passes, pin_origin};
-use floor::{NotRaised, floor_position, hold_stays, pin_stays};
+use floor::{NotRaised, floor_position};
+use rtdb_history::restored_claims::{hold_stays, pin_stays};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Retention {

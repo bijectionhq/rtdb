@@ -1,4 +1,5 @@
-use crate::floor::{floor_position, origin_fits, pin_origin, pin_stays, raises, within, RaisedFloor};
+use crate::floor::{floor_position, origin_fits, pin_origin, raises, RaisedFloor};
+use crate::restored_claims::{pin_stays, within};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 

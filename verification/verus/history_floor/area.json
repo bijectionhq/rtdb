@@ -3,7 +3,8 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/retention.rs",
     "rust/crates/fold-persisted/src/head.rs",
-    "rust/crates/fold-persisted/src/history.rs"
+    "rust/crates/fold-persisted/src/history.rs",
+    "rust/crates/typed-memory/src/memory/retention.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -11,8 +12,8 @@
   "required_functions": {
     "proof::floor::RaisedFloor::above": "rust/crates/fold-persisted/src/history/retention/floor.rs",
     "proof::floor::floor_passes": "rust/crates/fold-persisted/src/history/retention/floor.rs",
-    "proof::floor::pin_stays": "rust/crates/fold-persisted/src/history/retention/floor.rs",
-    "proof::floor::hold_stays": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+    "proof::restored_claims::pin_stays": "rust/crates/history/src/restored_claims.rs",
+    "proof::restored_claims::hold_stays": "rust/crates/history/src/restored_claims.rs",
     "proof::laws::raises_compose": "verification/verus/history_floor/laws.rs",
     "proof::laws::a_lower_cap_ends_no_less": "verification/verus/history_floor/laws.rs",
     "proof::laws::a_pin_at_the_cap_stays": "verification/verus/history_floor/laws.rs",
@@ -60,14 +61,14 @@
       "defect": "A restore ends a pin at its cap.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "file": "rust/crates/history/src/restored_claims.rs",
           "find": "None => time.0 <= cap.0,\n    }\n}\n\n/// Whether a scoped",
           "replace": "None => time.0 < cap.0,\n    }\n}\n\n/// Whether a scoped"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "file": "rust/crates/history/src/restored_claims.rs",
           "function": "pin_stays",
           "category": "postcondition not satisfied"
         }
@@ -77,14 +78,14 @@
       "defect": "A restore ends a scoped hold on another line.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "file": "rust/crates/history/src/restored_claims.rs",
           "find": "-> bool { foreign || basis <= position }",
           "replace": "-> bool { basis <= position }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "file": "rust/crates/history/src/restored_claims.rs",
           "function": "hold_stays",
           "category": "postcondition not satisfied"
         }
@@ -95,8 +96,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
-          "find": "-> bool { held.0 < next.0 }\n\n/// Whether a pin",
-          "replace": "-> bool { held.0 <= next.0 }\n\n/// Whether a pin"
+          "find": "-> bool { held.0 < next.0 }\n\n#[cfg(test)]",
+          "replace": "-> bool { held.0 <= next.0 }\n\n#[cfg(test)]"
         }
       ],
       "expect": [
