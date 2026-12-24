@@ -46,6 +46,91 @@
     "proof::row_history::sought_rows": "rust/crates/typed/src/judge/row_history.rs"
   },
   "controls": {
+    "a_basis_shows_no_slice": {
+      "defect": "no slice is told at a basis",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "    (spans, owners)\n",
+          "replace": "    (Vec::new(), owners)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "function": "slices_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_from_zero_has_no_place": {
+      "defect": "a span that begins at zero is not kept",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "fn place(spans: &mut Vec<(i64, i64)>, owners: &mut Vec<usize>, span: (i64, i64), owner: usize) {\n    let mut index: usize = 0;\n",
+          "replace": "fn place(spans: &mut Vec<(i64, i64)>, owners: &mut Vec<usize>, span: (i64, i64), owner: usize) {\n    if span.0 == 0 { return; }\n    let mut index: usize = 0;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_change_is_told_after_a_basis": {
+      "defect": "the changes after a basis are not told",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "    out\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "function": "changes_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_names_the_first_edit": {
+      "defect": "each move names the first edit",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "    out.push(Moved { slice, edit: index });",
+          "replace": "    let _ = index;\n    out.push(Moved { slice, edit: 0 });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_slice_is_told_as_moved": {
+      "defect": "no slice is told as moved",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "    out\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_changed_slices_are_told_as_none": {
       "defect": "The slices of a row that changed are told as none.",
       "mutate": [

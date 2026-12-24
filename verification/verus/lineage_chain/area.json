@@ -28,6 +28,23 @@
     "proof::chain::is_born_above": "rust/crates/lineage/src/lineage/chain.rs"
   },
   "controls": {
+    "a_taken_link_is_not_told": {
+      "defect": "the link that was taken is not told",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "find": "    rest.remove(at)",
+          "replace": "    { let _ = rest.remove(at); (0, 0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/chain.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_link_is_passed_over": {
       "defect": "A link that the chain touches is left out.",
       "mutate": [

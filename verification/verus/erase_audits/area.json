@@ -32,6 +32,40 @@
     "proof::laws::a_joint_time_needs_both_audits": "verification/verus/erase_audits/laws.rs"
   },
   "controls": {
+    "a_reached_unit_is_told_as_cleared": {
+      "defect": "the answer whether a unit is still reached is turned round",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "        !answered\n",
+          "replace": "        answered\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "still_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_answered_passes_are_told_as_failed": {
+      "defect": "the answered passes are told as the failed ones",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "    pub fn failures(&self) -> &[[u8; 16]] { self.failed.as_slice()",
+          "replace": "    pub fn failures(&self) -> &[[u8; 16]] { self.answered.as_slice()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/audits.rs",
+          "function": "failures",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_mask_counts_over_a_failure": {
       "defect": "A receipt accepts a mask whose audit passed, while a later audit still reaches a row.",
       "mutate": [

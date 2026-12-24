@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::access::AttachmentAccess::default": "rust/crates/database/src/serving/access.rs",
     "proof::TenantSelectors::contains_audience": "verification/verus/attachment_access/proof.rs",
     "proof::TenantSelectors::admits": "verification/verus/attachment_access/proof.rs",
     "proof::access::AttachmentAccess::from_birth": "rust/crates/database/src/serving/access.rs",
@@ -24,6 +25,40 @@
     "proof::laws::a_hidden_attachment_admits_nobody": "verification/verus/attachment_access/laws.rs"
   },
   "controls": {
+    "an_attachment_begins_open": {
+      "defect": "an attachment is open to all until its access is known",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "find": "        Self::Closed\n",
+          "replace": "        Self::Open\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/access.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restricted_access_is_open": {
+      "defect": "an access for listed tenants is open to all",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/attached/tenant_access.rs",
+          "find": "    pub fn restricted(identities: TenantSelectors, ceilings: ExplicitCeilings) -> Self {\n        Self::Restricted { identities, ceilings }",
+          "replace": "    pub fn restricted(identities: TenantSelectors, ceilings: ExplicitCeilings) -> Self {\n        { let _ = (identities, ceilings); Self::Open }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/attached/tenant_access.rs",
+          "function": "restricted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_audience_is_compared_backwards": {
       "defect": "The larger audience counts as the one that is held.",
       "mutate": [

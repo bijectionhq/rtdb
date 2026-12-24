@@ -37,6 +37,7 @@
     "rust/crates/blob/src/object/reading.rs"
   ],
   "required_functions": {
+    "proof::pages::Observed::latest": "rust/crates/blob/src/object/gathering.rs",
     "proof::comparison::comparison": "rust/crates/value/src/comparison.rs",
     "proof::catalog_candidates::congruent": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
     "proof::catalog_candidates::more": "rust/crates/erasure/src/passes/collection/catalog_candidates.rs",
@@ -215,6 +216,91 @@
     "proof::owned::a_name_stays_with_its_owner": "verification/verus/page_reach/owned.rs"
   },
   "controls": {
+    "the_latest_is_the_first_operand": {
+      "defect": "the later of two observations is the first one",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "find": "{ Self(later(self.0, other.0)) }",
+          "replace": "{ let _ = other; self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/gathering.rs",
+          "function": "latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_listing_begins_with_a_token": {
+      "defect": "a listing counts the empty token as seen before it begins",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "find": "        Self { seen }",
+          "replace": "        let mut seen = seen;\n        seen.insert(String::new());\n        Self { seen }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_continuation_reads_as_empty": {
+      "defect": "the text of a continuation is empty",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "find": "self.0.as_str()",
+          "replace": "\"\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "function": "as_str",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_directory_ends_with_two_slashes": {
+      "defect": "a directory ends with two delimiters",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "    path\n}",
+          "replace": "    path.push('/');\n    path\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "delimited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_reads_as_empty": {
+      "defect": "the text of a key is empty",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "self.0.as_str()",
+          "replace": "\"\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/path.rs",
+          "function": "as_str",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_visit_turns_its_answer_round": {
       "defect": "the answer whether candidates are left is turned round",
       "mutate": [

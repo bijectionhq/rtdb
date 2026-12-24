@@ -90,6 +90,23 @@
     "proof::fork_cap::ForkCap::leaves": "rust/crates/catalog/src/fork_cap.rs"
   },
   "controls": {
+    "a_successor_forgets_the_one_before": {
+      "defect": "a successor does not take over the bound of the head before it",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "        Self { head: keep(self.head, &previous.head) }",
+          "replace": "        let _ = (previous, keep);\n        Self { head: self.head }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "function": "succeeding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_head_in_place_leaves_the_state": {
       "defect": "The state is told as it was before the head took the place.",
       "mutate": [

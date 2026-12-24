@@ -15,6 +15,23 @@
     "proof::laws::no_run_has_two_rounds": "verification/verus/cell_rounds/laws.rs"
   },
   "controls": {
+    "the_started_effects_are_forgotten": {
+      "defect": "the invariant is said of the effects that ran before the first turn",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/contract.rs",
+          "find": "    (core, Ghost(live))",
+          "replace": "    (core, Ghost(running@))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/contract.rs",
+          "function": "every_run_keeps_the_invariant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_run_starts_no_round": {
       "defect": "A run is promised to have no round open.",
       "mutate": [

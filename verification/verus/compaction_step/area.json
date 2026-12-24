@@ -138,6 +138,74 @@
     "proof::laws::the_floor_never_falls": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
+    "a_part_stays_before_the_first": {
+      "defect": "a part counts as staying before the first one is seen",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "find": "staying: 0 }",
+          "replace": "staying: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/same_time_step.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuild_begins_with_a_kept_row": {
+      "defect": "a rebuild begins with one kept row",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "find": "kept: 0 }",
+          "replace": "kept: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/rebuild_account.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_tallies_are_dropped": {
+      "defect": "the tallies of the kept rows are dropped",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "(self.sources, self.tallies)",
+          "replace": "(self.sources, Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "into_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_account_keeps_a_row": {
+      "defect": "an account of nothing keeps one row",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "kept: 0 }",
+          "replace": "kept: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "Accounted::none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_ceiling_goes_on_with_its_ends_swapped": {
       "defect": "A ceiling that took a version has its ends in place of its bounds.",
       "mutate": [

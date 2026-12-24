@@ -2329,6 +2329,60 @@
         "rust/crates/history/src/writer_evidence/path.rs"
       ],
       "controls": {
+        "a_seal_names_another_segment": {
+          "function": "rtdb_history::writer_evidence::path::VerifiedSeal::segment_id",
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "        self.segment\n",
+          "replace": "        SegmentId(0)\n"
+        },
+        "a_seal_holds_what_it_does_not": {
+          "function": "rtdb_history::writer_evidence::path::VerifiedSeal::holds",
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "        self.seal.holds(at)",
+          "replace": "        !self.seal.holds(at)"
+        },
+        "a_seal_ends_before_its_batch": {
+          "function": "rtdb_history::writer_evidence::path::VerifiedSeal::end",
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "    pub fn end(&self) -> BatchEnd {\n        BatchEnd { segment: self.segment, last: self.seal.last, chain",
+          "replace": "    pub fn end(&self) -> BatchEnd {\n        BatchEnd { segment: self.segment, last: self.seal.previous_last, chain"
+        },
+        "a_birth_statement_reads_as_zero": {
+          "function": "rtdb_history::lineage::statement::BirthStatement::bytes",
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        },
+        "an_audience_digest_is_made_zero": {
+          "function": "rtdb_history::lineage::statement::AudienceDigest::new",
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "{ Self(bytes) }",
+          "replace": "{ let _ = bytes; Self([0; 32]) }"
+        },
+        "an_audience_digest_reads_as_zero": {
+          "function": "rtdb_history::lineage::statement::AudienceDigest::bytes",
+          "file": "rust/crates/history/src/lineage/statement.rs",
+          "find": "    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        },
+        "no_frame_is_written": {
+          "function": "rtdb_history::entry::wire::encode",
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "    out\n}",
+          "replace": "    Vec::new()\n}"
+        },
+        "a_mark_undoes_nothing": {
+          "function": "rtdb_history::basis::interval::RestoreMark::span",
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "marker: self.at }\n    }",
+          "replace": "marker: self.position }\n    }"
+        },
+        "a_link_undoes_nothing": {
+          "function": "rtdb_history::basis::interval::RestoreLink::span",
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "marker: self.marker.0 }\n    }",
+          "replace": "marker: self.cap.0 }\n    }"
+        },
         "an_import_hides_its_cut": {
           "function": "rtdb_history::lineage::birth::ForkedBirth::import_cut",
           "file": "rust/crates/history/src/lineage/birth.rs",

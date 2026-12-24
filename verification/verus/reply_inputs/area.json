@@ -44,6 +44,40 @@
     "proof::actor::of_authority": "rust/crates/trust/src/actor/layout.rs"
   },
   "controls": {
+    "no_identity_is_signed": {
+      "defect": "the identities of an audience are not part of what is signed",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "find": "            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, identity_bytes(), i as nat)),\n        decreases items@.len() - i,\n    ))]\n    while i < items.len()",
+          "replace": "            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, identity_bytes(), i as nat)),\n        decreases items@.len() - i,\n    ))]\n    while false && i < items.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "function": "put_identities",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_ceiling_is_signed": {
+      "defect": "the ceilings of an audience are not part of what is signed",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "find": "            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, ceiling_bytes(), i as nat)),\n        decreases items@.len() - i,\n    ))]\n    while i < items.len()",
+          "replace": "            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, ceiling_bytes(), i as nat)),\n        decreases items@.len() - i,\n    ))]\n    while false && i < items.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/audience/layout.rs",
+          "function": "put_ceilings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_part_forgets_the_ones_before": {
       "defect": "a part takes the place of the ones before it",
       "mutate": [

@@ -10,11 +10,29 @@
     "silent"
   ],
   "required_functions": {
+    "proof::following::Following::new": "rust/crates/pool-feed/src/following.rs",
     "proof::exclusive::every_turn_keeps_the_invariant": "rust/crates/effects/src/actor/exclusive.rs",
     "proof::following::Following::turn": "rust/crates/pool-feed/src/following.rs",
     "proof::laws::no_run_outlasts_its_refusals": "verification/verus/feed_following/laws.rs"
   },
   "controls": {
+    "a_feed_has_no_retry": {
+      "defect": "the limit of the refusals is zero",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "find": "refusals: 0, most }",
+          "replace": "refusals: 0, most: { let _ = most; 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/following.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_follower_loses_its_invariant": {
       "defect": "A follower is promised not to hold its invariant after a run.",
       "mutate": [

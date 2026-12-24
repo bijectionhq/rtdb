@@ -56,6 +56,40 @@
     "proof::laws::no_transaction_commits_nothing": "verification/verus/session_values/laws.rs"
   },
   "controls": {
+    "a_writing_transaction_only_reads": {
+      "defect": "a transaction that writes is read-only",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "find": "{ Self::ReadWrite { key } }",
+          "replace": "{ let _ = key; Self::ReadOnly }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "function": "read_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_only_transaction_writes": {
+      "defect": "a read-only transaction may write",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "find": "{ Self::ReadOnly }",
+          "replace": "{ Self::ReadWrite { key: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "function": "read_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "no_time_passes": {
       "defect": "the time between two ticks is zero",
       "mutate": [

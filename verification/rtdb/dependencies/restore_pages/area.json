@@ -57,6 +57,23 @@
     "proof::served::restore_walk::RestoreWalk::take": "rust/crates/cell-records/src/seal_history/restore_walk.rs"
   },
   "controls": {
+    "a_walk_begins_without_its_restore": {
+      "defect": "a walk begins without the restore that it was given",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "find": "current: Some(marker)",
+          "replace": "current: { let _ = marker; None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/seal_history/restore_walk.rs",
+          "function": "from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "one_page_is_judged_the_other_way": {
       "defect": "A single page counts as good where it is refused.",
       "mutate": [

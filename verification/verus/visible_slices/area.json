@@ -6,6 +6,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::coverage::ValidCoverage::new": "rust/crates/index/src/derive/coverage.rs",
+    "proof::coverage::ValidCoverage::begun": "rust/crates/index/src/derive/coverage.rs",
     "proof::coverage::ValidCoverage::covers": "rust/crates/index/src/derive/coverage.rs",
     "proof::coverage::ValidCoverage::uncovered": "rust/crates/index/src/derive/coverage.rs",
     "proof::coverage::ValidCoverage::cover": "rust/crates/index/src/derive/coverage.rs",
@@ -64,6 +66,57 @@
     "proof::laws::the_newest_event_covers_each_that_was_shown": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "a_coverage_begins_with_a_run": {
+      "defect": "a coverage of nothing defines an instant",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/coverage.rs",
+          "find": "{ Self { runs: Vec::new() } }",
+          "replace": "{ let mut runs = Vec::new(); runs.push((0, 1)); Self { runs } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/coverage.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_run_has_begun": {
+      "defect": "no run is told as begun",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/coverage.rs",
+          "find": "        begun\n    }",
+          "replace": "        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/coverage.rs",
+          "function": "begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_from_zero_is_not_covered": {
+      "defect": "a span that begins at zero is not covered",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/coverage.rs",
+          "find": "if lo >= hi { return; }",
+          "replace": "if lo >= hi || lo == 0 { return; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/coverage.rs",
+          "function": "cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_write_names_no_image": {
       "defect": "a write tells none of the images that it replaced",
       "mutate": [

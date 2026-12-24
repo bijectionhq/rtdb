@@ -19,6 +19,40 @@
     "proof::laws::every_row_comes_out_once": "verification/verus/stable_order/laws.rs"
   },
   "controls": {
+    "two_rows_stay_as_they_are": {
+      "defect": "two rows are not sorted",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "if to - from < 2 ",
+          "replace": "if to - from < 3 "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "function": "sort",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_runs_are_not_merged": {
+      "defect": "the two runs at the start are not merged",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "find": "    let mut at = from;\n",
+          "replace": "    if from == 0 { return Ok(()); }\n    let mut at = from;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/stable.rs",
+          "function": "merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_tie_takes_the_right_row": {
       "defect": "The merge takes the row of the right run unless its key stands after that of the left one, so rows of equal keys change their order.",
       "mutate": [

@@ -135,6 +135,23 @@
     "proof::an_admitted_key_is_inside_both_limits": "verification/verus/retry_identity/proof.rs"
   },
   "controls": {
+    "a_budget_ended_long_ago": {
+      "defect": "the end of a budget is zero",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "{ self.end }",
+          "replace": "{ Timestamp(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_summary_forgets_its_page": {
       "defect": "the deadlines of a page are not counted",
       "mutate": [

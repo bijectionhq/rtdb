@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::blocks::Reach::nothing": "rust/crates/index/src/section/blocks.rs",
     "proof::blocks::covering": "rust/crates/index/src/section/blocks.rs",
     "proof::blocks::clip": "rust/crates/index/src/section/blocks.rs",
     "proof::blocks::live_width": "rust/crates/index/src/section/blocks.rs",
@@ -31,6 +32,40 @@
     "proof::laws::a_fixed_total_stands_until_its_boundary": "verification/verus/section_blocks/laws.rs"
   },
   "controls": {
+    "an_empty_reach_holds_the_last_position": {
+      "defect": "the reach of nothing holds the last position",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "last_at: 0,",
+          "replace": "last_at: u64::MAX,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "function": "nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reach_keeps_its_first_position": {
+      "defect": "a reach does not grow to an earlier position",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "if at < self.first_at { at } else { self.first_at }",
+          "replace": "self.first_at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_moving_total_stands_for_ever": {
       "defect": "a total at a moving instant is told without the instant at which it changes",
       "mutate": [

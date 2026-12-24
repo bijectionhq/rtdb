@@ -96,6 +96,40 @@
     "proof::laws::a_segment_the_seat_never_opened_names_it_nowhere": "verification/verus/seat_ownership/laws.rs"
   },
   "controls": {
+    "a_tenure_forgets_its_epoch": {
+      "defect": "the epoch of a tenure is zero",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "impl Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        self.epoch\n",
+          "replace": "impl Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "Tenure::epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sealed_tenure_forgets_its_epoch": {
+      "defect": "the epoch of a sealed tenure is zero",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        self.epoch\n",
+          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "function": "SealedTenure::epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "seat_below_the_retired_floor": {
       "defect": "A seal below the retired floor opens a tenure.",
       "mutate": [

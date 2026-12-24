@@ -60,6 +60,40 @@
     "proof::laws::repeated": "verification/verus/section_fields/laws.rs"
   },
   "controls": {
+    "a_whole_array_is_refused": {
+      "defect": "an array that is whole is refused",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "                    lemma_fixed_read(bytes_key(number), value@, rest);\n                }\n            }\n        }\n        read\n",
+          "replace": "                    lemma_fixed_read(bytes_key(number), value@, rest);\n                }\n            }\n        }\n        let _ = read;\n        Err(FieldError::Malformed(number * 8 + 2))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_number_is_refused": {
+      "defect": "a number that is whole is refused",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "lemma_number_read(number_key(number), value, rest);\n                }\n            }\n        }\n        read\n",
+          "replace": "lemma_number_read(number_key(number), value, rest);\n                }\n            }\n        }\n        let _ = read;\n        Err(FieldError::Malformed(number * 8))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "bytes_after_the_last_field_are_ignored": {
       "defect": "A section with bytes that no build wrote opens as a valid one.",
       "mutate": [

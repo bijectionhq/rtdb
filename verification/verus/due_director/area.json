@@ -10,6 +10,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::director::Director::new": "rust/crates/cell-due/src/due_runner/director.rs",
     "proof::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs",
     "proof::passes::Passes::turn": "rust/crates/effects/src/actor/passes.rs",
     "proof::director::starts": "rust/crates/cell-due/src/due_runner/director.rs",
@@ -17,6 +18,23 @@
     "proof::laws::no_run_serves_a_shard_twice_at_a_time": "verification/verus/due_director/laws.rs"
   },
   "controls": {
+    "a_director_begins_waiting": {
+      "defect": "a director begins as if an admission were asked for",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/director.rs",
+          "find": "admission: Admission::Idle",
+          "replace": "admission: Admission::Waiting"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/director.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_run_starts_no_read": {
       "defect": "A run of the director is promised to start no read.",
       "mutate": [

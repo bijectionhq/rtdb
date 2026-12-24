@@ -51,6 +51,40 @@
     "proof::decision::entered_after": "rust/crates/erase-ledger/src/masking_mark/decision.rs"
   },
   "controls": {
+    "a_told_end_names_another_database": {
+      "defect": "the database of a told end is another one",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    pub fn through(self) -> u64 { self.through }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(self) -> DatabaseId { self.database }",
+          "replace": "    pub fn through(self) -> u64 { self.through }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "ToldThrough::database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_proved_mark_names_another_database": {
+      "defect": "the database of a proved mark is another one",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(self) -> DatabaseId { self.database }",
+          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "function": "ProvedMark::database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_mark_passes_an_erase_without_an_entry": {
       "defect": "The mark moves whatever the erase before was.",
       "mutate": [

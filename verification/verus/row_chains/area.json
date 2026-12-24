@@ -33,6 +33,40 @@
     "proof::laws::a_known_key_grows_by_its_row": "verification/verus/row_chains/laws.rs"
   },
   "controls": {
+    "a_reserve_forgets_the_ends": {
+      "defect": "the ends of the walks are lost when room is made",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "        self.last.reserve(more);\n        #[cfg(verus_keep_ghost)]\n        proof! { the_ends_stay(*old(self), *self); }\n",
+          "replace": "        self.last.reserve(more);\n        #[cfg(verus_keep_ghost)]\n        proof! { the_ends_stay(*old(self), *self); }\n        self.last.clear();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "Runs::reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_finished_runs_are_empty": {
+      "defect": "the runs are given without their rows",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "    pub fn finish(self) -> Chains<T> { self.rows }",
+          "replace": "    pub fn finish(self) -> Chains<T> { let _ = self; Chains::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_started_run_is_told_as_refused": {
       "defect": "a row that started its run is told as refused",
       "mutate": [

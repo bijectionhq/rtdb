@@ -45,6 +45,57 @@
     "proof::laws::a_sought_posting_is_not_passed_over": "verification/verus/spatial_key/laws.rs"
   },
   "controls": {
+    "a_cover_has_no_range": {
+      "defect": "the cells of a cover have no ranges",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "while at < cover.len()",
+          "replace": "while false && at < cover.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "function": "append_cover_ranges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cell_has_no_range": {
+      "defect": "no range is left for a cell",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "                lowest(raw);\n            }\n        }\n    }\n",
+          "replace": "                lowest(raw);\n            }\n        }\n    }\n    ranges.clear();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "function": "append_cell_ranges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "five_faces_are_missing": {
+      "defect": "the six faces are the first one six times",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "        faces\n",
+          "replace": "        [faces[0], faces[0], faces[0], faces[0], faces[0], faces[0]]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "function": "faces",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_ancestor_is_not_sought": {
       "defect": "The climb to the cells above a sought one ends one level early, so a shape that is keyed by a whole face is not found.",
       "mutate": [

@@ -32,6 +32,40 @@
     "proof::laws::names_what_its_body_reads": "verification/verus/header_commitment/laws.rs"
   },
   "controls": {
+    "the_parts_of_a_body_are_dropped": {
+      "defect": "the parts of a body that is still to be encoded are dropped",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "body: Body::Deferred(parts) }",
+          "replace": "body: { let _ = parts; Body::Sealed } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_encoded_body_is_dropped": {
+      "defect": "the body that was encoded is dropped",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "find": "        match encode(&decision) {\n            Ok(body) => Ok(Self { decision, body: Body::Encoded(body) }",
+          "replace": "        match encode(&decision) {\n            Ok(body) => Ok(Self { decision, body: { let _ = body; Body::Sealed } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/decided.rs",
+          "function": "encoded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_written_header_names_nothing": {
       "defect": "The header of a written body names nothing.",
       "mutate": [

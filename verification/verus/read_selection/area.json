@@ -39,6 +39,91 @@
     "proof::laws::a_history_goes_on_by_itself": "verification/verus/read_selection/laws.rs"
   },
   "controls": {
+    "a_floor_is_not_kept": {
+      "defect": "the floor of a read is dropped",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "Self { floor, point",
+          "replace": "Self { floor: { let _ = floor; None }, point"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "with_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_latest_read_reads_the_first_instant": {
+      "defect": "a read of the head reads at the first instant",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "        Self { floor: None, point: ReadPoint::Head",
+          "replace": "        Self { floor: None, point: ReadPoint::AsOf(Timestamp(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_of_an_instant_reads_the_head": {
+      "defect": "a read as of an instant reads the head",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "find": "        Self { floor: None, point: ReadPoint::AsOf(time)",
+          "replace": "        Self { floor: None, point: { let _ = time; ReadPoint::Head }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_selector.rs",
+          "function": "as_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_index_is_forgotten": {
+      "defect": "a read that was certified may be answered at any position",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "find": "Self(ReplicaCut::Certified(basis))",
+          "replace": "{ let _ = basis; Self(ReplicaCut::AtLeast(0)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "function": "from_read_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replica_read_forgets_its_cut": {
+      "defect": "a replica may answer below the cut of the read",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "find": "    pub fn cut(&self) -> ReplicaCut { self.0 }",
+          "replace": "    pub fn cut(&self) -> ReplicaCut { ReplicaCut::AtLeast(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read/bound.rs",
+          "function": "cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_reader_goes_back_below_its_floor": {
       "defect": "A statement at an older exact cut asks for less than the floor of its reader.",
       "mutate": [

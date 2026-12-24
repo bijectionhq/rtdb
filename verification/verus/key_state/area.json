@@ -32,6 +32,40 @@
     "proof::settlement::Regional::is_settled": "rust/crates/keys/src/family_head/recovery/settlement.rs"
   },
   "controls": {
+    "every_chunk_has_one_nonce": {
+      "defect": "every chunk has the same nonce",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/chunk_nonce.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; [0; 12] }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/chunk_nonce.rs",
+          "function": "chunk_nonce",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_nonce_is_skipped": {
+      "defect": "a nonce counts as drawn before the first one",
+      "mutate": [
+        {
+          "file": "rust/crates/seal/src/chunk_nonce.rs",
+          "find": "next: 0 }",
+          "replace": "next: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/seal/src/chunk_nonce.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "replica_settles_with_escrow_unexpired": {
       "defect": "A bucket whose escrow has not irreversibly expired no longer keeps the answer pending, so a Replica purge is admitted over a recoverable escrow.",
       "mutate": [

@@ -31,6 +31,40 @@
     "proof::laws::an_unread_head_proves_nothing": "verification/verus/feed_freshness/laws.rs"
   },
   "controls": {
+    "the_word_of_the_owner_is_dropped": {
+      "defect": "what the owner said is dropped",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "{ Self(through_us) }",
+          "replace": "{ let _ = through_us; Self(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "OwnerWord::new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sweep_runs_before_the_first": {
+      "defect": "a sweep counts as running before the first one began",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "running: None }",
+          "replace": "running: Some(Sweep { at_us: 0, pages: 0, left: 0 }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "HeadSweeps::new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unread_head_proves_something": {
       "defect": "A sweep over an unread head is promised to prove something.",
       "mutate": [

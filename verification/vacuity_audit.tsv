@@ -1,67 +1,5 @@
 hazard	path	verdict	items	basis	reason
-control	rust/crates/blob/src/key/path.rs	owed	ObjectKey::as_str delimited		No negative control breaks the promise yet.
-control	rust/crates/blob/src/object/gathering.rs	owed	Observed::latest		No negative control breaks the promise yet.
-control	rust/crates/blob/src/object/listing.rs	owed	ListContinuation::as_str ListingCursors::default		No negative control breaks the promise yet.
-control	rust/crates/catalog/src/account.rs	owed	Accounted::none KeptRows::into_parts		No negative control breaks the promise yet.
-control	rust/crates/catalog/src/rebuild_account.rs	owed	RebuildAccount::over		No negative control breaks the promise yet.
-control	rust/crates/cell-due/src/due_kind.rs	owed	Told::not_handed_over		No negative control breaks the promise yet.
-control	rust/crates/cell-due/src/due_runner/director.rs	owed	Director::new		No negative control breaks the promise yet.
-control	rust/crates/cell-records/src/seal_history/restore_walk.rs	owed	RestoreWalk::from		No negative control breaks the promise yet.
-control	rust/crates/cell/src/control/balancer/attach_turns.rs	owed	AttachTurns::new		No negative control breaks the promise yet.
-control	rust/crates/cell/src/lifecycle/tenure.rs	owed	SealedTenure::epoch Tenure::epoch		No negative control breaks the promise yet.
-control	rust/crates/cell/src/peer/relay_admission.rs	owed	RelayAdmission::released		No negative control breaks the promise yet.
 control	rust/crates/columnar/src/row_runs.rs	accepted	RowRuns::new		The body has no item of the type `T` to keep, so it can give no list but an empty one, and no wrong body can break the promise.
-control	rust/crates/database/src/attached/tenant_access.rs	owed	TenantAccess::restricted		No negative control breaks the promise yet.
-control	rust/crates/database/src/read/bound.rs	owed	ReplicaRead::cut ReplicaRead::from_read_index		No negative control breaks the promise yet.
-control	rust/crates/database/src/read_selector.rs	owed	ReadSelector::as_of ReadSelector::latest ReadSelector::with_floor		No negative control breaks the promise yet.
-control	rust/crates/database/src/serving/access.rs	owed	AttachmentAccess::default		No negative control breaks the promise yet.
-control	rust/crates/effects/src/actor/contract.rs	owed	every_run_keeps_the_invariant		No negative control breaks the promise yet.
-control	rust/crates/effects/src/actor/exclusive.rs	owed	every_turn_keeps_the_invariant		No negative control breaks the promise yet.
-control	rust/crates/erase-ledger/src/masking_mark/decision.rs	owed	ProvedMark::database ToldThrough::database		No negative control breaks the promise yet.
-control	rust/crates/erasure/src/audits.rs	owed	Audits::failures Audits::still_reached		No negative control breaks the promise yet.
-control	rust/crates/fold-core/src/temporal/ceiling_step.rs	owed	split_at		No negative control breaks the promise yet.
-control	rust/crates/fold-persisted/src/durable_roots/publication/stored.rs	owed	Stored::named		No negative control breaks the promise yet.
-control	rust/crates/fold-persisted/src/durable_roots/root_choice.rs	owed	RootSearch::new		No negative control breaks the promise yet.
-control	rust/crates/fold-persisted/src/history/declared_line.rs	owed	DeclaredLine::first		No negative control breaks the promise yet.
-control	rust/crates/fold-persisted/src/history/value_line.rs	owed	ValueLine::new		No negative control breaks the promise yet.
-control	rust/crates/fold-persisted/src/live/install.rs	owed	ByTable::new		No negative control breaks the promise yet.
-control	rust/crates/fold-persisted/src/live/relation.rs	owed	add_group		No negative control breaks the promise yet.
-control	rust/crates/fold-persisted/src/sections/fields.rs	owed	take		No negative control breaks the promise yet.
-control	rust/crates/geometry/src/cells/id.rs	owed	CellId::faces		No negative control breaks the promise yet.
-control	rust/crates/geometry/src/spatial_key.rs	owed	append_cell_ranges append_cover_ranges		No negative control breaks the promise yet.
-control	rust/crates/history/src/basis/interval.rs	owed	RestoreLink::span RestoreMark::span		No negative control breaks the promise yet.
-control	rust/crates/history/src/entry/wire.rs	owed	encode		No negative control breaks the promise yet.
-control	rust/crates/history/src/lineage/audience/layout.rs	owed	put_ceilings put_identities		No negative control breaks the promise yet.
-control	rust/crates/history/src/lineage/statement.rs	owed	AudienceDigest::bytes AudienceDigest::new BirthStatement::bytes		No negative control breaks the promise yet.
-control	rust/crates/history/src/writer_evidence/path.rs	owed	VerifiedSeal::end VerifiedSeal::holds VerifiedSeal::seal VerifiedSeal::segment_id		No negative control breaks the promise yet.
-control	rust/crates/index/src/derive/coverage.rs	owed	ValidCoverage::begun ValidCoverage::cover ValidCoverage::new		No negative control breaks the promise yet.
-control	rust/crates/index/src/derive/moves.rs	owed	moved record		No negative control breaks the promise yet.
-control	rust/crates/index/src/derive/row_changes.rs	owed	changes_after place slices_at		No negative control breaks the promise yet.
-control	rust/crates/index/src/kept_total/coverage.rs	owed	SumColumn::name		No negative control breaks the promise yet.
-control	rust/crates/index/src/section/blocks.rs	owed	Reach::nothing Reach::with		No negative control breaks the promise yet.
-control	rust/crates/index/src/spatial/leaf_range.rs	owed	first_meeting		No negative control breaks the promise yet.
-control	rust/crates/lineage/src/lineage/chain.rs	owed	take		No negative control breaks the promise yet.
-control	rust/crates/log-release/src/trim_cut.rs	owed	TrimCut::checkpoint		No negative control breaks the promise yet.
-control	rust/crates/maintenance/src/compact/same_time_step.rs	owed	PartsSeen::none		No negative control breaks the promise yet.
-control	rust/crates/maintenance/src/merge/dealt.rs	owed	Dealt::none		No negative control breaks the promise yet.
-control	rust/crates/pool-feed/src/following.rs	owed	Following::new		No negative control breaks the promise yet.
-control	rust/crates/pool-feed/src/head_read.rs	owed	HeadSweeps::new OwnerWord::new		No negative control breaks the promise yet.
-control	rust/crates/query-operators/src/row_chains.rs	owed	Chains::new Runs::finish Runs::new Runs::reserve Runs::rows		No negative control breaks the promise yet.
-control	rust/crates/query-operators/src/slot_table.rs	owed	SlotTable::new		No negative control breaks the promise yet.
-control	rust/crates/query-operators/src/sort/stable.rs	owed	merge sort		No negative control breaks the promise yet.
-control	rust/crates/seal/src/chunk_nonce.rs	owed	ChunkNonces::new chunk_nonce		No negative control breaks the promise yet.
-control	rust/crates/session/src/admission/authority.rs	owed	DatabaseAdmission::reader_scope		No negative control breaks the promise yet.
-control	rust/crates/session/src/txn/budget.rs	owed	Budget::end		No negative control breaks the promise yet.
-control	rust/crates/session/src/txn/characteristics.rs	owed	TxnCharacteristics::read_only TxnCharacteristics::read_write		No negative control breaks the promise yet.
-control	rust/crates/session/src/txn/submission_key.rs	owed	SubmissionKey::identity		No negative control breaks the promise yet.
-control	rust/crates/tx/src/replay/batch.rs	owed	StagedBatch::binding StagedBatch::new StagedBatch::shared StagedBatch::write		No negative control breaks the promise yet.
-control	rust/crates/tx/src/replay/birth.rs	owed	Opening::root		No negative control breaks the promise yet.
-control	rust/crates/tx/src/replay/decided.rs	owed	Decided::encoded Decided::later Decided::of		No negative control breaks the promise yet.
-control	rust/crates/tx/src/replay/standing.rs	owed	Shown::standing		No negative control breaks the promise yet.
-control	rust/crates/tx/src/transact/held.rs	owed	Held::get Held::opened Held::succeeding		No negative control breaks the promise yet.
-control	rust/crates/tx/src/transact/judged.rs	owed	Judged::held Judged::into_parts Judged::record Judged::rows		No negative control breaks the promise yet.
-control	rust/crates/tx/src/transact/publication.rs	owed	publish		No negative control breaks the promise yet.
-control	rust/crates/wire/src/error_codec/table.rs	owed	limit_of move_cause_of overload_of refused_limit_of remedy_told row_of stock_of		No negative control breaks the promise yet.
 control	rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	accepted	Serving::replayed		It lends the only replay that the token holds. A replay is formed by a finished replay alone, so no body here has another one to lend.
 control	rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	accepted	OwnedNow::installed		The stage holds one settled group, and only the log's acknowledgement forms another. So no body here has another group to pass on.
 control	rust/crates/writer/src/speculation/order.rs	accepted	Pending::contents Queue::entries Queue::new		They lend the fields themselves, and an empty queue has no entry and no key. The types are parameters, so no body here has another value of them.
@@ -72,6 +10,29 @@ control	verification/verus/header_image/proof.rs	accepted	ClockBounds::is_valid	
 control	verification/verus/idle_bound/proof.rs	accepted	ClockBounds::is_valid		Stands for the function of Logkeeper's `law/src/clock_bounds.rs`, with its contract. Logkeeper's area `append_claim` proves that one and has three controls that break it.
 control	verification/verus/join_key/proof.rs	accepted	F64::get F64::order_key		They stand for the two readers of a float in `typed/src/model.rs`. `get` never answers here and names the float it holds. `order_key` calls `float_bits::key`, which the area `float_bits` proves and controls.
 control	verification/verus/answer_delivery/proof.rs	accepted	Authorized::reader_scope		It lends the only scope that the permit holds, so no body here has another one to lend.
+control	rust/crates/fold-persisted/src/durable_roots/publication/stored.rs	accepted	Stored::named		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/fold-persisted/src/history/declared_line.rs	accepted	DeclaredLine::first		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/history/src/writer_evidence/path.rs	accepted	VerifiedSeal::seal		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/log-release/src/trim_cut.rs	accepted	TrimCut::checkpoint		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/index/src/kept_total/coverage.rs	accepted	SumColumn::name		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/session/src/admission/authority.rs	accepted	DatabaseAdmission::reader_scope		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/session/src/txn/submission_key.rs	accepted	SubmissionKey::identity		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/tx/src/replay/birth.rs	accepted	Opening::root		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/tx/src/replay/standing.rs	accepted	Shown::standing		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/tx/src/replay/decided.rs	accepted	Decided::of		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/tx/src/replay/batch.rs	accepted	StagedBatch::binding StagedBatch::new StagedBatch::shared StagedBatch::write		They keep and lend the two values that the batch was made of. No body here has another one of these types.
+control	rust/crates/tx/src/transact/held.rs	accepted	Held::get Held::opened		The type of the head is a parameter, so the head that was given is the only one that a body here has.
+control	rust/crates/tx/src/transact/judged.rs	accepted	Judged::into_parts Judged::record Judged::rows		The types are parameters, so the record and the rows that it holds are the only ones that a body here has.
+control	rust/crates/tx/src/transact/publication.rs	accepted	publish		The types are parameters. The record that was given and the result of `apply` are the only values that a body here has.
+control	rust/crates/query-operators/src/row_chains.rs	accepted	Chains::new Runs::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
+control	rust/crates/query-operators/src/row_chains.rs	accepted	Runs::rows		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/query-operators/src/slot_table.rs	accepted	SlotTable::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
+control	rust/crates/fold-persisted/src/history/value_line.rs	accepted	ValueLine::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
+control	rust/crates/fold-persisted/src/live/install.rs	accepted	ByTable::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
+control	rust/crates/fold-persisted/src/durable_roots/root_choice.rs	accepted	RootSearch::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
+control	rust/crates/cell/src/control/balancer/attach_turns.rs	accepted	AttachTurns::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
+control	rust/crates/maintenance/src/merge/dealt.rs	accepted	Dealt::none		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
+control	rust/crates/wire/src/error_codec/table.rs	accepted	limit_of move_cause_of overload_of refused_limit_of remedy_told row_of stock_of		The contract is the body itself, read as a specification, so no wrong body can break it. The function that writes the number promises that this one reads it back, and each of those has a control.
 ensures	rust/crates/fold-persisted/src/live/coverage.rs	accepted	Leaving::unpublished		Compiled only for tests or with `test-support`, which no Verus area sets.
 ensures	rust/crates/log/src/released_record.rs	accepted	ReleasedRecord::fixture		Compiled only for tests or with `test-fixtures`, which no Verus area sets.
 ensures	rust/crates/log/src/seat/held.rs	accepted	PacketsHeldNow::fixture		Compiled only for tests or with `test-fixtures`, which no Verus area sets.

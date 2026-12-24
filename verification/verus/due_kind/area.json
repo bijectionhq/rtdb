@@ -25,6 +25,23 @@
     "proof::laws::a_disposal_keeps_its_own_work": "verification/verus/due_kind/laws.rs"
   },
   "controls": {
+    "a_due_without_a_pool_tells_again": {
+      "defect": "a due that no pool takes tells again and again",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "find": "        Self { after: FAILING_AFTER, every: None }",
+          "replace": "        Self { after: FAILING_AFTER, every: Some(FAILING_AFTER as u64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "function": "not_handed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_index_expiry_loses_its_token": {
       "defect": "A retimed index expiry takes a generation as its token, which the queue does not read.",
       "mutate": [
