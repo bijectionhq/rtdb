@@ -430,6 +430,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_last_place_is_not_looked_at": {
+      "defect": "The filter admits an IID whose last place is not marked.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "while i < PROBES {\n        let at = place(probe, size, i);",
+          "replace": "while i < PROBES - 1 {\n        let at = place(probe, size, i);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "function": "admits_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
