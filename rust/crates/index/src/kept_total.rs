@@ -195,7 +195,6 @@ mod tests {
                 _ => panic!("a carry read an erased field"),
             }
         }
-        fn append_unit_digests(&self, _: &mut Vec<u8>) {}
     }
 
     fn total(group_by: &[&str], sums: &[&str]) -> Projection {

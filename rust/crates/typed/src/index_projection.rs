@@ -312,22 +312,6 @@ impl RowImage for IndexImage<'_> {
             .or_else(|| self.added.iter().find(|added| added.name == column)?.backfill.as_ref())
             .map_or(FieldValue::Null, |value| value.field())
     }
-
-    fn bound_scope(&self, columns: &[String]) -> Option<Vec<u8>> {
-        let values: Vec<_> = columns.iter().map(|column| match column.as_str() {
-            crate::model::PLACE => Value::Binary(self.place().to_vec()),
-            _ => self.image.row.columns.get(column)
-                .or_else(|| self.added.iter().find(|added| &added.name == column)?.backfill.as_ref())
-                .cloned().unwrap_or(Value::Null),
-        }).collect();
-        crate::bound::scope_bytes(&values)
-    }
-
-    fn append_unit_digests(&self, payload: &mut Vec<u8>) {
-        for unit in &self.image.row.units {
-            payload.extend_from_slice(&rtdb_value::unit_digest::UnitDigest::of(unit).0);
-        }
-    }
 }
 
 pub fn index_targets(defined: &Defined, generation: u64, now_micros: i64) -> impl Iterator<Item = IndexTarget<'_, ColumnDef>> + '_ {

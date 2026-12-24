@@ -1,7 +1,5 @@
-//! The database's intrinsic entity-history build lane.
-//!
-//! The active lane observes snapshot advances and explicit drain requests.
-//! It keeps one build per live trie and publishes only against the same owner view.
+//! The builds of a database's intrinsic entity history, one for each live trie, and the records that a trie outgrew.
+//! `jobs/domain.rs` offers and runs them as jobs.
 
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{
@@ -9,7 +7,6 @@ use std::{
     sync::Arc,
 };
 
-use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::table_keys::{BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
 use rtdb_fold_persisted::{PartitionValue, persisted::{data_told, metadata_told}};
@@ -19,7 +16,7 @@ use rtdb_catalog::{
         DerivedPublisher, StagedDerived,
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
     },
-    io::{publish_derived_file, read_event_page, retire_derived},
+    io::{publish_derived_file, read_event_page},
 };
 use rtdb_format::{
     derived::{BuildId, DerivedOrigin, KindId, OwnerView},
@@ -28,17 +25,12 @@ use rtdb_format::{
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_scratch::{ScratchFile, ScratchRegion};
 use rtdb_unit_store::{HeldView, ReadContext};
-use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
-    id::TableRef,
-};
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use rtdb_value::{error::Result, id::TableRef};
 use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    CompactionFailure, CompactionObserver, LoggingCompactionObserver, SnapshotSource,
-    driver::Completion,
+    SnapshotSource,
     merge::{PrimaryData, RETAINED_INPUT_METADATA_BYTES, open_metadata, primary_data_budget},
 };
 
@@ -48,227 +40,6 @@ pub struct DerivedJob {
     pub table: TableRef,
     pub trie: TrieKey,
     pub owner_view: OwnerView,
-}
-
-impl DerivedJob {
-    fn key(&self) -> (TableRef, TrieKey) {
-        (self.table.clone(), self.trie.clone())
-    }
-}
-
-/// Passive handle to one database's [`DerivedLane`].
-#[derive(Clone)]
-pub struct DerivedLaneHandle {
-    signals: mpsc::Sender<()>,
-    requests: mpsc::Sender<Completion>,
-    capacity: Arc<Semaphore>,
-}
-
-impl DerivedLaneHandle {
-    pub fn signal_snapshot(&self) {
-        let _ = self.signals.try_send(());
-    }
-
-    /// Returns once every available derived job and retirement has completed, or with the first failure.
-    pub async fn build_all(&self) -> Result<()> {
-        let permit = Arc::clone(&self.capacity).acquire_owned().await.map_err(|_| crate::closed())?;
-        let (send, receive) = oneshot::channel();
-        self.requests.send(Completion { reply: send, _permit: permit }).await.map_err(|_| crate::closed())?;
-        receive.await.map_err(|_| crate::closed())?
-    }
-}
-
-/// One Active Object per database driving intrinsic entity-history builds.
-pub struct DerivedLane {
-    database: String,
-    snapshots: Arc<dyn SnapshotSource>,
-    publisher: Arc<dyn DerivedPublisher>,
-    store: Arc<UnitStore>,
-    memory: Arc<MemoryBudget>,
-    monotonic: Arc<dyn Monotonic>,
-    observer: Arc<dyn CompactionObserver>,
-    parallelism: usize,
-    automatic: bool,
-    signals: mpsc::Receiver<()>,
-    requests: mpsc::Receiver<Completion>,
-}
-
-impl DerivedLane {
-    /// Creates one database's intrinsic history build lane.
-    #[expect(clippy::too_many_arguments, reason = "explicit dependency injection for one database's lane")]
-    pub fn new(
-        database: impl Into<String>,
-        snapshots: Arc<dyn SnapshotSource>,
-        publisher: Arc<dyn DerivedPublisher>,
-            store: Arc<UnitStore>,
-        memory: Arc<MemoryBudget>,
-        monotonic: Arc<dyn Monotonic>,
-        parallelism: usize,
-        request_capacity: usize,
-        automatic: bool,
-    ) -> Result<(Self, DerivedLaneHandle)> {
-        if parallelism == 0 || request_capacity == 0 {
-            return Err(crate::invalid("Derived lane concurrency and request capacity must be positive"));
-        }
-        let (signals, signal_receiver) = mpsc::channel(1);
-        let (requests, request_receiver) = mpsc::channel(request_capacity);
-        let lane = Self {
-            database: database.into(),
-            snapshots,
-            publisher,
-            store,
-            memory,
-            monotonic,
-            observer: Arc::new(LoggingCompactionObserver),
-            parallelism,
-            automatic,
-            signals: signal_receiver,
-            requests: request_receiver,
-        };
-        let handle = DerivedLaneHandle {
-            signals,
-            requests,
-            capacity: Arc::new(Semaphore::new(request_capacity)),
-        };
-        Ok((lane, handle))
-    }
-
-    pub fn with_observer(mut self, observer: Arc<dyn CompactionObserver>) -> Self {
-        self.observer = observer;
-        self
-    }
-
-    fn report_failure(&self, job: &DerivedJob, error: &Anomaly) {
-        if error.category() == AnomalyCategory::Interrupted {
-            return;
-        }
-        self.observer.failed(&CompactionFailure::new(&job.table, &job.trie, error));
-    }
-
-    async fn retire_uncovered(&self, snapshot: &PartitionValue) -> Result<()> {
-        let base = snapshot.head()?.catalog().at();
-        let retirements = uncovered_records(snapshot);
-        for (table, list) in retirements {
-            if list.is_empty() {
-                continue;
-            }
-            let Some(entry) = snapshot.table_catalog().entry(&table) else { continue };
-            match retire_derived(self.publisher.as_ref(), entry, base, list).await? {
-                Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired => {}
-                refused => {
-                    return Err(Anomaly::from_code(
-                        crate::errors::DERIVED_REFUSED,
-                        format!("The catalog refused a derived retirement: {refused:?}"),
-                    ));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Runs the lane's single select loop until `cancellation` fires.
-    pub async fn run(mut self, cancellation: CancellationToken) -> Result<()> {
-        let workers = cancellation.child_token();
-        let mut running: FuturesUnordered<BoxFuture<'static, (DerivedJob, Result<()>)>> = FuturesUnordered::new();
-        let mut active: BTreeSet<(TableRef, TrieKey)> = BTreeSet::new();
-        let mut pending: Option<Completion> = None;
-        let mut first_error: Option<Anomaly> = None;
-        let mut plan_again = self.automatic;
-
-        loop {
-            if plan_again && running.len() < self.parallelism {
-                plan_again = false;
-                let snapshot = self.snapshots.snapshot();
-                if running.is_empty()
-                    && let Err(error) = self.retire_uncovered(&snapshot).await
-                {
-                    if pending.is_some() && first_error.is_none() {
-                        first_error = Some(error);
-                    } else if pending.is_none() {
-                        tracing::warn!(database = %self.database, code = %error.code.name, "Derived lane retirement failed");
-                    }
-                }
-                let planned = plan_derived_jobs(&snapshot);
-                for job in planned {
-                    if running.len() >= self.parallelism {
-                        break;
-                    }
-                    let key = job.key();
-                    if !active.insert(key) {
-                        continue;
-                    }
-                    let snapshots = Arc::clone(&self.snapshots);
-                    let publisher = Arc::clone(&self.publisher);
-                    let store = Arc::clone(&self.store);
-                    let memory = Arc::clone(&self.memory);
-                    let monotonic = Arc::clone(&self.monotonic);
-                    let token = workers.clone();
-                    running.push(async move {
-                        let outcome = build_derived_job(&job, snapshots.as_ref(), publisher.as_ref(), store, memory, &monotonic, &token)
-                            .await
-                            .and_then(|decision| match decision {
-                                None
-                                | Some(Decision::Applied
-                                | Decision::AlreadyApplied
-                                | Decision::InputNotLive(_)
-                                | Decision::TableRetired
-                                | Decision::ErasedSincePlan(_)
-                                | Decision::TaintedInput { .. }) => Ok(()),
-                                Some(refused) => Err(Anomaly::from_code(
-                                    crate::errors::DERIVED_REFUSED,
-                                    format!("The catalog refused a derived publication: {refused:?}"),
-                                )),
-                            });
-                        (job, outcome)
-                    }.boxed());
-                }
-            }
-
-            if running.is_empty()
-                && let Some(completion) = pending.take()
-            {
-                let outcome = match first_error.take() {
-                    Some(error) => Err(error),
-                    None => Ok(()),
-                };
-                let _ = completion.reply.send(outcome);
-            }
-
-            tokio::select! {
-                biased;
-                () = cancellation.cancelled() => {
-                    workers.cancel();
-                    while running.next().await.is_some() {}
-                    if let Some(completion) = pending.take() {
-                        let _ = completion.reply.send(Err(crate::closed()));
-                    }
-                    return Ok(());
-                }
-                Some((job, outcome)) = running.next(), if !running.is_empty() => {
-                    active.remove(&job.key());
-                    match outcome {
-                        Ok(()) => {
-                            plan_again = self.automatic || pending.is_some();
-                        }
-                        Err(error) => {
-                            self.report_failure(&job, &error);
-                            if pending.is_some() && first_error.is_none() {
-                                first_error = Some(error);
-                            }
-                        }
-                    }
-                }
-                Some(()) = self.signals.recv(), if self.automatic => {
-                    plan_again = true;
-                }
-                Some(completion) = self.requests.recv(), if pending.is_none() => {
-                    pending = Some(completion);
-                    first_error = None;
-                    plan_again = true;
-                }
-            }
-        }
-    }
 }
 
 /// Plans one intrinsic entity-history build for each live trie without a covering record.

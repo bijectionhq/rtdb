@@ -1653,7 +1653,6 @@ rust/crates/log/src/version_ceiling.rs	raise_version_ceiling	shell	passes the ca
 rust/crates/maintenance/src/compact/cold_tier.rs	publish_cold_manifest_offload	shell	offload_to_cold_manifest decides; then the manifest is put; open callees: offload_to_cold_manifest (catalog/src/trie_catalog.rs)
 rust/crates/maintenance/src/compact/cold_tier.rs	with_max_patch_ratio_bps	shell	validate decides; open callees: validate (this file)
 rust/crates/maintenance/src/compact/cold_tier.rs	with_target_cold_file_bytes	shell	validate decides; open callees: validate (this file)
-rust/crates/maintenance/src/derived_lane.rs	build_all	shell	takes one permit, sends one request and waits for its reply
 rust/crates/maintenance/src/driver.rs	await_cycle	shell	takes one permit, sends one request and waits for its reply
 rust/crates/maintenance/src/jobs.rs	answering	shell	check_request decides; open callees: check_request (this file)
 rust/crates/maintenance/src/jobs/domain.rs	chain_erasures_now	shell	reads the chain and its mark and passes them to chain_erasures; open callees: catalog_chain (this file), chain_erasures (this file)

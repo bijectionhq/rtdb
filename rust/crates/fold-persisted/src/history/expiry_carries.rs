@@ -262,7 +262,6 @@ mod tests {
                 _ => panic!("expiry summary read a covered field"),
             }
         }
-        fn append_unit_digests(&self, _: &mut Vec<u8>) {}
     }
 
     #[test]
@@ -304,7 +303,6 @@ mod tests {
             fn id(&self) -> &[u8] { panic!("expiry summaries do not read row identities") }
             fn version(&self) -> VersionId { panic!("expiry summaries do not read row versions") }
             fn field(&self, _: &str) -> FieldValue<'_> { FieldValue::Float64(f64::from_bits(self.0)) }
-            fn append_unit_digests(&self, _: &mut Vec<u8>) {}
         }
         let projection = Projection {
             kind: Kind::Ordered(Ordered::KeptTotal { group_by: vec!["group".into()] }),

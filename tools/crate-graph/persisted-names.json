@@ -1081,7 +1081,6 @@
    "rtdb.logging/json-template",
    "rtdb.logging/level",
    "rtdb.maintenance/closed",
-   "rtdb.maintenance/derived-refused",
    "rtdb.maintenance/invalid-state",
    "rtdb.maintenance/job-late",
    "rtdb.maintenance/job-memory",
@@ -19586,6 +19585,12 @@
     "serde.variant ConflictKind::read-fence-advanced"
    ],
    "reason": "Not stored. A writer reads the census fence once when it opens (29cc9623569), so no batch is overtaken by it and nothing raises the kind. Bijection main matches on ConflictKind::ReadFenceAdvanced in crates/store and drops that arm with the pin."
+  },
+  {
+   "names": [
+    "error.code rtdb.maintenance/derived-refused"
+   ],
+   "reason": "Not stored. Only DerivedLane raised it, which no process started. The maintenance jobs build and retire the entity history."
   }
  ]
 }

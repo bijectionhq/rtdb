@@ -2018,13 +2018,13 @@ class ProtocolsShellTests(ShellCase):
              "(None, None) => Self::Linearizable,",
              ("(None, None) => Self::Bounded(ReplicaRead(ReplicaCut::AtLeast(0))),",)),
             ("a followed replica refuses a head read, which only the writer confirms",
-             ("pub async fn confirm_head_read(&self) -> Result<()> {\n"
+             ("pub async fn confirm_head_read_captured(&self) -> Result<UnopenedHead> {\n"
               "        if !self.is_seat() {"),
-             (("pub async fn confirm_head_read(&self) -> Result<()> {\n"
+             (("pub async fn confirm_head_read_captured(&self) -> Result<UnopenedHead> {\n"
                "        if false {"),)),
             ("a followed replica refuses a head read, which only the writer confirms",
-             "        }\n        self.confirm_linearizable().await\n    }",
-             ("        }\n        Ok(())\n    }",)),
+             "        self.linearizable_head().await.map(super::confirmed_head::ConfirmedHead::into_head)\n    }\n\n    /// Whether this handle follows",
+             ("        self.applied_head().await\n    }\n\n    /// Whether this handle follows",)),
             ("a read takes its head before its masks: the confirmed one, or one that holds its cut, and a cut below the floor is refused before the wait",
              "let head = self.handle.confirm_head_read_captured().await?;\n                (self",
              ("let head = self.handle.applied_head().await?;\n                (self",)),

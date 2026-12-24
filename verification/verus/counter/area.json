@@ -4,7 +4,6 @@
     "rust/crates/adapter-api/src/typed/changes.rs",
     "rust/crates/budget/src/memory.rs",
     "rust/crates/catalog/src/registry.rs",
-    "rust/crates/index/src/total/clearance.rs",
     "rust/crates/lineage/src/lineage/custody.rs",
     "rust/crates/lineage/src/lineage/hold_fence.rs",
     "rust/crates/lineage/src/lineage/hold_fence/gate.rs",

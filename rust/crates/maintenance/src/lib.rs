@@ -28,9 +28,7 @@ pub use compact::cold_tier::{
     cluster_cold_rows, cold_data_key, publish_cold_manifest_offload, select_offloadable_cold_runs,
 };
 
-pub use derived_lane::{
-    DerivedJob, DerivedLane, DerivedLaneHandle, build_derived_job, plan_derived_jobs, uncovered_records,
-};
+pub use derived_lane::{DerivedJob, build_derived_job, plan_derived_jobs, uncovered_records};
 pub use driver::{CycleDriver, CycleHandle, CycleWorker};
 pub use failure::{CompactionFailure, CompactionObserver, EvidenceRewrite, LoggingCompactionObserver, MissedUnits, OutsideBounds, ROWS_OUTSIDE_BOUNDS_TOTAL, UNITS_MISSED_TOTAL, LateJob, Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, RemovalBehind, RemovalState, StarvedJob, UnaccountedFile};
 pub use held_units::HeldUnits;

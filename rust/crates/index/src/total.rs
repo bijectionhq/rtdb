@@ -3,15 +3,12 @@
 use std::collections::BTreeSet;
 
 use arrow_buffer::i256;
-use rtdb_value::index_key::{FieldValue, KeyRange, ordered_bytes, ordered_place};
-use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, labels::{ReaderScopeToken, RowAccess}, timestamp::Timestamp};
+use rtdb_value::index_key::KeyRange;
+use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, labels::RowAccess, timestamp::Timestamp};
 
 use crate::derive::{entry_row, sliced_entry_key};
-use crate::projection::{Derived, RowImage};
-use crate::section::{ContributorDigest, IndexRead, Summary, ValidSlice, WideSummary};
+use crate::section::{ContributorDigest, IndexRead, ValidSlice, WideSummary};
 use serde::{Deserialize, Serialize};
-
-pub mod clearance;
 
 /// A total's evaluation clock. A moving valid instant advances by the same elapsed time as this clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,42 +32,6 @@ pub enum Overflow {
 pub struct Total {
     pub count: u64,
     pub sums: Vec<i128>,
-}
-
-/// A bounded Total's clearance entry is a set indexed by support. The group count and each token's support have
-/// independent slots, so a decision asks for exactly two summaries regardless of the number of tokens in the group.
-fn clearance_prefix(scope: &[u8], token: Option<ReaderScopeToken>) -> Vec<u8> {
-    let mut prefix = ordered_place(scope);
-    match token {
-        None => prefix.push(0),
-        Some(token) => {
-            prefix.push(1);
-            prefix.extend_from_slice(&token.0);
-        }
-    }
-    prefix
-}
-
-pub(crate) fn clearance_entries(row: &dyn RowImage, columns: &[String], column: &str) -> Derived {
-    let Some(scope) = row.bound_scope(columns) else { return Derived::default() };
-    let mut payload = Vec::new();
-    row.append_unit_digests(&mut payload);
-    let entry = |token| {
-        let mut key = clearance_prefix(&scope, token);
-        key.reserve(row.place().len().saturating_add(row.id().len()).saturating_add(4));
-        ordered_bytes(row.place(), &mut key);
-        ordered_bytes(row.id(), &mut key);
-        (key, payload.clone(), Summary { rows: 1, length: 0, sums: Vec::new() })
-    };
-    let mut entries = vec![entry(None)];
-    if let FieldValue::Binary(bytes) = row.field(column) {
-        let (tokens, trailing) = bytes.as_chunks::<32>();
-        if trailing.is_empty() {
-            let unique: BTreeSet<_> = tokens.iter().copied().collect();
-            entries.extend(unique.into_iter().map(|token| entry(Some(ReaderScopeToken(token)))));
-        }
-    }
-    Derived { entries }
 }
 
 /// The residue admitted by the valid window and the next residue it could admit as the window advances.

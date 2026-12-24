@@ -159,7 +159,7 @@ impl fmt::Display for OwnerView {
     }
 }
 
-/// Unique per-build identity minted by the producing `DerivedLane` and never reused (cross-pass X8'''').
+/// Unique per-build identity minted by the job that builds it and never reused (cross-pass X8'''').
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct BuildId([u8; 16]);
 

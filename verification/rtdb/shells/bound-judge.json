@@ -123,14 +123,6 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/total/clearance.rs"
-      ],
-      "require": {
-        "a cleared group has positive presence and full token support (R64)": "self\\.presence > 0 && self\\.support == self\\.presence"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/bound/ledger.rs"
       ],
       "require": {

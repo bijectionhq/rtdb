@@ -84,12 +84,6 @@ pub trait RowImage {
         ordered_field(&self.field(column), key)
     }
 
-    /// The typed escrow key's canonical scope tuple, including pseudo-columns.
-    fn bound_scope(&self, _columns: &[String]) -> Option<Vec<u8>> { None }
-
-    /// Version attachments used to mask internal index evidence without fetching the row.
-    fn append_unit_digests(&self, payload: &mut Vec<u8>);
-
     fn spatial(&self, column: &str) -> SpatialImage<'_> {
         match self.field(column) {
             FieldValue::Point { lon, lat } => SpatialImage::Point { lon, lat },
@@ -171,8 +165,6 @@ pub enum Ordered {
     KeptTotal { group_by: Vec<String> },
     /// An expiring event contributes until its payload-free summary takes over.
     ExpiryFoldedTotal { group_by: Vec<String>, keeps_erased: bool },
-    /// The private membership section of a bounded Total, keyed by bound scope and opaque token.
-    TotalClearance { scope: Vec<String>, column: String },
 }
 
 impl Ordered {
@@ -180,7 +172,6 @@ impl Ordered {
         match self {
             Self::Rows { columns } | Self::SlicedRows { columns } | Self::SqlRows { columns } => columns,
             Self::Total { group_by } | Self::KeptTotal { group_by } | Self::ExpiryFoldedTotal { group_by, .. } => group_by,
-            Self::TotalClearance { scope, .. } => scope,
         }
     }
 
@@ -188,7 +179,7 @@ impl Ordered {
     pub(crate) fn key_form(&self) -> KeyForm {
         KeyForm(match self {
             Self::Total { .. } | Self::KeptTotal { .. } | Self::ExpiryFoldedTotal { .. } => Form::Retained,
-            Self::Rows { .. } | Self::SlicedRows { .. } | Self::SqlRows { .. } | Self::TotalClearance { .. } => Form::Ordered,
+            Self::Rows { .. } | Self::SlicedRows { .. } | Self::SqlRows { .. } => Form::Ordered,
         })
     }
 }
@@ -382,16 +373,14 @@ impl Projection {
                     // The numbers of the kept and expiry-folded totals never change: see the test of their names.
                     Ordered::KeptTotal { .. } => 7,
                     // 8 named the sections that ended a string with `00 00`, and 12 those that keyed unsigned values
-                    // above the signed range.
+                    // above the signed range. 11 named the sections of a group's clearance.
                     Ordered::SqlRows { .. } => 13,
                     Ordered::ExpiryFoldedTotal { keeps_erased: false, .. } => 9,
                     Ordered::ExpiryFoldedTotal { keeps_erased: true, .. } => 10,
-                    Ordered::TotalClearance { .. } => 11,
                 }]);
                 let columns = ordered.columns();
                 digest.update((columns.len() as u64).to_be_bytes());
                 for column in columns { hash_field(&mut digest, column); }
-                if let Ordered::TotalClearance { column, .. } = ordered { hash_field(&mut digest, column); }
             }
             Kind::Text { column, analyzer } | Kind::SqlText { column, analyzer } => {
                 digest.update([2]);
@@ -494,10 +483,6 @@ impl Projection {
     }
 
     fn derive_ordered(&self, ordered: &Ordered, row: &dyn RowImage) -> Derived {
-        if let Ordered::TotalClearance { scope, column } = ordered {
-            if self.prefix(row).is_none() { return Derived::default(); }
-            return crate::total::clearance_entries(row, scope, column);
-        }
         let form = ordered.key_form();
         let mut key = Vec::with_capacity(
             row.place().len().saturating_add(row.id().len()).saturating_add(32),
@@ -612,7 +597,6 @@ impl Projection {
                 columns.is_empty() || columns.iter().any(String::is_empty),
             Kind::Ordered(Ordered::Total { group_by } | Ordered::KeptTotal { group_by }
                 | Ordered::ExpiryFoldedTotal { group_by, .. }) => group_by.iter().any(String::is_empty),
-            Kind::Ordered(Ordered::TotalClearance { scope, column }) => column.is_empty() || scope.iter().any(String::is_empty),
             Kind::Text { column, .. } | Kind::SqlText { column, .. } | Kind::Spatial { column, .. } => column.is_empty(),
             Kind::Vector { column, dimensions, encoding, .. } => {
                 if !(1..=MAX_DIMENSIONS).contains(dimensions) {
@@ -705,7 +689,6 @@ mod tests {
                 Some(Owned::Vector(vector)) => FieldValue::Vector(Cow::Borrowed(vector)),
             }
         }
-        fn append_unit_digests(&self, _: &mut Vec<u8>) {}
     }
 
     fn version(digest: u8, fields: impl IntoIterator<Item = (&'static str, Owned)>) -> Version {

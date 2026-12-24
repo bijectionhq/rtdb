@@ -196,11 +196,6 @@ impl State {
                         self.dropped.insert(table.clone(), Dropped {
                             visibility: removed.visibility.clone(), placed: removed.def.def.place_by.is_some(),
                         });
-                        for (_, projection, _, key) in maintained_keys(&removed.def, removed.generation, time) {
-                            if matches!(projection.kind, rtdb_index::projection::Kind::Ordered(rtdb_index::projection::Ordered::TotalClearance { .. })) {
-                                delta.remove(&key);
-                            }
-                        }
                     }
                     self.expiries = self.expiries.iter().filter(|(_, name, _)| name != table).cloned().collect();
                     self.expiries_by_table.remove(table);

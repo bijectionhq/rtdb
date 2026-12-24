@@ -226,7 +226,6 @@ impl RowImage for &SqlImage<'_> {
                 .map_or(SqlVector::Residual, |(exact, routing)| SqlVector::Numeric { exact, routing }),
         })
     }
-    fn append_unit_digests(&self, _: &mut Vec<u8>) {}
 }
 
 impl ProjectableImage for SqlImage<'_> {

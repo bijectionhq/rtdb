@@ -130,20 +130,9 @@ impl DatabaseHandle {
         self.writes.read_masks().await.map(|(masks, _)| masks)
     }
 
-    /// Confirms a head read here is linearizable: this handle writes its database, and its applied head holds every
-    /// commit acknowledged before the call. A followed handle or a cut view refuses `DATABASE_NOT_HELD`: its head may
-    /// lag the writer's. A certified read instead uses the exact-cut admission.
-    pub async fn confirm_head_read(&self) -> Result<()> {
-        if !self.is_seat() {
-            return Err(Anomaly::from_code(
-                crate::errors::DATABASE_NOT_HELD,
-                "A followed replica serves only a read bounded by a min cut or an exact position; a head read goes to the writer",
-            ));
-        }
-        self.confirm_linearizable().await
-    }
-
-    /// Confirms a head read here is linearizable and returns its captured head in a single round.
+    /// The head that a head read here answers from, confirmed in the same round: this handle writes its database, and its
+    /// applied head holds every commit acknowledged before the call. A followed handle or a cut view refuses
+    /// `DATABASE_NOT_HELD`: its head may lag the writer's. A certified read instead uses the exact-cut admission.
     pub async fn confirm_head_read_captured(&self) -> Result<UnopenedHead> {
         if !self.is_seat() {
             return Err(Anomaly::from_code(

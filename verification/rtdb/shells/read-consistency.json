@@ -110,7 +110,7 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "a followed replica refuses a head read, which only the writer confirms": "(?s)pub async fn confirm_head_read\\(&self\\) -> Result<\\(\\)> \\{\\s*if !self\\.is_seat\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::DATABASE_NOT_HELD,.*?\\)\\);\\s*\\}\\s*self\\.confirm_linearizable\\(\\)\\.await\\s*\\}"
+        "a followed replica refuses a head read, which only the writer confirms": "(?s)pub async fn confirm_head_read_captured\\(&self\\) -> Result<UnopenedHead> \\{\\s*if !self\\.is_seat\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::DATABASE_NOT_HELD,.*?\\)\\);\\s*\\}\\s*self\\.linearizable_head\\(\\)\\.await\\.map\\(super::confirmed_head::ConfirmedHead::into_head\\)\\s*\\}"
       }
     },
     {

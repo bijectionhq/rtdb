@@ -59,7 +59,7 @@ pub struct DecodedOrderedEntry {
 /// encodes lossless row-exact ordered entries using `rtdb_value::index_key` scalar framing.
 ///
 /// Returns `None` for non-row-exact or custom-codec projections (`Text`, `SqlText`, `Spatial`,
-/// `Vector`, `Ordered::SqlRows`, `Ordered::TotalClearance`).
+/// `Vector`, `Ordered::SqlRows`).
 pub fn ordered_entry_layout(projection: &Projection) -> Option<(usize, usize, KeyForm, usize, bool)> {
     let Kind::Ordered(ordered) = &projection.kind else {
         return None;
@@ -69,7 +69,7 @@ pub fn ordered_entry_layout(projection: &Projection) -> Option<(usize, usize, Ke
         Ordered::Total { group_by }
         | Ordered::KeptTotal { group_by }
         | Ordered::ExpiryFoldedTotal { group_by, .. } => group_by.len(),
-        Ordered::SqlRows { .. } | Ordered::TotalClearance { .. } => return None,
+        Ordered::SqlRows { .. } => return None,
     };
     Some((
         projection.partitions.len(),
@@ -226,7 +226,6 @@ mod tests {
                 Some(OrderedField::Id(v)) => FieldValue::Id(v),
             }
         }
-        fn append_unit_digests(&self, _: &mut Vec<u8>) {}
     }
 
     impl ProjectableImage for TestRow {

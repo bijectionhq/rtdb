@@ -662,7 +662,7 @@ impl HostedDatabase {
     /// The adapter's typed queries at the writer's head or at an applied position, with the plaintext view that
     /// fences their delivery. A head read is linearizable: it is captured only after the writer confirms its applied
     /// head holds every commit acknowledged before the call, and a followed attachment refuses it
-    /// ([`DatabaseHandle::confirm_head_read`]).
+    /// ([`DatabaseHandle::confirm_head_read_captured`]).
     pub async fn adapter_read(
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {

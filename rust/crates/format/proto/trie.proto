@@ -89,7 +89,7 @@ message ArtefactRecord {
     optional int64 file_size = 6;
     optional PublishedObjectVersion published_version = 7;
     repeated string pack_members = 8;
-    // Unique 16-byte BuildId minted by the producing DerivedLane (Pass K X8'''').
+    // Unique 16-byte BuildId minted by the job that builds it (Pass K X8'''').
     optional bytes build_id = 11;
     // Empty/unset for the stored view, or the patched metadata object key for an erase-patched OwnerView (X8''').
     optional string owner_view = 12;

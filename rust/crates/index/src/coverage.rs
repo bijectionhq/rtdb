@@ -122,7 +122,7 @@ impl IndexColumnDescriptor {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexCoverageDescriptor {
     /// `true` iff every visible row version produces at most one exact entry (e.g., ordered row indexes).
-    /// Must be `false` for multi-posting or partial indexes (`Text`, `Spatial`, `Vector`, `TotalClearance`).
+    /// Must be `false` for multi-posting or partial indexes (`Text`, `Spatial`, `Vector`).
     pub row_exact: bool,
     /// `true` iff entries carry `VersionId` + `ValidSlice` in the key suffix and 8-byte expiry in payload tail.
     pub carries_valid_slices: bool,
@@ -159,8 +159,7 @@ impl IndexCoverageDescriptor {
                 | Ordered::ExpiryFoldedTotal { group_by: columns, .. },
             ) => (true, columns.as_slice()),
             Kind::Ordered(Ordered::SqlRows { columns }) => (true, columns.as_slice()),
-            Kind::Ordered(Ordered::TotalClearance { .. })
-            | Kind::Text { .. }
+            Kind::Text { .. }
             | Kind::SqlText { .. }
             | Kind::Spatial { .. }
             | Kind::Vector { .. } => (false, &[][..]),
@@ -499,7 +498,6 @@ mod tests {
                 _ => FieldValue::Null,
             }
         }
-        fn append_unit_digests(&self, _: &mut Vec<u8>) {}
     }
 
     impl ProjectableImage for Row {

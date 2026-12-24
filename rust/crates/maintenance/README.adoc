@@ -10,7 +10,7 @@ It writes current and historical trie files, their metadata and exact unit evide
 Inputs and intermediate pages use the job's memory budget and spill to scratch when they cannot stay resident.
 
 `CycleDriver` handles periodic and explicit collection requests.
-`DerivedLane` builds intrinsic entity-history artefacts from a fixed owner view, feeding one decoded page at a time into the history writer.
+An artefact job builds one intrinsic entity-history artefact from a fixed owner view, feeding one decoded page at a time into the history writer.
 When shutdown cancels a job, the builder releases its resources after its in-flight object operations finish.
 
 See link:../../../spec/compaction.allium[the compaction specification] for planning priorities, publication constraints, and merge guarantees.
