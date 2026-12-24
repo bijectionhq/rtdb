@@ -268,7 +268,7 @@ class TrustShellTests(ShellCase):
             ("a birth grant cannot be rewritten",
              "self.name_bindings().create(&key, &record).await",
              ("self.name_bindings().cas(&key, None, &record).await",)),
-            ("a birth grant cannot be rewritten",
+            ("a birth grant's register family admits no replacement",
              "WriteDiscipline::CreateThenDelete, \"name-binding\"",
              ("WriteDiscipline::CasThenDelete, \"name-binding\"",)),
             ("the attachment keeps its resolved birth fact as an immutable value",

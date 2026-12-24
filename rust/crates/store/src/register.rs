@@ -27,6 +27,8 @@ use rtdb_blob::{
     memory::MemoryBlobStore,
 };
 
+mod family;
+pub use family::{GrantClass, Owner, RegisterFamily, ScopeKind};
 mod write_discipline;
 pub use write_discipline::WriteDiscipline;
 
@@ -91,24 +93,6 @@ impl fmt::Display for Db {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.0.simple()) }
 }
 
-/// The durable `<owner>` key segment of a [`RegisterFamily`], declared by [`register_owner!`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Owner {
-    segment: &'static str,
-}
-
-impl Owner {
-    /// Internal constructor used only by [`register_owner!`].
-    #[doc(hidden)]
-    pub const fn __from_macro_segment(segment: &'static str) -> Self {
-        Self { segment }
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        self.segment
-    }
-}
-
 impl fmt::Display for Owner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.segment)
@@ -127,77 +111,9 @@ macro_rules! register_owner {
     };
 }
 
-/// Scope kind leading every register key: `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ScopeKind {
-    Pool,
-    Cell,
-    Domain,
-}
-
-impl ScopeKind {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pool => "pool",
-            Self::Cell => "cell",
-            Self::Domain => "domain",
-        }
-    }
-}
-
 impl fmt::Display for ScopeKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
-    }
-}
-
-/// IAM grant class carried in every register key so Terraform writes one statement per
-/// `(role, scope kind, class)` without enumerating families (T45).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum GrantClass {
-    /// Process-owned key confined by a principal-tag IAM variable (e.g. member presence). Control may replace the value
-    /// it observed, and neither creates nor deletes one.
-    SelfOwned,
-    /// Pool-scoped create-only records (e.g. pool domain binding, immutable index pages).
-    PoolCreateOnly,
-    /// Pool-scoped CAS and deletable records (e.g. due reports, receipts, names).
-    PoolMutable,
-        /// Cell-scoped create-only records (e.g. route/birth claims, terminal and quarantine evidence).
-    CellCreateOnly,
-    /// Cell-scoped CAS and deletable records written by pool nodes (e.g. census fence).
-    CellMutable,
-    /// Cell-scoped admin-managed records (e.g. routes/named operator swaps, grant roots).
-    CellAdmin,
-    /// Cell-scoped immutable trust facts created by Control and read by writers.
-    CellTrustCreateOnly,
-    /// Cell-scoped register contents accessible only through Control.
-    CellControlOnly,
-    /// Domain-scoped CAS and deletable records (e.g. masking marks, placed reclaim).
-    DomainMutable,
-}
-
-impl GrantClass {
-    pub const fn scope_kind(self) -> ScopeKind {
-        match self {
-            Self::SelfOwned | Self::PoolCreateOnly | Self::PoolMutable => ScopeKind::Pool,
-            Self::CellCreateOnly | Self::CellMutable | Self::CellAdmin | Self::CellTrustCreateOnly => ScopeKind::Cell,
-            Self::CellControlOnly => ScopeKind::Cell,
-            Self::DomainMutable => ScopeKind::Domain,
-        }
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::SelfOwned => "self",
-            Self::PoolCreateOnly => "pool-create",
-            Self::PoolMutable => "pool-mutable",
-            Self::CellCreateOnly => "cell-create",
-            Self::CellMutable => "cell-mutable",
-            Self::CellAdmin => "cell-admin",
-            Self::CellTrustCreateOnly => "cell-trust-create",
-            Self::CellControlOnly => "cell-control",
-            Self::DomainMutable => "domain-mutable",
-        }
     }
 }
 
@@ -207,38 +123,7 @@ impl fmt::Display for GrantClass {
     }
 }
 
-/// Declared register family: scope kind, grant class, write discipline, durable owner, family name
-/// and envelope format version.
-///
-/// Its [`key`](Self::key) and [`prefix`](Self::prefix) methods are the sole key builders, emitting
-/// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RegisterFamily {
-    grant_class: GrantClass,
-    write_discipline: WriteDiscipline,
-    owner: Owner,
-    family: &'static str,
-    format: u32,
-}
-
 impl RegisterFamily {
-    pub const fn new(
-        grant_class: GrantClass,
-        write_discipline: WriteDiscipline,
-        owner: Owner,
-        family: &'static str,
-        format: u32,
-    ) -> Self {
-        Self { grant_class, write_discipline, owner, family, format }
-    }
-
-    pub const fn scope_kind(self) -> ScopeKind { self.grant_class.scope_kind() }
-    pub const fn grant_class(self) -> GrantClass { self.grant_class }
-    pub const fn write_discipline(self) -> WriteDiscipline { self.write_discipline }
-    pub const fn owner(self) -> Owner { self.owner }
-    pub const fn family(self) -> &'static str { self.family }
-    pub const fn format(self) -> u32 { self.format }
-
     /// Builds one validated register key under this family:
     /// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>[/<suffix>...]`.
     pub fn key(self, scope: &str, suffix: &[&str]) -> Result<RegisterKey> {

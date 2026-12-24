@@ -1,0 +1,325 @@
+{
+  "summary": "What the register families of the control plane declare. No two families share a name, a family whose grant only creates never replaces a record, and each grant class and scope has a key segment of its own, so an access policy over one covers no other.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records.rs",
+    "rust/crates/store/src/register.rs",
+    "rust/crates/deploy/src/iam/register_access.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::family::Owner::__from_macro_segment": "rust/crates/store/src/register/family.rs",
+    "proof::family::Owner::as_str": "rust/crates/store/src/register/family.rs",
+    "proof::family::ScopeKind::as_str": "rust/crates/store/src/register/family.rs",
+    "proof::family::GrantClass::scope_kind": "rust/crates/store/src/register/family.rs",
+    "proof::family::GrantClass::as_str": "rust/crates/store/src/register/family.rs",
+    "proof::family::RegisterFamily::new": "rust/crates/store/src/register/family.rs",
+    "proof::family::RegisterFamily::scope_kind": "rust/crates/store/src/register/family.rs",
+    "proof::family::RegisterFamily::grant_class": "rust/crates/store/src/register/family.rs",
+    "proof::family::RegisterFamily::write_discipline": "rust/crates/store/src/register/family.rs",
+    "proof::family::RegisterFamily::owner": "rust/crates/store/src/register/family.rs",
+    "proof::family::RegisterFamily::family": "rust/crates/store/src/register/family.rs",
+    "proof::family::RegisterFamily::format": "rust/crates/store/src/register/family.rs",
+    "proof::control_family::ControlFamily::create_only": "rust/crates/cell-records/src/records/control_family.rs",
+    "proof::control_family::ControlFamily::declaration": "rust/crates/cell-records/src/records/control_family.rs",
+    "proof::laws::two_families_have_two_names": "verification/verus/control_family/laws.rs",
+    "proof::laws::a_create_only_grant_never_replaces": "verification/verus/control_family/laws.rs",
+    "proof::laws::a_node_created_family_is_create_only": "verification/verus/control_family/laws.rs",
+    "proof::laws::two_classes_have_two_segments": "verification/verus/control_family/laws.rs",
+    "proof::laws::two_scopes_have_two_segments": "verification/verus/control_family/laws.rs",
+    "proof::laws::a_declaration_reads_back": "verification/verus/control_family/laws.rs",
+    "proof::laws::an_owner_keeps_its_segment": "verification/verus/control_family/laws.rs"
+  },
+  "controls": {
+    "two_families_share_a_name": {
+      "defect": "The read of a route name lists the records of the route placements.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "OWNER, \"route-name\", 1)",
+          "replace": "OWNER, \"route\", 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "function": "declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_create_only_family_is_replaced": {
+      "defect": "A birth record is replaced under a grant that only creates.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "WriteDiscipline::CreateThenDelete, \"name-binding\"",
+          "replace": "WriteDiscipline::CasThenDelete, \"name-binding\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "function": "declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_without_a_format": {
+      "defect": "A stored record has a format that no reader knows.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "\"founder-trust\", 1)",
+          "replace": "\"founder-trust\", 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "function": "declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pool_record_is_under_the_cell": {
+      "defect": "A record that a pool node creates stands under the keys of the whole cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "CreateOnlyScope::Pool => GrantClass::PoolCreateOnly,",
+          "replace": "CreateOnlyScope::Pool => GrantClass::CellCreateOnly,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "function": "create_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_says_that_names_differ": {
+      "defect": "Nothing says that two families have two names.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/control_family.rs",
+          "find": "family_named(out.name()) == Some(self),",
+          "replace": "family_named(out.name()) is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_family/laws.rs",
+          "function": "two_families_have_two_names",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_classes_share_a_segment": {
+      "defect": "A policy over what pool nodes may write covers the keys of Control.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "Self::CellControlOnly => \"cell-control\",",
+          "replace": "Self::CellControlOnly => \"cell-mutable\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "as_str",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_scopes_share_a_segment": {
+      "defect": "A cell and a pool of one name share their keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "Self::Cell => \"cell\",",
+          "replace": "Self::Cell => \"pool\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "as_str",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_control_key_is_pool_scoped": {
+      "defect": "A record that only Control reads stands under a pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "Self::CellControlOnly => ScopeKind::Cell,",
+          "replace": "Self::CellControlOnly => ScopeKind::Pool,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "scope_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_forgets_its_scope": {
+      "defect": "Every family is said to stand under a cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "{ self.grant_class.scope_kind() }",
+          "replace": "{ ScopeKind::Cell }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "scope_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_forgets_its_format": {
+      "defect": "Every record is written with the format one.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "Self { grant_class, write_discipline, owner, family, format }",
+          "replace": "Self { grant_class, write_discipline, owner, family, format: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_tells_another_class": {
+      "defect": "The access policy is written for a class that the family does not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "{ self.grant_class }\n    #[cfg_attr",
+          "replace": "{ GrantClass::CellAdmin }\n    #[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "grant_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_tells_another_discipline": {
+      "defect": "A register deletes what its family never gives up.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "-> WriteDiscipline { self.write_discipline }\n    #[cfg_attr",
+          "replace": "-> WriteDiscipline { WriteDiscipline::CasThenDelete }\n    #[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "write_discipline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_tells_another_owner": {
+      "defect": "The records of one crate stand under the segment of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "-> Owner { self.owner }\n    #[cfg_attr",
+          "replace": "-> Owner { Owner { segment: \"rtdb\" } }\n    #[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_tells_another_name": {
+      "defect": "Every family is listed under one name.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "-> &'static str { self.family }",
+          "replace": "-> &'static str { \"family\" }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_tells_another_format": {
+      "defect": "A reader expects a format that the family does not write.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "pub const fn format(self) -> u32 { self.format }",
+          "replace": "pub const fn format(self) -> u32 { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "format",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owner_is_made_of_another_word": {
+      "defect": "The keys of one crate begin with the name of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "Self { segment }",
+          "replace": "Self { segment: \"rtdb\" }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "__from_macro_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owner_tells_another_word": {
+      "defect": "The segment of an owner is read as another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "find": "        self.segment\n",
+          "replace": "        \"rtdb\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/family.rs",
+          "function": "as_str",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,380 @@
+//! The register families of the control plane, and what each one declares.
+//!
+//! No two families share a name, so none reads or lists a record of another, and a family whose grant only creates never
+//! replaces a record. `verification/verus/control_family` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+use rtdb_store::register::creates_only;
+use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
+
+use super::OWNER;
+
+/// Scope for control-plane register families whose grant class is structurally create-only for
+/// pool nodes (`cell-create` or `pool-create`).
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+pub enum CreateOnlyScope {
+    Cell,
+    Pool,
+}
+
+/// The append records and checkpoint shards retained by one pool membership history.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+pub enum MembershipHistory {
+    Delta,
+    Checkpoint,
+}
+
+/// Every control-plane register family owned by `rtdb-cell` (T2, T46).
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+pub enum ControlFamily {
+    /// Cell-scoped database placement, written only by settling a route journal entry.
+    Route,
+    /// Cell-scoped optional name binding independent of database placement.
+    RouteName,
+    /// The immutable placement class declared when a pool opens.
+    PoolClass,
+    /// One tenure and durable move intent per placement class.
+    PoolClassBalance,
+    /// Create-only route journal partitioned by pool, at consecutive positions within a partition.
+    RouteJournal,
+    /// Control-owned route journal CAS tip and retention floor for each pool.
+    RouteJournalBounds,
+    /// The permanent cell-scoped projection of a pool closure.
+    RoutePoolClosure,
+    /// The permanent admission fence set before draining a pool.
+    RoutePoolDrain,
+    /// Pool-local index of routes and admitted relocations for retirement and snapshots.
+    RoutePoolReference,
+    /// The control-owned commissioning record of one named genesis database.
+    GenesisDatabase,
+    /// Pool-scoped name state (`Bound | Dropped | Moved | Retiring`).
+    Name,
+    /// Cell-scoped create-only name/birth binding.
+    NameBinding,
+    /// Cell-scoped evidence published after a declared-loss seal.
+    DeclaredLoss,
+    /// Pool-scoped create-only drop evidence (its existence replaces `Sealed -> Dropped`).
+    DropEvidence,
+    /// Cell-scoped create-only terminal-seal evidence keyed by database and predecessor head version.
+    TerminalSealEvidence,
+    /// Cell-scoped create-only quarantine evidence referenced by `Standing`.
+    QuarantineEvidence,
+    /// Pool-scoped member record (`member/<node>`, no `alias/`), written by its own process. Control writes it once more,
+    /// to settle a process that an operator states has ended.
+    Member,
+    /// Cell control replicas share one conditional roster in their reserved pool.
+    ControlMembers,
+    /// Pool-scoped membership history retained under the published summary's floors.
+    MembershipHistory(MembershipHistory),
+    /// Pool-scoped membership summary: the log head, the newest checkpoint, and every member's lease and load.
+    MembershipSummary,
+    /// Pool-scoped per-database due report record (`{position, set}` authority, T11a-I).
+    DueReport,
+    /// Pool-scoped due time index projection stamped with `ReportPosition`.
+    DueTimeIndex,
+    /// Pool-scoped due shard topology.
+    DueBuckets,
+    /// Pool-scoped due item execution / `Escalated` state (T34).
+    DueItemState,
+    /// Pool-scoped index of fired, unclaimed row deadlines, by (table, purpose, row key) and by database (wave 46 R7).
+    FiredRowDues,
+    /// Pool-scoped unified lifecycle receipt ordered by `issued_at` (T37).
+    Receipt,
+    /// Pool-scoped single `expired_through` receipt watermark (T37).
+    ReceiptWatermark,
+    /// Control-owned durable tenure, cursor, and backlog state for bounded pool receipt reclamation.
+    ReceiptSweep,
+    /// Pool-scoped fork attachment / discard disposition (T9).
+    ForkDisposition,
+    /// Cell-scoped monotone keeper-witnessed census read fence.
+    CensusFence,
+    /// Cell-scoped evidence of a database's newest parked end.
+    ParkedSeal,
+    /// Cell-scoped create-only reverse index `(db -> pool/name)` used by register disposal.
+    NameIndex,
+    /// Cell-scoped mutable writer equivocation quarantine record (`Pending | Verified | Accepted`).
+    Quarantine,
+    /// The cell's grant root set: one register every pool admits chains under, written only by the control process.
+    GrantRoots,
+    /// Immutable terminal trust facts, keyed by authenticated Submit principal.
+    TerminalPrincipalRevocation,
+    /// Control's original birth for one full retry key in an authenticated principal's namespace.
+    PrincipalReceiptBirth,
+    /// Control's monotone keeper-witnessed lower bound for safe reclamation of expired bounded receipt births.
+    PrincipalReceiptBirthFloor,
+    /// The nondeletable authority cut and its verified closure evidence for one cell.
+    AuthorityCut,
+    /// Control-signed authority for a founder family.
+    FounderAuthority,
+    FounderTrust,
+    ReservationLimits,
+    /// A pool's activated signer slot, which only that pool trusts.
+    PoolSigner,
+    /// Pool-scoped lifecycle request retry receipt.
+    LifecycleRetry,
+    /// One installation's enrollment of a database for a ledger identity.
+    FenceEnrollment,
+    /// One installation's current fence lineage and its sealed predecessors.
+    FenceLineage,
+    /// The one-time installation admission, outside the lost lineage objects.
+    FenceInstallation,
+    /// Control-owned fence recovery progress, outside the fence installation's lost prefix.
+    FenceRebuild,
+    /// A replacement Cell's claims for one declared regional loss import: the source database's import record and the
+    /// replacement database's source mapping.
+    RegionImport,
+    /// The RTDB builds that may write in one cell, by generation.
+    StoreAdmission,
+    /// Pool-scoped record that a moved database may still have segments on this pool's keepers.
+    PoolSegmentHold,
+    /// Cell-scoped operator statement that one keeper's store is destroyed.
+    DestroyedKeeperStore,
+    /// Cell-scoped end of a database whose birth record disposal deleted.
+    EndedDatabase,
+    /// Cell-scoped trace of a birth that ended before its database was born.
+    UnbornBirth,
+    /// Who ordered the replacement of one KEK generation of a pool. Control alone reads and writes it.
+    PoolKekOrder,
+    /// What Control waits for in one pool before it deletes expired receipts, copied to where nodes may read it.
+    PoolClockStatement,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+broadcast use vstd::string::axiom_new_strlit_view_id;
+
+/// The control-plane family whose records are kept under `word`.
+pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
+    if word == "route"@ {
+        Some(ControlFamily::Route)
+    } else if word == "route-name"@ {
+        Some(ControlFamily::RouteName)
+    } else if word == "route-journal"@ {
+        Some(ControlFamily::RouteJournal)
+    } else if word == "pool-class"@ {
+        Some(ControlFamily::PoolClass)
+    } else if word == "pool-class-balance"@ {
+        Some(ControlFamily::PoolClassBalance)
+    } else if word == "route-pool-reference"@ {
+        Some(ControlFamily::RoutePoolReference)
+    } else if word == "route-pool-closure"@ {
+        Some(ControlFamily::RoutePoolClosure)
+    } else if word == "route-pool-drain"@ {
+        Some(ControlFamily::RoutePoolDrain)
+    } else if word == "genesis-database"@ {
+        Some(ControlFamily::GenesisDatabase)
+    } else if word == "route-journal-bounds"@ {
+        Some(ControlFamily::RouteJournalBounds)
+    } else if word == "name"@ {
+        Some(ControlFamily::Name)
+    } else if word == "name-binding"@ {
+        Some(ControlFamily::NameBinding)
+    } else if word == "declared-loss"@ {
+        Some(ControlFamily::DeclaredLoss)
+    } else if word == "dropped"@ {
+        Some(ControlFamily::DropEvidence)
+    } else if word == "terminal-seal"@ {
+        Some(ControlFamily::TerminalSealEvidence)
+    } else if word == "quarantine-evidence"@ {
+        Some(ControlFamily::QuarantineEvidence)
+    } else if word == "member"@ {
+        Some(ControlFamily::Member)
+    } else if word == "control-members"@ {
+        Some(ControlFamily::ControlMembers)
+    } else if word == "membership-summary"@ {
+        Some(ControlFamily::MembershipSummary)
+    } else if word == "due-report"@ {
+        Some(ControlFamily::DueReport)
+    } else if word == "due-time"@ {
+        Some(ControlFamily::DueTimeIndex)
+    } else if word == "due-shards"@ {
+        Some(ControlFamily::DueBuckets)
+    } else if word == "due-item"@ {
+        Some(ControlFamily::DueItemState)
+    } else if word == "row-due-fired"@ {
+        Some(ControlFamily::FiredRowDues)
+    } else if word == "receipt"@ {
+        Some(ControlFamily::Receipt)
+    } else if word == "receipt-watermark"@ {
+        Some(ControlFamily::ReceiptWatermark)
+    } else if word == "receipt-sweep"@ {
+        Some(ControlFamily::ReceiptSweep)
+    } else if word == "fork-disposition"@ {
+        Some(ControlFamily::ForkDisposition)
+    } else if word == "census-fence"@ {
+        Some(ControlFamily::CensusFence)
+    } else if word == "parked-seal"@ {
+        Some(ControlFamily::ParkedSeal)
+    } else if word == "name-index"@ {
+        Some(ControlFamily::NameIndex)
+    } else if word == "quarantine"@ {
+        Some(ControlFamily::Quarantine)
+    } else if word == "grant-roots"@ {
+        Some(ControlFamily::GrantRoots)
+    } else if word == "terminal-principal-revocation"@ {
+        Some(ControlFamily::TerminalPrincipalRevocation)
+    } else if word == "principal-receipt-birth"@ {
+        Some(ControlFamily::PrincipalReceiptBirth)
+    } else if word == "principal-receipt-birth-floor"@ {
+        Some(ControlFamily::PrincipalReceiptBirthFloor)
+    } else if word == "authority-cut"@ {
+        Some(ControlFamily::AuthorityCut)
+    } else if word == "founder-authority"@ {
+        Some(ControlFamily::FounderAuthority)
+    } else if word == "founder-trust"@ {
+        Some(ControlFamily::FounderTrust)
+    } else if word == "pool-signer"@ {
+        Some(ControlFamily::PoolSigner)
+    } else if word == "lifecycle-retry"@ {
+        Some(ControlFamily::LifecycleRetry)
+    } else if word == "fence-enrollment"@ {
+        Some(ControlFamily::FenceEnrollment)
+    } else if word == "fence-lineage"@ {
+        Some(ControlFamily::FenceLineage)
+    } else if word == "fence-installation"@ {
+        Some(ControlFamily::FenceInstallation)
+    } else if word == "reservation-limits"@ {
+        Some(ControlFamily::ReservationLimits)
+    } else if word == "fence-rebuild"@ {
+        Some(ControlFamily::FenceRebuild)
+    } else if word == "region-import"@ {
+        Some(ControlFamily::RegionImport)
+    } else if word == "store-admission"@ {
+        Some(ControlFamily::StoreAdmission)
+    } else if word == "pool-segment-hold"@ {
+        Some(ControlFamily::PoolSegmentHold)
+    } else if word == "destroyed-keeper-store"@ {
+        Some(ControlFamily::DestroyedKeeperStore)
+    } else if word == "ended-database"@ {
+        Some(ControlFamily::EndedDatabase)
+    } else if word == "unborn-birth"@ {
+        Some(ControlFamily::UnbornBirth)
+    } else if word == "pool-kek-order"@ {
+        Some(ControlFamily::PoolKekOrder)
+    } else if word == "pool-clock-statement"@ {
+        Some(ControlFamily::PoolClockStatement)
+    } else if word == "membership-log"@ {
+        Some(ControlFamily::MembershipHistory(MembershipHistory::Delta))
+    } else if word == "membership-view"@ {
+        Some(ControlFamily::MembershipHistory(MembershipHistory::Checkpoint))
+    } else {
+        None
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ControlFamily {
+    /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
+    /// derived from `scope` (`CellCreateOnly` or `PoolCreateOnly`) so protected families such as
+    /// `route` and `name-binding` cannot be declared mutable by editing one field.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.class() == (if scope is Cell { GrantClass::CellCreateOnly } else { GrantClass::PoolCreateOnly }),
+        out.discipline() == write_discipline, out.name() == family@, out.version() == format,
+    ))]
+    pub const fn create_only(
+        scope: CreateOnlyScope,
+        write_discipline: WriteDiscipline,
+        family: &'static str,
+        format: u32,
+    ) -> RegisterFamily {
+        let grant_class = match scope {
+            CreateOnlyScope::Cell => GrantClass::CellCreateOnly,
+            CreateOnlyScope::Pool => GrantClass::PoolCreateOnly,
+        };
+        RegisterFamily::new(grant_class, write_discipline, OWNER, family, format)
+    }
+
+    /// Exhaustive declaration mapping every control family to its [`RegisterFamily`].
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        family_named(out.name()) == Some(self),
+        creates_only(out.class()) ==> out.discipline() is CreateOnly || out.discipline() is CreateThenDelete,
+        out.version() > 0,
+    ))]
+    pub const fn declaration(self) -> RegisterFamily {
+        match self {
+            Self::Route => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 6),
+            Self::RouteName => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-name", 1),
+            Self::RouteJournal => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-journal", 4),
+            Self::PoolClass => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-class", 1),
+            Self::PoolClassBalance => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "pool-class-balance", 1),
+            Self::RoutePoolReference => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-pool-reference", 2),
+            Self::RoutePoolClosure => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 2),
+            Self::RoutePoolDrain => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-drain", 1),
+            Self::GenesisDatabase => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 3),
+            Self::RouteJournalBounds => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 6),
+            Self::Name => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
+            Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 11),
+            Self::DeclaredLoss => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "declared-loss", 1),
+            Self::DropEvidence => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
+            Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 2),
+            Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "quarantine-evidence", 2),
+            Self::Member => RegisterFamily::new(GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 3),
+            Self::ControlMembers => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "control-members", 1),
+            Self::MembershipHistory(history) => {
+                let family = match history {
+                    MembershipHistory::Delta => "membership-log",
+                    MembershipHistory::Checkpoint => "membership-view",
+                };
+                RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, family, 1)
+            }
+            Self::MembershipSummary => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-summary", 2),
+            Self::DueReport => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-report", 1),
+            Self::DueTimeIndex => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
+            Self::DueBuckets => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
+            Self::DueItemState => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-item", 1),
+            Self::FiredRowDues => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "row-due-fired", 1),
+            Self::Receipt => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
+            Self::ReceiptWatermark => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
+            Self::ReceiptSweep => RegisterFamily::new(
+                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "receipt-sweep", 3,
+            ),
+            Self::ForkDisposition => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 11),
+            Self::CensusFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
+            Self::ParkedSeal => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
+            Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
+            Self::Quarantine => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
+
+            Self::GrantRoots => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "grant-roots", 9),
+            Self::TerminalPrincipalRevocation => RegisterFamily::new(
+                GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, "terminal-principal-revocation", 1,
+            ),
+            Self::PrincipalReceiptBirth => RegisterFamily::new(
+                GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, "principal-receipt-birth", 6,
+            ),
+            Self::PrincipalReceiptBirthFloor => RegisterFamily::new(
+                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "principal-receipt-birth-floor", 4,
+            ),
+            Self::AuthorityCut => RegisterFamily::new(
+                GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "authority-cut", 1,
+            ),
+            Self::FounderAuthority => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-authority", 3),
+            Self::FounderTrust => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-trust", 1),
+            Self::PoolSigner => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "pool-signer", 1),
+            Self::LifecycleRetry => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
+            Self::FenceEnrollment => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "fence-enrollment", 1),
+            Self::FenceLineage => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-lineage", 1),
+            Self::FenceInstallation => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "fence-installation", 1),
+            Self::ReservationLimits => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "reservation-limits", 2),
+            Self::FenceRebuild => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "fence-rebuild", 1),
+            Self::RegionImport => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "region-import", 2),
+            Self::StoreAdmission => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "store-admission", 1),
+            Self::PoolSegmentHold => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "pool-segment-hold", 1),
+            Self::DestroyedKeeperStore => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "destroyed-keeper-store", 1),
+            Self::EndedDatabase => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "ended-database", 1),
+            Self::UnbornBirth => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "unborn-birth", 1),
+            Self::PoolKekOrder => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "pool-kek-order", 1),
+            Self::PoolClockStatement => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "pool-clock-statement", 1),
+        }
+    }
+}

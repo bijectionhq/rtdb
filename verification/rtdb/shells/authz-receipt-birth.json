@@ -171,7 +171,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-records/src/records/control_family.rs"
       ],
       "require": {
         "the current private binding format uses conditional deletion": "Self::PrincipalReceiptBirth => RegisterFamily::new\\(\\s+GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, \"principal\\-receipt\\-birth\", 6,"

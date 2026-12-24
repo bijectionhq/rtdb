@@ -282,10 +282,17 @@
     },
     {
       "paths": [
+        "rust/crates/cell-records/src/records/control_family.rs"
+      ],
+      "require": {
+        "database route intents, name bindings and immutable journal pages are control-written": "Self::Route => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, \"route\", 6\\),\\s+Self::RouteName => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"route-name\", 1\\),\\s+Self::RouteJournal => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, \"route-journal\", 4\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "database route intents, name bindings and immutable journal pages are control-written": "Self::Route => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, \"route\", 6\\),\\s+Self::RouteName => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"route-name\", 1\\),\\s+Self::RouteJournal => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, \"route-journal\", 4\\),",
         "the placement register is keyed by database id": "pub fn route_key\\(&self, cell: &Cell, database: Db\\) -> Result<RegisterKey> \\{\\s+ControlFamily::Route\\.key\\(cell\\.as_str\\(\\), &\\[&database\\.to_string\\(\\)\\]\\)"
       }
     },

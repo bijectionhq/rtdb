@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-records/src/records.rs"
+        "rust/crates/cell-records/src/records/control_family.rs"
       ],
       "require": {
         "Founder records and trust history are nondeletable Control CAS families": "(?s)Self::FounderAuthority => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"founder-authority\", 3\\),\\s*Self::FounderTrust => RegisterFamily::new\\(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, \"founder-trust\", 1\\)"

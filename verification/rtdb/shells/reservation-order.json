@@ -380,10 +380,18 @@
     },
     {
       "paths": [
+        "rust/crates/cell-records/src/records/control_family.rs"
+      ],
+      "require": {
+        "a birth record's register family admits no replacement (P11)": "Self::NameBinding => Self::create_only\\(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, \"name-binding\", \\d+\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "a birth record's ordering provision cannot be replaced under its current tag (P11)": "(?s)Self::NameBinding => Self::create_only\\(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, \"name-binding\", \\d+\\),[\\s\\S]*?pub async fn create_named\\(&self, cell: &Cell, db: Db, record: &NamedRecord\\) -> Result<CasOutcome> \\{(?:(?!\\n    \\}).)*?self\\.name_bindings\\(\\)\\.create\\(&key, &record\\)\\.await\\s*\\}"
+        "a birth record's ordering provision cannot be replaced under its current tag (P11)": "(?s)pub async fn create_named\\(&self, cell: &Cell, db: Db, record: &NamedRecord\\) -> Result<CasOutcome> \\{(?:(?!\\n    \\}).)*?self\\.name_bindings\\(\\)\\.create\\(&key, &record\\)\\.await\\s*\\}"
       }
     },
     {

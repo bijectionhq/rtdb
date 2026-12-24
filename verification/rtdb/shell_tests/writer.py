@@ -561,7 +561,7 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             ("a birth record's ordering provision cannot be replaced under its current tag (P11)",
              "self.name_bindings().create(&key, &record).await", "self.name_bindings().cas(&key, None, &record).await"),
-            ("a birth record's ordering provision cannot be replaced under its current tag (P11)",
+            ("a birth record's register family admits no replacement (P11)",
              "WriteDiscipline::CreateThenDelete, \"name-binding\"", "WriteDiscipline::CasThenDelete, \"name-binding\""),
             ("the hosted opener receives the control records as its reservation policy reader",
              "reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(registers.control_records())),", "reservation_policy: rtdb_writer::ReservationPolicy::Fixed(None),"),

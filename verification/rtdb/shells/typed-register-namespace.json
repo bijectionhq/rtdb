@@ -5,9 +5,23 @@
         "rust/crates/store/src/register.rs"
       ],
       "require": {
-        "cell admin authority declares the cell scope": "Self::CellCreateOnly \\| Self::CellMutable \\| Self::CellAdmin \\| Self::CellTrustCreateOnly => ScopeKind::Cell,",
-        "the family scope comes from its storage grant class": "pub const fn scope_kind\\(self\\) -> ScopeKind \\{ self\\.grant_class\\.scope_kind\\(\\) \\}",
         "register keys use the namespace parts supplied to the IAM projection": "let \\(before_scope, after_scope\\) = RegisterNamespace::Family\\(self\\)\\.path_parts\\(\\);\\s*let base = format!\\(\"\\{before_scope\\}\\{scope\\}\\{after_scope\\}\"\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/register/family.rs"
+      ],
+      "require": {
+        "the family scope comes from its storage grant class": "pub const fn scope_kind\\(self\\) -> ScopeKind \\{ self\\.grant_class\\.scope_kind\\(\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/register/family.rs"
+      ],
+      "require": {
+        "cell admin authority declares the cell scope": "Self::CellCreateOnly \\| Self::CellMutable \\| Self::CellAdmin \\| Self::CellTrustCreateOnly => ScopeKind::Cell,"
       }
     },
     {
