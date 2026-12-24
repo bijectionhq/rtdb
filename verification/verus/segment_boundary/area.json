@@ -2690,6 +2690,11 @@
           "file": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
           "function": "answer",
           "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
         }
       ]
     },
