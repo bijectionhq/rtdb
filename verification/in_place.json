@@ -973,6 +973,32 @@
         "rtdb_domain::tenant::layout::put_identity": "rust/crates/domain/src/tenant/layout.rs",
         "rtdb_domain::tenant::renaming::rename": "rust/crates/domain/src/tenant/renaming.rs",
         "rtdb_domain::tenant::renaming::the_same_members_are_admitted": "rust/crates/domain/src/tenant/renaming.rs"
+      },
+      "controls": {
+        "a_caller_without_identity_is_admitted": {
+          "function": "rtdb_domain::audience_step::admits",
+          "file": "rust/crates/domain/src/audience_step.rs",
+          "find": "matches!(listed, Some(true))",
+          "replace": "!matches!(listed, Some(false))"
+        },
+        "a_key_is_hashed_as_nothing": {
+          "function": "rtdb_domain::tenant::layout::put_identity",
+          "file": "rust/crates/domain/src/tenant/layout.rs",
+          "find": "    match identity {\n        Identity::Local { realm, subject, incarnation } => {\n",
+          "replace": "    if matches!(identity, Identity::Key { .. }) { return; }\n    match identity {\n        Identity::Local { realm, subject, incarnation } => {\n"
+        },
+        "a_selector_of_the_replacement_stays": {
+          "function": "rtdb_domain::tenant::renaming::rename",
+          "file": "rust/crates/domain/src/tenant/renaming.rs",
+          "find": "(Kind::Key | Kind::Account, Names::Replacement) => Renaming::Drops",
+          "replace": "(Kind::Key | Kind::Account, Names::Replacement) => Renaming::Stays"
+        },
+        "a_key_of_the_lost_cell_is_forgotten": {
+          "function": "rtdb_domain::tenant::renaming::the_same_members_are_admitted",
+          "file": "rust/crates/domain/src/tenant/renaming.rs",
+          "find": "(Kind::Key, Names::Lost) => Renaming::Moves,\n        _ => Renaming::Stays,",
+          "replace": "_ => Renaming::Stays,"
+        }
       }
     }
   }
