@@ -2310,7 +2310,7 @@ fn closing_a_protection_generation_preserves_its_resealed_successor_at_the_unit_
 
 #[test]
 fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_successor() {
-    use rtdb_typed::{filter::{Column, Filter}, submit::{Hold, HoldAt}};
+    use rtdb_typed::{filter::{Column, Filter}, submit::{HeldUnit, Hold, HoldAt}};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let old = GenerationUnit { protection: [8; 32], generation: 1 };
@@ -2322,7 +2322,7 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
         Mutation::Put { table, row }
     };
     let erase = |unit, hold| Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold, requested_at: None });
-    let hold = |id: &[u8]| Some(Hold { id: id.to_vec(), at: HoldAt::Source });
+    let hold = |id: &[u8]| Some(Hold { id: id.to_vec(), at: HoldAt::Source, on: [b"old-subject", b"new-subject"].map(|unit| (unit.to_vec(), HeldUnit::MayBeGone)).into() });
     apply(&mut db, 1, vec![definition()]);
     apply_with_generations(&mut db, 2, vec![image(1, b"old-subject", old)], [independent, old]);
     apply_with_generations(&mut db, 3, vec![image(2, b"new-subject", next)], [independent, next]);
@@ -2484,7 +2484,7 @@ fn held_count(db: &MemoryDatabase) -> Answer<rtdb_typed::read::AdapterRow> {
 #[test]
 fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_version() {
     use rtdb_typed::filter::{Column, Filter};
-    use rtdb_typed::submit::{Hold, HoldAt};
+    use rtdb_typed::submit::{HeldUnit, Hold, HoldAt};
     use rtdb_value::labels::LabelScope;
 
     let mut issuer = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2508,7 +2508,7 @@ fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_ve
     apply(&mut issuer, 6, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(),
         permit: [2; 32],
-        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() }),
         requested_at: None,
     })]);
     for (db, at) in [(&left, before_drop), (&right, right.head), (&left_birth, left_birth.head)] {
@@ -2543,7 +2543,7 @@ fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_ve
 
 #[test]
 fn a_hold_captures_undone_rows_once_even_when_the_table_generation_survives() {
-    use rtdb_typed::submit::{Hold, HoldAt};
+    use rtdb_typed::submit::{HeldUnit, Hold, HoldAt};
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "kept", b"unit/subject")]);
@@ -2552,7 +2552,7 @@ fn a_hold_captures_undone_rows_once_even_when_the_table_generation_survives() {
     db.restore(cap, Timestamp(4)).unwrap();
     apply(&mut db, 5, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
-        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() }),
         requested_at: None,
     })]);
     assert_eq!(held_count(&db), Answer::Count(2));
@@ -2562,14 +2562,14 @@ fn a_hold_captures_undone_rows_once_even_when_the_table_generation_survives() {
 /// the source, and a hold released before a restore gives nothing back.
 #[test]
 fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
-    use rtdb_typed::submit::{Hold, HoldAt};
+    use rtdb_typed::submit::{HeldUnit, Hold, HoldAt};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "protected", b"unit/subject")]);
     let cap = db.head;
     let erase = |unit: &[u8], hold| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold, requested_at: None });
-    let hold = Hold { id: b"legal".to_vec(), at: HoldAt::Source };
+    let hold = Hold { id: b"legal".to_vec(), at: HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() };
     apply(&mut db, 3, vec![erase(b"unit/subject", Some(hold))]);
     let held = legal_hold_definition().table;
     let sections = |db: &MemoryDatabase| db.state.sections.iter().filter(|(key, _)| key.table == held.table_ref())
@@ -2593,7 +2593,7 @@ fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
 
 #[test]
 fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
-    use rtdb_typed::submit::{Hold, HoldAt};
+    use rtdb_typed::submit::{HeldUnit, Hold, HoldAt};
     use rtdb_value::labels::LabelScope;
 
     let mut issuer = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2613,7 +2613,7 @@ fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
         ops: vec![Mutation::Erase(EraseUnits {
             units: [b"unit/subject".to_vec()].into(),
             permit: [1; 32],
-            hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+            hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() }),
             requested_at: None,
         })],
     };
@@ -2644,7 +2644,7 @@ fn generation_purge_exhausts_protection_in_a_live_fork() {
 
 #[test]
 fn generation_floor_joins_exact_purges_and_spares_held_images() {
-    use rtdb_typed::{generation_floor::GenerationFloor, submit::{Hold, HoldAt}};
+    use rtdb_typed::{generation_floor::GenerationFloor, submit::{HeldUnit, Hold, HoldAt}};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -2660,7 +2660,7 @@ fn generation_floor_joins_exact_purges_and_spares_held_images() {
     assert_eq!(child.state.generation_floors.get(&old.protection), GenerationFloor::AtLeast(7));
     apply(&mut db, 4, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
-        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() }),
         requested_at: None,
     })]);
     assert_eq!(held_count(&db), Answer::Count(1));
@@ -2689,14 +2689,14 @@ fn generation_floor_joins_exact_purges_and_spares_held_images() {
 
 #[test]
 fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold_erase() {
-    use rtdb_typed::submit::{Hold, HoldAt};
+    use rtdb_typed::submit::{HeldUnit, Hold, HoldAt};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "protected", b"unit/subject")]);
     apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
-        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() }),
         requested_at: None,
     })]);
     assert_eq!(held_count(&db), Answer::Count(1));
@@ -2717,10 +2717,10 @@ fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold
 /// After a lift the pages of that hold are gone, and a restore brings none back.
 #[test]
 fn the_copies_of_one_record_are_found_at_every_place_and_under_every_hold() {
-    use rtdb_typed::{filter::{Column, Filter}, submit::{Hold, HoldAt}};
+    use rtdb_typed::{filter::{Column, Filter}, submit::{HeldUnit, Hold, HoldAt}};
 
     let erase = |unit: Vec<u8>, hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
-        units: [unit].into(), permit: [1; 32], hold: hold.map(|id| Hold { id: id.to_vec(), at: HoldAt::Source }), requested_at: None,
+        units: [unit].into(), permit: [1; 32], hold: hold.map(|id| Hold { id: id.to_vec(), at: HoldAt::Source, on: [b"unit/ada", b"unit/bob"].map(|unit| (unit.to_vec(), HeldUnit::MayBeGone)).into() }), requested_at: None,
     });
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -2765,7 +2765,7 @@ fn the_copies_of_one_record_are_found_at_every_place_and_under_every_hold() {
 /// the copy until the lift, and naming the held unit too leaves none, whichever erase comes first or in one commit.
 #[test]
 fn a_copy_outlasts_a_plain_erase_until_its_lift_and_no_copy_outlasts_an_erase_of_its_held_unit() {
-    use rtdb_typed::submit::{Hold, HoldAt};
+    use rtdb_typed::submit::{HeldUnit, Hold, HoldAt};
     use rtdb_value::unit_digest::held_unit;
 
     let shared = || {
@@ -2775,7 +2775,7 @@ fn a_copy_outlasts_a_plain_erase_until_its_lift_and_no_copy_outlasts_an_erase_of
     };
     let erase = |units: Vec<Vec<u8>>, permit, hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
         units: units.into_iter().collect(), permit: [permit; 32],
-        hold: hold.map(|id| Hold { id: id.to_vec(), at: HoldAt::Source }),
+        hold: hold.map(|id| Hold { id: id.to_vec(), at: HoldAt::Source, on: [(b"unit/ada".to_vec(), HeldUnit::MayBeGone)].into() }),
         requested_at: None,
     });
     let ada = || erase(vec![b"unit/ada".to_vec()], 1, Some(b"legal"));
@@ -2806,7 +2806,7 @@ fn a_copy_outlasts_a_plain_erase_until_its_lift_and_no_copy_outlasts_an_erase_of
 #[test]
 fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold() {
     use rtdb_typed::filter::{Column, Filter};
-    use rtdb_typed::submit::{Hold, HoldAt};
+    use rtdb_typed::submit::{HeldUnit, Hold, HoldAt};
     use rtdb_value::labels::LabelScope;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2819,7 +2819,8 @@ fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold(
         row.units.extend([closed.clone(), open.clone()]);
         Mutation::Put { table, row }
     };
-    let hold = |id: &[u8]| Some(Hold { id: id.to_vec(), at: HoldAt::Source });
+    let on = [(b"unit/subject".to_vec(), HeldUnit::MayBeGone), (b"previous".to_vec(), HeldUnit::MayBeGone)];
+    let hold = |id: &[u8]| Some(Hold { id: id.to_vec(), at: HoldAt::Source, on: on.clone().into() });
     let erase = |unit, hold| Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold, requested_at: None });
     let scope = |label: &[u8]| ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), ..Default::default() });
 
@@ -12747,7 +12748,7 @@ fn series_database(expires: bool) -> MemoryDatabase {
 #[test]
 fn series_hold_distinguishes_retained_edits_and_fork_writers_but_counts_inherited_starts_once() {
     use rtdb_typed::instant::{Edit, Op, Sample};
-    use rtdb_typed::submit::{Hold, HoldAt};
+    use rtdb_typed::submit::{HeldUnit, Hold, HoldAt};
 
     let mut parent = series_hold_database();
     let edit = |op| Mutation::InstantSeries(Edit {
@@ -12766,7 +12767,7 @@ fn series_hold_distinguishes_retained_edits_and_fork_writers_but_counts_inherite
     parent.restore(cap, Timestamp(5)).unwrap();
     apply(&mut parent, 6, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
-        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() }),
         requested_at: None,
     })]);
     // Four originals, one per writer and one undone but still retained.

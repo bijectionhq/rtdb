@@ -42,7 +42,8 @@ impl RefusalClass {
             | Refusal::Unsupported { .. } | Refusal::BoundUnread { .. } | Refusal::HoldDestinationsUnread(_)
             | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::UniqueUnread(_)
             | Refusal::ScopedHoldersUnread(_) | Refusal::ScopedEvidenceMoved | Refusal::ArmObservationsUnread(_)
-            | Refusal::Reaction(_) | Refusal::IncarnationChanged | Refusal::UnitIdTooShort => None,
+            | Refusal::Reaction(_) | Refusal::IncarnationChanged | Refusal::UnitIdTooShort
+            | Refusal::HoldUnfound { .. } => None,
         }
     }
 }

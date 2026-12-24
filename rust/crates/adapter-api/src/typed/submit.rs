@@ -5,7 +5,7 @@ use rtdb_history::row_deadline::Edit;
 use rtdb_index::total::Overflow;
 use rtdb_typed::{
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{BoundedAdd, Condition, GlobalRef, Guard, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
+    submit::{BoundedAdd, Condition, GlobalRef, Guard, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
 use rtdb_typed::submit::reaction::{OwedWork, ReactionInterest, ReactionMutation, reaction_id};
 use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::GenerationUnit};
@@ -361,7 +361,12 @@ fn mutations_to_wire<'a>(
                         HoldAt::Place(place) => (Bytes::copy_from_slice(place), None),
                         HoldAt::Source => (Bytes::new(), Some(proto::Empty {})),
                     };
-                    proto::Hold { id: Bytes::copy_from_slice(&hold.id), place, source_place }
+                    proto::Hold {
+                        id: Bytes::copy_from_slice(&hold.id), place, source_place,
+                        on: hold.on.iter().map(|(unit, held)| proto::hold::On {
+                            unit: Bytes::copy_from_slice(unit), stands: *held == HeldUnit::Stands,
+                        }).collect(),
+                    }
                 }),
                 requested_micros: erase.requested_at.map(|at| at.0),
             }),

@@ -283,10 +283,10 @@ class TransactionShellTests(ShellCase):
             # inline everything (TooLarge)
             # non-deterministic copy key (duplicate copies)
             (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
-             'if version.presence == crate::submit::CopyPresence::Absent { copies.push(copy); } else { copies_ahead += 1; }',
-             ('copies.push(copy);', 'if version.presence == crate::submit::CopyPresence::Absent { copies.push(copy); }')),
+             'if ahead { copies_ahead += 1; } else { copies.push(copy); }',
+             ('copies.push(copy);', 'if !ahead { copies.push(copy); }')),
             (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
-             'if first { copies.push(copy); }', ('copies.push(copy);',)),
+             'if first {\n                                    if ahead {', ('{\n                                    if ahead {',)),
             (large, 'H.15.7 a pre-copied version is judged and copied no more, as a family version or as an issuer version (\u00a72.10-H.15.7)',
              'if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {',
              ('if true {',)),
@@ -610,7 +610,7 @@ class TransactionShellTests(ShellCase):
             ("the erase writes the original image before applying source masks",
              "Value::Binary(held_image(image))", "Value::Binary(Vec::new())"),
             ("the erase writes the original image before applying source masks",
-             "let table = legal_hold_definition().table;\n                    emitted.extend(copies.into_iter().map(|row| Write::Put { table: table.clone(), row }));",
+             "let table = legal_hold_definition().table;\n                        emitted.extend(copies.into_iter().map(|row| Write::Put { table: table.clone(), row }));",
              "emitted.extend(copies.into_iter().map(|row| Write::Put { table: source_table.clone(), row }));"),
             ("the erase writes the original image before applying source masks",
              "view.require_hold_destinations(copies.iter().map(Row::key).collect())?;", ""),
@@ -4282,8 +4282,8 @@ class TransactionShellTests(ShellCase):
              "if closing.contains(unit) || view.is_erased(unit).map_err(|_| Refusal::EvidenceUnavailable)? { return Err(Refusal::EvidenceUnavailable); }"))
         self.check_rejected_replacements(
             shell, "both copying paths of an erase take their copy from the one function",
-            "match kept_copy(view, hold, source, image, &closing, Some(version.database))? {",
-            ("match Some(held_copy(hold, source, image, &closing, Some(version.database))) {",))
+            "match kept_copy(view, hold, source, image, &closing, database)? {",
+            ("match Some(held_copy(hold, source, image, &closing, database)) {",))
         self.check_rejected_replacements(
             shell, "both copying paths of an erase take their copy from the one function",
             "                            }\n                            None => losses.add(LossKind::NotCopied, &hold.id),",
@@ -4302,6 +4302,26 @@ class TransactionShellTests(ShellCase):
             shell, "the evidence of a held erase covers every unit its copies would carry",
             ".flat_map(rtdb_typed::erase::source_attachments);", (".flat_map(|image| image.units.clone());",))
 
+    def test_a_hold_copies_what_it_is_on_and_nothing_else(self):
+        shell = "held-copy-subject-erase"
+        for law, original, mutants in (
+            ("both copying paths of an erase take their copy from the one function",
+             "covered(&closed, |version| hold.covers(version.image));", ("covered(&closed, |_| true);", "covered(&closed, |_| false);")),
+            ("the copies written ahead of an erase are of the versions that its decision counts",
+             "            .filter(|hold| hold.covers(image)).map(|hold| {", ("            .map(|hold| {",)),
+            ("a hold covers a version by the units of its image",
+             "image.units.iter().any(|unit| self.on.contains_key(unit))", ("true", "image.units.iter().all(|unit| self.on.contains_key(unit))")),
+            ("a hold is on ordinary units alone and on at least one", "!hold.on.is_empty() && hold.on", ("hold.on",)),
+            ("a hold is on ordinary units alone and on at least one", " && GenerationUnit::from_unit(unit).is_none()\n    })\n}", ("\n    })\n}",)),
+            ("the judge refuses a hold that names no unit or a unit of another kind",
+             "!crate::erase::names_what_it_is_on(hold)", ("hold.id.is_empty()",)),
+            ("an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written, and any other such unit is told by its place",
+             "                    if !standing.is_empty() { return Err(Refusal::HoldUnfound { mutation, places: standing }); }\n", ("",)),
+            ("an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written, and any other such unit is told by its place",
+             "losses.unfound(unfound.into_iter().map(|(place, _)| place).collect());", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_an_erase_tells_what_it_took_from_the_holds_and_its_commit_does_not(self):
         shell = "held-copy-subject-erase"
         law = "an erase counts each standing copy it ends once under its hold, and a lift counts none"
@@ -4312,6 +4332,7 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(shell, law, "tallies.insert(ordinal, losses);", ("let _ = losses;",))
         law = "a list of held losses that its bound cuts tells how many lines it left out, and no debug output prints a hold"
         self.check_rejected_replacements(shell, law, "omitted: total - lines.len() as u64, lines,", ("omitted: 0, lines,",))
+        self.check_rejected_replacements(shell, law, "unfound.len().saturating_sub(MAX_UNFOUND) as u64", ("0",))
         self.check_rejected_replacements(shell, law, 'f.write_str("HoldName(..)")', ('write!(f, "{:?}", self.0)',))
         for law, name in (("the wire reply of an erase prints no hold", "Loss"), ("the stored record of an erase prints no hold", "Line")):
             shown = f'f.debug_struct("{name}").field("kind", &self.kind)'
@@ -4325,7 +4346,7 @@ class TransactionShellTests(ShellCase):
         law = "a replayed record names the held losses of each of its erases and of nothing else, and a missing copy only under that erase's hold"
         self.check_rejected_replacements(shell, law, "let (at, lost) = losses.next().ok_or_else(invalid_record)?;",
             ("let Some((at, lost)) = losses.next() else { continue };",))
-        self.check_rejected_replacements(shell, law, "hold.id != line.hold.as_bytes()", ("false",))
+        self.check_rejected_replacements(shell, law, "|| !lost.fits(erase.hold.as_ref())", ("",))
         self.check_rejected_replacements(shell, law, "|| losses.next().is_some() ||", ("||",))
         self.check_rejected_replacements(shell, law, "|| !tx.metadata.is_empty() || !tx.held_losses.is_empty()", ("|| !tx.metadata.is_empty()",))
         self.check_rejected_replacements(shell, "the ledger notice of an erase repeats its record's held losses",

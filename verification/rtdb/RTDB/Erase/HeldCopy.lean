@@ -13,7 +13,9 @@ carries the held unit of every person of its source. It removes the copies that 
 `an_erase_that_wins_leaves_no_copy` in either order. An erase that names a person's own unit alone is a `commit` here: it
 leaves each copy to its hold.
 
-An erase under a hold masks its sources and writes a copy of each to `sys.held` in the same decision. An in-place restore
+An erase under a hold masks its sources and writes a copy to `sys.held` in the same decision, of each source that carries a
+unit the hold is on and of no other (`mem_under`, `a_new_copy_is_of_a_held_source`). A source that no hold is on goes without one,
+as for an erase without a hold. An in-place restore
 undoes every row above its cut by a cap on the files the catalog holds, and it undoes no erase. If the cap also covered the
 copies, a source would stay erased with no copy of it left. So the files of the tables that survive a restore
 (`rtdb_value::id::survives_restore`) take the caps of births alone (`ForkCap::of_file`; Verus `decided_once` `inherited`),
@@ -63,7 +65,7 @@ structure State where
   /-- The caps of the births this database comes from. -/
   births : List Cap
   copies : List Copy
-  /-- The sources an erase under a hold masked, each with its hold and its people. No restore takes one out. -/
+  /-- The sources an erase masked under a hold that is on them, each with its hold and its people. No restore takes one out. -/
   erased : List (Nat × Nat × List Nat)
   /-- The holds whose unit an erase closed. No restore takes one out. -/
   released : List Nat
@@ -83,6 +85,15 @@ abbrev Open (s : State) (hold : Nat) (people : List Nat) : Prop := hold ∉ s.re
 /-- Whether an erase under a hold copies a source, given with its people. -/
 def State.unwon (s : State) (source : Nat × List Nat) : Bool := source.2.all (fun person => decide (person ∉ s.won))
 
+/-- The sources that carry one of the units `on`: `rtdb_typed::erase::hold_cover::covered` by `Hold::covers`. A person stands for
+a unit here, the own unit of a held row included. -/
+def under (on : List Nat) (sources : List (Nat × List Nat)) : List (Nat × List Nat) :=
+  sources.filter (fun source => source.2.any (fun unit => decide (unit ∈ on)))
+
+/-- The copies that an erase of `sources` writes under a hold that is on the units `on`. -/
+abbrev State.made (s : State) (hold : Nat) (on : List Nat) (sources : List (Nat × List Nat)) : List Copy :=
+  ((under on sources).filter s.unwon).map (fun source => ⟨source.1, hold, s.head + 1, s.head + 1, source.2⟩)
+
 def Readable (survives : Bool) (s : State) (copy : Copy) : Prop :=
   copy ∈ s.copies ∧ s.hidden survives copy = false ∧ Open s copy.hold copy.people
 
@@ -96,14 +107,13 @@ def moved (survives : Bool) (s : State) (taken : Copy → Bool) (copy : Copy) : 
 inductive Step (survives : Bool) (s : State) : State → Prop
   /-- A decision that writes no copy. -/
   | commit : Step survives s { s with head := s.head + 1 }
-  /-- An erase of `sources` under `hold`. A hold whose unit is closed takes no copy, and a source of
+  /-- An erase of `sources` under `hold`, which is on the units `on`. A hold whose unit is closed takes no copy, and a source of
   a person whose held unit is closed gets none. -/
-  | hold (hold : Nat) (sources : List (Nat × List Nat)) (standing : hold ∉ s.released) :
+  | hold (hold : Nat) (on : List Nat) (sources : List (Nat × List Nat)) (standing : hold ∉ s.released) :
       Step survives s { s with
         head := s.head + 1
-        copies := s.copies ++ (sources.filter s.unwon).map
-          (fun source => ⟨source.1, hold, s.head + 1, s.head + 1, source.2⟩)
-        erased := s.erased ++ sources.map (fun source => (source.1, hold, source.2)) }
+        copies := s.copies ++ s.made hold on sources
+        erased := s.erased ++ (under on sources).map (fun source => (source.1, hold, source.2)) }
   /-- An erase of the hold's unit. -/
   | release (hold : Nat) : Step survives s { s with head := s.head + 1, released := hold :: s.released }
   /-- An erase that names the held unit of `person`. -/
@@ -152,7 +162,7 @@ theorem a_kept_copy_stays {s t : State} {x : Copy} (born : Born s) (step : Step 
   obtain ⟨member, shown, _⟩ := reads
   cases step with
   | commit => exact ⟨x, Same.refl x, member, (hidden_of_births rfl x).trans shown, standing⟩
-  | hold hold sources open_ =>
+  | hold hold on sources open_ =>
     exact ⟨x, Same.refl x, List.mem_append_left _ member, (hidden_of_births rfl x).trans shown, standing⟩
   | release hold => exact ⟨x, Same.refl x, member, (hidden_of_births rfl x).trans shown, standing⟩
   | win person => exact ⟨x, Same.refl x, member, (hidden_of_births rfl x).trans shown, standing⟩
@@ -220,7 +230,30 @@ theorem a_held_copy_is_readable_until_its_release {s t : State} {x : Copy} (born
     obtain ⟨z, next, reads_⟩ := a_kept_copy_stays (before.born born) step there open_
     exact ⟨z, same.trans next, reads_⟩
 
-/-- Each source masked under a standing hold has its copy, unless an erase won over it. -/
+theorem mem_under {on : List Nat} {sources : List (Nat × List Nat)} {source : Nat × List Nat} :
+    source ∈ under on sources ↔ source ∈ sources ∧ ∃ unit ∈ source.2, unit ∈ on := by
+  simp [under, List.mem_filter, List.any_eq_true]
+
+/-- **No copy too many.** A copy that an erase writes under a hold is of a source that the hold is on. -/
+theorem a_new_copy_is_of_a_held_source {s : State} {hold : Nat} {on : List Nat} {sources : List (Nat × List Nat)} {copy : Copy}
+    (made : copy ∈ s.made hold on sources) : ∃ unit ∈ copy.people, unit ∈ on := by
+  obtain ⟨source, member, same⟩ := List.mem_map.mp made
+  subst same
+  exact (mem_under.mp (List.mem_filter.mp member).1).2
+
+/-- **No copy too few.** A source that the hold is on and that no erase won over gets its copy. -/
+theorem a_held_source_gets_its_copy {s : State} {hold : Nat} {on : List Nat} {sources : List (Nat × List Nat)}
+    {source : Nat × List Nat} (member : source ∈ sources) (held : ∃ unit ∈ source.2, unit ∈ on) (free : s.unwon source = true) :
+    ⟨source.1, hold, s.head + 1, s.head + 1, source.2⟩ ∈ s.made hold on sources :=
+  List.mem_map.mpr ⟨source, List.mem_filter.mpr ⟨mem_under.mpr ⟨member, held⟩, free⟩, rfl⟩
+
+/-- A person's unit 9 stands on two rows and a hold is on the first row's own unit 1. Copying whatever the erase closes would
+keep the second row too, which nobody holds. -/
+theorem the_erased_unit_does_not_choose_the_copies :
+    under [1] [(5, [9, 1]), (6, [9])] = [(5, [9, 1])] ∧ under [9] [(5, [9, 1]), (6, [9])] = [(5, [9, 1]), (6, [9])] := by
+  decide
+
+/-- Each source masked under a standing hold that is on it has its copy, unless an erase won over it. -/
 def Kept (s : State) : Prop :=
   ∀ source hold people, (source, hold, people) ∈ s.erased → Open s hold people →
     ∃ y, y.source = source ∧ y.hold = hold ∧ y.people = people ∧ Readable true s y
@@ -234,7 +267,7 @@ theorem Step.kept {s t : State} (step : Step true s t) (born : Born s) (kept : K
     obtain ⟨y, same, there⟩ := a_kept_copy_stays born step reads (by rw [underHold, ofPeople]; exact standing)
     exact ⟨y, same.1.symm.trans fromSource, same.2.1.symm.trans underHold, same.2.2.2.symm.trans ofPeople, there⟩
   cases step with
-  | hold other sources open_ =>
+  | hold other on sources open_ =>
     rcases List.mem_append.mp masked with before | now
     · exact earlier before
     · obtain ⟨found, member, same⟩ := List.mem_map.mp now
@@ -259,7 +292,7 @@ theorem Step.kept {s t : State} (step : Step true s t) (born : Born s) (kept : K
   | rewrite taken => exact earlier masked
   | settle through free => exact earlier masked
 
-/-- **No source is erased without its copy.** In every history each source that an erase under a hold masked has a readable
+/-- **No held source is erased without its copy.** In every history each source that an erase masked under a hold on it has a readable
 copy, unless its hold was released or an erase that names the held unit of one of its people won over it. -/
 theorem an_erased_source_keeps_its_copy {s t : State} (born : Born s) (kept : Kept s) (run : Run true s t) : Kept t := by
   induction run with
@@ -308,5 +341,8 @@ theorem a_rewrite_makes_the_loss_final :
 #print axioms an_erase_that_wins_leaves_no_copy
 #print axioms a_capped_copy_is_lost
 #print axioms a_rewrite_makes_the_loss_final
+#print axioms a_new_copy_is_of_a_held_source
+#print axioms a_held_source_gets_its_copy
+#print axioms the_erased_unit_does_not_choose_the_copies
 
 end RTDB.Erase.HeldCopy

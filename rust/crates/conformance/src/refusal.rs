@@ -32,6 +32,7 @@ pub enum RefusalKind {
     KeyExpired,
     InvalidKey,
     UnitIdTooShort,
+    HoldUnfound,
     Erased,
     GenerationBelowFloor,
     HistoryRegressed,
@@ -86,6 +87,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::KeyExpired => Self::KeyExpired,
             Refusal::InvalidKey => Self::InvalidKey,
             Refusal::UnitIdTooShort => Self::UnitIdTooShort,
+            Refusal::HoldUnfound { .. } => Self::HoldUnfound,
             Refusal::Erased { .. } => Self::Erased,
             Refusal::GenerationBelowFloor { .. } => Self::GenerationBelowFloor,
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
@@ -216,6 +218,7 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
         (Kind::KeyExpired, Refusal::KeyExpired),
         (Kind::InvalidKey, Refusal::InvalidKey),
         (Kind::UnitIdTooShort, Refusal::UnitIdTooShort),
+        (Kind::HoldUnfound, Refusal::HoldUnfound { mutation: 2, places: vec![0, 3] }),
         (
             Kind::Erased,
             Refusal::Erased {

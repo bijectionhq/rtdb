@@ -10256,7 +10256,7 @@ fn hold_unit_erase() -> adapter::Mutation {
     adapter::Mutation::Erase(adapter::EraseUnits {
         units: [UNIT.to_vec()].into(),
         permit: [1; 32],
-        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source }),
+        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into() }),
         requested_at: None,
     })
 }
@@ -10284,7 +10284,7 @@ async fn write_unfinished_copies(writer: &mut WriterCore, preparation: [u8; 32],
 
     let mark = held_preparation(&preparation);
     let unit = UnitDigest::of(&mark).0;
-    let hold = adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source };
+    let hold = adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into() };
     for part in parts {
         let mut copies = Vec::new();
         for copy in 0..2u8 {
@@ -10604,7 +10604,7 @@ async fn a_legal_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_store
     let family = writer.family_lineage();
     let hold = adapter::Mutation::Erase(adapter::EraseUnits {
         units: [UNIT.to_vec()].into(), permit: [1; 32], requested_at: None,
-        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source }),
+        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into() }),
     });
     let hold = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![hold]));
 

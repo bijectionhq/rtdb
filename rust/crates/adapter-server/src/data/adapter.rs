@@ -1850,7 +1850,8 @@ fn held_losses_to_wire(losses: rtdb_typed::held_losses::HeldLosses) -> proto::He
         losses: losses.lines().iter().map(|line| proto::held_losses::Loss {
             hold: bytes::Bytes::copy_from_slice(line.hold.as_bytes()), kind: kind(line.kind), versions: line.versions,
         }).collect(),
-        omitted: losses.omitted(),
+        omitted: losses.omitted(), copies: losses.copies(), outside: losses.outside(),
+        unfound: losses.unfound().to_vec(), unfound_omitted: losses.unfound_omitted(),
     }
 }
 

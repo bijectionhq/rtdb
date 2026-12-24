@@ -790,6 +790,12 @@ message HeldErasureLosses {
   uint64 omitted = 4;
   // The copies the erase made in the hold table, those of the records ahead of it included.
   uint64 copies = 5;
+  // The versions closed without a copy, because they carry no unit that the hold is on.
+  uint64 outside = 6;
+  // The units of the hold that no closed version carries, as places in LegalHold.on. Strictly ascending.
+  repeated uint32 unfound = 7;
+  // How many units the bound left out of them.
+  uint64 unfound_omitted = 8;
 }
 
 // Original mint facts in the receipt's integrity-covered transaction batch.
@@ -1230,6 +1236,13 @@ message LegalHold {
     bytes place = 2;
     Empty source_place = 3;
   }
+  message On {
+    optional bytes unit = 1;
+    // Whether a version that the erase closes must carry it.
+    optional bool stands = 2;
+  }
+  // Strictly ascending by unit.
+  repeated On on = 4;
 }
 
 message EraseUnits {

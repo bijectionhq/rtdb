@@ -41,6 +41,11 @@ message Refusal {
     optional uint32 binding_ref_index = 3;  // Zero-based index in the carrier's PutBound.bindings.
     UnitBindingRef binding_ref = 4;  // The exact reference supplied at that index.
   }
+  message HoldUnfound {
+    optional uint32 mutation_index = 1;
+    // The units by their places in the ascending byte order of the units in Hold.on, from zero. At most the first 256.
+    repeated uint32 places = 2;
+  }
   message BindingProposalExpired {
     optional uint32 mutation_ordinal = 1;
     optional uint32 binding_ref_index = 2;  // Zero-based index in the carrier's PutBound.bindings.
@@ -1009,6 +1014,10 @@ message Refusal {
     // and it never means that nothing was decided. Ask the database that is named, if it lives. An erase of the same units
     // that is ordered here has a status and a receipt of its own.
     ErasureIssuedByAncestor erasure_issued_by_ancestor = 176;
+    // NOT_APPLIED: the hold of an erase names units that stand, and no version that the erase closes carries them. Nothing was
+    // copied or closed. What the caller read has changed, or it named a wrong unit. Read again and send the erase anew. If a
+    // fresh read is refused as well, a person has to look: do not send the erase without the mark to get past this.
+    HoldUnfound hold_unfound = 177;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

@@ -237,10 +237,8 @@ pub(in crate::transact) fn check_record(
                 if let adapter::Mutation::Erase(erase) = op {
                     erased = erasures::take(erased, applied.cut.through, ordinal).ok_or_else(invalid_record)?;
                     let (at, lost) = losses.next().ok_or_else(invalid_record)?;
-                    // Only the erase's own hold can miss a copy, since no other hold of a version is asked for one.
-                    if *at as usize != ordinal || lost.lines().iter().any(|line| line.kind == rtdb_typed::held_losses::LossKind::NotCopied
-                        && erase.hold.as_ref().is_none_or(|hold| hold.id != line.hold.as_bytes()))
-                    {
+                    // Only the erase's own hold can miss a copy or a unit, since no other hold of a version is asked for one.
+                    if *at as usize != ordinal || !lost.fits(erase.hold.as_ref()) {
                         return Err(invalid_record());
                     }
                 }
@@ -856,7 +854,7 @@ mod tests {
         assert!(asked.drops(&other) && !asked.drops(&table));
         assert!(asked.erases(&[7; 32], &[b"unit".to_vec()].into()));
         assert!(!asked.erases(&[8; 32], &[b"unit".to_vec()].into()) && !asked.erases(&[7; 32], &[b"else".to_vec()].into()));
-        let holds = [erase(Some(adapter::Hold { id: vec![1; 16], at: adapter::HoldAt::Source }))];
+        let holds = [erase(Some(adapter::Hold { id: vec![1; 16], at: adapter::HoldAt::Source, on: [(b"unit".to_vec(), adapter::HeldUnit::MayBeGone)].into() }))];
         assert_eq!(Asked::by(&holds, &[]).puts(&held, key(b"two")), Asks { copies: true, ..unasked });
 
         let bounds = rtdb_typed::bound::bounds_table().table;

@@ -495,6 +495,21 @@ Two batches cannot be recorded in this way. They are refused as `rtdb/log-record
 - **The other operations do not fit.** Taken apart, they would no longer land whole. The same holds for the names of the rows that they change, which only a very long history of one row makes large.
 - **The erase names rows and not units.** No closed unit hides the rows that the first record leaves out, so they would stay readable, and a crash would leave a part of the erase.
 
+### Which versions a hold copies
+
+An erase under a hold names the units that the hold is `on` (`rtdb_typed::submit::Hold::on`).
+Of the versions that the erase closes, those that carry one of these units are copied. Every other one goes without a copy, in the same commit.
+So the erase of a person of whom one record is held keeps that record and nothing else of them.
+
+- **Several holds.** Send several erases of the same units in one batch, each with its own hold. A version is filed under each hold that it carries a unit of.
+- **Derived units.** A row with too many units carries one derived unit in their place, and RTDB cannot tell it from any other. The caller names in `on` every derived unit that has a held unit among its members, and every one whose members it does not know. In doubt a version is copied, because a copy too few is evidence lost.
+- **A unit that must be there.** The caller marks a unit as standing (`HeldUnit::Stands`) where it read a live version that the erase closes and that carries the unit. If no closed version carries it at the position of the erase, the erase is refused as `HoldUnfound`, and nothing is copied or closed. What the caller read has changed, or it named a wrong unit. It reads again and sends the erase anew. If a fresh read is refused too, a person has to look.
+- **A unit that can be gone.** An unmarked unit that no closed version carries does not stop the erase. An attachment that the person is not on is such a unit, and a row that an earlier erase took.
+- **What the status tells.** `HeldLosses` counts the copies and the versions without one (`outside`). It names the units that were found nowhere by their places in the ascending order of `on`, not by the units, because it outlives the rows. So the caller keeps the `on` that it sent.
+
+The copies written ahead of an erase and the count at its decision ask the same question, `Hold::covers`.
+The capture still reads every version that the erase closes, whatever the hold is on.
+
 ### Copies that one record does not carry
 
 The copies under a hold cannot come after the record that closes the units. A held row would be hidden by then and not yet be in the hold, and a reader of the hold could not tell that copies are missing.

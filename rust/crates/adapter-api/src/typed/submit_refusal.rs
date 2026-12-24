@@ -183,6 +183,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::ScopedEvidenceMoved => Reason::ScopedEvidenceMoved(Empty {}),
         tx::Refusal::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
         tx::Refusal::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
+        tx::Refusal::HoldUnfound { mutation, ref places } => Reason::HoldUnfound(refusal::HoldUnfound { mutation_index: index(mutation), places: places.clone() }),
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_) | tx::Refusal::ScopedHoldersUnread(_)
         | tx::Refusal::ArmObservationsUnread(_) | tx::Refusal::HoldDestinationsUnread(_) | tx::Refusal::BindingUnread { .. } | tx::Refusal::BindingParked => {
             Reason::IncompleteHistory(Empty {})

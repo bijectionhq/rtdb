@@ -317,6 +317,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
         }),
         Reason::IncarnationChanged(_) => Refusal::IncarnationChanged,
         Reason::UnitIdTooShort(_) => Refusal::UnitIdTooShort,
+        Reason::HoldUnfound(reason) => Refusal::HoldUnfound { mutation: ordinal(reason.mutation_index)?, places: reason.places.clone() },
         Reason::GenerationBelowFloor(reason) => Refusal::GenerationBelowFloor {
             mutation: ordinal(reason.mutation_index)?,
             protection: reason.protection.as_ref().try_into().map_err(|_| "invalid wrapping protection")?,

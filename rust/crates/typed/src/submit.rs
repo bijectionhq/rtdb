@@ -390,6 +390,14 @@ impl BoundedAdd {
 /// The hold ID is the copy's read label.
 /// Release its copies by erasing [`crate::erase::hold_unit`] of the ID.
 ///
+/// The hold names the units that it is `on`. Of the versions that the erase closes, those that carry one of them are copied, and
+/// every other one goes without a copy in the same commit. Several holds on what one erase closes are several erases of one
+/// batch, each with its own hold, and a version is filed under each hold that covers it.
+///
+/// A row with too many units carries one derived unit in their place, and RTDB cannot tell it from any other unit. So whoever
+/// orders the erase names in `on` every derived unit that has a held unit among its members, and every one whose members it does
+/// not know: in doubt a version is copied, since a copy too few is evidence lost.
+///
 /// The erase answers success only when all its copies are durable and readable. A copy that went ahead of the erase has the
 /// position of the record that wrote it. That is below the erase's own and above every commit answered before the request
 /// was sent, so a reader that looks for the copies of an erase compares with such a commit and not with the erase.
@@ -397,6 +405,23 @@ impl BoundedAdd {
 pub struct Hold {
     pub id: Vec<u8>,
     pub at: HoldAt,
+    /// Never empty, and ordinary units alone: no key generation, no held unit and no unit of a hold, a copy or a preparation.
+    pub on: BTreeMap<Vec<u8>, HeldUnit>,
+}
+
+/// What whoever orders an erase knows of a unit that its hold is on.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub enum HeldUnit {
+    /// A version that the erase closes carries it. If none does, the erase is refused as [`Refusal::HoldUnfound`].
+    Stands,
+    /// No version need carry it any more. If none does, the erase goes on and [`crate::held_losses::HeldLosses::unfound`] says so.
+    MayBeGone,
+}
+
+impl Hold {
+    /// Whether the erase copies the version with this image. The copies written ahead and the count of the decision both ask
+    /// here.
+    pub fn covers(&self, image: &Row) -> bool { image.units.iter().any(|unit| self.on.contains_key(unit)) }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -1049,10 +1074,13 @@ pub(crate) fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
 pub fn validate_unit_ids<'a>(
     ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &'a [BoundedAdd],
 ) -> rtdb_value::error::Result<()> {
-    let sets = ops.into_iter().filter_map(supplied_units);
-    for unit in sets.chain(condition_adds.iter().map(|add| &add.units_on_create)).flatten() {
-        rtdb_value::unit_digest::unit_anchor_cell(unit)?;
+    for op in ops {
+        for unit in supplied_units(op).into_iter().flatten() { rtdb_value::unit_digest::unit_anchor_cell(unit)?; }
+        if let Mutation::Erase(EraseUnits { hold: Some(hold), .. }) = op {
+            for unit in hold.on.keys() { rtdb_value::unit_digest::unit_anchor_cell(unit)?; }
+        }
     }
+    for unit in condition_adds.iter().flat_map(|add| &add.units_on_create) { rtdb_value::unit_digest::unit_anchor_cell(unit)?; }
     Ok(())
 }
 
@@ -1644,6 +1672,11 @@ pub enum Refusal {
     IncarnationChanged,
     #[serde(skip)]
     UnitIdTooShort,
+    /// No version that the erase `mutation` closes carries a unit of its hold that stands ([`HeldUnit::Stands`]). Nothing is
+    /// written or closed. The units are named by their places in the ascending order of [`Hold::on`], at most the first
+    /// [`crate::held_losses::MAX_UNFOUND`] of them.
+    #[serde(skip)]
+    HoldUnfound { mutation: usize, places: Vec<u32> },
 }
 
 impl Refusal {

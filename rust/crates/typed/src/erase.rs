@@ -10,6 +10,8 @@ use crate::model::{MAX_KEY_BYTES, Row, TableName, ValidTime, Value, admitted_row
 pub mod binding;
 pub mod dated_work;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod hold_cover;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod open_units;
 pub mod parts;
 
@@ -90,6 +92,14 @@ pub(crate) fn names_its_held_units(erase: &crate::submit::EraseUnits) -> bool {
     if held.peek().is_none() { return true; }
     let named: BTreeSet<_> = erase.units.iter().filter(|unit| !is_held_unit(unit)).map(|unit| held_unit(unit)).collect();
     erase.hold.is_none() && held.all(|unit| named.contains(unit))
+}
+
+/// Whether `hold` names its id and the ordinary units that it is on. Every other kind of unit says nothing of what is held: a key
+/// generation belongs to all that one key wraps, and the units of holds, copies and preparations stand on copies alone.
+pub(crate) fn names_what_it_is_on(hold: &crate::submit::Hold) -> bool {
+    !hold.id.is_empty() && hold.id.len() <= MAX_KEY_BYTES && !hold.on.is_empty() && hold.on.keys().all(|unit| {
+        !is_held_unit(unit) && !is_held_preparation(unit) && !is_shown_on_a_copy(unit) && GenerationUnit::from_unit(unit).is_none()
+    })
 }
 
 /// The port the erased-unit rule reads: whether an erase ordered at or before the decision closed `unit`. A port that

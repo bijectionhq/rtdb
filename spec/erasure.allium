@@ -1155,13 +1155,17 @@ invariant ReplacedRegionIsOutstanding {
 -- The image is a versioned encoding of the exact typed source row and is validated before admission.
 -- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit, the unit of its record and the held unit of every ordinary unit of its image, and admits only that image's exact generations alongside them. Its source id is the id of its image.
 -- Native transaction arms refuse row and catalog effects on sys.held and its backing indexes before materializing any effect.
+-- A hold names the units that it is on, at least one and ordinary units alone. An erase under it copies exactly the versions it closes that carry one of them. Every other version goes in the same commit without a copy.
+-- Several erases of the same units under different holds in one batch file each version under each hold that is on it, and under no other.
+-- RTDB cannot tell a derived unit from any other, so the caller names each one that can stand for a held unit.
+-- A unit of the hold that is told to stand must be on a version that the erase closes. Otherwise the erase is refused before a copy is written or a unit closed. Any other unit that no closed version carries is told by its place in the counts of the erase.
 -- An erase that names only a subject's own unit cannot mask, purge or refuse a held copy.
 -- An erase that names the subject's held unit too closes that unit for every hold. It removes each standing copy of a version that carries the subject, and no later erase makes one. The caller decides which of the two an erase names.
 -- Such an erase names each held unit beside the unit it is derived from and carries no hold, or it is refused. So no ledger forgets a unit before its held unit.
 -- An erase under a hold makes no copy of a version whose held unit is closed, whether an earlier erase or another erase of the same decision closed it, and in either order there. The erase itself goes on.
 -- Each erase counts, by hold, the versions that it closed under its hold without a copy and the standing copies that it ended. A copy of which the decision leaves a version standing, or that stood no more before it, is not counted. A lift ends its own hold's copies, which is no loss.
 -- A client's Delete of a copy in sys.held is not counted as a loss either: it is an ordinary write, and only erases are counted.
--- It also counts the copies it made, those that records before it wrote included, and each of them once.
+-- It also counts the copies it made, those that records before it wrote included, and each of them once, and the versions that went without a copy because its hold is not on them.
 -- Two erases of one batch that reach the same version under one hold write one copy of it.
 -- The counts are fixed at the erase's own decision, and its log record, ledger entry and stored receipt carry them. Kinds that were not counted are told as such, and a list that the bound cut tells how many lines it left out.
 -- Where erases retire, a fork cut before an erase and a database restored to a cut before it forget both units together. A domain enables retirement only if its producers never use a unit again.

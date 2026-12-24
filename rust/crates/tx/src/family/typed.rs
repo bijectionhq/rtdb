@@ -14,7 +14,7 @@ use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{array, each_once, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
-use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
+use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::lifecycle::StageLease;
@@ -1110,7 +1110,12 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
                     HoldAt::Place(place) => At::Place(place.clone()),
                     HoldAt::Source => At::SourcePlace(proto::Empty {}),
                 };
-                proto::LegalHold { id: Some(hold.id.clone()), at: Some(at) }
+                proto::LegalHold {
+                    id: Some(hold.id.clone()), at: Some(at),
+                    on: hold.on.iter().map(|(unit, held)| proto::legal_hold::On {
+                        unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands),
+                    }).collect(),
+                }
             }),
             requested_at: erase.requested_at.map(|at| at.0),
         }),
@@ -1219,7 +1224,12 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
                     At::Place(place) => HoldAt::Place(place),
                     At::SourcePlace(_) => HoldAt::Source,
                 };
-                Ok::<_, rtdb_value::error::Anomaly>(Hold { id: required(hold.id, "a legal hold's id")?, at })
+                let on = hold.on.into_iter().map(|on| Ok((
+                    required(on.unit, "a held unit")?,
+                    if required(on.stands, "whether a held unit stands")? { HeldUnit::Stands } else { HeldUnit::MayBeGone },
+                ))).collect::<Result<Vec<_>>>()?;
+                if !on.is_sorted_by(|(left, _), (right, _)| left < right) { return Err(invalid("A hold's units are out of order")); }
+                Ok::<_, rtdb_value::error::Anomaly>(Hold { id: required(hold.id, "a legal hold's id")?, at, on: on.into_iter().collect() })
             }).transpose()?,
             requested_at: erase.requested_at.map(Timestamp),
         }),
@@ -2037,7 +2047,8 @@ mod tests {
                 Mutation::Add(BoundedAdd { overflow: Overflow::Clamp, ..add.clone() }),
                 Mutation::Retract { table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::from([b"unit/removal".to_vec()]),
                     from: Some(Instant::At(6)), to: Some(Instant::CommitTime { plus_micros: 10 }) },
-                Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), at: HoldAt::Place(b"p".to_vec()) }), requested_at: None }),
+                Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), at: HoldAt::Place(b"p".to_vec()),
+                    on: [(b"file".to_vec(), HeldUnit::MayBeGone), (b"row".to_vec(), HeldUnit::Stands)].into() }), requested_at: None }),
                 Mutation::RowDeadline(RowDeadlineEdit {
                     address: RowDeadlineAddress { key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") }, role: "due".into() },
                     edit: rtdb_history::row_deadline::Edit::Move { event_id: uuid::Uuid::from_bytes([1; 16]), at_micros: 9 },

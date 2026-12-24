@@ -654,7 +654,10 @@ fn lower_hold(hold: &proto::Hold) -> Result<tx::Hold, Status> {
         (Some(_), true) => tx::HoldAt::Source,
         (Some(_), false) => return Err(invalid_request_status("a hold cannot name both a place and its source")),
     };
-    Ok(tx::Hold { id: hold.id.to_vec(), at })
+    let on: std::collections::BTreeMap<_, _> = hold.on.iter()
+        .map(|on| (on.unit.to_vec(), if on.stands { tx::HeldUnit::Stands } else { tx::HeldUnit::MayBeGone })).collect();
+    if on.len() != hold.on.len() { return Err(invalid_request_status("a hold repeats a unit that it is on")); }
+    Ok(tx::Hold { id: hold.id.to_vec(), at, on })
 }
 
 /// The units a removal carries, as a canonical set names them.
@@ -1241,7 +1244,14 @@ mod tests {
 
     #[test]
     fn source_place_hold_is_distinct_from_a_hold_at_the_empty_place() {
-        let fixed = proto::Hold { id: Bytes::from_static(b"hold"), place: Bytes::new(), source_place: None };
+        let fixed = proto::Hold { id: Bytes::from_static(b"hold"), place: Bytes::new(), source_place: None, on: vec![
+            proto::hold::On { unit: Bytes::from_static(b"unit/row"), stands: true }, proto::hold::On { unit: Bytes::from_static(b"unit/file"), stands: false },
+        ] };
+        assert_eq!(lower_hold(&fixed).unwrap().on,
+            [(b"unit/row".to_vec(), tx::HeldUnit::Stands), (b"unit/file".to_vec(), tx::HeldUnit::MayBeGone)].into());
+        let mut twice = fixed.clone();
+        twice.on.push(proto::hold::On { unit: Bytes::from_static(b"unit/row"), stands: false });
+        assert!(lower_hold(&twice).is_err());
         assert_eq!(lower_hold(&fixed).unwrap().at, tx::HoldAt::Place(Vec::new()));
         let mut source = proto::Hold { source_place: Some(proto::Empty {}), ..fixed };
         assert_eq!(lower_hold(&source).unwrap().at, tx::HoldAt::Source);

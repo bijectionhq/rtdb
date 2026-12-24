@@ -2886,8 +2886,8 @@ impl Fixture {
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
                 applied(self.batch(2, vec![put(&def, protected)]), "protected"),
-                applied(self.batch(3, vec![erase(subject, Some(rtdb_typed::submit::Hold {
-                    id: hold.clone(), at: rtdb_typed::submit::HoldAt::Source,
+                applied(self.batch(3, vec![erase(subject.clone(), Some(rtdb_typed::submit::Hold {
+                    id: hold.clone(), at: rtdb_typed::submit::HoldAt::Source, on: [(subject, rtdb_typed::submit::HeldUnit::Stands)].into(),
                 }))]), "held"),
                 read(Some("held"), held.clone(), Expected::Read(ReadAnswer::Count(1))),
                 read(Some("held"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(0))),

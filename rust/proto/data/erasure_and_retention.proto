@@ -24,6 +24,21 @@ message Hold {
   // Copy each version at its own source place, including during an erase reapplied to a restored cut.
   // Leave place empty when using this placement.
   Empty source_place = 3;
+  // A unit that the hold is on.
+  message On {
+    bytes unit = 1;
+    // A version that the erase closes must carry the unit. If none does when the erase is decided, nothing is written or closed,
+    // and the refusal is hold_unfound. Set it for the own unit of a held row whose live version was read to carry an erased
+    // unit. Leave it out for a unit that can be gone, or that stands on rows the erase does not reach.
+    bool stands = 2;
+  }
+  // What the hold keeps: of the versions that the erase closes, those that carry one of these units are copied, and every
+  // other one goes without a copy in the same commit. Never empty, each unit once, and ordinary units alone. For two holds
+  // on what one erase closes send two erases in one batch, each with its hold: a version is filed under each hold that it
+  // carries a unit of.
+  // RTDB cannot tell a derived unit, which a row carries in place of too many, from any other. Name every derived unit that
+  // has a held unit among its members, and every one whose members are not known.
+  repeated On on = 4;
 }
 
 // Erase every row version carrying any of units, in every typed table, in all
@@ -418,6 +433,16 @@ message HeldLosses {
   repeated Loss losses = 2;
   // How many further lines a bound left out. The list is whole only at zero.
   uint64 omitted = 3;
+  // The copies that the erase made. Each counts once.
+  uint64 copies = 4;
+  // The versions that the erase closed without a copy because they carry no unit that its hold is on. Those that the hold
+  // covers and that an erase of a held unit took are KIND_NOT_COPIED and are not counted here.
+  uint64 outside = 5;
+  // The units of the hold that no version closed by the erase carries. A unit is named by its place in the ascending byte order
+  // of the units in Hold.on, from zero, so keep what was sent. Strictly ascending, at most the first 256.
+  repeated uint32 unfound = 6;
+  // How many further units were found nowhere.
+  uint64 unfound_omitted = 7;
 }
 
 // Current recovery evidence for the exact database and writer generation.

@@ -2955,7 +2955,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         losses: vec![proto::held_losses::Loss {
             hold: Bytes::from_static(b"hold"), kind: proto::held_losses::Kind::Removed as i32, versions: 3,
         }],
-        omitted: 0,
+        omitted: 0, copies: 4, outside: 2, unfound: vec![1], unfound_omitted: 0,
     };
     let holds = proto::EraseHolds {
         holds: vec![proto::erase_holds::Hold {

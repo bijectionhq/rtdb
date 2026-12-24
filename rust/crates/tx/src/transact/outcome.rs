@@ -108,9 +108,9 @@ impl TransactionRecord {
 }
 
 fn held_losses_message(ordinal: u32, losses: &HeldLosses) -> proto::HeldErasureLosses {
-    let LossRecord { counted, lines, omitted, copies } = losses.clone().into();
+    let LossRecord { counted, lines, omitted, copies, outside, unfound, unfound_omitted } = losses.clone().into();
     proto::HeldErasureLosses {
-        ordinal, counted, omitted, copies,
+        ordinal, counted, omitted, copies, outside, unfound, unfound_omitted,
         lines: lines.into_iter().map(|(hold, kind, versions)| proto::held_erasure_losses::Line { hold, kind, versions }).collect(),
     }
 }
@@ -121,6 +121,7 @@ fn held_losses_of(messages: Vec<proto::HeldErasureLosses>) -> Result<BTreeMap<u3
     messages.into_iter().map(|message| {
         let record = LossRecord {
             counted: message.counted, omitted: message.omitted, copies: message.copies,
+            outside: message.outside, unfound: message.unfound, unfound_omitted: message.unfound_omitted,
             lines: message.lines.into_iter().map(|line| (line.hold, line.kind, line.versions)).collect(),
         };
         Ok((message.ordinal, HeldLosses::try_from(record).map_err(|_| invalid_record())?))

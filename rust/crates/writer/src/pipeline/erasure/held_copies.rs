@@ -42,12 +42,12 @@ impl<'a> Copies<'a> {
         Some(Self { erases: erases.into_iter().filter(|erase| erase.hold.is_some()).collect(), closing, mark })
     }
 
-    /// The copies of `version`. None where the batch takes the version from every hold, which its own judgement counts as a loss.
+    /// The copies of `version`, one for each hold of the batch that covers it. None where the batch takes the version from every hold, which its own judgement counts as a loss.
     fn of_version(&self, version: &FamilyHoldVersion) -> Vec<Row> {
         let source = &version.source;
         let Some(image) = source.row.as_ref().filter(|_| !is_system_table(&source.table)) else { return Vec::new() };
         let copies = self.erases.iter().filter(|erase| !erase.units.is_disjoint(&source.units)).filter_map(|erase| erase.hold.as_ref())
-            .map(|hold| {
+            .filter(|hold| hold.covers(image)).map(|hold| {
                 let mut copy = held_copy(hold, source, image, &self.closing, Some(version.database));
                 copy.units.insert(self.mark.clone());
                 copy

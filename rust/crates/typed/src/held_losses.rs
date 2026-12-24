@@ -1,5 +1,5 @@
 //! What an erase left to the legal holds and what it took from them: the copies it made, the versions it closed without a
-//! copy and the copies it ended.
+//! copy, the units of its hold that it met nowhere and the copies it ended.
 //!
 //! The numbers are fixed at the erase's own decision and stored with it. Only the erase's status answers them, for the
 //! service that erases. A hold's id is never for the caller of a commit nor for an app, so no commit answer carries it.
@@ -14,6 +14,8 @@ use crate::model::MAX_KEY_BYTES;
 pub const MAX_LINES: usize = 256;
 /// The most bytes of hold ids one erase reports.
 pub const MAX_HOLD_BYTES: usize = 64 << 10;
+/// The most units that one erase reports as met nowhere.
+pub const MAX_UNFOUND: usize = 256;
 
 /// How a hold lost a version. Number 3 is reserved for a copy that a hold still owed when its version went: it is not
 /// counted yet, so no record names it.
@@ -62,6 +64,10 @@ pub struct HeldLosses {
     lines: Vec<HeldLoss>,
     omitted: u64,
     copies: u64,
+    outside: u64,
+    /// Strictly ascending.
+    unfound: Vec<u32>,
+    unfound_omitted: u64,
 }
 
 /// The stored fields of [`HeldLosses`]: a line is its hold, its kind and its versions.
@@ -72,6 +78,9 @@ pub struct LossRecord {
     pub lines: Vec<(Vec<u8>, u32, u64)>,
     pub omitted: u64,
     pub copies: u64,
+    pub outside: u64,
+    pub unfound: Vec<u32>,
+    pub unfound_omitted: u64,
 }
 
 impl HeldLosses {
@@ -81,6 +90,24 @@ impl HeldLosses {
     pub fn omitted(&self) -> u64 { self.omitted }
     /// The copies this erase made in `sys.held`, those that records of their own wrote ahead of it included. Each counts once.
     pub fn copies(&self) -> u64 { self.copies }
+    /// The versions with an image that this erase closed without a copy because they carry no unit that its hold is on. A version
+    /// that the hold covers and that an erase of a held unit took is a [`LossKind::NotCopied`] and not among them.
+    pub fn outside(&self) -> u64 { self.outside }
+    /// The units of the hold that no version this erase closed carries, as places in the ascending order of
+    /// [`crate::submit::Hold::on`]. The units themselves are not told, since this outlives the rows that carried them.
+    pub fn unfound(&self) -> &[u32] { &self.unfound }
+    /// How many further units were met nowhere: the list is whole only at zero.
+    pub fn unfound_omitted(&self) -> u64 { self.unfound_omitted }
+
+    /// Whether an erase under `hold` can have counted this. One without a hold copies nothing and misses nothing.
+    pub fn fits(&self, hold: Option<&crate::submit::Hold>) -> bool {
+        let copied_or_not = self.lines.iter().filter(|line| line.kind == LossKind::NotCopied);
+        match hold {
+            None => copied_or_not.count() == 0 && self.copies == 0 && self.outside == 0 && self.unfound.is_empty(),
+            Some(hold) => copied_or_not.map(|line| &line.hold.0).all(|id| *id == hold.id)
+                && self.unfound.last().is_none_or(|&place| (place as usize) < hold.on.len()),
+        }
+    }
 }
 
 impl From<HeldLosses> for LossRecord {
@@ -89,6 +116,7 @@ impl From<HeldLosses> for LossRecord {
             counted: losses.counted.into_iter().map(LossKind::number).collect(),
             lines: losses.lines.into_iter().map(|line| (line.hold.0, line.kind.number(), line.versions)).collect(),
             omitted: losses.omitted, copies: losses.copies,
+            outside: losses.outside, unfound: losses.unfound, unfound_omitted: losses.unfound_omitted,
         }
     }
 }
@@ -107,9 +135,14 @@ impl TryFrom<LossRecord> for HeldLosses {
             && lines.iter().all(|line| {
                 line.versions > 0 && counted.contains(&line.kind) && !line.hold.0.is_empty() && line.hold.0.len() <= MAX_KEY_BYTES
             })
-            && lines.len() <= MAX_LINES && lines.iter().map(|line| line.hold.0.len()).sum::<usize>() <= MAX_HOLD_BYTES;
+            && lines.len() <= MAX_LINES && lines.iter().map(|line| line.hold.0.len()).sum::<usize>() <= MAX_HOLD_BYTES
+            && record.unfound.is_sorted_by(|a, b| a < b) && record.unfound.len() <= MAX_UNFOUND
+            && (record.unfound_omitted == 0 || record.unfound.len() == MAX_UNFOUND);
         if !valid { return Err(INVALID); }
-        Ok(Self { counted: counted.into_iter().collect(), lines, omitted: record.omitted, copies: record.copies })
+        Ok(Self {
+            counted: counted.into_iter().collect(), lines, omitted: record.omitted, copies: record.copies,
+            outside: record.outside, unfound: record.unfound, unfound_omitted: record.unfound_omitted,
+        })
     }
 }
 
@@ -118,6 +151,8 @@ impl TryFrom<LossRecord> for HeldLosses {
 pub(crate) struct LossTally {
     lost: BTreeMap<(LossKind, HoldName), u64>,
     copies: u64,
+    outside: u64,
+    unfound: Vec<u32>,
 }
 
 impl LossTally {
@@ -128,6 +163,11 @@ impl LossTally {
 
     pub(crate) fn copied(&mut self, copies: u64) { self.copies = self.copies.saturating_add(copies); }
 
+    pub(crate) fn outside(&mut self, versions: u64) { self.outside = self.outside.saturating_add(versions); }
+
+    /// Every unit met nowhere, by its place, ascending.
+    pub(crate) fn unfound(&mut self, places: Vec<u32>) { self.unfound = places; }
+
     /// The lines in order up to the bound, and how many it left out.
     pub(crate) fn finish(self) -> HeldLosses {
         let total = self.lost.len() as u64;
@@ -136,7 +176,13 @@ impl LossTally {
             bytes = bytes.saturating_add(hold.0.len());
             bytes <= MAX_HOLD_BYTES
         }).map(|((kind, hold), versions)| HeldLoss { hold, kind, versions }).collect();
-        HeldLosses { counted: LossKind::ALL.into(), omitted: total - lines.len() as u64, lines, copies: self.copies }
+        let mut unfound = self.unfound;
+        let unfound_omitted = unfound.len().saturating_sub(MAX_UNFOUND) as u64;
+        unfound.truncate(MAX_UNFOUND);
+        HeldLosses {
+            counted: LossKind::ALL.into(), omitted: total - lines.len() as u64, lines, copies: self.copies,
+            outside: self.outside, unfound, unfound_omitted,
+        }
     }
 }
 
@@ -153,8 +199,11 @@ mod tests {
         tally.copied(1);
         tally.copied(0);
         tally.copied(6);
+        tally.outside(3);
+        tally.unfound((0..300).collect());
         let losses = tally.finish();
-        assert_eq!(losses.copies(), 7);
+        assert_eq!((losses.copies(), losses.outside()), (7, 3));
+        assert_eq!((losses.unfound().len(), losses.unfound().last(), losses.unfound_omitted()), (MAX_UNFOUND, Some(&255), 44));
         assert_eq!((losses.lines().len(), losses.omitted()), (MAX_LINES, 45));
         assert_eq!((losses.lines()[0].kind, losses.lines()[0].versions), (LossKind::NotCopied, 2));
 
@@ -176,7 +225,9 @@ mod tests {
     #[test]
     fn a_record_out_of_its_one_form_is_refused_and_no_debug_output_prints_a_hold() {
         let line = |hold: &[u8], kind, versions| (hold.to_vec(), kind, versions);
-        let record = |counted: &[u32], lines: Vec<_>| HeldLosses::try_from(LossRecord { counted: counted.to_vec(), lines, omitted: 0, copies: 0 });
+        let record = |counted: &[u32], lines: Vec<_>| HeldLosses::try_from(LossRecord {
+            counted: counted.to_vec(), lines, omitted: 0, copies: 0, outside: 0, unfound: Vec::new(), unfound_omitted: 0,
+        });
         let losses = record(&[1, 2], vec![line(b"secret", 1, 4), line(b"a", 2, 1)]).unwrap();
         assert!(!format!("{losses:?}").contains("secret") && !format!("{losses:?}").contains("115"));
         for refused in [
@@ -186,6 +237,10 @@ mod tests {
             record(&[1, 2], vec![line(&[1; MAX_KEY_BYTES + 1], 1, 1)]),
         ] {
             assert!(refused.is_err());
+        }
+        let whole = LossRecord::from(losses);
+        for (unfound, unfound_omitted) in [(vec![1, 1], 0), (vec![2, 1], 0), (vec![1], 1), ((0..=MAX_UNFOUND as u32).collect(), 0)] {
+            assert!(HeldLosses::try_from(LossRecord { unfound, unfound_omitted, ..whole.clone() }).is_err());
         }
     }
 }

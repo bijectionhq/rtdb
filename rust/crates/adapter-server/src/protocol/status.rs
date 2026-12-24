@@ -175,7 +175,7 @@ fn class(reason: &Reason) -> Class {
         | Reason::ForkNeverAdmitted(_) | Reason::SplitChildRejected(_) | Reason::ForkAttachSelected(_)
         | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_) | Reason::BirthPoolUncovered(_)
         | Reason::RestoreGivenUp(_) | Reason::PoolHeadReplayHistoryLoss(_) | Reason::InvalidMutation(_)
-        | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::StageHeld(_) | Reason::Erased(_)
+        | Reason::IncompatibleDefinition(_) | Reason::IndexBuilding(_) | Reason::StageHeld(_) | Reason::HoldUnfound(_) | Reason::Erased(_)
         | Reason::Expired(_) | Reason::RowAbsent(_) | Reason::Duplicate(_) | Reason::CapacityExceeded(_)
         | Reason::PoolNotEmpty(_) | Reason::PoolClosed(_) | Reason::GrantRootRotationStale(_)
         | Reason::EpochMismatch(_) => Class::StateForbids,

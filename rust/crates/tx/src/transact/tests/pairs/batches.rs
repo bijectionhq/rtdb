@@ -15,7 +15,7 @@ use rtdb_typed::{
     owner_counter,
     submit::{
         Alternative, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, FieldDelta,
-        Hold, HoldAt, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term,
+        HeldUnit, Hold, HoldAt, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term,
     },
 };
 use rtdb_value::{
@@ -414,7 +414,7 @@ impl Batches {
             Batch::Unbind => vec![Self::erase(bound().bytes(), None)],
             Batch::Attach => { let unit = self.offered(); self.put_bound(BindingIntent::Attach { unit, descendant: DESCENDANT }) }
             Batch::Adopt => { let unit = bound(); self.put_bound(BindingIntent::Adopt { unit, descendant: DESCENDANT }) }
-            Batch::Hold => vec![Self::erase(UNIT.to_vec(), Some(Hold { id: HOLD.to_vec(), at: HoldAt::Source }))],
+            Batch::Hold => vec![Self::erase(UNIT.to_vec(), Some(Hold { id: HOLD.to_vec(), at: HoldAt::Source, on: [(UNIT.to_vec(), HeldUnit::MayBeGone)].into() }))],
             Batch::Lift => vec![Self::erase(hold_unit(HOLD), None)],
             Batch::AddIf | Batch::AddUnless => vec![self.put(1, 2, 3, false)],
             Batch::Global => {
