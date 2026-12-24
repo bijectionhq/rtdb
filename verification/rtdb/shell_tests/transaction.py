@@ -5417,8 +5417,8 @@ class TransactionShellTests(ShellCase):
             ("the family notice projects only the checked arm",
              "tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default()",
              "after.generation_floors().purged()"),
-            ("a wrapping unit requires live evidence naming its exact generation",
-             "let published = publication.map(|live| live.0.get(&unit.protection).copied());", "let published = Some(Some(unit.generation));"),
+            ("a write below its current generation floor never commits",
+             "publication.map(|live| live.0), units", "None, units"),
             ("embedded adjudication checks the same generation evidence at its ordered time",
              "lease.and_then(|lease| lease.at(time))", "None"),
             ("the ordered generation decision uses a live clock observation",
@@ -5432,12 +5432,13 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a write below its current generation floor never commits",
-            "let floor = predecessor(&unit.protection).later(self.get(&unit.protection));",
-            ("let floor = predecessor(&unit.protection);", "let floor = self.get(&unit.protection);"),
+            "held::admit(&self.0, predecessor,",
+            ("held::admit(&BTreeMap::new(), predecessor,", "held::admit(&self.0, |_| GenerationFloor::INITIAL,"),
         )
         self.check_rejected_replacements(
             shell, "a write below its current generation floor never commits",
-            "floor },\n            })?;", ("floor },\n            });",),
+            "Denied::Unproved => Refusal::EvidenceUnavailable,\n            Denied::Below(floor)",
+            ("Denied::Unproved => return Ok(()),\n            Denied::Below(floor)",),
         )
         self.check_rejected_replacements(
             shell, "the selected arm checks new wrapping units before staging a put",
@@ -5494,14 +5495,17 @@ class TransactionShellTests(ShellCase):
             ("",),
         )
         self.check_rejected_replacements(
-            shell, "an exact generation purge raises only that protection to its successor",
-            "self.raise(unit.protection, GenerationFloor::after(unit.generation));",
-            ("self.raise(unit.protection, GenerationFloor::AtLeast(unit.generation));",),
+            shell, "an arm closes the generation of every unit that it erases",
+            "held::close_named(&mut raised, &erase.units);", ("",),
         )
         self.check_rejected_replacements(
             shell, "an owner's generation floor never decreases",
-            "if let Some(raised) = self.get(&protection).raised_to(minimum) {",
-            ("let raised = minimum; {", "if let Some(raised) = minimum.raised_to(self.get(&protection)) {"),
+            "if held::rises(&self.0, &protection, minimum) {",
+            ("if false {", "if !held::rises(&self.0, &protection, minimum) {"),
+        )
+        self.check_rejected_replacements(
+            shell, "a join takes the higher floor of both maps",
+            "} else if held::any_rises(&self.0, &other.0) {", ("} else if other.is_empty() {",),
         )
         self.check_rejected_replacements(
             shell, "a fork starts with the birth root's generation floors",

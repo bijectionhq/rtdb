@@ -1289,7 +1289,7 @@ fn replay_requires_exact_arm_floors_even_when_the_predecessor_dominates() -> Res
     let raised = metadata.generation_floors().unwrap();
     assert_eq!(raised.purged().get(&[8; 32]), Some(4));
     let mut predecessor = GenerationFloors::default();
-    predecessor.close(unit(u64::MAX));
+    predecessor.raise([8; 32], rtdb_typed::generation_floor::GenerationFloor::Exhausted);
     predecessor.join(raised);
     assert_eq!(predecessor.purged().get(&[8; 32]), Some(u64::MAX));
     metadata.set_generation_floors(predecessor);

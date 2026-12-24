@@ -2,12 +2,35 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/value/src/framing.rs"]
+pub mod framing;
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/codec.rs"]
+pub mod codec;
+#[path = "../../../rust/crates/value/src/format_tag.rs"]
+pub mod format_tag;
 #[path = "../../../rust/crates/value/src/lex.rs"]
 mod lex;
 #[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
 pub mod byte_order_keys;
+#[path = "../../../rust/crates/value/src/unit_digest/generation.rs"]
+mod generation;
+#[path = "../../../rust/crates/value/src/unit_digest/generation_name.rs"]
+mod generation_name;
+
+/// The module of `rtdb-value` that has both.
+pub mod unit_digest {
+    pub use crate::generation::GenerationUnit;
+    pub use crate::generation_name::{names, one_name};
+}
+
 #[path = "../../../rust/crates/typed/src/generation_floor/floor.rs"]
 mod floor;
+#[path = "../../../rust/crates/typed/src/generation_floor/held.rs"]
+mod held;
 
 mod laws;
 

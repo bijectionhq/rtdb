@@ -1,10 +1,18 @@
 {
-  "summary": "The lowest generation of one wrapping protection that a write may name. A purge closes a generation and all before it, floors join to the higher one, a stored floor only rises, and a write is admitted only with a live publication of just its generation. So a purged generation is never written again.",
+  "summary": "The lowest generation of each wrapping protection that a write may name. A purge closes a generation and all before it, floors join to the higher one, a stored floor only rises, and a write is admitted only with a live publication of just its generation. These hold for the owner's whole map and for every unit of a row, read from the unit's bytes. So a purged generation is never written again.",
   "caller_sources": [
-    "rust/crates/typed/src/generation_floor.rs"
+    "rust/crates/typed/src/generation_floor.rs",
+    "rust/crates/value/src/unit_digest.rs"
+  ],
+  "macros": [
+    "codec-derive"
   ],
   "flags": [
-    "--no-external-by-default"
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
   ],
   "required_functions": {
     "proof::floor::GenerationFloor::after": "rust/crates/typed/src/generation_floor/floor.rs",
@@ -15,10 +23,24 @@
     "proof::floor::GenerationFloor::closed": "rust/crates/typed/src/generation_floor/floor.rs",
     "proof::floor::floor_at": "rust/crates/typed/src/generation_floor/floor.rs",
     "proof::floor::judge": "rust/crates/typed/src/generation_floor/floor.rs",
+    "proof::held::rises": "rust/crates/typed/src/generation_floor/held.rs",
+    "proof::held::raise": "rust/crates/typed/src/generation_floor/held.rs",
+    "proof::held::any_rises": "rust/crates/typed/src/generation_floor/held.rs",
+    "proof::held::join": "rust/crates/typed/src/generation_floor/held.rs",
+    "proof::held::close_named": "rust/crates/typed/src/generation_floor/held.rs",
+    "proof::held::published": "rust/crates/typed/src/generation_floor/held.rs",
+    "proof::held::admit": "rust/crates/typed/src/generation_floor/held.rs",
+    "proof::generation::GenerationUnit::to_unit": "rust/crates/value/src/unit_digest/generation_name.rs",
+    "proof::generation::GenerationUnit::from_unit": "rust/crates/value/src/unit_digest/generation_name.rs",
+    "proof::generation_name::one_name": "rust/crates/value/src/unit_digest/generation_name.rs",
     "proof::laws::a_purged_generation_never_returns": "verification/verus/generation_floor/laws.rs",
     "proof::laws::the_family_closes_what_the_arm_purged": "verification/verus/generation_floor/laws.rs",
     "proof::laws::a_stored_floor_only_rises": "verification/verus/generation_floor/laws.rs",
-    "proof::laws::an_unproved_write_may_still_be_open": "verification/verus/generation_floor/laws.rs"
+    "proof::laws::an_unproved_write_may_still_be_open": "verification/verus/generation_floor/laws.rs",
+    "proof::laws::an_arm_never_writes_what_it_purges": "verification/verus/generation_floor/laws.rs",
+    "proof::laws::a_joined_floor_refuses_every_later_write": "verification/verus/generation_floor/laws.rs",
+    "proof::laws::a_skipped_step_changes_no_floor": "verification/verus/generation_floor/laws.rs",
+    "proof::laws::a_named_generation_reads_back": "verification/verus/generation_floor/laws.rs"
   },
   "controls": {
     "a_purge_leaves_its_own_generation_open": {
@@ -171,6 +193,176 @@
           "file": "verification/verus/generation_floor/laws.rs",
           "function": "an_unproved_write_may_still_be_open",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_risen_floor_is_not_asked_for": {
+      "defect": "The owner is told that a higher floor changes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "find": "floor_at(floors, protection).raised_to(minimum).is_some()",
+          "replace": "floor_at(floors, protection).raised_to(minimum).is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "function": "rises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_higher_floor_is_not_stored": {
+      "defect": "A raise computes the higher floor and keeps the old map.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "find": "        floors.insert(protection, higher);",
+          "replace": "        let _ = higher;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "function": "raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_ends_at_the_first_floor": {
+      "defect": "Only the first floor of the other map is compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "find": "            return true;\n        }\n    }",
+          "replace": "            return true;\n        }\n        return false;\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "function": "any_rises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_forgets_the_other_floor": {
+      "defect": "A join takes the first possible generation for the other floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "find": "        raise(floors, *protection, *minimum);",
+          "replace": "        raise(floors, *protection, GenerationFloor::AtLeast(0));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "function": "join",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_purge_closes_the_whole_protection": {
+      "defect": "A purge of one generation closes all later ones too.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "find": "            let floor = GenerationFloor::after(named.generation);",
+          "replace": "            let floor = GenerationFloor::Exhausted;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "function": "close_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_omitted_protection_has_no_publication": {
+      "defect": "A publication that omits a protection counts as no publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "find": "            None => Some(None),",
+          "replace": "            None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "function": "published",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_own_floor_is_asked": {
+      "defect": "A write is judged without the floor that its predecessor answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "find": "let floor = answered.later(floor_at(floors, &named.protection));",
+          "replace": "let floor = floor_at(floors, &named.protection);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "function": "admit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_tag_is_left_out": {
+      "defect": "The bytes of a generation do not begin with its tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_digest/generation_name.rs",
+          "find": "        unit.extend_from_slice(DOMAIN);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_digest/generation_name.rs",
+          "function": "to_unit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_closes_nothing": {
+      "defect": "The rule of a purge does not say that the named generations are closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/held.rs",
+          "find": "        &&& forall|unit: Vec<u8>| #[trigger] units@.contains(unit) ==> closes(final(floors)@, unit@)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/generation_floor/laws.rs",
+          "function": "an_arm_never_writes_what_it_purges",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_generation_is_not_read": {
+      "defect": "The unit of the first generation is taken for one that names none.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/unit_digest/generation_name.rs",
+          "find": "            Ok(generation) => Some(generation),",
+          "replace": "            Ok(generation) => if generation.generation == 0 { None } else { Some(generation) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/unit_digest/generation_name.rs",
+          "function": "from_unit",
+          "category": "postcondition not satisfied"
         }
       ]
     }

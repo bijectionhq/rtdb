@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{cell::Cell, codec::{image, read_image}, error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId};
+use crate::{cell::Cell, error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -51,17 +51,10 @@ pub fn unit_id_too_short() -> Anomaly {
 mod generation;
 pub use generation::GenerationUnit;
 
-impl GenerationUnit {
-    const DOMAIN: &[u8] = b"rtdb.generation-unit.v1\0";
-
-    pub fn to_unit(self) -> Vec<u8> {
-        [Self::DOMAIN, &image(&self)].concat()
-    }
-
-    pub fn from_unit(unit: &[u8]) -> Option<Self> {
-        read_image(unit.strip_prefix(Self::DOMAIN)?).ok()
-    }
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod generation_name;
+#[cfg(verus_keep_ghost)]
+pub use generation_name::{names, one_name};
 
 const HELD_UNIT: &[u8] = b"rtdb.held-unit.v1\0";
 

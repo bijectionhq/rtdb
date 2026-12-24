@@ -9413,3 +9413,12 @@ verification/verus/own_log/laws.rs	-	verus	keep	r-w1-core	The register takes no 
 verification/verus/own_log/laws.rs	own_log	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, and a node's own log takes over nothing (own_log)	design	active
 verification/verus/own_log/proof.rs	-	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, and a node's own log takes over nothing (own_log)	design	active
 verification/verus/own_log/proof.rs	own_log	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, and a node's own log takes over nothing (own_log)	design	active
+rust/crates/value/src/big_endian.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/value/src/framing.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/value/src/record_field.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/value/src/codec.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/value/src/format_tag.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/value/src/unit_digest/generation.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/value/src/unit_digest/generation_name.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/typed/src/generation_floor/held.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/value/src/unit_digest.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	inferred	active
