@@ -1,13 +1,35 @@
 //! Sets of builds, named by the full commit each was compiled from.
 
+#![allow(unexpected_cfgs)]
+
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+#[cfg(verus_keep_ghost)]
+use vstd::{prelude::*, utf8::encode_utf8};
+
+use crate::names::all_hex;
 
 /// The most commits one set holds, enough for an upgrade that overlaps a rollback.
 pub const MAX_REVISIONS: usize = 8;
 
 const REVISION_DIGITS: usize = 40;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A full commit: forty lowercase hexadecimal digits.
+pub open spec fn full_commit(name: Seq<u8>) -> bool {
+    name.len() == 40 && (forall|i: int| 0 <= i < name.len() ==> crate::names::hex(#[trigger] name[i]))
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == full_commit(encode_utf8(revision@))))]
+fn is_full_commit(revision: &str) -> bool {
+    let digits = revision.as_bytes();
+    digits.len() == REVISION_DIGITS && all_hex(digits)
+}
 
 /// One to [`MAX_REVISIONS`] full lowercase commits, without order or repetition.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -17,9 +39,7 @@ pub struct RevisionSet(BTreeSet<String>);
 impl RevisionSet {
     pub fn new(revisions: impl IntoIterator<Item = String>) -> Option<Self> {
         let revisions: BTreeSet<_> = revisions.into_iter().collect();
-        let full = |revision: &String| revision.len() == REVISION_DIGITS
-            && revision.bytes().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
-        ((1..=MAX_REVISIONS).contains(&revisions.len()) && revisions.iter().all(full)).then_some(Self(revisions))
+        ((1..=MAX_REVISIONS).contains(&revisions.len()) && revisions.iter().all(|revision| is_full_commit(revision))).then_some(Self(revisions))
     }
 
     /// Whether the commit compiled into a process is listed. A build that states none is never listed.

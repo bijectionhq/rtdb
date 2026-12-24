@@ -1,24 +1,53 @@
 //! Account values shared by cell administration and certificate admission.
 
+#![allow(unexpected_cfgs)]
+
 use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::error::{Anomaly, Result};
+#[cfg(verus_keep_ghost)]
+use vstd::{prelude::*, utf8::encode_utf8};
+
+use crate::names::all_digits;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Deserialize)))]
 pub struct AccountId(String);
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// An AWS account id: twelve digits.
+pub open spec fn account_id(id: Seq<u8>) -> bool {
+    id.len() == 12 && (forall|i: int| 0 <= i < id.len() ==> crate::names::digit(#[trigger] id[i]))
+}
+
 impl AccountId {
+    pub closed spec fn text(self) -> Seq<char> { self.0@ }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl AccountId {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> account_id(encode_utf8(account@)),
+        out matches Ok(id) ==> id.text() == account@,
+        out matches Err(refusal) ==> refusal.raised_by(rtdb_value::errors::ACCOUNT_ID),
+    ))]
     pub fn parse(account: &str) -> Result<Self> {
-        if account.len() != 12 || !account.bytes().all(|byte| byte.is_ascii_digit()) {
+        let digits = account.as_bytes();
+        if digits.len() != 12 || !all_digits(digits) {
             return Err(Anomaly::from_code(rtdb_value::errors::ACCOUNT_ID, "Expected a twelve-digit AWS account id"));
         }
         Ok(Self(account.to_owned()))
     }
 
-    pub fn as_str(&self) -> &str { &self.0 }
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.text()))]
+    pub fn as_str(&self) -> &str { self.0.as_str() }
 }
 
 impl TryFrom<String> for AccountId {
