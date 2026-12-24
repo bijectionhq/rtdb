@@ -8540,3 +8540,21 @@ verification/verus/writer_asked/laws.rs	-	verus	keep	r-w1-core	Requests of a wri
 verification/verus/writer_asked/laws.rs	writer_asked	verus	keep	r-w1-core	Requests of a writer handle (no Lean rule): the queue takes what the caller's closure made of the caller's reply, and only a lost publication is reported unknown (writer_asked)	design	active
 verification/verus/writer_asked/proof.rs	-	verus	keep	r-w1-core	Requests of a writer handle (no Lean rule): the queue takes what the caller's closure made of the caller's reply, and only a lost publication is reported unknown (writer_asked)	design	active
 verification/verus/writer_asked/proof.rs	writer_asked	verus	keep	r-w1-core	Requests of a writer handle (no Lean rule): the queue takes what the caller's closure made of the caller's reply, and only a lost publication is reported unknown (writer_asked)	design	active
+rust/crates/value/src/lex.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+rust/crates/value/src/text_order.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+rust/crates/value/src/comparison.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+rust/crates/value/src/big_endian.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+rust/crates/value/src/domain/declared.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+rust/crates/value/src/epochs/advance_step.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+rust/crates/value/src/epochs/domain_epoch.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+rust/crates/value/src/epochs/mask.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+rust/crates/value/src/epochs.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	inferred	active
+verification/verus/epoch_mask/area.json	-	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+verification/verus/epoch_mask/area.json	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+verification/verus/epoch_mask/laws.rs	-	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+verification/verus/epoch_mask/laws.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+verification/verus/epoch_mask/proof.rs	-	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+verification/verus/epoch_mask/proof.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+rust/crates/value/src/lex.rs	domain_epoch	verus	keep	r-w1-core	Shared input of domain_epoch: byte order	inferred	active
+rust/crates/value/src/text_order.rs	domain_epoch	verus	keep	r-w1-core	Shared input of domain_epoch: the order of texts	inferred	active
+rust/crates/value/src/text_lookup.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active

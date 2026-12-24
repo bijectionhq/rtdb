@@ -67,7 +67,7 @@ pub proof fn three_texts(a: Seq<char>, b: Seq<char>, c: Seq<char>)
 }
 
 /// A type that shows a text and compares by it has a lawful order.
-proof fn lawful<T: Ord + View<V = Seq<char>>>()
+pub proof fn lawful<T: Ord + View<V = Seq<char>>>()
     requires
         T::obeys_eq_spec(), T::obeys_partial_cmp_spec(), T::obeys_cmp_spec(),
         forall|x: T, y: T| #[trigger] x.eq_spec(&y) == (x@ == y@),

@@ -15,6 +15,7 @@ mod compare_step;
 mod domain_epoch;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod expected;
+mod mask;
 pub use advance_step::{DomainAdvance, Entry};
 use advance_step::{domain_advance, moves_catalog, moves_erasure, next_epoch};
 use compare_step::all_hold;
@@ -22,6 +23,7 @@ pub use domain_epoch::DomainEpoch;
 use domain_epoch::epoch_of;
 use expected::in_force;
 pub use expected::{DomainExpectation, EpochChange, EpochExpectation, ObservedEpochs};
+pub use mask::StructuralMask;
 
 use crate::{
     domain::{DomainBucket, DomainDecl, DomainName, DomainShape},
@@ -143,24 +145,9 @@ impl StructuralEpochs {
     }
 }
 
-/// The epochs a committed change advances.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StructuralMask {
-    catalog: bool,
-    erasure: bool,
-    domains: BTreeMap<DomainName, DomainAdvance>,
-}
-
 impl StructuralMask {
     pub const CATALOG_ONLY: Self = Self { catalog: true, erasure: false, domains: BTreeMap::new() };
     pub const ERASURE_ONLY: Self = Self { catalog: false, erasure: true, domains: BTreeMap::new() };
-
-    pub fn new(catalog: bool, erasure: bool, domains: BTreeMap<DomainName, DomainAdvance>) -> Self { Self { catalog, erasure, domains } }
-
-    /// The advance of `name` alone.
-    pub fn domain(name: DomainName, advance: DomainAdvance) -> Self {
-        Self { catalog: false, erasure: false, domains: BTreeMap::from([(name, advance)]) }
-    }
 
     /// The advance of every epoch `epochs` holds, every bucket of each partitioned domain.
     pub fn all_of(epochs: &StructuralEpochs) -> Self {
@@ -191,14 +178,6 @@ impl StructuralMask {
         }
     }
 
-    /// Adds the advance of `name` by `advance`.
-    pub fn add(&mut self, name: &DomainName, advance: DomainAdvance) {
-        match self.domains.get_mut(name) {
-            Some(folded) => *folded = folded.union(advance),
-            None => { self.domains.insert(name.clone(), advance); }
-        }
-    }
-
     pub fn union(mut self, other: &Self) -> Self {
         self.catalog |= other.catalog;
         self.erasure |= other.erasure;
@@ -208,10 +187,6 @@ impl StructuralMask {
         self
     }
 
-    pub fn is_empty(&self) -> bool { !self.catalog && !self.erasure && self.domains.is_empty() }
-
-    pub fn catalog(&self) -> bool { self.catalog }
-    pub fn erasure(&self) -> bool { self.erasure }
     pub fn domains(&self) -> impl Iterator<Item = (&DomainName, &DomainAdvance)> { self.domains.iter() }
 
     /// The epochs of `self` that `other` does not name.

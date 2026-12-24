@@ -1,5 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/value/src/lex.rs"]
+mod lex;
+#[path = "../../../rust/crates/value/src/text_order.rs"]
+pub mod text_order;
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
 #[path = "../../../rust/crates/value/src/cut_selection.rs"]
