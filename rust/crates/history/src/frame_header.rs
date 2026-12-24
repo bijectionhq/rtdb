@@ -909,9 +909,7 @@ fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
 }
 
 fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
-    let (value, rest) = bytes.split_first_chunk::<N>().ok_or_else(malformed)?;
-    *bytes = rest;
-    Ok(*value)
+    rtdb_value::field::array(bytes).ok_or_else(malformed)
 }
 
 fn nonzero(value: u64) -> Result<u64> {

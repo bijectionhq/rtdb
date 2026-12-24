@@ -8,6 +8,7 @@ use rtdb_history::commit_proof::CommitProof;
 use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_value::byte_reader::Reader;
 use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 
 use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{seal_pack::malformed, writer_seal::WriterSeal}};
@@ -38,14 +39,15 @@ impl FrameProof {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let (index, tail) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
-        let (&count, tail) = tail.split_first().ok_or_else(malformed)?;
+        let mut reader = Reader::new(bytes);
+        let index = reader.u64_be().map_err(|_| malformed())?;
+        let count = reader.u8().map_err(|_| malformed())?;
         if count > 64 { return Err(malformed()); }
-        let (hashes, opening) = tail.split_at_checked(usize::from(count) * 32).ok_or_else(malformed)?;
+        let hashes = reader.take(usize::from(count) * 32).map_err(|_| malformed())?;
         let siblings = hashes.as_chunks::<32>().0.to_vec();
         Ok(Self {
-            opening: FrameOpening::decode(opening)?,
-            path: PlainCommitmentPath { index: u64::from_be_bytes(*index), siblings },
+            opening: FrameOpening::decode(reader.left())?,
+            path: PlainCommitmentPath { index, siblings },
             replication: Replication::Standard,
         })
     }
@@ -349,15 +351,13 @@ impl SealedBirth {
 
     pub fn decode_with_replication(bytes: &[u8], replication: Replication) -> Result<Self> {
         if let Some(rest) = bytes.strip_prefix(&0_u32.to_be_bytes()) {
-            let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
-            rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(malformed)?;
+            Reader::new(rest).prefixed32_be(usize::MAX).map_err(|_| malformed())?;
             return Err(rtdb_history::frame_header::extension_unsupported());
         }
-        let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(malformed)?;
-        let (witness, opening) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(malformed)?;
-        let witness = WriterSeal::decode(witness).ok_or_else(malformed)?;
+        let mut reader = Reader::new(bytes);
+        let witness = WriterSeal::decode(reader.prefixed32_be(usize::MAX).map_err(|_| malformed())?).ok_or_else(malformed)?;
         let frame = FrameProof {
-            opening: FrameOpening::decode(opening)?,
+            opening: FrameOpening::decode(reader.left())?,
             path: PlainCommitmentPath { index: 0, siblings: Vec::new() },
             replication,
         };
@@ -435,32 +435,21 @@ impl SealedRestore {
     }
 
     pub fn decode_with_replication(bytes: &[u8], facts: &dyn FrameFacts, replication: Replication) -> Result<Self> {
-        let (&version, mut cursor) = bytes.split_first().ok_or_else(malformed)?;
-        if version != 1 { return Err(malformed()); }
-        fn take_vec<'a>(input: &mut &'a [u8]) -> Result<&'a [u8]> {
-            let (len, tail) = input.split_first_chunk::<4>().ok_or_else(malformed)?;
-            let (slice, tail) = tail.split_at_checked(u32::from_be_bytes(*len) as usize).ok_or_else(malformed)?;
-            *input = tail;
-            Ok(slice)
-        }
-        let witness_bytes = take_vec(&mut cursor)?;
-        let frame_bytes = take_vec(&mut cursor)?;
-        let (index, tail) = cursor.split_first_chunk::<8>().ok_or_else(malformed)?;
-        let (sibling_count, mut tail) = tail.split_first_chunk::<4>().ok_or_else(malformed)?;
-        let sibling_count = u32::from_be_bytes(*sibling_count) as usize;
+        let mut reader = Reader::new(bytes);
+        if reader.u8().map_err(|_| malformed())? != 1 { return Err(malformed()); }
+        let witness_bytes = reader.prefixed32_be(usize::MAX).map_err(|_| malformed())?;
+        let frame_bytes = reader.prefixed32_be(usize::MAX).map_err(|_| malformed())?;
+        let index = reader.u64_be().map_err(|_| malformed())?;
+        let sibling_count = reader.u32_be().map_err(|_| malformed())? as usize;
         if sibling_count > 64 { return Err(malformed()); }
-        let mut siblings = Vec::with_capacity(sibling_count);
-        for _ in 0..sibling_count {
-            let (hash, next) = tail.split_first_chunk::<32>().ok_or_else(malformed)?;
-            siblings.push(*hash);
-            tail = next;
-        }
-        let opening_bytes = take_vec(&mut tail)?;
-        if !tail.is_empty() { return Err(malformed()); }
+        let hashes = reader.take(sibling_count * 32).map_err(|_| malformed())?;
+        let siblings = hashes.as_chunks::<32>().0.to_vec();
+        let opening_bytes = reader.prefixed32_be(usize::MAX).map_err(|_| malformed())?;
+        reader.finish().map_err(|_| malformed())?;
         let sealed = WriterSeal::decode(witness_bytes).ok_or_else(malformed)?;
         let frame = FrameProof {
             opening: FrameOpening::decode(frame_bytes)?,
-            path: PlainCommitmentPath { index: u64::from_be_bytes(*index), siblings },
+            path: PlainCommitmentPath { index, siblings },
             replication,
         };
         let opening = RestoredRecordOpening::decode(opening_bytes)?;

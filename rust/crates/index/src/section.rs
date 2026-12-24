@@ -18,10 +18,10 @@ use std::{
 use arrow_buffer::i256;
 use rtdb_value::algebra::cut;
 use rtdb_value::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordered_place};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use rtdb_value::{error::{Anomaly, Result}, field::array as take, id::TableRef};
 use sha2::{Digest, Sha256};
 
-use super::{encoding::take, projection::VersionId};
+use super::projection::VersionId;
 use blocks::BLOCK as SUMMARY_BLOCK_ENTRIES;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

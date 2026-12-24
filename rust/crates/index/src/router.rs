@@ -2,10 +2,9 @@
 
 use std::{cmp::Ordering, collections::{BTreeMap, BinaryHeap}};
 
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, order::TotalF64};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, field::array as take, order::TotalF64};
 
 use super::{
-    encoding::take,
     generation::{RouterGeneration, RouterGenerationState},
     projection::{MAX_DIMENSIONS, VectorRouting},
     section::SectionKey,

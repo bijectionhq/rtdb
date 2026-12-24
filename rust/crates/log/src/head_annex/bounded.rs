@@ -1,6 +1,7 @@
 //! Bounded keeper annex for a head that names immutable control evidence.
 
 use super::*;
+use rtdb_value::field::array as take;
 
 const TAG: &[u8] = b"rtdb/head-annex/v10";
 const FLOOR_TIME: u16 = 1 << 0;
@@ -26,12 +27,6 @@ pub struct ControlDigest {
 pub(crate) struct NeutralDigest {
     pub digest: [u8; 32],
     pub pending_append: bool,
-}
-
-fn take<const N: usize>(input: &mut &[u8]) -> Option<[u8; N]> {
-    let (value, rest) = input.split_first_chunk::<N>()?;
-    *input = rest;
-    Some(*value)
 }
 
 fn optional<const N: usize>(input: &mut &[u8], flags: u16, flag: u16) -> Option<Option<[u8; N]>> {
