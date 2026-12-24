@@ -11313,3 +11313,16 @@ verification/verus/cast_table/area.json	-	verus	keep	r-w4-query	A cast that the 
 verification/verus/cast_table/area.json	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
 verification/verus/cast_table/proof.rs	-	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
 verification/verus/cast_table/proof.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
+rust/crates/cell/src/lifecycle/seats/park_run.rs	park_run	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
+verification/verus/park_run/area.json	-	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
+verification/verus/park_run/area.json	park_run	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
+verification/verus/park_run/laws.rs	-	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
+verification/verus/park_run/laws.rs	park_run	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
+verification/verus/park_run/proof.rs	-	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
+verification/verus/park_run/proof.rs	park_run	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
+rust/crates/cell/src/lifecycle/seats/wake.rs	roll_run	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
+rust/crates/effects/src/plan/contract.rs	roll_run	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
+rust/crates/cell/src/lifecycle/seats/wake.rs	seat_run	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
+rust/crates/effects/src/plan/contract.rs	seat_run	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
+rust/crates/cell/src/lifecycle/seats/parking.rs	park_run	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
+rust/crates/effects/src/plan/contract.rs	park_run	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active

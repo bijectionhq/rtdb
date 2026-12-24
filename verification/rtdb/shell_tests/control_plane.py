@@ -4688,7 +4688,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a status over a ledger that lost an entry is refused, never answered as no erase",
              "None => lost_entry(store, &self.domain, self, issuer).await?.map_or(Ok(None), Err),", ("None => Ok(None),",)),
             ("a last Park repeats its seal with the cut root before it releases the writer",
-             "self.names_active(&current, serving, seated_epoch).is_some() && only_ends(&current.head)",
+             "self.names_active(&current, &ready.serving, ready.seated_epoch).is_some() && only_ends(&current.head)",
              ("self.names_active(&current, serving, seated_epoch).is_some()",)),
             ("another node's writer is gone only by its exact advertisement, for the selected version and writer",
              "if !absence.names(version, writer) { return Ok(None); }", ("",)),

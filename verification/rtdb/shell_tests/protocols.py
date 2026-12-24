@@ -1022,7 +1022,7 @@ class ProtocolsShellTests(ShellCase):
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",
              "self.keep_parked_exact(db, head.version.0, &exact).await?,", "(),"),
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",
-             "keep_parked_fence(&self.registers, &self.cell, &self.log(db), &head, head.version.0).await?,", "(),"),
+             "keep_parked_fence(&self.registers, &self.cell, &self.log(db), head, head.version.0).await?,", "(),"),
             ("a parked seal must match the committed checkpoint and hold the cut",
              "kept.opens_checkpoint(checkpoint, at)", "true"),
             ("a parked seal must match the committed checkpoint and hold the cut",

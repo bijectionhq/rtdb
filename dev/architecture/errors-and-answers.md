@@ -37,7 +37,7 @@ These do not, each for its reason:
 - `adapter-server/src/protocol/status/effect.rs` answers for every attempt under a key, also before the hand-off, from the verb and the wire reason.
   A test holds its table of reasons to `fate_after_send`.
 - `cell/src/control.rs` `read` and `fold-persisted/src/durable_roots/fetch.rs` repeat a read, which has no effect.
-- `cell/src/control.rs` `genesis_databases` and `cell/src/lifecycle/seats/parking.rs` `seal_park` read what is recorded before each pass, so an unknown outcome is settled by the next pass and does not end them.
+- `cell/src/control.rs` `genesis_databases` and `cell/src/lifecycle/seats/parking.rs` `seal_cut_root` read what is recorded before each pass, so an unknown outcome is settled by the next pass and does not end them.
 - `blob/src/error.rs` `is_unknown_write` tells what a storage provider's answer leaves open.
 
 ## Verdicts

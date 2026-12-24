@@ -101,7 +101,7 @@
         "rust/crates/cell/src/lifecycle/seats/parking.rs"
       ],
       "require": {
-        "a last Park repeats its seal with the cut root before it releases the writer": "self\\.seal_cut_root\\(db,\\s+serving,\\s+seated_epoch,\\s+parked\\.clone\\(\\),[\\s\\S]*?attempt\\s+<\\s+LAST_SEAL_ATTEMPTS\\s+\\&\\&\\s+error\\.retry\\(\\)\\s+!=\\s+Retry::Never\\s+\\&\\&\\s+self\\.holds_last_root\\(db,\\s+serving,\\s+seated_epoch,\\s+last\\)\\.await\\s+=>[\\s\\S]*?sealed\\s+=>\\s+break\\s+sealed,\\s+\\}\\s+\\};\\s+self\\.release\\(db\\)\\.await;[\\s\\S]*?self\\.names_active\\(\\&current,\\s+serving,\\s+seated_epoch\\)\\.is_some\\(\\)\\s+\\&\\&\\s+only_ends\\(\\&current\\.head\\)"
+        "a last Park repeats its seal with the cut root before it releases the writer": "drive\\(park_run::begin\\(LAST_SEAL_ATTEMPTS\\),[\\s\\S]*?Act::Seal\\(cut\\)\\s*=>\\s*match\\s*self\\.seal_cut_root\\(db,\\s*\\&cut\\)\\.await\\s*\\{[\\s\\S]*?Told::Unsealed\\s*\\{\\s*passing:\\s*why\\.retry\\(\\)\\s*!=\\s*Retry::Never,\\s*cut,\\s*why\\s*\\}[\\s\\S]*?Act::Last\\(cut\\)\\s*=>\\s*Told::Last\\s*\\{\\s*last:\\s*self\\.holds_last_root\\(db,\\s*\\&cut\\.ready\\)\\.await,\\s*cut\\s*\\},[\\s\\S]*?self\\.names_active\\(\\&current,\\s*\\&ready\\.serving,\\s*ready\\.seated_epoch\\)\\.is_some\\(\\)\\s*\\&\\&\\s*only_ends\\(\\&current\\.head\\)"
       }
     },
     {

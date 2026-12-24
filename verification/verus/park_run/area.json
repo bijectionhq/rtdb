@@ -1,0 +1,324 @@
+{
+  "summary": "The acts of one park. A root is sealed only by the writer that cut it under its fence. A writer whose fence can have been sent gives its seat up before anybody hears how the park ended, and the segment that it left is dropped only after its end is on record. A seal is repeated only for a root that nobody could cut again, and only so often.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/parking.rs"
+  ],
+  "required_functions": {
+    "proof::park_run::begin": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+    "proof::park_run::go": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+    "proof::park_run::ParkRun::on": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+    "proof::park_run::ParkRun::step": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+    "proof::laws::a_park_drops_only_what_is_on_record": "verification/verus/park_run/laws.rs",
+    "proof::laws::a_fenced_writer_is_released": "verification/verus/park_run/laws.rs",
+    "proof::laws::an_uncertified_image_keeps_the_writer": "verification/verus/park_run/laws.rs",
+    "proof::laws::an_unserved_writer_is_released": "verification/verus/park_run/laws.rs",
+    "proof::laws::a_park_rolls_again_once": "verification/verus/park_run/laws.rs",
+    "proof::laws::a_seal_is_repeated_only_for_the_last_root": "verification/verus/park_run/laws.rs",
+    "proof::laws::a_lasting_refusal_is_not_repeated": "verification/verus/park_run/laws.rs"
+  },
+  "controls": {
+    "a_park_begins_without_the_roll": {
+      "defect": "The park reads the head first and never rolls a segment that is due.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "    Next::Ask(Act::Roll, ParkRun { attempt: 1, most, stage: Stage::Rolling(None) })\n",
+          "replace": "    Next::Ask(Act::Release, ParkRun { attempt: 1, most, stage: Stage::Rolling(None) })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_step_asks_at_another_stage": {
+      "defect": "The step gives the next act with a stage that waits for another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "    Next::Ask(act, ParkRun { attempt, most, stage })\n}\n\n#[cfg",
+          "replace": "    Next::Ask(act, ParkRun { attempt, most, stage: Stage::Dropping })\n}\n\n#[cfg"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "function": "go",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_goes_before_its_end_is_kept": {
+      "defect": "The contract and the step drop the parked segment before its end is on record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Reporting, Told::Reported(sealed)) => self.goes(Act::Keep(sealed), Stage::Keeping),",
+          "replace": "(Stage::Reporting, Told::Reported(sealed)) => self.goes(Act::Drop(sealed), Stage::Dropping),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Reporting, Told::Reported(sealed)) => go(attempt, most, Act::Keep(sealed), Stage::Keeping),",
+          "replace": "(Stage::Reporting, Told::Reported(sealed)) => go(attempt, most, Act::Drop(sealed), Stage::Dropping),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/park_run/laws.rs",
+          "function": "a_park_drops_only_what_is_on_record",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_park_reports_with_its_writer_seated": {
+      "defect": "The contract and the step report a parked head while its writer still has the seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Sealing, Told::Sealed(sealed)) => self.goes(Act::Release, Stage::Releasing(Then::Settle(sealed))),",
+          "replace": "(Stage::Sealing, Told::Sealed(sealed)) => self.goes(Act::Report(sealed), Stage::Reporting),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Sealing, Told::Sealed(sealed)) => go(attempt, most, Act::Release, Stage::Releasing(Then::Settle(sealed))),",
+          "replace": "(Stage::Sealing, Told::Sealed(sealed)) => go(attempt, most, Act::Report(sealed), Stage::Reporting),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/park_run/laws.rs",
+          "function": "a_park_drops_only_what_is_on_record",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_park_ends_with_the_segment_left": {
+      "defect": "The contract and the step end the park well before the end of the segment is on record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Reporting, Told::Reported(sealed)) => self.goes(Act::Keep(sealed), Stage::Keeping),",
+          "replace": "(Stage::Reporting, Told::Reported(sealed)) => ends(Ok(sealed)),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Reporting, Told::Reported(sealed)) => go(attempt, most, Act::Keep(sealed), Stage::Keeping),",
+          "replace": "(Stage::Reporting, Told::Reported(sealed)) => Next::Done(Ok(sealed)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/park_run/laws.rs",
+          "function": "a_park_drops_only_what_is_on_record",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_refused_cut_keeps_the_writer": {
+      "defect": "The contract and the step leave the writer seated after a cut that can have fenced its segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Cutting { .. }, Told::Refused(why)) => self.goes(Act::Release, Stage::Releasing(Then::Fail(why))),",
+          "replace": "(Stage::Cutting { .. }, Told::Refused(why)) => ends(Err(Unfinished::Failed(why))),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Cutting { .. }, Told::Refused(why)) => go(attempt, most, Act::Release, Stage::Releasing(Then::Fail(why))),",
+          "replace": "(Stage::Cutting { .. }, Told::Refused(why)) => Next::Done(Err(Unfinished::Failed(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/park_run/laws.rs",
+          "function": "a_fenced_writer_is_released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncertified_image_costs_the_writer": {
+      "defect": "The contract and the step give the seat up where no fence was sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Cutting { .. }, Told::Uncertified(why)) => ends(Err(Unfinished::Failed(why))),",
+          "replace": "(Stage::Cutting { .. }, Told::Uncertified(why)) => self.goes(Act::Release, Stage::Releasing(Then::Fail(why))),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Cutting { .. }, Told::Uncertified(why)) => Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "(Stage::Cutting { .. }, Told::Uncertified(why)) => go(attempt, most, Act::Release, Stage::Releasing(Then::Fail(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/park_run/laws.rs",
+          "function": "an_uncertified_image_keeps_the_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unserved_writer_stays": {
+      "defect": "The contract and the step leave a writer seated that a roll of this park opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "            (Stage::Preparing { again, reseated }, Told::Failed(why)) => if again || reseated {\n                self.goes(",
+          "replace": "            (Stage::Preparing { again, reseated }, Told::Failed(why)) => if again {\n                self.goes("
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "            (Stage::Preparing { again, reseated }, Told::Failed(why)) => if again || reseated {\n                go(",
+          "replace": "            (Stage::Preparing { again, reseated }, Told::Failed(why)) => if again {\n                go("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/park_run/laws.rs",
+          "function": "an_unserved_writer_is_released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_controlled_park_rolls_again": {
+      "defect": "The contract and the step roll again for a park that was decided on the writer it had.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "            (Stage::Cutting { again, idle }, Told::Expired(ready, why)) => if idle && !again {\n                self.goes(",
+          "replace": "            (Stage::Cutting { again, idle }, Told::Expired(ready, why)) => if !again {\n                self.goes("
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "            (Stage::Cutting { again, idle }, Told::Expired(ready, why)) => if idle && !again {\n                go(",
+          "replace": "            (Stage::Cutting { again, idle }, Told::Expired(ready, why)) => if !again {\n                go("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/park_run/laws.rs",
+          "function": "a_park_rolls_again_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_park_rolls_without_end": {
+      "defect": "The contract and the step roll again after each segment that expired.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "            (Stage::Cutting { again, idle }, Told::Expired(ready, why)) => if idle && !again {\n                self.goes(",
+          "replace": "            (Stage::Cutting { again, idle }, Told::Expired(ready, why)) => if idle {\n                self.goes("
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "            (Stage::Cutting { again, idle }, Told::Expired(ready, why)) => if idle && !again {\n                go(",
+          "replace": "            (Stage::Cutting { again, idle }, Told::Expired(ready, why)) => if idle {\n                go("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/park_run/laws.rs",
+          "function": "a_park_rolls_again_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_is_repeated_for_any_root": {
+      "defect": "The contract and the step repeat the seal of a root that a later writer could cut again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "            (Stage::Asking(why), Told::Last { cut, last }) => if last {\n                self.goes(",
+          "replace": "            (Stage::Asking(why), Told::Last { cut, last }) => if true {\n                self.goes("
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "            (Stage::Asking(why), Told::Last { cut, last }) => if last {\n                go(",
+          "replace": "            (Stage::Asking(why), Told::Last { cut, last }) => if true || last {\n                go("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/park_run/laws.rs",
+          "function": "a_seal_is_repeated_only_for_the_last_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lasting_refusal_is_repeated": {
+      "defect": "The contract and the step repeat a seal whose refusal lasts.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Sealing, Told::Unsealed { cut, why, passing }) => if passing && self.attempt < self.most {",
+          "replace": "(Stage::Sealing, Told::Unsealed { cut, why, passing }) => if self.attempt < self.most {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "(Stage::Sealing, Told::Unsealed { cut, why, passing }) => if passing && attempt < most {",
+          "replace": "(Stage::Sealing, Told::Unsealed { cut, why, passing }) => if attempt < most {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/park_run/laws.rs",
+          "function": "a_lasting_refusal_is_not_repeated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attempt_to_seal_is_not_counted": {
+      "defect": "The contract and the step seal again without counting the attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "                goes((self.attempt + 1) as u32, self.most, Act::Seal(cut), Stage::Sealing)",
+          "replace": "                goes(self.attempt, self.most, Act::Seal(cut), Stage::Sealing)"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "find": "                go(attempt + 1, most, Act::Seal(cut), Stage::Sealing)",
+          "replace": "                go(attempt, most, Act::Seal(cut), Stage::Sealing)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
