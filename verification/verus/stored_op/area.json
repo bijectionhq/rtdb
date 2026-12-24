@@ -1,0 +1,66 @@
+{
+  "summary": "What the header of an event tells of its operation: an erase of the whole history is told as one, and a document is told exactly where there is one.",
+  "caller_sources": [
+    "rust/crates/format/src/event.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::stored_op::told": "rust/crates/format/src/event/stored_op.rs",
+    "proof::laws::the_header_agrees_with_the_event": "verification/verus/stored_op/laws.rs"
+  },
+  "controls": {
+    "an_erase_is_told_as_a_deletion": {
+      "defect": "A reader of headers takes the erase of a history for the end of one version, and older versions show again.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/stored_op.rs",
+          "find": "Operation::Erase => EventOp::Erase,",
+          "replace": "Operation::Erase => EventOp::Delete,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/stored_op.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_redacted_row_is_told_as_a_document": {
+      "defect": "A row whose payload is gone is told as one that has a document.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/stored_op.rs",
+          "find": "Operation::Redacted => EventOp::Redacted,",
+          "replace": "Operation::Redacted => EventOp::Put,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/stored_op.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_does_not_tell_an_erase_from_a_redacted_row": {
+      "defect": "Nothing says that an erase is told as an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/stored_op.rs",
+          "find": "    out is Erase == operation is Erase,\n    out is Redacted == operation is Redacted,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_op/laws.rs",
+          "function": "the_header_agrees_with_the_event",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

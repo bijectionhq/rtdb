@@ -1,5 +1,5 @@
 {
-  "summary": "A page of an ordered listing. All pages together are the listing, each item once and in order, whatever the limit. A page before the end gets further. A cursor opens for its own question only. A page merged from two listings goes no further than the first position at which one of them stopped, so no row is passed over, and rows of one position stay on one page.",
+  "summary": "A page of an ordered listing. All pages together are the listing, each item once and in order, whatever the limit. A page before the end gets further, and one that neither ends nor moves on is refused. A cursor opens for its own question only. A page merged from two listings goes no further than the first position at which one of them stopped, so no row is passed over, and rows of one position stay on one page.",
   "flags": [
     "--edition",
     "2024",
@@ -30,6 +30,7 @@
     "proof::page_merge::is_behind": "rust/crates/value/src/page_merge.rs",
     "proof::page_merge::full_before": "rust/crates/value/src/page_merge.rs",
     "proof::page_merge::Part::merge": "rust/crates/value/src/page_merge.rs",
+    "proof::page_merge::Part::moved_on": "rust/crates/value/src/page_merge.rs",
     "proof::page_read::begin": "rust/crates/effects/src/page_read.rs",
     "proof::page_read::a_page_of_what_was_found": "rust/crates/effects/src/page_read.rs",
     "proof::page_read::PageRead::step": "rust/crates/effects/src/page_read.rs",
@@ -37,6 +38,8 @@
     "proof::laws::a_page_is_its_part_of_the_listing": "verification/verus/paging/laws.rs",
     "proof::laws::a_read_page_is_the_start_of_what_was_found": "verification/verus/paging/laws.rs",
     "proof::laws::a_merged_page_leaves_no_gap": "verification/verus/paging/laws.rs",
+    "proof::laws::a_reader_never_returns": "verification/verus/paging/laws.rs",
+    "proof::laws::a_listing_that_stands_is_refused": "verification/verus/paging/laws.rs",
     "proof::laws::a_cursor_of_another_question_or_reader_is_refused": "verification/verus/paging/laws.rs",
     "proof::laws::two_listings_that_go_up": "verification/verus/paging/laws.rs",
     "proof::laws::two_listings_that_go_down": "verification/verus/paging/laws.rs"
@@ -55,6 +58,40 @@
         {
           "file": "rust/crates/value/src/page_merge.rs",
           "function": "merge",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_page_that_stands_is_taken": {
+      "defect": "A page that stops where it began is taken, and its reader asks the same again for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "find": "if !stop_moved { return Err(Stands::Stop); }",
+          "replace": "if false { return Err(Stands::Stop); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "function": "moved_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_repeats_an_earlier_row": {
+      "defect": "A page that begins at the reader's position is taken, and the row there is told twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "find": "if !row_moved {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page_merge.rs",
+          "function": "moved_on",
           "category": "precondition not satisfied"
         }
       ]
@@ -98,8 +135,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/page_merge.rs",
-          "find": "if is_past { Some(last.0.clone()) } else { None }",
-          "replace": "Some(last.0.clone())"
+          "find": "if !is_past { return None; }",
+          "replace": "if false { return None; }"
         }
       ],
       "expect": [

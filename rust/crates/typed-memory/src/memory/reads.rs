@@ -128,7 +128,9 @@ impl MemoryDatabase {
             let kind = Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable);
             return Err(Anomaly::from_code(kind.code(), "The family erase mask moved during the subject scan"));
         }
-        Ok(SubjectPage::of_parts(parts, limit, ceiling, report.evidence().cover))
+        SubjectPage::of_parts(parts, keyset.as_ref(), limit, ceiling, report.evidence().cover).map_err(|_| Anomaly::from_code(
+            rtdb_index::errors::CORRUPT_SECTION, "A page of family bindings does not move on from its position",
+        ))
     }
 
     async fn read_subject_rows(

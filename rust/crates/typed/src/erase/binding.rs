@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use rtdb_value::{codec::{image, read_image}, coord::{DatabaseId, Version}, hash::Digest, labels::{ProtectedRowUnreadable, ReaderScope, RowAccess}, page::PageSize, page_merge::Part, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
+use rtdb_value::{codec::{image, read_image}, coord::{DatabaseId, Version}, hash::Digest, labels::{ProtectedRowUnreadable, ReaderScope, RowAccess}, page::PageSize, page_merge::{Part, Stands}, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -199,16 +199,20 @@ pub struct SubjectPage {
 pub type SubjectRows = Part<Keyset, SubjectHit>;
 
 impl SubjectPage {
-    /// One page of the member's tables, of which each was read after the same position.
+    /// One page of the member's tables, of which each was read after the position `after`. It is refused where it doesn't
+    /// move on from there.
     pub fn of_parts(
-        parts: impl IntoIterator<Item = SubjectRows>, limit: u32, ceiling: u64, custody_edep: Option<u64>,
-    ) -> Self {
+        parts: impl IntoIterator<Item = SubjectRows>, after: Option<&Keyset>, limit: u32, ceiling: u64,
+        custody_edep: Option<u64>,
+    ) -> Result<Self, Stands> {
         let order = SubjectScan::order();
         let size = PageSize(crate::query::effective_limit(limit));
+        let before = |left: &Keyset, right: &Keyset| Keyset::compare(&order, left, right).is_lt();
         let page = parts.into_iter()
-            .reduce(|page, part| page.merge(part, size, |left, right| Keyset::compare(&order, left, right).is_lt()))
-            .unwrap_or_default();
-        Self { ceiling, hits: page.rows.into_iter().map(|(_, hit)| hit).collect(), next: page.stop, custody_edep }
+            .reduce(|page, part| page.merge(part, size, before))
+            .unwrap_or_default()
+            .moved_on(after, before)?;
+        Ok(Self { ceiling, hits: page.rows.into_iter().map(|(_, hit)| hit).collect(), next: page.stop, custody_edep })
     }
 }
 
@@ -710,12 +714,15 @@ mod tests {
                 rows.truncate(2);
                 SubjectRows { stop: rows.last().filter(|_| more).map(|(key, _)| key.clone()), rows }
             });
-            let page = SubjectPage::of_parts(parts, 100, 1, None);
+            let page = SubjectPage::of_parts(parts, after.as_ref(), 100, 1, None).unwrap();
             told.extend(page.hits.iter().map(|hit| hit.unit.mint_ms()));
             after = page.next;
             if after.is_none() { break; }
         }
         assert_eq!(told, [10, 9, 8, 7, 6, 5, 4]);
+        let at = tables[0][1].0.clone();
+        let standing = SubjectRows { rows: vec![], stop: Some(at.clone()) };
+        assert_eq!(SubjectPage::of_parts([standing], Some(&at), 100, 1, None).err(), Some(Stands::Stop));
     }
 
     #[test]

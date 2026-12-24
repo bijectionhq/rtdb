@@ -1,0 +1,108 @@
+{
+  "summary": "What a read holds of others: the slots of its contexts and the owners of its views. Joining two such lists keeps the first as it is, adds what it lacks, and holds nothing twice. That a handle knows its own thing is the premise.",
+  "caller_sources": [
+    "rust/crates/blob/src/io_region.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::shared::is_held": "rust/crates/blob/src/io_region/shared.rs",
+    "proof::shared::joined": "rust/crates/blob/src/io_region/shared.rs",
+    "proof::shared::one_more": "rust/crates/blob/src/io_region/shared.rs",
+    "proof::laws::joining_what_is_held_adds_nothing": "verification/verus/shared_once/laws.rs",
+    "proof::laws::the_owners_of_both_views_stay_held": "verification/verus/shared_once/laws.rs"
+  },
+  "controls": {
+    "a_slot_is_taken_twice": {
+      "defect": "A slot that both sources hold is merged twice into each read.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_region/shared.rs",
+          "find": "if !is_held(&out, &more[read]) {",
+          "replace": "if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_region/shared.rs",
+          "function": "joined",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_owner_of_the_inner_view_is_dropped": {
+      "defect": "The owner that the inner view alone holds is dropped, and its files may go while the read runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_region/shared.rs",
+          "find": "            out.push(one);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_region/shared.rs",
+          "function": "joined",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "only_the_first_handle_is_compared": {
+      "defect": "A handle is looked for at the head of the list alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_region/shared.rs",
+          "find": "if list[read].same(one) { return true; }",
+          "replace": "if list[0].same(one) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_region/shared.rs",
+          "function": "is_held",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_contract_lets_a_thing_be_held_twice": {
+      "defect": "Nothing says that a joined list holds each thing once.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_region/shared.rs",
+          "find": "    once_each(kept@) ==> once_each(out@),\n    kept@.len() <= out@.len(),\n    forall|i: int| 0 <= i < kept@.len() ==> #[trigger] out@[i] == kept@[i],\n))]",
+          "replace": "    kept@.len() <= out@.len(),\n    forall|i: int| 0 <= i < kept@.len() ==> #[trigger] out@[i] == kept@[i],\n))]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shared_once/laws.rs",
+          "function": "joining_what_is_held_adds_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_forgets_the_second_list": {
+      "defect": "Nothing says that what the second list holds stays held, or that nothing else is.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_region/shared.rs",
+          "find": "#[trigger] holds(out@, thing) == (holds(kept@, thing) || holds(more@, thing))",
+          "replace": "holds(kept@, thing) ==> #[trigger] holds(out@, thing)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shared_once/laws.rs",
+          "function": "joining_what_is_held_adds_nothing",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/shared_once/laws.rs",
+          "function": "the_owners_of_both_views_stay_held",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -2,6 +2,8 @@ use crate::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, coord::Vers
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod event_op;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod event_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod event_position;
@@ -16,6 +18,7 @@ mod origin_bytes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod position_bytes;
 
+pub use event_op::EventOp;
 pub use event_order::NewestEvent;
 pub use event_position::EventPosition;
 use interval::IntervalParts;
@@ -56,15 +59,6 @@ impl From<Interval> for IntervalParts {
     fn from(value: Interval) -> Self { Self { lower: value.lower, upper: value.upper } }
 }
 impl Default for Interval { fn default() -> Self { Self::ALL } }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum EventOp {
-    Put,
-    Delete,
-    Erase,
-    /// The payload-free image of one original owned assertion.
-    Redacted,
-}
 
 impl EventPosition {
     pub const WIDTH: i32 = 16;

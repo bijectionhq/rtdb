@@ -876,7 +876,7 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::RangeBins,
             names: Nameable::named("range_bins"),
             body: Body::Compute([3, 4].into_iter().map(|arity| ComputeOverload {
-                params: Params::fixed(vec![TypePattern::Any; arity]),
+                params: Params::Fixed(vec![TypePattern::Any; arity]),
                 result: ResultRule::FixedNullable(LogicalType::list(range_bin_element_type())),
                 kernel: Kernel::Elementwise(eval_range_bins),
                 volatility: Volatility::Stable,
