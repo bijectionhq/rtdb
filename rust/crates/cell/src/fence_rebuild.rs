@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::Lsn;
 use rtdb_cell_records::fences::{
-    FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable, rebuild::FenceRebuild,
+    FenceEnrollment, FenceEnrollments, FenceLineages, after_write, invalid_record, registers_unavailable, rebuild::FenceRebuild,
     census::{CensusMember, CensusState, FenceCensus, FenceRebuildIdentity, MemberStanding},
 };
 use rtdb_store::register::Pool;
@@ -85,9 +85,14 @@ struct TakenCensus {
 impl FenceRebuilder<'_> {
     /// Binds the rebuild identity, freezes the lineage, drains it, freezes its census at one ordered cut, then
     /// publishes the recovered lineage. A retry under the same identity observes or resumes the same rebuild.
+    /// Once the identity is bound, no error says that nothing was applied: the lineage may be frozen, and the retry goes on.
     pub async fn rebuild_declared_loss(&self, identity: &FenceRebuildIdentity, now_millis: i64) -> Result<FenceRebuildOutcome> {
-        let (namespace, rebuild) = (identity.namespace(), identity.rebuild);
         let bound = self.census.bind(identity).await?;
+        self.rebuild_bound(identity, bound, now_millis).await.map_err(after_write)
+    }
+
+    async fn rebuild_bound(&self, identity: &FenceRebuildIdentity, bound: CensusState, now_millis: i64) -> Result<FenceRebuildOutcome> {
+        let (namespace, rebuild) = (identity.namespace(), identity.rebuild);
         let rebuild_state = self.lineages.begin_rebuild(namespace, rebuild).await?;
         let homes = self.pools.homes().await?;
         let drain = match rebuild_state {
@@ -107,14 +112,14 @@ impl FenceRebuilder<'_> {
             drained.entry(home.database).and_modify(|previous| *previous = (*previous).max(through)).or_insert(through);
         }
         let scanned = self.pools.marked_ledgers(namespace, &drained).await?;
-        let stamp = recover_lineage(namespace, &drained, &scanned)?;
+        let recovered = recover_lineage(namespace, &drained, &scanned)?;
         let taken = self.take_census(namespace).await?;
         let census = self.census.freeze(identity, taken.members, now_millis).await?;
         drain.prepare_directory(self.directory).await?;
         for enrollment in taken.directory {
             drain.enroll(self.directory, enrollment).await?;
         }
-        drain.publish(&stamp).await?;
+        let stamp = drain.publish(recovered.as_ref()).await?;
         self.resume_live(&homes, namespace, rebuild).await?;
         Ok(FenceRebuildOutcome { stamp, census })
     }
@@ -157,9 +162,11 @@ fn census_of(
     TakenCensus { members, directory }
 }
 
+/// The lineage that the ledgers give, one store epoch above the highest that they recorded. `None` where no ledger recorded
+/// it: then nothing was written under it, and a lineage that stands is not lost.
 fn recover_lineage(
     namespace: FenceNamespace, drained: &BTreeMap<DatabaseId, Lsn>, ledgers: &[FenceLedgerListing],
-) -> Result<LineageStamp> {
+) -> Result<Option<LineageStamp>> {
     let mut authority: Option<FenceAuthority> = None;
     for ledger in ledgers {
         if drained.get(&ledger.database).is_some_and(|through| ledger.through < *through) {
@@ -172,7 +179,7 @@ fn recover_lineage(
             });
         }
     }
-    let authority = authority.ok_or_else(registers_unavailable)?;
+    let Some(authority) = authority else { return Ok(None) };
     let stamped = authority.highest_stamp().filter(|stamp| stamp.issuer() == authority.floor())
         .ok_or_else(registers_unavailable)?;
     let issuer = stamped.issuer();
@@ -181,7 +188,7 @@ fn recover_lineage(
         FenceIssuer { store_epoch, ..issuer },
         stamped.sealed_ids().clone(),
         stamped.sealed_below(),
-    ).ok_or_else(invalid_record)
+    ).map(Some).ok_or_else(invalid_record)
 }
 
 #[cfg(test)]
@@ -228,8 +235,9 @@ mod tests {
         let drained = BTreeMap::from([(db, Lsn(12))]);
         let mut listings = [FenceLedgerListing { database: db, through: Lsn(11), fences: floors }];
         assert!(recover_lineage(ns, &drained, &listings).is_err());
+        assert_eq!(recover_lineage(ns, &drained, &[]).unwrap(), None, "no ledger recorded the lineage");
         listings[0].through = Lsn(12);
-        let recovered = recover_lineage(ns, &drained, &listings).unwrap();
+        let recovered = recover_lineage(ns, &drained, &listings).unwrap().unwrap();
         assert_eq!(recovered.issuer(), FenceIssuer { store_epoch: 8, ..latest });
 
         let unstamped = FenceIssuer { generation: NonZeroU64::new(5).unwrap(), ..latest };

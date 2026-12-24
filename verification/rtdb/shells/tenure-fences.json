@@ -65,7 +65,7 @@
         "rust/crates/cell-records/src/fences.rs"
       ],
       "require": {
-        "a pending installation passes to the next ledger only while no lineage exists": "Some\\(InstallationState::Installing \\{ first: held \\}\\) => Installation::Pending \\{ own: \\*held == first \\},\\s*\\};\\s*let registered = !matches!\\(held, Installation::Installed\\)\\s*&& self\\.store\\.read\\(&key\\)\\.await\\.map_err\\(register_error\\)\\?\\.is_some\\(\\);\\s*match install_step\\(held, registered\\) \\{[\\s\\S]*?InstallStep::Propose => \\{\\s*self\\.installs\\.replace_observed\\(&read, &InstallationState::Installing \\{ first \\}\\)[\\s\\S]*?InstallStep::Create => self\\.create_first\\(&key, first\\)\\.await\\?,",
+        "a pending installation passes to the next ledger only while no lineage exists": "Some\\(InstallationState::Installing \\{ first: held \\}\\) => Installation::Pending \\{ own: \\*held == first \\},\\s*\\};\\s*let registered = !matches!\\(held, Installation::Installed\\)\\s*&& self\\.store\\.read\\(&key\\)\\.await\\.map_err\\(read_error\\)\\?\\.is_some\\(\\);\\s*match install_step\\(held, registered\\) \\{[\\s\\S]*?InstallStep::Propose => \\{\\s*self\\.installs\\.replace_observed\\(&read, &InstallationState::Installing \\{ first \\}\\)[\\s\\S]*?InstallStep::Create => \\{\\s*self\\.create_first\\(&key, first\\)\\.await\\?;",
         "first installation cannot recreate a lost lineage object (R84 Appendix F TH10)": "Some\\(InstallationState::Installed\\) => Installation::Installed,[\\s\\S]*?InstallStep::Answer => return self\\.current\\(namespace\\)\\.await,"
       }
     },
@@ -162,9 +162,11 @@
         "rust/crates/cell-records/src/fences.rs"
       ],
       "require": {
-        "a database enrollment uses a create-only directory entry (R84 F5)": "self\\.store\\.create\\(&key, &value\\)\\.await\\.map_err\\(register_error\\)\\?;",
-        "a later swap never reintroduces a sealed ledger id (R84 Appendix E)": "if current\\.value\\.sealed_ids\\(\\)\\.contains\\(&proposal\\.next\\.ledger\\) \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}",
-        "a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)": "if !dominant \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}\\s*let next = successor\\(&current\\.value, proposal\\)\\?;\\s*if let CasOutcome::Applied\\(_\\) = self\\.store\\.cas\\(\\s*&key, Some\\(&current\\.tag\\), &HeldFenceLineage::from\\(&next\\),[\\s\\S]*?generation\\.get\\(\\)\\.checked_add\\(1\\)"
+        "a fence write without an answer is told as unknown": "let failure = if error\\.effect\\(\\) == OutcomeEffect::MayHaveApplied \\{\\s*Failure::Unanswered[\\s\\S]*?match step::told\\(asked, failure, wrote\\) \\{\\s*Told::AsItIs => error,[\\s\\S]*?Exchanged::Unsettled => Err\\(unanswered\\(key\\)\\),",
+        "a rebuild writes its lineage over the one that it judged and deletes none": "async fn publish_rebuilt\\([\\s\\S]*?change\\(&self\\.store, &key, Attempts::Unbounded, \\|held\\| \\{[\\s\\S]*?step::rebuilt\\(standing\\.as_ref\\(\\)\\.map\\(epoch\\), recovered\\.map\\(epoch\\)\\)[\\s\\S]*?\\(Ruling::Keep, _\\) => Ruling::Keep,",
+        "a database enrollment uses a create-only directory entry (R84 F5)": "ensure\\(&self\\.store, &key, &value\\)\\.await\\.map_err\\(after_write\\)\\?;[\\s\\S]*?async fn ensure<[\\s\\S]*?Some\\(_\\) => Ruling::<T, \\(\\)>::Keep,\\s*None => Ruling::Write\\(value\\.clone\\(\\)\\),",
+        "a later swap never reintroduces a sealed ledger id (R84 Appendix E)": "if current\\.sealed_ids\\(\\)\\.contains\\(&proposal\\.next\\.ledger\\) \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}",
+        "a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)": "if !dominant \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}\\s*let next = successor\\(&current, proposal\\)\\?;[\\s\\S]*?Some\\(Ok\\(standing\\)\\) if standing == current => Ruling::Write\\(HeldFenceLineage::from\\(&next\\)\\),\\s*Some\\(_\\) \\| None => Ruling::Refuse\\(\\(\\)\\),[\\s\\S]*?generation\\.get\\(\\)\\.checked_add\\(1\\)"
       }
     },
     {
@@ -377,7 +379,7 @@
         "rust/crates/cell-records/src/fences.rs"
       ],
       "require": {
-        "an ordinary enrollment rechecks the rebuild admission after writing its directory entries": "self\\.index\\(namespace, enrollment\\)\\.await\\?;\\s*let key = self\\.enrollment_key\\(namespace, enrollment\\)\\?;\\s*let value = HeldEnrollment::Entry \\{ write_id: Uuid::from_bytes\\(rtdb_effects::entropy::random_uuid_bytes\\(\\)\\), rebuild \\};\\s*self\\.store\\.create\\(&key, &value\\)\\.await\\.map_err\\(register_error\\)\\?;\\s*if rebuild\\.is_none\\(\\) \\{\\s*self\\.require_unfrozen\\(namespace\\)\\.await\\?;\\s*\\}",
+        "an ordinary enrollment rechecks the rebuild admission after writing its directory entries": "self\\.index\\(namespace, enrollment\\)\\.await\\?;\\s*let key = self\\.enrollment_key\\(namespace, enrollment\\)\\?;\\s*let value = HeldEnrollment::Entry \\{ write_id: Uuid::from_bytes\\(rtdb_effects::entropy::random_uuid_bytes\\(\\)\\), rebuild \\};\\s*ensure\\(&self\\.store, &key, &value\\)\\.await\\.map_err\\(after_write\\)\\?;\\s*if rebuild\\.is_none\\(\\) \\{\\s*self\\.require_unfrozen\\(namespace\\)\\.await\\.map_err\\(after_write\\)\\?;\\s*\\}",
         "a draining lineage refuses ordinary enrollment": "Some\\(Tagged \\{ value: rebuild::RebuildStatus::Draining \\{ \\.\\. \\}, \\.\\. \\}\\) => Err\\(registers_unavailable\\(\\)\\),",
         "the indexed census keeps every enrollment attempt of the lineage": "pub async fn indexed_enrollments\\([\\s\\S]*?self\\.complete_disposal_index\\(\\)\\.await\\?;[\\s\\S]*?if entry_namespace != wanted \\{ continue; \\}"
       }
@@ -387,8 +389,8 @@
         "rust/crates/cell/src/fence_rebuild.rs"
       ],
       "require": {
-        "a rebuild identity binds its lineage before any rebuild effect": "let bound = self\\.census\\.bind\\(identity\\)\\.await\\?;\\s*let rebuild_state = self\\.lineages\\.begin_rebuild\\(namespace, rebuild\\)\\.await\\?;",
-        "the census freezes under the drain admission before the directory is restored and the lineage published": "let taken = self\\.take_census\\(namespace\\)\\.await\\?;\\s*let census = self\\.census\\.freeze\\(identity, taken\\.members, now_millis\\)\\.await\\?;\\s*drain\\.prepare_directory\\(self\\.directory\\)\\.await\\?;[\\s\\S]*?drain\\.publish\\(&stamp\\)\\.await\\?;",
+        "a rebuild identity binds its lineage before any rebuild effect": "let bound = self\\.census\\.bind\\(identity\\)\\.await\\?;\\s*self\\.rebuild_bound\\(identity, bound, now_millis\\)\\.await\\.map_err\\(after_write\\)\\s*\\}\\s*async fn rebuild_bound\\([\\s\\S]*?let rebuild_state = self\\.lineages\\.begin_rebuild\\(namespace, rebuild\\)\\.await\\?;",
+        "the census freezes under the drain admission before the directory is restored and the lineage published": "let taken = self\\.take_census\\(namespace\\)\\.await\\?;\\s*let census = self\\.census\\.freeze\\(identity, taken\\.members, now_millis\\)\\.await\\?;\\s*drain\\.prepare_directory\\(self\\.directory\\)\\.await\\?;[\\s\\S]*?drain\\.publish\\(recovered\\.as_ref\\(\\)\\)\\.await\\?;",
         "the census is the union of the disposal index and the complete projection": "let indexed = self\\.directory\\.indexed_enrollments\\(namespace\\)\\.await\\?;\\s*let projected = self\\.pools\\.census_enrollments\\(namespace\\)\\.await\\?;\\s*let standings = self\\.pools\\.standings\\(\\)\\.await\\?;\\s*Ok\\(census_of\\(indexed\\.into_iter\\(\\)\\.chain\\(projected\\), &standings\\)\\)"
       }
     },
@@ -397,10 +399,10 @@
         "rust/crates/cell-records/src/fences/census.rs"
       ],
       "require": {
-        "a rebuild identity bound to another lineage is refused": "if held\\.value\\.identity != \\*identity \\{\\s*return Err\\(rebuild_conflict\\(\\\"The rebuild identity names another fence lineage\\\"\\)\\);\\s*\\}\\s*return Ok\\(held\\.value\\.state\\);",
-        "a frozen census never takes again and only the current take freezes": "if let CensusState::Frozen \\{ \\.\\. \\} = held\\.value\\.state \\{\\s*return Ok\\(held\\.value\\.state\\);\\s*\\}[\\s\\S]*?let CasOutcome::Applied\\(claimed\\) = self\\.heads\\.cas\\(&key, Some\\(&held\\.tag\\), &claim\\)[\\s\\S]*?self\\.heads\\.cas\\(&key, Some\\(&claimed\\), &frozen\\)",
+        "a rebuild identity bound to another lineage is refused": "pub async fn bind\\([\\s\\S]*?Some\\(held\\) if held\\.identity != \\*identity => Ruling::Refuse\\(another_lineage\\(\\)\\),\\s*Some\\(_\\) => Ruling::Keep,",
+        "a frozen census never takes again and only the current take freezes": "pub async fn freeze\\([\\s\\S]*?Some\\(HeldCensus \\{ state: CensusState::Frozen \\{ \\.\\. \\}, \\.\\. \\}\\) => Ruling::Keep,\\s*Some\\(held\\) => match held\\.take\\.checked_add\\(1\\) \\{[\\s\\S]*?Some\\(HeldCensus \\{ state: CensusState::Frozen \\{ \\.\\. \\}, \\.\\. \\}\\) => Ruling::Keep,\\s*Some\\(held\\) if held\\.take == claimed\\.take => \\{\\s*Ruling::Write\\(HeldCensus \\{ state: CensusState::Frozen",
         "each take writes its members under its own take number": "fn member_key\\(&self, rebuild: Uuid, take: u64, database: DatabaseId\\)[\\s\\S]*?&\\[CENSUS, &rebuild\\.simple\\(\\)\\.to_string\\(\\), TAKE, &Self::take_segment\\(take\\), &database\\.hex\\(\\)\\]",
-        "a disposal keeps its first receipt and refuses another caller label": "MemberDisposal::Disposed\\(receipt\\) if receipt\\.caller_label == caller_label => \\{\\s*return Ok\\(DisposalStep::Settled\\(held\\.value\\)\\);\\s*\\}[\\s\\S]*?MemberDisposal::Disposed\\(_\\) \\| MemberDisposal::Disposing \\{ \\.\\. \\} \\| MemberDisposal::Frozen\\(_\\) => \\{\\s*return Err\\(rebuild_conflict\\([\\s\\S]*?MemberDisposal::Disposed\\(first\\) if first\\.caller_label == receipt\\.caller_label => return Ok\\(held\\.value\\),",
+        "a disposal keeps its first receipt and refuses another caller label": "MemberDisposal::Disposed\\(DisposalReceipt \\{ caller_label: bound, \\.\\. \\}\\)\\s*\\| MemberDisposal::Disposing \\{ caller_label: bound \\}\\s*\\| MemberDisposal::Frozen\\(FrozenMember \\{ caller_label: bound, \\.\\. \\}\\) => \\{\\s*if bound == caller_label \\{ Ruling::Keep \\} else \\{ Ruling::Refuse\\(another_label\\(\\)\\) \\}[\\s\\S]*?MemberDisposal::Disposed\\(first\\) if first\\.caller_label == receipt\\.caller_label => Ruling::Keep,",
         "no member is disposed before its census freezes": "let CensusState::Frozen \\{ \\.\\. \\} = held\\.state else \\{ return Err\\(census_unsettled\\("
       }
     },

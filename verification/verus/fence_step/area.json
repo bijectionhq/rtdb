@@ -1,0 +1,108 @@
+{
+  "summary": "What a fence register tells of a failure, and which lineage a rebuild leaves. A write without an answer, and every failure after a write of the same call, is told as open. A rebuild writes its lineage only over one of an earlier store epoch.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/fences.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::step::told": "rust/crates/cell-records/src/fences/step.rs",
+    "proof::step::rebuilt": "rust/crates/cell-records/src/fences/step.rs",
+    "proof::laws::a_write_without_an_answer_stays_open": "verification/verus/fence_step/laws.rs",
+    "proof::laws::after_a_write_every_failure_stays_open": "verification/verus/fence_step/laws.rs",
+    "proof::laws::a_read_before_any_write_applied_nothing": "verification/verus/fence_step/laws.rs",
+    "proof::laws::rebuilds_end_with_the_highest_epoch": "verification/verus/fence_step/laws.rs"
+  },
+  "controls": {
+    "a_lost_write_is_told_as_not_applied": {
+      "defect": "A write without an answer is told as unavailable, with nothing applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/step.rs",
+          "find": "(Failure::Unanswered, Asked::Write) => Told::AsItIs,",
+          "replace": "(Failure::Unanswered, Asked::Write) => Told::Unavailable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_failure_hides_the_write_before_it": {
+      "defect": "A failure after a write is told as if the call had written nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/step.rs",
+          "find": "_ if wrote => Told::AfterWrite,",
+          "replace": "_ if false => Told::AfterWrite,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_read_is_told_as_unknown": {
+      "defect": "A read without an answer is told as a write that may have landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/step.rs",
+          "find": "(Failure::Passing | Failure::Unanswered, _) => Told::Unavailable,",
+          "replace": "(Failure::Passing | Failure::Unanswered, _) => Told::AsItIs,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/step.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuild_goes_back_an_epoch": {
+      "defect": "A rebuild writes over a lineage of a later epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/step.rs",
+          "find": "(Some(old), Some(new)) if old < new => Ruling::Write(()),",
+          "replace": "(Some(old), Some(new)) if old != new => Ruling::Write(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/step.rs",
+          "function": "rebuilt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_does_not_compare_epochs": {
+      "defect": "The contract of a rebuild allows a write over a later epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/step.rs",
+          "find": "recovered matches Some(new) && (standing matches Some(old) ==> old < new),",
+          "replace": "recovered is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fence_step/laws.rs",
+          "function": "after_rebuild",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
