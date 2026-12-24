@@ -11,7 +11,7 @@ use std::{
 
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{
-    BoxFuture, Caller, CellId, ClockBounds, DomainId, DropState, ED25519, IdentitySignature, IdentitySigner, IdentityVerifier,
+    BoxFuture, Caller, CellId, ClockBounds, DomainId, DropState, ED25519, IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier,
     KeeperId, KeyDigest, Member, NodeId, PoolId, PoolName, Role, Scope, SegmentId, SignKind, SignedDrop, Signer, StoreIncarnation,
     Zone, verify_signature,
 };
@@ -90,7 +90,7 @@ impl KeyCopy for BucketCopy {
     fn note<'a>(&'a self, object: &'a str) -> BoxFuture<'a, std::result::Result<KeyNote, Unread>> {
         Box::pin(async move {
             match self.0.get(object).await {
-                Ok(Some((body, _))) => Ok(KeyNote::of_body(object, &body)),
+                Ok(Some((body, _))) => Ok(KeyNote::of_body(object.as_bytes(), &body)),
                 Ok(None) | Err(RegisterError::Denied { .. }) => Err(Unread::Denied),
                 Err(_) => Err(Unread::Unavailable),
             }
@@ -177,6 +177,30 @@ impl IdentityVerifier for KeeperPublicKeys {
 
     fn verify_keeper_node(&self, _: logkeeper_contract::KeeperId, _: &CellId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool {
         false
+    }
+
+    /// Its keys never change.
+    fn snapshot(&self) -> Option<Arc<dyn IdentityVerifier>> { None }
+}
+
+/// No key of this set is ever retired, so kept evidence is judged as a fresh answer is.
+impl EvidenceVerifier for KeeperPublicKeys {
+    fn now(&self) -> &dyn IdentityVerifier { self }
+
+    fn unchanging(&self) -> Option<Arc<dyn EvidenceVerifier>> { None }
+
+    fn kept_identity(&self, keeper: KeeperId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Zone> {
+        self.verify_identity(keeper, at_ms, kind, bytes, signature)
+    }
+
+    fn kept_keeper_node(
+        &self, keeper: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+    ) -> bool {
+        self.verify_keeper_node(keeper, cell, at_ms, kind, bytes, signature)
+    }
+
+    fn kept_caller(&self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
+        self.verify_caller(at_ms, kind, bytes, signature)
     }
 }
 
@@ -290,7 +314,7 @@ impl KeeperSet {
         }
     }
 
-    pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
+    pub fn verifier(&self) -> Arc<dyn EvidenceVerifier> {
         match &self.backend {
             KeeperBackend::Disk(shared) => shared.verifier.clone(),
             #[cfg(any(test, feature = "sim"))]
@@ -431,7 +455,7 @@ impl KeeperPorts {
         Ok((KeeperSet { backend: backend.clone() }, Self { backend }))
     }
 
-    pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
+    pub fn verifier(&self) -> Arc<dyn EvidenceVerifier> {
         match &self.backend {
             KeeperBackend::Disk(shared) => shared.verifier.clone(),
             #[cfg(any(test, feature = "sim"))]
@@ -879,8 +903,8 @@ mod held_read_tests {
         let (separate, _) = in_process(cell, 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
         let member = keepers.members().remove(0);
         let signature = keepers.disk_shared().unwrap().signers[&member.keeper].sign(SignKind::Witness, b"reading").unwrap();
-        assert_eq!(keepers.verifier().verify_identity(member.keeper, 0, SignKind::Witness, b"reading", &signature), Some(member.zone));
-        assert_eq!(separate.verifier().verify_identity(member.keeper, 0, SignKind::Witness, b"reading", &signature), None);
+        assert_eq!(keepers.verifier().now().verify_identity(member.keeper, 0, SignKind::Witness, b"reading", &signature), Some(member.zone));
+        assert_eq!(separate.verifier().now().verify_identity(member.keeper, 0, SignKind::Witness, b"reading", &signature), None);
     }
 
     #[tokio::test]

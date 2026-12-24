@@ -416,7 +416,7 @@ async fn fork_adoption_reads_the_parent_head_on_a_single_thread_runtime() {
     let (woken, writer) = wake_as(&parent, born.version).await;
     let segment = woken.value.segment().unwrap();
     writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32])]).unwrap().await.unwrap();
-    let (end, chain, _) = parent.maintenance.fence(&segment).await.unwrap().check(&segment, parent.verifier.as_ref()).unwrap();
+    let (end, chain, _) = parent.maintenance.fence(&segment).await.unwrap().check(&segment, parent.verifier.now()).unwrap();
     use rtdb_fold_persisted::durable_roots::{ColdRoot, ForkCut, ForkRoot, RootRef};
     use rtdb_value::timestamp::Timestamp;
     let root = ColdRoot::Root(RootRef {

@@ -209,6 +209,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`keeper-certified-zones`](shells/keeper-certified-zones.json) | 12 | 2 | - | `aws/terraform`, `deploy`, `log` |
 | [`keeper-zone-issuance`](shells/keeper-zone-issuance.json) | 8 | 0 | - | `identity-aws`, `identity` |
 | [`keeper-zone-placement`](shells/keeper-zone-placement.json) | 3 | 0 | - | `deploy`, `log` |
+| [`kept-evidence`](shells/kept-evidence.json) | 43 | 24 | - | `adapter-server`, `cell`, `cell-membership`, `erasure`, `history`, `keys`, `log`, `pool-feed`, `writer`, every crate |
 | [`kept-settlement`](shells/kept-settlement.json) | 28 | 0 | - | `fold-persisted`, `tx`, `typed-memory` |
 | [`kept-total-erasure`](shells/kept-total-erasure.json) | 8 | 1 | - | `adapter-api`, `fold-persisted`, `index`, `tx`, `typed` |
 | [`keyed-changes`](shells/keyed-changes.json) | 75 | 0 | - | `adapter-api`, `adapter-server`, `cell-due`, `database`, `fold-persisted`, `history`, `row-deadlines`, `tx`, `typed-memory`, `typed`, `writer` |

@@ -16,7 +16,7 @@ use rtdb_fold_persisted::durable_roots::{ParentLogs, ParentRoots};
 use logkeeper::LogConfig;
 use logkeeper_contract::{
     AdvanceReplayPoint, AdvanceStream, AdvanceVector, CellId, DbRef, DomainId, FeedKey, FeedKeyRange, HeadReads,
-    IdentityVerifier, KeeperId, OwnerCursor, PoolFeed, PoolId, Refusal, RootFetch, Scope,
+    EvidenceVerifier, KeeperId, OwnerCursor, PoolFeed, PoolId, Refusal, RootFetch, Scope,
     SegmentKeys,
 };
 use rtdb_store::register::Pool;
@@ -239,7 +239,7 @@ pub(crate) struct LogkeeperLogs {
     writes: KeeperWrites,
     cell_id: CellId,
     limits: CellLimits,
-    verifier: Arc<dyn IdentityVerifier>,
+    verifier: Arc<dyn EvidenceVerifier>,
     segment_key_reconciliation: Arc<dyn SegmentKeyReconciliation>,
     /// Every pool log's `RootFetch`: the domain's root objects once its opened databases give it their store
     /// (`rtdb_writer::OpenerParts::parent_roots`), and a database's current head for a root not yet written as an object.
@@ -470,7 +470,7 @@ impl LogkeeperLogs {
         feed_keys: rtdb_cell_records::records::ControlRecords,
         limits: CellLimits,
         scale: Scale,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
         key_home: Arc<keyhome::KeyHome>,
         recovery_history: Option<RecoveryHistory>,

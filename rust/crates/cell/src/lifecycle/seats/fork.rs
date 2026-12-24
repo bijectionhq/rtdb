@@ -760,7 +760,7 @@ impl Seats {
     async fn archived_cut(&self, db: Db, at: Lsn) -> Result<Option<SealedFrame>> {
         let storage = self.databases.opener();
         rtdb_fold_persisted::history::evidence::archived_frame(
-            storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, at, self.log(db).verifier.replication(),
+            storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, at, self.log(db).verifier.now().replication(),
         ).await
     }
 

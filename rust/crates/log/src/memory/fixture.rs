@@ -83,7 +83,7 @@ struct FileCopy(PathBuf);
 impl KeyCopy for FileCopy {
     fn note<'a>(&'a self, object: &'a str) -> BoxFuture<'a, std::result::Result<KeyNote, Unread>> {
         let held = fs::read(self.0.join(format!("{object}{}", logkeeper_proto::LOCAL_KEY_SUFFIX)));
-        Box::pin(async move { held.map(|body| KeyNote::of_body(object, &body)).map_err(|_| Unread::Denied) })
+        Box::pin(async move { held.map(|body| KeyNote::of_body(object.as_bytes(), &body)).map_err(|_| Unread::Denied) })
     }
 }
 
@@ -268,7 +268,7 @@ impl KeeperCell {
     }
 
     /// The verifier of the keepers' identities, as the cell CA's.
-    pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
+    pub fn verifier(&self) -> Arc<dyn EvidenceVerifier> {
         self.shared.keepers.verifier()
     }
 

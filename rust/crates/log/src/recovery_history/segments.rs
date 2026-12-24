@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::{BufMut, Bytes, BytesMut};
 use logkeeper::KeeperPort;
 use logkeeper_contract::{
-    DbRef, Digest32, IdentityVerifier, Lsn, MemberReadKind, Predecessor, ReadOutcome, Refusal, Refusals,
+    DbRef, Digest32, EvidenceVerifier, Lsn, MemberReadKind, Predecessor, ReadOutcome, Refusal, Refusals,
     SegmentId, SegmentRef, chain_base, chain_step,
 };
 use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
@@ -31,11 +31,11 @@ impl SegmentShipper {
     /// The installed successor supplies the fence of this predecessor. Only the exact chain
     /// that fence authenticates is published, in the encoded ciphertext returned by keepers.
     pub async fn ship_predecessor(
-        &self, segment: &SegmentRef, successor: &SegmentRef, verifier: &dyn IdentityVerifier,
+        &self, segment: &SegmentRef, successor: &SegmentRef, verifier: &dyn EvidenceVerifier,
     ) -> Result<()> {
         let Predecessor::Segment { id, base, end, chain, members, fence, .. } = &successor.genesis.predecessor
         else { return Err(crate::log_error(Refusal::InvalidBasis)); };
-        let replication = verifier.replication();
+        let replication = verifier.now().replication();
         if !segment.consistent() || !segment.genesis.well_formed_with_replication(replication)
             || !successor.consistent() || !successor.genesis.well_formed_with_replication(replication)
             || !segment.db().same_database(successor.db())

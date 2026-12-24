@@ -2712,6 +2712,7 @@ verification/rtdb/shells/kept-settlement.json	-	shell	keep	r-shard-xact	embedded
 verification/rtdb/shells/kept-total-erasure.json	-	shell	keep	r-shard-xact	kept totals exclude every field covered by erasable units, including keys [rtdb-tx, rtdb-typed, rtdb-index, rtdb-adapter-api, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/kept-versioned.json	-	shell	retire	r-w2-fold	retired Place absorption and carry (5dc3964398); former binding: a replace carry is versioned: the giver's partial is absorbed under the Place that moved it and the first carry under K2 is recorded, nothing deleted (SHARD-v2 R60 P1 K2, K-c) [rtdb-fold-persisted]	design	retired
 verification/rtdb/shells/keyed-certified-history.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/kept-evidence.json	-	shell	keep	r-w1-log-link	only the listed functions judge by the anchors of kept evidence, so a retired CA signs no answer of today [rtdb-log, rtdb-history, rtdb-writer, rtdb-cell, rtdb-keys, rtdb-pool-feed]	design	active
 verification/rtdb/shells/keyed-changes.json	-	shell	keep	r-shard-xact	the hosted predecessor binds declared keys from the captured deadline register (R74) [rtdb-fold-persisted, rtdb-tx, rtdb-typed-memory, rtdb-adapter-server, rtdb-typed, rtdb-writer, rtdb-index, rtdb-database]	design	active
 verification/rtdb/shells/keyed-merge-carriage.json	-	shell	keep	r-w2-fold	only placed routed receipts may be ahead of the transaction head [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/keyed-placed-erasure.json	-	shell	keep	r-shard-xact	placed exact erasure routes carry the row cell, owner and marker admission at the erase version [rtdb-tx, rtdb-fold-persisted]	design	active
@@ -8409,6 +8410,7 @@ verification/verus/text_lookup/proof.rs	-	verus	keep	r-w1-core	The order of text
 verification/verus/text_lookup/proof.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 rust/crates/value/src/lex.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 rust/crates/value/src/text_order.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
+rust/crates/value/src/text_lookup.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 rust/crates/log/src/seat/claims.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/held_votes/ledger.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/held_votes/quorum_step.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
@@ -8455,6 +8457,7 @@ verification/verus/bitmap_layout/laws.rs	-	verus	keep	r-w1-core	Layout of a seri
 verification/verus/bitmap_layout/laws.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
 verification/verus/bitmap_layout/proof.rs	-	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
 verification/verus/bitmap_layout/proof.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
+rust/crates/format/src/bloom.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
 rust/crates/format/src/zone_map/lattice.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 rust/crates/format/src/zone_map/entry.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 rust/crates/format/src/label_slots.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
@@ -8470,6 +8473,7 @@ verification/verus/label_lattice/laws.rs	-	verus	keep	r-w1-core	Stored labels of
 verification/verus/label_lattice/laws.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 verification/verus/label_lattice/proof.rs	-	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 verification/verus/label_lattice/proof.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/format/src/zone_map.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 rust/crates/value/src/lex.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/lex_native.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/big_endian.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active

@@ -28,7 +28,7 @@ structure Cut (s t : Sys Nat W R X) : Prop where
 
 theorem preserve (inj : ChainInjective H) (reach : Reachable H d0 s)
     (run : Steps H d0 s t) : Cut s t :=
-  ⟨fun _ h => RepeatedFence.retained run h,
+  ⟨fun _ h => run.keeps_fact h,
    fun _ _ h => run.keeps_commit inj reach h,
    fun _ _ gen _ le => (run.keeps_written gen le).1⟩
 

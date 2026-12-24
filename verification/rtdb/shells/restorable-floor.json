@@ -74,7 +74,7 @@
         "rust/crates/log/src/database_scope/terminal_segments.rs"
       ],
       "require": {
-        "the terminal entry checks its ending and the identity of each local predecessor": "self\\.check_head\\(&head\\.value\\)\\?;\\s+let\\s+Head::End\\s+\\{\\s+end:\\s+current,\\s+basis,\\s+cause,\\s+\\.\\.\\s+\\}\\s+=\\s+&head\\.value\\s+else[\\s\\S]*?if\\s+\\*current\\s+!=\\s+end\\s+\\{[\\s\\S]*?if\\s+!current\\.consistent\\(\\)\\s+\\|\\|\\s+!current\\.genesis\\.well_formed_with_replication\\(self\\.verifier\\.replication\\(\\)\\)\\s+\\|\\|\\s+!current\\.db\\(\\)\\.same_database\\(&self\\.db\\)[\\s\\S]*?Ok\\(older\\)\\s+if\\s+older\\.id\\s+==\\s+\\*id\\s+&&\\s+older\\.genesis\\.base\\s+==\\s+\\*base\\s+&&\\s+older\\.members\\(\\)\\s+==\\s+members\\.as_slice\\(\\)\\s+=>[\\s\\S]*?local\\.push\\(TerminalSegment\\s+\\{\\s+link:\\s+LocalLink::Opened\\(current\\),\\s+end:\\s+through\\s+\\}\\);"
+        "the terminal entry checks its ending and the identity of each local predecessor": "self\\.check_head\\(&head\\.value\\)\\?;\\s+let\\s+Head::End\\s+\\{\\s+end:\\s+current,\\s+basis,\\s+cause,\\s+\\.\\.\\s+\\}\\s+=\\s+&head\\.value\\s+else[\\s\\S]*?if\\s+\\*current\\s+!=\\s+end\\s+\\{[\\s\\S]*?if\\s+!current\\.consistent\\(\\)\\s+\\|\\|\\s+!current\\.genesis\\.well_formed_with_replication\\(self\\.verifier\\.now\\(\\)\\.replication\\(\\)\\)\\s+\\|\\|\\s+!current\\.db\\(\\)\\.same_database\\(&self\\.db\\)[\\s\\S]*?Ok\\(older\\)\\s+if\\s+older\\.id\\s+==\\s+\\*id\\s+&&\\s+older\\.genesis\\.base\\s+==\\s+\\*base\\s+&&\\s+older\\.members\\(\\)\\s+==\\s+members\\.as_slice\\(\\)\\s+=>[\\s\\S]*?local\\.push\\(TerminalSegment\\s+\\{\\s+link:\\s+LocalLink::Opened\\(current\\),\\s+end:\\s+through\\s+\\}\\);"
       }
     },
     {

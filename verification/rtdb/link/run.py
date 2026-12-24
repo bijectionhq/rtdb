@@ -129,9 +129,7 @@ def audit_module(area, files, module):
 def run(lake, package, *args):
     command = [lake, *args]
     if args[0] == "build":
-        semaphore = Path(os.environ.get("RTDB_HEAVY", Path.home() / "code/lk-kernel-wave/heavy.sh"))
-        if semaphore.is_file():
-            command.insert(0, str(semaphore))
+        command.insert(0, os.environ.get("RTDB_HEAVY", "/usr/bin/env"))
     return subprocess.run(command, cwd=package, capture_output=True, text=True, check=False,
                           env={**os.environ, "BIJECTION_LOCAL_EXECUTION": "owner-authorized"})
 

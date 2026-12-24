@@ -4,7 +4,7 @@
 //! of a `Cold` one. A head that names the disputed segment, or whose direct predecessor is another segment, proves
 //! nothing, and nothing proven quarantines ([`excludes_dispute`] answers `false`).
 
-use logkeeper_contract::{BatchSeal, Head, IdentityVerifier, Refusal, RootBasis, SegmentGenesis};
+use logkeeper_contract::{BatchSeal, Head, EvidenceVerifier, Refusal, RootBasis, SegmentGenesis};
 use rtdb_cell_records::records::QuarantineEvidenceRecord;
 use rtdb_log::segment_continuity::SegmentContinuation as _;
 use rtdb_store::register::Db;
@@ -12,7 +12,7 @@ use rtdb_store::register::Db;
 use super::dispute::{Batch, Dispute, HistoryEnd, excludes};
 
 /// The certified end at which `head`'s history left `disputed`, if its direct predecessor is that segment.
-fn left_at(head: &Head, disputed: &SegmentGenesis, verifier: &dyn IdentityVerifier) -> Option<HistoryEnd> {
+fn left_at(head: &Head, disputed: &SegmentGenesis, verifier: &dyn EvidenceVerifier) -> Option<HistoryEnd> {
     match head {
         Head::Hot { genesis, .. } => genesis
             .continuation_of(disputed, None, Some(verifier))
@@ -43,7 +43,7 @@ fn batch(seal: &BatchSeal) -> Batch {
 
 /// Whether `head` proves that its history holds no batch of the incident's held history. Evidence that does not decode
 /// proves nothing.
-pub(super) fn excludes_dispute(head: &Head, incident: &QuarantineEvidenceRecord, verifier: &dyn IdentityVerifier) -> bool {
+pub(super) fn excludes_dispute(head: &Head, incident: &QuarantineEvidenceRecord, verifier: &dyn EvidenceVerifier) -> bool {
     let Some(disputed) = SegmentGenesis::decode(&incident.genesis) else { return false };
     let Some(sent) = BatchSeal::decode(&incident.sent) else { return false };
     let held = match &incident.held {
@@ -58,7 +58,7 @@ pub(super) fn excludes_dispute(head: &Head, incident: &QuarantineEvidenceRecord,
 
 /// Whether `head`'s history continues `disputed` exactly at `held`, by the certificate the head carries.
 pub(super) fn continues_held(
-    head: &Head, disputed: &SegmentGenesis, held: &BatchSeal, verifier: &dyn IdentityVerifier,
+    head: &Head, disputed: &SegmentGenesis, held: &BatchSeal, verifier: &dyn EvidenceVerifier,
 ) -> bool {
     match head {
         Head::Hot { genesis, .. } => genesis.continuation_of(disputed, Some(held), Some(verifier)).is_ok(),

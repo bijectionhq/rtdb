@@ -160,6 +160,24 @@ pub open spec fn value_string(column: Seq<u8>, value: PartitionValue) -> Seq<u8>
     }
 }
 
+/// The part of [`value_string`] before the value.
+spec fn value_front(column: Seq<u8>) -> Seq<u8> { seq![1u8] + big_endian::bytes32(column.len() as u32) + column }
+
+/// The tag and the bytes of the value.
+spec fn value_end(value: PartitionValue) -> Seq<u8> {
+    match value {
+        PartitionValue::Utf8(text) => seq![1u8] + encode_utf8(text@),
+        PartitionValue::Binary(bytes) => seq![2u8] + bytes@,
+        PartitionValue::Int64(number) => seq![3u8] + big_endian::bytes(number as u64),
+    }
+}
+
+proof fn a_value_string_has_two_parts(column: Seq<u8>, value: PartitionValue)
+    ensures value_string(column, value) == value_front(column) + value_end(value),
+{
+    assert(value_string(column, value) =~= value_front(column) + value_end(value));
+}
+
 /// A hash goes on where the hash of the bytes before stopped.
 pub proof fn fnv_joins(hash: u64, a: Seq<u8>, b: Seq<u8>)
     ensures fnv(hash, a + b) == fnv(fnv(hash, a), b),
@@ -389,15 +407,8 @@ impl DomainBucket {
         };
         #[cfg(verus_keep_ghost)]
         proof! {
-            let front = seq![1u8] + seq![a, b, c, d] + column@;
-            let whole = value_string(column@, value);
-            fnv_joins(FNV1A_OFFSET_BASIS, front, whole.skip(front.len() as int));
-            assert(whole =~= front + whole.skip(front.len() as int));
-            match value {
-                PartitionValue::Utf8(text) => { assert(whole.skip(front.len() as int) =~= seq![1u8] + encode_utf8(text@)); }
-                PartitionValue::Binary(bytes) => { assert(whole.skip(front.len() as int) =~= seq![2u8] + bytes@); }
-                PartitionValue::Int64(number) => { assert(whole.skip(front.len() as int) =~= seq![3u8] + big_endian::bytes(number as u64)); }
-            }
+            fnv_joins(FNV1A_OFFSET_BASIS, value_front(column@), value_end(value));
+            a_value_string_has_two_parts(column@, value);
         }
         Some(Self::placed(hash))
     }

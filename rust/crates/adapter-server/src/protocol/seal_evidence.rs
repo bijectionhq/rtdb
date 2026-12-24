@@ -7,7 +7,7 @@ use bytes::Bytes;
 use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_history::lineage::{Birth, ForkedBirth};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
-use logkeeper_contract::{BatchSeal, Checkpoint, DbId, IdentityVerifier, Lsn, RootBasis, SegmentGenesis, SegmentId};
+use logkeeper_contract::{BatchSeal, Checkpoint, DbId, EvidenceVerifier, Lsn, RootBasis, SegmentGenesis, SegmentId};
 use rtdb_history::writer_evidence::{SealVerificationError, VerifiedSeal};
 use rtdb_log::{fence_backed::FenceBacked, writer_seal::WriterSeal};
 
@@ -89,7 +89,7 @@ pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, S
 /// Verify the fenced end of a parked heads answer offline with trusted keeper identities.
 /// The server checks only the form of the evidence that it sends, so a client must do this check: without it, it knows
 /// what the server says of the parked end, and not that a quorum of keepers signed it.
-pub fn verify_parked_fence(head: &proto::HeadEvidence, verifier: &dyn IdentityVerifier) -> Result<Checkpoint, SealRefused> {
+pub fn verify_parked_fence(head: &proto::HeadEvidence, verifier: &dyn EvidenceVerifier) -> Result<Checkpoint, SealRefused> {
     let checkpoint = parked_fence(head)?;
     checkpoint.verify_evidence(verifier).map_err(|_| SealRefused::BadSignature)?;
     Ok(checkpoint)

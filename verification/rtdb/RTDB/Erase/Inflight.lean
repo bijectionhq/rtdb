@@ -23,19 +23,19 @@ structure Entry where
 def Entry.cutoff (entry : Entry) : Time := deadline entry.time entry.recordedMicros
 
 /-- Inside the carrier the deadline is exactly the bound after `t_e` (`canon_arm_some`). -/
-theorem deadline_of_fit {time : Time} {micros : Nat} (hfit : time + (micros : Int) ≤ Logkeeper.DurableTime.i64Max) :
+theorem deadline_of_fit {time : Time} {micros : Nat} (hfit : time + (micros : Int) ≤ Logkeeper.i64Max) :
     deadline time micros = time + (micros : Int) := by
   rw [deadline, canon_arm_some hfit, Option.getD_some]
 
 /-- Past the carrier the window is refused: the cutoff is `t_e` (`canon_arm_past_carrier`). Countermodel to a
 saturating reading, under which work that missed the erase would be served to the end of the range. -/
-theorem deadline_past_carrier {time : Time} {micros : Nat} (hgt : ¬ time + (micros : Int) ≤ Logkeeper.DurableTime.i64Max) :
+theorem deadline_past_carrier {time : Time} {micros : Nat} (hgt : ¬ time + (micros : Int) ≤ Logkeeper.i64Max) :
     deadline time micros = time := by
   rw [deadline, canon_arm_past_carrier hgt, Option.getD_none]
 
 /-- The deadline never passes the bound after `t_e`, armed or refused. -/
 theorem deadline_le (time : Time) (micros : Nat) : deadline time micros ≤ time + (micros : Int) := by
-  by_cases hfit : time + (micros : Int) ≤ Logkeeper.DurableTime.i64Max
+  by_cases hfit : time + (micros : Int) ≤ Logkeeper.i64Max
   · rw [deadline_of_fit hfit]; exact Int.le_refl _
   · rw [deadline_past_carrier hfit]
     exact Int.le_add_of_nonneg_right (Int.natCast_nonneg _)
@@ -47,7 +47,7 @@ the admitting witness allows (`Stamp.origin_sound`). -/
 theorem cutoff_from_stamp {w : Witness} {floor b e : Int} {s : Stamp} (entry : Entry)
     (stamped : Stamp.assign w floor = some s) (isStamp : entry.time = s.time) (hb : canon.Bounds w b e) :
     entry.cutoff ≤ s.ceiling + (entry.recordedMicros : Int) ∧
-      (s.time + (entry.recordedMicros : Int) ≤ Logkeeper.DurableTime.i64Max →
+      (s.time + (entry.recordedMicros : Int) ≤ Logkeeper.i64Max →
         b + (entry.recordedMicros : Int) ≤ entry.cutoff) := by
   have hle := stamp_le_ceiling s
   have horigin := Stamp.origin_sound hb stamped

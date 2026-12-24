@@ -7,7 +7,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{
-    CellId, Clock, DbRef, Ending, Feed, Head, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Next, HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
+    CellId, Clock, DbRef, Ending, Feed, Head, Heads, EvidenceVerifier, KeyDigest, Lsn, Maintenance, Next, HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
 };
 use rtdb_log::{CellLimits, DatabaseLog, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
@@ -175,7 +175,7 @@ impl CellLogs {
     }
 
     /// The verifier of the register's keepers' identities, as the cell CA's.
-    pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
+    pub fn verifier(&self) -> Arc<dyn EvidenceVerifier> {
         self.keepers.verifier()
     }
 

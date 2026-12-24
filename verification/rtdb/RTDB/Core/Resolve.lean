@@ -1909,7 +1909,7 @@ def lapsed (lo : Option Time) (k : Slot) (recorded : Time) (duration : Nat) : Bo
 
 /-- A failed arm supplies no deadline, even at the largest witnessed floor. -/
 theorem overflow_holds (lo : Option Time) (k : Slot) (recorded : Time) (duration : Nat)
-    (past : ¬ recorded + (duration : Int) ≤ Logkeeper.DurableTime.i64Max) :
+    (past : ¬ recorded + (duration : Int) ≤ Logkeeper.i64Max) :
     lapsed lo k recorded duration = false := by
   cases lo <;> simp [lapsed, Logkeeper.WitnessedTime.Witness.arm, past, reached]
 

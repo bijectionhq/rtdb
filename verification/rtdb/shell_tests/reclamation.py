@@ -1724,7 +1724,7 @@ class ReclamationShellTests(ShellCase):
             ("only a finished proof counts as a loss",
              "Err(Stop::Undecided(_)) => Ok(false),", "Err(Stop::Undecided(_)) => Ok(true),"),
             ("only the signed answer of the store that the genesis named settles its member",
-             "matches!(answer, Some(SegReply::Dropped(signed)) if signed.settles(member, segment, issued_by_ms, verifier))",
+             "matches!(answer, Some(SegReply::Dropped(signed)) if signed.settles(member, segment, issued_by_ms, verifier.now()))",
              "matches!(answer, Some(SegReply::Dropped(_) | SegReply::Refused(SegRefusal::NotFound)))"),
             ("a segment that does not open is told as closed, and never as gone",
              "Err(_) => Opened::Closed(kept),", "Err(_) => retired,"),

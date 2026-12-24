@@ -375,7 +375,7 @@ theorem displaced [DecidableEq W] {R : Type} {hash : ChainHash D R}
   refine ⟨(WriterOpening.oldGrant won.observed old retired).1, ?_, bound,
     (same p positive bound).trans ?_⟩
   · rintro ⟨stamp, fact, mem, src, segment, position, atTime⟩
-    exact ⟨stamp, fact, RepeatedFence.retained (path.trans suffix) mem, src, segment,
+    exact ⟨stamp, fact, (path.trans suffix).keeps_fact mem, src, segment,
       position, atTime⟩
   · exact inherited h.hot p bound
 

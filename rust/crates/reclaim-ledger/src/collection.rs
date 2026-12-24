@@ -3077,7 +3077,7 @@ mod tests {
             std::sync::Arc::new(logkeeper_contract::effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
-            Arc::clone(&clock) as Arc<dyn logkeeper_contract::IdentityVerifier>,
+            Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
             CellLimits::TEST_DEFAULT,
             scope,
         )
@@ -3241,7 +3241,7 @@ mod tests {
             std::sync::Arc::new(logkeeper_contract::effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
-            Arc::clone(&clock) as Arc<dyn logkeeper_contract::IdentityVerifier>,
+            Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
             rtdb_log::CellLimits::TEST_DEFAULT, &scope, db,
         );
         let time = rtdb_log::KeeperTime::new(&log);
@@ -4569,6 +4569,8 @@ mod tests {
         ) -> Option<logkeeper_contract::Caller> {
             None
         }
+
+        fn snapshot(&self) -> Option<Arc<dyn logkeeper_contract::IdentityVerifier>> { None }
     }
 
     impl logkeeper_contract::Clock for AuthenticTestClock {
@@ -4780,7 +4782,7 @@ mod tests {
             std::sync::Arc::new(logkeeper_contract::effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
-            Arc::clone(&clock) as Arc<dyn logkeeper_contract::IdentityVerifier>,
+            Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
             rtdb_log::CellLimits::TEST_DEFAULT,
             &scope,
             db,
@@ -5073,7 +5075,7 @@ mod tests {
             std::sync::Arc::new(logkeeper_contract::effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
-            Arc::clone(&clock) as Arc<dyn logkeeper_contract::IdentityVerifier>,
+            Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
             rtdb_log::CellLimits::TEST_DEFAULT,
             &scope,
             db,

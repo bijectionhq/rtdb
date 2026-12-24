@@ -12,7 +12,7 @@ use std::{
 
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{
-    BatchSeal, Digest32, Lsn, SegmentId, BoxFuture, Caller, CellId, ClockBounds, IdentitySignature, IdentityVerifier, KeeperId,
+    BatchSeal, Digest32, Lsn, SegmentId, BoxFuture, Caller, CellId, ClockBounds, IdentitySignature, EvidenceVerifier, KeeperId,
     KeyDigest, Member, NodeId, PoolId, Role, SignKind, Signer, StoreIncarnation,
 };
 use logkeeper_keeper::{
@@ -500,7 +500,7 @@ impl SimulatedKeepers {
         self.members.read().clone()
     }
 
-    pub(super) fn verifier(&self) -> Arc<dyn IdentityVerifier> {
+    pub(super) fn verifier(&self) -> Arc<dyn EvidenceVerifier> {
         self.verifier.clone()
     }
 

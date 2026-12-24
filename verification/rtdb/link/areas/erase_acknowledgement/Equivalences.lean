@@ -11,15 +11,15 @@ open RTDB.Erase
 /-- The code refuses a deadline past the timestamp range. Within it the code decides what the model decides. -/
 theorem link_in_reserve (time upper : Int) (recorded margin : Nat) :
     in_reserve time recorded margin upper ↔
-      time + (recorded : Int) ≤ Logkeeper.DurableTime.i64Max ∧
+      time + (recorded : Int) ≤ Logkeeper.i64Max ∧
         Inflight.acknowledgeable ⟨time, recorded⟩ margin (some upper) := by
   have bound : (Inflight.Entry.mk time recorded).cutoff = Inflight.deadline time recorded := rfl
-  have hmax : Logkeeper.DurableTime.i64Max = 9223372036854775807 := by decide
+  have hmax : Logkeeper.i64Max = 9223372036854775807 := by decide
   rw [Inflight.acknowledgeable_iff, Inflight.acknowledgeBy, bound]
   constructor
   · intro held
     unfold in_reserve at held
-    have fits : time + (recorded : Int) ≤ Logkeeper.DurableTime.i64Max := by
+    have fits : time + (recorded : Int) ≤ Logkeeper.i64Max := by
       rw [hmax]
       exact held.1
     refine ⟨fits, ?_⟩

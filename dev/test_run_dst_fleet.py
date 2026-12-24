@@ -101,7 +101,7 @@ class FleetTests(unittest.TestCase):
             sweeps = []
             shrinks = []
 
-            def execute(binary, test, env, nocapture):
+            def execute(binary, test, env, nocapture, cpu_secs=None):
                 self.assertTrue(nocapture)
                 self.assertEqual(binary, Path("/wire"))
                 if "RTDB_DST_SEED" in env:
@@ -210,8 +210,8 @@ class FleetTests(unittest.TestCase):
 
         env_mac = {}
         with patch.object(fleet.shutil, "which", side_effect=lambda name: "/opt/homebrew/bin/ld64.lld" if name == "ld64.lld" else None):
-            self.assertEqual(fleet.apply_fast_linker_env(env_mac, platform="darwin"), "ld64.lld")
-        self.assertIn("-C link-arg=-fuse-ld=/opt/homebrew/bin/ld64.lld", env_mac["RUSTFLAGS"])
+            self.assertIsNone(fleet.apply_fast_linker_env(env_mac, platform="darwin"))
+        self.assertEqual(env_mac, {})
 
         env_custom = {"RUSTFLAGS": "-C link-arg=-fuse-ld=gold"}
         with patch.object(fleet.shutil, "which", return_value="/usr/bin/mold"):
@@ -221,7 +221,7 @@ class FleetTests(unittest.TestCase):
     def test_sim_tree_suite_scheduling(self):
         with tempfile.TemporaryDirectory() as tmp:
             receipt_file = Path(tmp) / "receipt.json"
-            def fake_run(binary, test, env, nocapture):
+            def fake_run(binary, test, env, nocapture, cpu_secs):
                 self.assertEqual(binary, Path("/sim_tree"))
                 self.assertEqual(test, "sim_tree_seeded_fleet_sweep")
                 first = int(env["RTDB_SIM_TREE_FIRST"])
@@ -261,6 +261,30 @@ class FleetTests(unittest.TestCase):
             self.assertTrue(summary["passed"])
             self.assertTrue(summary["sancov"])
             self.assertIn("sim_tree", summary["suites"])
+
+    def test_a_test_without_an_end_is_stopped_and_named(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(fleet, "ROOT", Path(tmp)):
+            def run(script):
+                binary = Path(tmp) / "sim"
+                binary.write_text(f"#!/bin/sh\necho started $2\n{script}\n")
+                binary.chmod(0o755)
+                return fleet.run_test_filter(binary, "sweep", {"RTDB_SIM_FIRST": "7"}, cpu_secs=1)
+            # On a busy machine one second of the processor can take long.
+            with patch.object(fleet, "WALL_FACTOR", 600):
+                ok, _, output = run("while :; do :; done")
+            self.assertFalse(ok)
+            self.assertIn("started sweep", output)
+            self.assertIn("NO END: sweep used its 1 s of processor time (RTDB_SIM_FIRST=7)", output)
+            self.assertIn("NO END", fleet.failure_signature(output))
+            with patch.object(fleet, "WALL_FACTOR", 2):
+                ok, _, output = run("exec sleep 600")
+            self.assertFalse(ok)
+            self.assertIn("started sweep", output)
+            self.assertIn("NO END: sweep waits (RTDB_SIM_FIRST=7)", output)
+            self.assertEqual(run("exit 0")[0], True)
+            ok, _, output = run("exit 3")
+            self.assertFalse(ok)
+            self.assertNotIn("NO END", output)
 
     def test_a_suite_that_came_to_no_fault_site_fails(self):
         def summary(sites):

@@ -31,7 +31,7 @@ pub(crate) fn unsupported_extension() -> Anomaly {
 #[derive(Clone)]
 pub struct ClientState {
     pub history: HistoryState,
-    keepers: Option<std::sync::Arc<dyn core::IdentityVerifier>>,
+    keepers: Option<std::sync::Arc<dyn core::EvidenceVerifier>>,
 }
 
 impl Default for ClientState {
@@ -42,7 +42,7 @@ impl Default for ClientState {
 
 impl ClientState {
     /// Installs the cell keeper verifier required to admit signed idle Beacon evidence.
-    pub fn with_keeper_verifier(mut self, verifier: std::sync::Arc<dyn core::IdentityVerifier>) -> Self {
+    pub fn with_keeper_verifier(mut self, verifier: std::sync::Arc<dyn core::EvidenceVerifier>) -> Self {
         self.keepers = Some(verifier);
         self
     }

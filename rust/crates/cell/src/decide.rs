@@ -10,7 +10,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_store::register::{Db, Pool};
 use logkeeper_contract::{
-    DurablePoint, EndCause, Ending, Head, HeadVersion, IdentityVerifier, KeyDigest, Lsn, Next, PoolId,
+    DurablePoint, EndCause, Ending, Head, HeadVersion, EvidenceVerifier, KeyDigest, Lsn, Next, PoolId,
     Predecessor, Replication, RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_log::log_address;
@@ -393,7 +393,7 @@ pub fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence
 /// Fresh evidence, although it is read from a head: the call that asks has just declared this loss.
 pub fn certified_loss(
     name: &str, db: Db, head: &Head, genesis: &SegmentGenesis, round: HeadVersion, evidence: &LossEvidence,
-    verifier: &dyn IdentityVerifier,
+    verifier: &dyn EvidenceVerifier,
 ) -> Result<()> {
     let Head::End { cause: EndCause::Lost { .. }, basis: RootBasis::Lost { certificate, .. }, .. } = head else {
         return Err(loss_uncertified(name, db, "its head is not a declared loss"));
@@ -402,7 +402,7 @@ pub fn certified_loss(
         return Err(loss_uncertified(name, db, "the certificate carries another attestation"));
     }
     certificate
-        .verify(&SegmentRef::new(genesis.clone()), round, verifier)
+        .verify(&SegmentRef::new(genesis.clone()), round, verifier.now())
         .map_err(|refusal| loss_uncertified(name, db, &format!("the certificate does not verify: {refusal:?}")))
 }
 

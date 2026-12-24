@@ -6,7 +6,7 @@
       ],
       "require": {
         "cancellation wins over a pending keeper page before its position is installed": "(?s)drive_exclusive\\(Following::new\\(most\\),\\s+\\&mut\\s+desk,\\s+\\&mut\\s+Cancel\\(cancellation\\)\\)\\.await;.*?vec!\\[\\(Cancellation,\\s+self\\.0\\.cancelled\\(\\)\\.map\\(\\|\\(\\)\\|\\s+FeedNews::Cancelled\\)\\.boxed\\(\\)\\)\\].*?FeedAct::Read\\s+=>\\s+match\\s+feed\\.read_page\\(selection,\\s+position\\.as_ref\\(\\),\\s+config\\.page_limit\\)\\.await\\s+\\{\\s+Ok\\(page\\)\\s+=>\\s+self\\.take_in\\(page\\),.*?feed\\.await_advance\\(position,\\s+config\\.advance_wait\\)\\.await.*?self\\.subscription\\.position\\s+=\\s+Some\\(page\\.position\\.clone\\(\\)\\);\\s+if\\s+tells\\s+\\{",
-        "the watch asks for batch time on every authenticated frame": "for \\(at, _\\) in page\\.records\\.iter\\(\\)\\.rev\\(\\) \\{\\s+let frame = rtdb_log::segment_log::commitment::verify_opening\\(&segment, &page, \\*at, log\\.verifier\\.replication\\(\\)\\)\\?;\\s+if let rtdb_history::frame_facts::FrameClock::Batch\\(time\\) = log\\.facts\\(\\)\\.clock\\(&frame\\)\\?"
+        "the watch asks for batch time on every authenticated frame": "for \\(at, _\\) in page\\.records\\.iter\\(\\)\\.rev\\(\\) \\{\\s+let frame = rtdb_log::segment_log::commitment::verify_opening\\(&segment, &page, \\*at, log\\.verifier\\.now\\(\\)\\.replication\\(\\)\\)\\?;\\s+if let rtdb_history::frame_facts::FrameClock::Batch\\(time\\) = log\\.facts\\(\\)\\.clock\\(&frame\\)\\?"
       }
     },
     {

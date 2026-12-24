@@ -5,7 +5,7 @@
         "contract/src/recovery_cut.rs"
       ],
       "require": {
-        "a recovery cut names the segment and the policy that its fence was checked under": "let\\s+end:\\s+FenceEnd\\s+=\\s+self\\.checked_fence\\(fence,\\s+policy,\\s+None,\\s+identify,\\s+initial,\\s+check\\)\\?;\\s+SelectedCut::of\\(self\\.id,\\s+policy,\\s+end\\)"
+        "a recovery cut names the segment and the policy that its fence was checked under": "let\\s+end:\\s+FenceEnd\\s+=\\s+self\\.checked_fence\\(fence,\\s+policy,\\s+None,\\s+identify,\\s+initial,\\s+check\\)\\?;\\s*(?:#\\[cfg\\(verus_keep_ghost\\)\\]\\s+proof(?:_decl)?!\\s+\\{(?:[^\\n]*\\}\\n|\\n(?:(?!        \\}\\n)[^\\n]*\\n)*        \\}\\n)\\s*)?SelectedCut::of\\(self\\.id,\\s+policy,\\s+end\\)"
       }
     },
     {
@@ -30,8 +30,8 @@
         "contract/src/verify.rs"
       ],
       "require": {
-        "fence recovery checks identities under the predecessor segment and returns the certified quorum": "let\\s+end\\s+=\\s+demand\\(self\\.inspect\\(\\s+id,\\s+members,\\s+verifier\\.replication\\(\\),\\s+predecessor_end,\\s+Lsn\\(u64::MAX\\),\\s+&chain_base\\(id\\),\\s+None,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\),\\s+Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\),\\s+end\\.chain,\\s+end\\.quorum\\)\\)",
-        "a certificate checks its quorum against the requested end and chain": "unrefused\\(demand\\(self\\.inspect\\(\\s+id,\\s+members,\\s+verifier\\.replication\\(\\),\\s+predecessor_end,\\s+end,\\s+&chain_base\\(id\\),\\s+Some\\(\\(end,\\s+chain\\)\\),\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\),\\s+Refusal::InvalidFence\\)\\)"
+        "fence recovery checks identities under the predecessor segment and returns the certified quorum": "verifier:\\s+&dyn\\s+EvidenceVerifier,\\s+\\)\\s+->\\s+ReadResult<\\(Lsn,\\s+Digest32,\\s+bool\\)>\\s+\\{\\s+let\\s+end\\s+=\\s+demand\\(self\\.inspect\\(\\s+id,\\s+members,\\s+verifier\\.now\\(\\)\\.replication\\(\\),\\s+predecessor_end,\\s+Lsn\\(u64::MAX\\),\\s+&chain_base\\(id\\),\\s+None,\\s+&check_kept\\(verifier\\),\\s+\\),\\s+Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\),\\s+end\\.chain,\\s+end\\.quorum\\)\\)",
+        "a certificate checks its quorum against the requested end and chain": "verifier:\\s+&dyn\\s+EvidenceVerifier,\\s+\\)\\s+->\\s+ReadResult<\\(\\)>\\s+\\{\\s+unrefused\\(demand\\(self\\.inspect\\(\\s+id,\\s+members,\\s+verifier\\.now\\(\\)\\.replication\\(\\),\\s+predecessor_end,\\s+end,\\s+&chain_base\\(id\\),\\s+Some\\(\\(end,\\s+chain\\)\\),\\s+&check_kept\\(verifier\\),\\s+\\),\\s+Refusal::InvalidFence\\)\\)"
       }
     },
     {
@@ -73,8 +73,8 @@
         "net/src/transport/client.rs"
       ],
       "require": {
-        "the member zone is checked on every connection before sending": "let\\s+lease\\s+=\\s+self\\.channel\\(keeper,\\s+body\\.len\\(\\)\\)\\.await\\?;\\s+certified\\(&lease,\\s+keeper,\\s+zone\\)\\?;\\s+let\\s+error\\s+=\\s+match\\s+exchange\\(&lease\\.session\\.sender,\\s+body\\.clone\\(\\)\\)\\.await\\s+\\{",
-        "zone mismatch is a refused transport call": "fn\\s+certified\\(lease:\\s+&Lease,\\s+keeper:\\s+KeeperId,\\s+zone:\\s+Option<&Zone>\\)\\s+->\\s+Result<\\(\\),\\s+TransportError>\\s+\\{\\s+match\\s+elsewhere\\(&lease\\.session\\.zone,\\s+zone\\)\\s+\\{\\s+Some\\(member\\)\\s+=>\\s+Err\\(TransportError::ZoneMismatch\\s+\\{\\s+keeper,\\s+member:\\s+member\\.clone\\(\\),\\s+certified:\\s+lease\\.session\\.zone\\.clone\\(\\),\\s+\\}\\),\\s+None\\s+=>\\s+Ok\\(\\(\\)\\),\\s+\\}\\s+\\}"
+        "the member zone is checked on every connection before sending": "let\\s+lease\\s+=\\s+timeout_at\\(deadline,\\s+self\\.channel\\(keeper,\\s+body\\.len\\(\\)\\)\\)\\s+\\.await\\s+\\.map_err\\(\\|_\\|\\s+TransportError::TimedOut\\)\\?\\?;\\s+certified\\(&lease,\\s+keeper,\\s+zone\\)\\?;\\s*(?://[^\\n]*\\s*)*let\\s+waiting\\s+=\\s+lease\\.sends\\(\\);\\s+let\\s+answer\\s+=\\s+timeout_at\\(deadline,\\s+exchange\\(&lease\\.session\\.sender,\\s+body\\.clone\\(\\)\\)\\)\\.await;",
+        "zone mismatch is a refused transport call": "fn\\s+certified\\(lease:\\s+&Lease,\\s+keeper:\\s+KeeperId,\\s+zone:\\s+Option<&Zone>\\)\\s+->\\s+Result<\\(\\),\\s+TransportError>\\s+\\{\\s+let\\s+certified:\\s+&Zone\\s+=\\s+&lease\\.session\\.zone;\\s+in_zone\\(certified,\\s+zone\\)\\.map_err\\(\\|member:\\s+&Zone\\|\\s+TransportError::ZoneMismatch\\s+\\{\\s+keeper,\\s+member:\\s+member\\.clone\\(\\),\\s+certified:\\s+certified\\.clone\\(\\),\\s+\\}\\)\\s+\\}"
       }
     },
     {
@@ -82,7 +82,7 @@
         "net/src/transport/who.rs"
       ],
       "require": {
-        "a member is elsewhere exactly when its zone is not the certified one": "pub\\(super\\)\\s+fn\\s+elsewhere<'a,\\s+Z:\\s+PartialEq>\\(certified:\\s+&Z,\\s+member:\\s+Option<&'a\\s+Z>\\)\\s+->\\s+Option<&'a\\s+Z>\\s+\\{\\s+match\\s+member\\s+\\{\\s+Some\\(zone\\)\\s+=>\\s+if\\s+\\*zone\\s+==\\s+\\*certified\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+Some\\(zone\\)\\s+\\},\\s+None\\s+=>\\s+None,\\s+\\}\\s+\\}"
+        "a member is elsewhere exactly when its zone is not the certified one": "pub\\(super\\)\\s+fn\\s+in_zone<'a,\\s+Z:\\s+PartialEq>\\(certified:\\s+&Z,\\s+member:\\s+Option<&'a\\s+Z>\\)\\s+->\\s+Result<\\(\\),\\s+&'a\\s+Z>\\s+\\{\\s+match\\s+member\\s+\\{\\s+Some\\(zone\\)\\s+=>\\s+if\\s+\\*zone\\s+==\\s+\\*certified\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(zone\\)\\s+\\},\\s+None\\s+=>\\s+Ok\\(\\(\\)\\),\\s+\\}\\s+\\}"
       }
     },
     {
@@ -106,8 +106,8 @@
         "contract/src/verify.rs"
       ],
       "require": {
-        "a full fence uses the segment identity, cutoff, genesis roster and its own chain seed": "pub\\s+fn\\s+check\\(\\s+&self,\\s+segment:\\s+&SegmentRef,\\s+verifier:\\s+&dyn\\s+IdentityVerifier,\\s+\\)\\s+->\\s+ReadResult<\\(Lsn,\\s+Digest32,\\s+bool\\)>\\s+\\{\\s+let\\s+end\\s+=\\s+self\\.inspect_segment\\(segment,\\s+None,\\s+verifier\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\),\\s+end\\.chain,\\s+end\\.quorum\\)\\)\\s+\\}[\\s\\S]*?fn\\s+inspect_segment\\(\\s+&self,\\s+segment:\\s+&SegmentRef,\\s+request:\\s+Option<\\(Lsn,\\s+&Digest32\\)>,\\s+verifier:\\s+&dyn\\s+IdentityVerifier,\\s+\\)\\s+->\\s+ReadResult<law::FenceEnd>\\s+\\{\\s+demand\\(segment\\.checked_fence\\(\\s+self,\\s+verifier\\.replication\\(\\),\\s+request,\\s+SegmentGenesis::id,\\s+chain_base,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\),\\s+Refusal::InvalidFence\\)",
-        "only a checked fence with an available recovery source yields its cut": "pub\\s+fn\\s+check_recovery\\(\\s+&self,\\s+segment:\\s+&SegmentRef,\\s+verifier:\\s+&dyn\\s+IdentityVerifier,\\s+\\)\\s+->\\s+ReadResult<SelectedCut>\\s+\\{\\s+demand\\(segment\\.recovery_cut\\(\\s+self,\\s+verifier\\.replication\\(\\),\\s+SegmentGenesis::id,\\s+chain_base,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\),\\s+Refusal::InvalidFence\\)"
+        "a full fence uses the segment identity, cutoff, genesis roster and its own chain seed": "pub\\s+fn\\s+check\\(\\s+&self,\\s+segment:\\s+&SegmentRef,\\s+verifier:\\s+&dyn\\s+IdentityVerifier,\\s+\\)\\s+->\\s+ReadResult<\\(Lsn,\\s+Digest32,\\s+bool\\)>\\s+\\{\\s+let\\s+end\\s+=\\s+self\\.inspect_segment\\(segment,\\s+None,\\s+verifier\\.replication\\(\\),\\s+&check_identity\\(verifier\\)\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\),\\s+end\\.chain,\\s+end\\.quorum\\)\\)\\s+\\}\\s*(?://[^\\n]*\\s*)*pub\\s+fn\\s+check_kept\\(\\s+&self,\\s+segment:\\s+&SegmentRef,\\s+verifier:\\s+&dyn\\s+EvidenceVerifier,\\s+\\)\\s+->\\s+ReadResult<\\(Lsn,\\s+Digest32,\\s+bool\\)>\\s+\\{\\s+let\\s+end\\s+=\\s+self\\.inspect_segment\\(segment,\\s+None,\\s+verifier\\.now\\(\\)\\.replication\\(\\),\\s+&check_kept\\(verifier\\)\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\),\\s+end\\.chain,\\s+end\\.quorum\\)\\)\\s+\\}[\\s\\S]*?fn\\s+inspect_segment\\(\\s+&self,\\s+segment:\\s+&SegmentRef,\\s+request:\\s+Option<\\(Lsn,\\s+&Digest32\\)>,\\s+replication:\\s+Replication,\\s+zone:\\s+&impl\\s+Fn\\(KeeperId,\\s+u64,\\s+SignKind,\\s+&\\[u8\\],\\s+&IdentitySignature\\)\\s+->\\s+Option<Zone>,\\s+\\)\\s+->\\s+ReadResult<law::FenceEnd>\\s+\\{\\s+demand\\(segment\\.checked_fence\\(\\s+self,\\s+replication,\\s+request,\\s+SegmentGenesis::id,\\s+chain_base,\\s+zone,\\s+\\),\\s+Refusal::InvalidFence\\)",
+        "only a checked fence with an available recovery source yields its cut": "pub\\s+fn\\s+check_recovery\\(\\s+&self,\\s+segment:\\s+&SegmentRef,\\s+verifier:\\s+&dyn\\s+IdentityVerifier,\\s+\\)\\s+->\\s+ReadResult<SelectedCut>\\s+\\{\\s+demand\\(segment\\.recovery_cut\\(\\s+self,\\s+verifier\\.replication\\(\\),\\s+SegmentGenesis::id,\\s+chain_base,\\s+&check_identity\\(verifier\\),\\s+\\),\\s+Refusal::InvalidFence\\)"
       }
     },
     {
@@ -156,7 +156,7 @@
         "contract/src/checkpoint.rs"
       ],
       "require": {
-        "checkpoint evidence supplies the real segment identity, chain seed and verifiers": "self\\.checked_evidence\\(\\s+verifier\\.replication\\(\\),\\s+SegmentHeader::id,\\s+crate::chain_base,\\s+crate::sign::verify_signature,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\)"
+        "checkpoint evidence supplies the real segment identity, chain seed and verifiers": "pub\\s+fn\\s+verify_evidence\\(&self,\\s+verifier:\\s+&dyn\\s+EvidenceVerifier\\)\\s+->\\s+Result<\\(\\),\\s+CheckpointError>\\s+\\{\\s+self\\.evident\\(verifier\\.now\\(\\)\\.replication\\(\\),\\s+&check_kept\\(verifier\\)\\)\\s+\\}\\s*(?://[^\\n]*\\s*)*pub\\s+fn\\s+verify_evidence_now\\(&self,\\s+verifier:\\s+&dyn\\s+IdentityVerifier\\)\\s+->\\s+Result<\\(\\),\\s+CheckpointError>\\s+\\{\\s+self\\.evident\\(verifier\\.replication\\(\\),\\s+&check_identity\\(verifier\\)\\)\\s+\\}[\\s\\S]*?self\\.checked_evidence\\(\\s+replication,\\s+SegmentHeader::id,\\s+crate::chain_base,\\s+crate::sign::verify_signature,\\s+zone,\\s+\\)"
       }
     },
     {

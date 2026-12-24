@@ -17,7 +17,7 @@
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::{IdentityVerifier, Lsn, TenureEvidence, TenureSigner};
+use logkeeper_contract::{EvidenceVerifier, Lsn, TenureEvidence, TenureSigner};
 use rtdb_crypto::{PublicKey, SignatureAlgorithm, Signer};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -33,12 +33,12 @@ use crate::{
 /// Cell's trust anchors on every read.
 pub struct KeeperTenures {
     witness: Arc<RecoveryWitness>,
-    verifier: Arc<dyn IdentityVerifier>,
+    verifier: Arc<dyn EvidenceVerifier>,
 }
 
 impl KeeperTenures {
     /// `verifier` holds the source Cell's trust anchors and its replication policy.
-    pub fn new(witness: Arc<RecoveryWitness>, verifier: Arc<dyn IdentityVerifier>) -> Self {
+    pub fn new(witness: Arc<RecoveryWitness>, verifier: Arc<dyn EvidenceVerifier>) -> Self {
         Self { witness, verifier }
     }
 
@@ -49,19 +49,23 @@ impl KeeperTenures {
     pub async fn record(
         &self, domain: &StorageDomain, database: Uuid, epoch: NonZeroU64, through: u64, evidence: &TenureEvidence,
     ) -> Result<()> {
-        self.prove(domain.as_str(), database, through, evidence)?;
+        self.named(domain.as_str(), database, through, evidence.verify_now(self.verifier.now()))?;
         let keeps = |held: &[u8]| {
-            TenureEvidence::decode(held).is_some_and(|held| self.prove(domain.as_str(), database, through, &held).is_ok())
+            TenureEvidence::decode(held).is_some_and(|held| self.kept(domain.as_str(), database, through, &held).is_ok())
         };
         self.witness.record_tenure(domain.as_str(), database, epoch, through, &evidence.bytes(), keeps).await
     }
 
-    /// The tenure `evidence` proves under the trust anchors, only if it is one of `database` in `domain` holding
-    /// `through`.
-    fn prove(
-        &self, domain: &str, database: Uuid, through: u64, evidence: &TenureEvidence,
+    /// The tenure that recorded `evidence` proves. Kept evidence.
+    fn kept(&self, domain: &str, database: Uuid, through: u64, evidence: &TenureEvidence) -> Result<logkeeper_contract::Tenure> {
+        self.named(domain, database, through, evidence.verify(self.verifier.as_ref()))
+    }
+
+    /// The tenure `proven` under the trust anchors, only if it is one of `database` in `domain` holding `through`.
+    fn named(
+        &self, domain: &str, database: Uuid, through: u64, proven: Option<logkeeper_contract::Tenure>,
     ) -> Result<logkeeper_contract::Tenure> {
-        let tenure = evidence.verify(self.verifier.as_ref())
+        let tenure = proven
             .ok_or_else(|| fault("Writer tenure evidence does not verify under the source Cell's trust anchors"))?;
         if tenure.db.pool.domain.as_str() != domain || tenure.db.db.0 != database.as_u128() {
             return Err(fault("Writer tenure evidence names another database"));
@@ -84,7 +88,7 @@ impl WriterTenures for KeeperTenures {
         let bytes = self.witness.tenure_evidence(&bucket.domain, bucket.database, epoch, through).await?
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "No writer tenure is recorded for the certified cut"))?;
         let evidence = TenureEvidence::decode(&bytes).ok_or_else(|| fault("Recorded writer tenure evidence does not decode"))?;
-        let proven = self.prove(&bucket.domain, bucket.database, through, &evidence)?;
+        let proven = self.kept(&bucket.domain, bucket.database, through, &evidence)?;
         let end = proven.through.0.checked_add(1).ok_or_else(|| fault("A writer tenure reaches no end"))?;
         Ok(Tenure {
             domain: StorageDomain::new(bucket.domain.as_str())?,

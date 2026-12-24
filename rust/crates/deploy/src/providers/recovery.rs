@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 use aws_sdk_sts::primitives::{DateTime, DateTimeFormat};
 use logkeeper_contract::CellId;
-use logkeeper_contract::IdentityVerifier;
+use logkeeper_contract::EvidenceVerifier;
 use rtdb_cell::lifecycle::region_recovery::{
     CellWriterEnrollment, ControlRecoveryPorts, NodeRecoveryPorts, RegionalOpening, RegionalSource, RegionalSourceCut,
     assembly::{PartnerOpeningPorts, ShippingRecoveryPorts, ShippingRole, SourceRecoveryPorts},
@@ -81,7 +81,7 @@ fn activation(role: &'static str, configured: bool) -> Option<RecoveryActivation
 /// node of `recoveryShipping.pool` is the designated recovery node. `keepers` verifies this Cell's keepers' tenure
 /// evidence under its own trust anchors.
 pub(super) async fn node_ports(
-    bound: &Bound<'_>, cell: &CellName, key_home: &KeyHomeMedia, scope: &PoolAddress, keepers: Arc<dyn IdentityVerifier>,
+    bound: &Bound<'_>, cell: &CellName, key_home: &KeyHomeMedia, scope: &PoolAddress, keepers: Arc<dyn EvidenceVerifier>,
 ) -> Result<Option<NodeRecoveryPorts>> {
     let Deployment::Cloud(cloud) = bound.deployment() else { return Ok(None) };
     let Some(active) = activation("node", cloud.recovery_shipping.is_some()) else { return Ok(None) };

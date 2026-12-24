@@ -207,7 +207,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
         let opener = follower_opener(
             &storage_configuration, storage, &memory, server.disk_cache(), &effects,
-            PoolSeat { replication: own_log.verifier.replication(), registers: &registers, pool: &pool, node: &node, cell: cell.clone() },
+            PoolSeat { replication: own_log.verifier.now().replication(), registers: &registers, pool: &pool, node: &node, cell: cell.clone() },
             parent_roots,
             crate::resources::reclaim_incidents(server.metric_registry())?,
             &runtime,

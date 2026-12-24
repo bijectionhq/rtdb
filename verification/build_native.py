@@ -25,9 +25,8 @@ def build_cargo(case, source, target):
          "-p", case.package, *selector, *features],
         cwd=source, text=True, stdout=subprocess.PIPE, check=True, timeout=3600,
         env=os.environ | {
-            "CARGO_TARGET_DIR": str(target),
-            "CARGO_PROFILE_DEV_DEBUG": "0",
-            "CARGO_PROFILE_TEST_DEBUG": "0",
+            # Relative, and with the debug information of the profile: both are part of each cache key.
+            "CARGO_TARGET_DIR": os.path.relpath(target, source),
             "CARGO_INCREMENTAL": "0",
         },
     )

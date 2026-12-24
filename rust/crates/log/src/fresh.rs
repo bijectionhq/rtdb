@@ -179,7 +179,7 @@ mod tests {
     use bytes::Bytes;
     use logkeeper::{KeeperPort, Log, LogConfig, MemoryRegisters};
     use logkeeper_contract::{
-        BoxFuture, CellId, DbRef, Feed, Fresh, Head, HeadVersion, Heads, IdentityVerifier, Lsn, Next, NoRoots, NodeId,
+        BoxFuture, CellId, DbRef, Feed, Fresh, Head, HeadVersion, Heads, EvidenceVerifier, Lsn, Next, NoRoots, NodeId,
         ReadResult, HeadReads, Record, Scope, Sealed, Versioned, Writer, chain_base,
     };
     use logkeeper_testkit::MemorySegmentKeys;
@@ -207,7 +207,7 @@ mod tests {
     /// scheduler's consultation.
     struct Keepers {
         log: Arc<Log>,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
         _tier: LogTier,
         _keepers: KeeperSet,
     }

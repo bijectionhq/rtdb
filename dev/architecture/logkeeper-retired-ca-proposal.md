@@ -1,6 +1,6 @@
 # Proposal for Logkeeper: retired CAs certify kept evidence and open no connection
 
-**This is a proposal to Logkeeper. None of it is built there, and RTDB refuses its own input until it is.** Paths and names are those of Logkeeper at `742d74890da37c283ec8d0cf3f885bc9d23f462e`, the revision that RTDB pins. Logkeeper's review of the first version is worked in.
+**This was the proposal to Logkeeper. Logkeeper has built the two verifiers since, and RTDB pins them; [the call sites](logkeeper-verifier-split.md) follow. RTDB still refuses a retired CA.** Paths and names are those of Logkeeper at `742d74890da37c283ec8d0cf3f885bc9d23f462e`, the revision that RTDB pinned then. Logkeeper's review of the first version is worked in.
 
 ## The problem
 

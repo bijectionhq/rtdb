@@ -44,6 +44,7 @@ mod storage;
 // Mounted directly from Cargo and Lake's common Logkeeper commit by
 // run_area.py --logkeeper-objects. No local model of the lease is used.
 mod segment;
+mod equality;
 mod settlement;
 mod acceptance;
 mod head;

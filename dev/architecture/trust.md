@@ -208,7 +208,7 @@ So a listed CA would also certify a reply of this moment that states an old time
 It accepts a signature under a retired CA only if its stated time is no later than the retirement, so a live signature under a retired CA is refused.
 No signature binds the stated time, so the list does not protect against a leaked key: write access to the registers and buckets does.
 When no configured CA certifies the signer of refused evidence, the process log names the CA once.
-Keepers judge predecessor evidence and their pool's directory under their one bundle, which has no retired set ([proposal to Logkeeper](logkeeper-retired-ca-proposal.md)).
+Keepers judge predecessor evidence and their pool's directory under their bundle and a list of retired CAs, which RTDB's keeper module does not set ([why](logkeeper-verifier-split.md)).
 
 ### Store network admission
 

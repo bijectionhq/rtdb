@@ -751,13 +751,13 @@ class LogShellTests(ShellCase):
             ("row-deadline-head", "settling a row append verifies the end and whole authenticated group before selecting new roots",
              "!segment.genesis.well_formed_with_replication(replication)", (f"!segment.genesis.well_formed_with_replication({local})",)),
             ("restorable-floor", "the terminal entry checks its ending and the identity of each local predecessor",
-             "!current.genesis.well_formed_with_replication(self.verifier.replication())",
+             "!current.genesis.well_formed_with_replication(self.verifier.now().replication())",
              (f"!current.genesis.well_formed_with_replication({local})",)),
             ("pool-feed", "the watch asks for batch time on every authenticated frame",
-             "verify_opening(&segment, &page, *at, log.verifier.replication())?;",
+             "verify_opening(&segment, &page, *at, log.verifier.now().replication())?;",
              (f"verify_opening(&segment, &page, *at, {local})?;",)),
             ("reverse-birth", "the birth batch is archived with its original seal and opening",
-             "seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.replication())?;",
+             "seal_pack::encode(&segment.genesis, &seals, &openings, log.verifier.now().replication())?;",
              (f"seal_pack::encode(&segment.genesis, &seals, &openings, {local})?;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -1794,6 +1794,38 @@ class LogShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
+    def test_only_the_listed_functions_judge_kept_evidence(self):
+        shell = "kept-evidence"
+        self.check_forbidden_replacements(
+            shell, "only the listed functions judge by the anchors of kept evidence, because a fresh answer under them lets a retired CA act today",
+            "certificate.verify(segment, version, verifier.now()).map(|()| Self(()))",
+            ("certificate.verify_kept(segment, version, verifier).map(|()| Self(()))",),
+        )
+        for path, original, mutant in (
+            ("log/src/segment_log.rs", ".append_lower_bound(&header, seat.log.verifier.now(), policy_floor)",
+             ".append_lower_bound_kept(&header, seat.log.verifier.as_ref(), policy_floor)"),
+            ("log/src/segment_log.rs", "RoundJudge::Fresh(seat.log.verifier.now())", "RoundJudge::Kept(seat.log.verifier.as_ref())"),
+            ("log/src/segment_log.rs", "header.sealed_idle_witness(&genesis.header(), lsn, seat.log.verifier.now())",
+             "header.checked_idle_witness(&genesis.header(), lsn, seat.log.verifier.as_ref())"),
+            ("log/src/database_scope.rs", "certified_end(verifier, segment, |segment| certificate.check(segment, verifier.now()))",
+             "certified_end(verifier, segment, |segment| certificate.check_kept(segment, verifier))"),
+            ("log/src/parked_root.rs", "fence.verify_evidence_now(self.verifier.now()).is_ok()", "fence.verify_evidence(self.verifier.as_ref()).is_ok()"),
+            ("keys/src/family_head/recovery/witness/tenure.rs", "evidence.verify_now(self.verifier.now())", "evidence.verify(self.verifier.as_ref())"),
+        ):
+            self.check_forbidden_replacements(
+                shell, f"no other function of `{path}` judges by the anchors of kept evidence", original, (mutant,),
+            )
+        for law, original, mutant in (
+            ("`checked_segment` judges kept evidence in 2 places",
+             "certificate.verify_kept(&segment, HeadVersion(self.predecessor), verifier)?",
+             "certificate.verify(&segment, HeadVersion(self.predecessor), verifier.now())?"),
+            ("`open_verified` judges kept evidence", "if frame.opening.header.checked_idle_witness(",
+             "if frame.opening.header.sealed_idle_witness("),
+            ("`kept_fenced_end` judges kept evidence", "carried.check_kept(segment, verifier)",
+             "carried.check(segment, verifier.now())"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_the_calls_that_change_a_log_are_the_listed_ones(self):
         shell = "log-calls"
         self.check_rejected_replacements(
@@ -1805,7 +1837,7 @@ class LogShellTests(ShellCase):
             ("a pending restore is lost only under a verified certificate of its segment",
              "GivenUp::by_loss(&certificate, &segment, working.version, self.verifier.as_ref())", "Ok::<GivenUp, Refusal>(GivenUp::by_decision(Decided(())))"),
             ("a loss gives a restore up only by Logkeeper's own rule",
-             "certificate.verify(segment, version, verifier).map(|()| Self(()))", "Ok(Self(()))"),
+             "certificate.verify(segment, version, verifier.now()).map(|()| Self(()))", "Ok(Self(()))"),
             ("a settled restore is given up only where its key records that it was",
              "Some(StoredReceipt::GivenUp) => {", "_ => {"),
             ("RTDB asks Logkeeper's own client for the key probe and the wake of its worker",

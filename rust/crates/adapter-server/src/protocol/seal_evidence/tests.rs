@@ -695,6 +695,7 @@ fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() 
         fn verify_caller(
             &self, _: u64, _: logkeeper_contract::SignKind, _: &[u8], _: &logkeeper_contract::IdentitySignature,
         ) -> Option<logkeeper_contract::Caller> { None }
+        fn snapshot(&self) -> Option<std::sync::Arc<dyn logkeeper_contract::IdentityVerifier>> { None }
     }
     let birth = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created_birth_evidence([6; 16], 2, "p", "c"))) };
     let reply = |class: proto::DatabaseClass, birth| proto::ServingScopeReply {
@@ -713,7 +714,7 @@ fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() 
     assert!(verifier.database_class(&reply(proto::DatabaseClass::Ledger, Some(birth)), DatabaseClass::Ledger).is_err(), "the stated class is not the signed one");
     assert!(verifier.database_class(&reply(proto::DatabaseClass::Data, None), DatabaseClass::Data).is_err(), "a class without its birth");
     assert!(ReplyVerifier::new("other", [6; 16], &trust).database_class(&honest, DatabaseClass::Data).is_err());
-    assert!(ReplyVerifier::new("c", [6; 16], &Refuses).database_class(&honest, DatabaseClass::Data).is_err());
+    assert!(ReplyVerifier::new("c", [6; 16], &logkeeper_contract::NoneRetired::new(std::sync::Arc::new(Refuses))).database_class(&honest, DatabaseClass::Data).is_err());
 }
 
 #[test]

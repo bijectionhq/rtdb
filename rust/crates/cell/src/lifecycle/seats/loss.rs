@@ -23,7 +23,7 @@ impl Seats {
         decide::check_loss_evidence(evidence)?;
         let current = self.observe(db).await?.ok_or_else(no_head)?;
         let name = db.to_string();
-        let replication = self.log(db).verifier.replication();
+        let replication = self.log(db).verifier.now().replication();
         match decide::loss(&name, db, current.head.value.clone(), successor, evidence, replication) {
             Loss::Declare { .. } => {}
             Loss::Declared => return Err(head_moved(db, "reopen the selected loss envelope")),

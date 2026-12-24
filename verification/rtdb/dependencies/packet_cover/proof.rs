@@ -28,6 +28,7 @@ mod member_votes;
 mod positions;
 mod roll;
 mod segment;
+mod equality;
 mod settlement;
 mod sign_kind;
 mod signed_payload;

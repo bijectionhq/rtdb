@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_contract::{DbRef, FetchedRoot, Head, HeadReads, IdentityVerifier, RootFetch, RootLookup, RootReference};
+use logkeeper_contract::{DbRef, FetchedRoot, Head, HeadReads, EvidenceVerifier, RootFetch, RootLookup, RootReference};
 use rtdb_budget::lru::Lru;
 use rtdb_value::error::{Anomaly, Result, Retry};
 use tokio::{sync::Semaphore, time::timeout};
@@ -35,7 +35,7 @@ pub struct ParentRoots {
 struct HeadSource {
     logs: ParentLogs,
     /// The cell CA's verifier, which a head read for its root is checked under.
-    verifier: Arc<dyn IdentityVerifier>,
+    verifier: Arc<dyn EvidenceVerifier>,
 }
 
 impl ParentRoots {
@@ -51,7 +51,7 @@ impl ParentRoots {
 
     /// Also reads a root that neither the cache nor the store holds from its database's current head,
     /// checked under `verifier`.
-    pub fn reading(logs: ParentLogs, verifier: Arc<dyn IdentityVerifier>) -> Self {
+    pub fn reading(logs: ParentLogs, verifier: Arc<dyn EvidenceVerifier>) -> Self {
         Self { read: Some(HeadSource { logs, verifier }), ..Self::cached() }
     }
 
@@ -65,7 +65,7 @@ impl ParentRoots {
 
     /// Remembers `head`'s root as `db`'s when `head` is `Cold` and its basis admits its `through` and chain.
     /// Called with the head a fork is created from and the head a database opens on.
-    pub fn remember(&self, db: DbRef, head: &Head, verifier: &dyn IdentityVerifier) {
+    pub fn remember(&self, db: DbRef, head: &Head, verifier: &dyn EvidenceVerifier) {
         let Some(root) = fetched_cold_head(&db, head, verifier) else { return };
         self.insert(root);
     }
@@ -186,7 +186,7 @@ fn checkpoint_root(owner: &DbRef, image: &ColdImage) -> Option<FetchedRoot> {
 }
 
 /// A moved head retains the checkpoint's original pool.
-fn fetched_cold_head(parent: &DbRef, head: &Head, verifier: &dyn IdentityVerifier) -> Option<FetchedRoot> {
+fn fetched_cold_head(parent: &DbRef, head: &Head, verifier: &dyn EvidenceVerifier) -> Option<FetchedRoot> {
     head.check_basis(parent, verifier).ok()?;
     checkpoint_root(parent, &ColdImage::of_cold_head(head)?)
 }
@@ -208,9 +208,9 @@ mod tests {
     }
 
     /// A handle on a fresh register, and the verifier of its keepers' identities.
-    fn log() -> (MemoryLog, Arc<dyn IdentityVerifier>) {
+    fn log() -> (MemoryLog, Arc<dyn EvidenceVerifier>) {
         let world = MemoryLog::world(Duration::from_millis(100));
-        let verifier: Arc<dyn IdentityVerifier> = world.lock().unwrap().identities();
+        let verifier: Arc<dyn EvidenceVerifier> = world.lock().unwrap().identities();
         (MemoryLog::handle(&world, [1; 32], NodeId(1), scope().cell, scope().pool, Arc::new(NoRoots)), verifier)
     }
 

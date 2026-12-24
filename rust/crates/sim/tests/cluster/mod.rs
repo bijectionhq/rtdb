@@ -1172,6 +1172,7 @@ impl Cluster {
                             misdirected_io_ppm: 0,
                             crash_tear_tail_ppm: 650,
                             crash_reorder_ppm: 500,
+                            power_loss_ppm: 0,
                             read_max_delay_us: 300,
                             write_max_delay_us: 600,
                             sync_max_delay_us: 1_500,

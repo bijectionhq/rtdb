@@ -12,6 +12,7 @@
     "law/src/big_endian.rs",
     "law/src/head.rs",
     "law/src/segment.rs",
+    "law/src/equality.rs",
     "law/src/settlement.rs",
     "contract/src/batch_seal.rs",
     "contract/src/batch_wire.rs",

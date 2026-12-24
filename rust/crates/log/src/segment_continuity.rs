@@ -1,5 +1,5 @@
 use logkeeper_contract::{
-    BatchSeal, CheckpointEvidence, IdentityVerifier, Lsn, Predecessor, SegmentGenesis,
+    BatchSeal, CheckpointEvidence, EvidenceVerifier, Lsn, Predecessor, SegmentGenesis,
 };
 use rtdb_history::writer_evidence::{BatchEnd, SealVerificationError, VerifiedSeal};
 
@@ -32,13 +32,13 @@ pub trait SegmentContinuation {
     /// When supplied, the held seal must reach the same end and match any carried final batch seal.
     /// `HeldBehind` identifies an authenticated end the held seal has yet to reach.
     fn continuation_of(
-        &self, prior: &SegmentGenesis, held: Option<&BatchSeal>, verifier: Option<&dyn IdentityVerifier>,
+        &self, prior: &SegmentGenesis, held: Option<&BatchSeal>, verifier: Option<&dyn EvidenceVerifier>,
     ) -> Result<BatchEnd, ContinuityRefusal>;
 }
 
 impl SegmentContinuation for SegmentGenesis {
     fn continuation_of(
-        &self, prior: &SegmentGenesis, held: Option<&BatchSeal>, verifier: Option<&dyn IdentityVerifier>,
+        &self, prior: &SegmentGenesis, held: Option<&BatchSeal>, verifier: Option<&dyn EvidenceVerifier>,
     ) -> Result<BatchEnd, ContinuityRefusal> {
         use ContinuityRefusal::*;
 
@@ -67,7 +67,7 @@ impl SegmentContinuation for SegmentGenesis {
         };
         let (last, chain) = carried_end(carried, self.base.0)?;
         let end = BatchEnd { segment: prior_id, last: Lsn(last), chain };
-        let replication = verifier.map_or(logkeeper_contract::Replication::Standard, IdentityVerifier::replication);
+        let replication = verifier.map_or(logkeeper_contract::Replication::Standard, |verifier| verifier.now().replication());
         // The header alone omits the checkpoint carried by a wake or handover.
         // A bare terminal or split fence cannot supply either reference.
         if !prior.well_formed_with_replication(replication) || !self.well_formed_with_replication(replication) {
@@ -75,7 +75,7 @@ impl SegmentContinuation for SegmentGenesis {
         }
 
         let verifier = verifier.ok_or(Unfenced)?;
-        if !prior.verify_writer_binding(verifier) || !self.verify_writer_binding(verifier) {
+        if !prior.verify_kept_writer_binding(verifier) || !self.verify_kept_writer_binding(verifier) {
             return Err(MalformedGenesis);
         }
         match &self.predecessor {

@@ -9,6 +9,7 @@
   ],
   "logkeeper_sources": [
     "law/src/segment.rs",
+    "law/src/equality.rs",
     "law/src/settlement.rs",
     "law/src/acceptance.rs",
     "law/src/head.rs",

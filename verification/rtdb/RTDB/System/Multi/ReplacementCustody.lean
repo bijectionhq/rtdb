@@ -451,7 +451,7 @@ theorem Survival.later (inj : ChainInjective H) {x : Publication line src store 
   have reach := v.whole.steps.reachable (line.prefixAt k).rooted.syncTrace.reachable
   have sealedRemoved : (removeSegment (states k) P).sealed P = some sr := v.whole.sealed
   exact ⟨v.whole.forever u run,
-    _root_.Logkeeper.HistoryReclamation.deleted_steps run v.whole.destroyed,
+    run.keeps_deleted v.whole.destroyed,
     _root_.Logkeeper.Ideal.Export.steps_keeps_seal inj reach run sealedRemoved,
     run.keeps_commit inj reach v.ackAfter⟩
 

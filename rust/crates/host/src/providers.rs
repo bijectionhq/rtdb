@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use logkeeper_contract::{IdentityVerifier, SegmentKeys};
+use logkeeper_contract::{EvidenceVerifier, SegmentKeys};
 use rtdb_blob::RegisterSpace;
 use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Renewal, Standing};
@@ -56,7 +56,7 @@ pub struct NodeProviders {
     /// The process's keeper port and its placement source.
     pub log: KeeperBoundary,
     /// Verifies the keepers' fence certificates.
-    pub keeper_verifier: Arc<dyn IdentityVerifier>,
+    pub keeper_verifier: Arc<dyn EvidenceVerifier>,
     /// Where the log client keeps each segment's data key.
     pub segment_keys: Arc<dyn SegmentKeys>,
     /// The KEK generations that wrap those data keys, which Control may read and rotate through this node.
@@ -100,7 +100,7 @@ pub struct FollowerProviders {
     /// The process's keeper port and its placement source.
     pub log: KeeperBoundary,
     /// Verifies the keepers' fence certificates.
-    pub keeper_verifier: Arc<dyn IdentityVerifier>,
+    pub keeper_verifier: Arc<dyn EvidenceVerifier>,
     /// Where the log client keeps each segment's data key.
     pub segment_keys: Arc<dyn SegmentKeys>,
     /// The pool's storage domain objects and shared key service.

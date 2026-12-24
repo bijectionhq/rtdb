@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, Objects, RegisterError, Tag};
-use logkeeper_contract::{BoxFuture, CellId, DbRef, FetchedRoot, IdentityVerifier, NodeId, PoolId, Record, Refusal, RootFetch, Scope};
+use logkeeper_contract::{BoxFuture, CellId, DbRef, FetchedRoot, EvidenceVerifier, NodeId, PoolId, Record, Refusal, RootFetch, Scope};
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
 use crate::protocol::{decode::data::FootprintQuery, proto};
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Principal};
@@ -34,7 +34,7 @@ pub fn address(db: Db) -> DbRef { rtdb_log::log_address::db_ref(&Scope { cell: c
 struct RouteLogs {
     log: Arc<Log>,
     scoped_heads: Arc<ScopedHeadRegisters>,
-    verifier: Arc<dyn IdentityVerifier>,
+    verifier: Arc<dyn EvidenceVerifier>,
     destination: Arc<std::sync::OnceLock<PoolLog>>,
 }
 

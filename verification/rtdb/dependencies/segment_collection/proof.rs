@@ -7,6 +7,7 @@ extern crate self as rtdb_value;
 // The law is read from the immutable, common Logkeeper revision in
 // Cargo and Lake. The RTDB deadline and journal modules are production.
 mod segment;
+mod equality;
 mod settlement;
 mod mutation;
 mod acceptance;
@@ -31,6 +32,7 @@ mod checkpoint_record;
 use clock_bounds as clock;
 use identity_fields as identity;
 pub use acceptance::{FenceEnd, FenceReply, certificate_admits, digest_eq, fence_end, store_answer_counts};
+pub use equality::told_by_eq;
 pub use head::held_fence_reply;
 pub use segment::{
     ResealAdmission, SealSpan, cutoff_valid, reseal_admission, seal_holds, seal_link,
@@ -2080,7 +2082,7 @@ fn annex_delivery<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> HeadSha
     shape: S, Ghost(view): Ghost<spec_fn(H) -> HeadShape>, prior: History, new: History,
 ) -> (out: Result<(bool, Verdict<CasDecision>), Refusal>)
     requires
-        head_record::exact::<D>(), head_record::exact::<K>(), head_record::exact::<H>(),
+        told_by_eq::<D>(), told_by_eq::<K>(), told_by_eq::<H>(),
         reflects_shape(shape, view),
     ensures
         head::annex_status(view(original.head), original.version.0, expected.0,
@@ -2131,7 +2133,7 @@ fn competing_successor<D: PartialEq, K: PartialEq, H: PartialEq, S: Fn(&H) -> He
     requested: Vec<u8>, sealed: bool, shape: S, Ghost(view): Ghost<spec_fn(H) -> HeadShape>,
 ) -> (out: Result<(bool, Verdict<CasDecision>), Refusal>)
     requires
-        head_record::exact::<D>(), head_record::exact::<K>(), head_record::exact::<H>(),
+        told_by_eq::<D>(), told_by_eq::<K>(), told_by_eq::<H>(),
         reflects_shape(shape, view),
     ensures
         out.is_ok() == (!(view(current.head) is End) && requested@.len() <= head::MAX_HEAD_ANNEX

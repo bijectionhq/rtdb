@@ -1,6 +1,6 @@
 import RTDB.Core.History.Time
 import RTDB.System.Assumptions
-import Logkeeper.WitnessedTime
+import Logkeeper.WitnessedTime.Rounds
 
 set_option autoImplicit false
 
@@ -208,7 +208,7 @@ the ceiling forward. This characterizes the verdict, before rate rounding
 and credential checks can further shorten delivery. -/
 theorem relay_budget_after_uncertainty {lo hi deadline : Int} {elapsed remaining : Nat}
     (cap : Relay.cap ⟨some lo, some hi⟩ remaining = some deadline)
-    (fit : hi + elapsed ≤ Logkeeper.DurableTime.i64Max) :
+    (fit : hi + elapsed ≤ Logkeeper.i64Max) :
     Relay.judge ⟨some lo, some hi⟩ elapsed deadline = .notYet ↔
       0 < remaining ∧ hi + elapsed < lo + remaining := by
   have armed : Witness.arm ⟨none, some lo⟩ remaining = some deadline := cap

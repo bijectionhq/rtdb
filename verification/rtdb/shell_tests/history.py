@@ -4101,7 +4101,7 @@ class HistoryShellTests(ShellCase):
             ("A reported idle time advances the HeadWitness and the current line time",
              "if !moves_witness(floor.0, projection.lower.0) { return Ok(None); }", "let _ = floor;"),
             ("the Beacon verifies its fresh segment round and the maximum of the signed minima",
-             "if !fresh.check(genesis, at, verifier)", "if false"),
+             "if !fresh.check(genesis, at, judge)", "if false"),
             ("the Beacon verifies its fresh segment round and the maximum of the signed minima",
              "proven_lo = proven_lo.max(append_bound.as_micros());", "proven_lo = append_bound.as_micros();"),
             ("a fresh idle round proves keepers have yet to accept the Beacon position",

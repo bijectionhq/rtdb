@@ -13,7 +13,7 @@ use std::{
 
 use logkeeper_contract::{
     AppendExpectation, AppendSettlement, BatchSeal, BoxFuture, Checkpoint, D_SEG, Digest32,
-    DurablePoint, EndCause, Head, HeadLease, HeadVersion, IdentityVerifier, LeaseClock, LeaseStart, LiveSettlement, Lsn, Next, ReadResult, Record, Refusal, RootBasis, Sealed,
+    DurablePoint, EndCause, Head, HeadLease, HeadVersion, EvidenceVerifier, LeaseClock, LeaseStart, LiveSettlement, Lsn, Next, ReadResult, Record, Refusal, RootBasis, Sealed,
     SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, VerifiedAppend,
     VerifiedAppendError, Versioned, WriteError, WriteResult, Writer, effects::Monotonic,
 };
@@ -700,7 +700,7 @@ impl Seat {
         at: Lsn,
         records: Vec<Record>,
         kind: AppendKind,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
     ) -> WriteResult<VerifiedPending> {
         let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
         self.send_on(held, at, Claimed::raw(records), kind, None, verifier).await
@@ -713,7 +713,7 @@ impl Seat {
         group: SealedGroup<'_>,
         kind: AppendKind,
         max_wall_us: Option<i64>,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
     ) -> WriteResult<VerifiedPending> {
         let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
         self.send_group_on_held(held, None, group, kind, max_wall_us, verifier).await
@@ -727,7 +727,7 @@ impl Seat {
         group: SealedGroup<'_>,
         kind: AppendKind,
         max_wall_us: Option<i64>,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
     ) -> WriteResult<VerifiedPending> {
         let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
         self.send_group_on_held(held, Some(expected_segment), group, kind, max_wall_us, verifier).await
@@ -740,7 +740,7 @@ impl Seat {
         group: SealedGroup<'_>,
         kind: AppendKind,
         max_wall_us: Option<i64>,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
     ) -> WriteResult<VerifiedPending> {
         if let Some(expected_segment) = expected_segment {
             let writer = held.as_ref().ok_or(WriteError::Definite(Refusal::Fenced))?;
@@ -831,7 +831,7 @@ impl Seat {
         at: Lsn,
         records: Vec<Record>,
         kind: AppendKind,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
     ) -> Result<VerifiedAppend, VerifiedAppendError> {
         self.append_with_ceiling(at, Claimed::raw(records), kind, None, verifier).await
     }
@@ -843,7 +843,7 @@ impl Seat {
         records: Claimed,
         kind: AppendKind,
         max_wall_us: Option<i64>,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
     ) -> Result<VerifiedAppend, VerifiedAppendError> {
         let (stand, result) = self.append_with_ceiling_stand(at, records, kind, max_wall_us, verifier).await;
         if let Ok(reply) = &result {
@@ -858,7 +858,7 @@ impl Seat {
         records: Claimed,
         kind: AppendKind,
         max_wall_us: Option<i64>,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
     ) -> (Arc<Stand>, Result<VerifiedAppend, VerifiedAppendError>) {
         let (sent_stand, outcome) = self.send_waiting_stand(at, &records, kind, max_wall_us, Arc::clone(&verifier)).await;
         let outcome = match outcome {
@@ -887,7 +887,7 @@ impl Seat {
         records: &Claimed,
         kind: AppendKind,
         max_wall_us: Option<i64>,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
     ) -> (Arc<Stand>, WriteResult<VerifiedPending>) {
         loop {
             let held = self.roomy().await;
@@ -913,7 +913,7 @@ impl Seat {
         records: Claimed,
         kind: AppendKind,
         max_wall_us: Option<i64>,
-        verifier: Arc<dyn IdentityVerifier>,
+        verifier: Arc<dyn EvidenceVerifier>,
     ) -> WriteResult<VerifiedPending> {
         let writer = held.as_ref().ok_or(WriteError::Definite(Refusal::Fenced))?;
         if records.is_empty() {
@@ -2016,7 +2016,7 @@ mod tests {
         assert_eq!(settlement_agrees(&log, &stand, &[RetainedClaim::Uncertain(beyond)], RecoveryEvidence::Live(first)).await, Ok(false));
     }
 
-    fn identities(world: &Arc<std::sync::Mutex<MemoryLogWorld>>) -> Arc<dyn IdentityVerifier> {
+    fn identities(world: &Arc<std::sync::Mutex<MemoryLogWorld>>) -> Arc<dyn EvidenceVerifier> {
         world.lock().unwrap().identities()
     }
 
@@ -3088,7 +3088,7 @@ mod tests {
         assert!(reader.owes_no_row_above(Lsn(u64::MAX)).is_none(), "a reader does not know what its segment's writer appends");
     }
 
-    async fn faulted_writer() -> (Arc<dyn IdentityVerifier>, Arc<logkeeper_testkit::FaultLog<MemoryLog>>, Box<dyn Writer>) {
+    async fn faulted_writer() -> (Arc<dyn EvidenceVerifier>, Arc<logkeeper_testkit::FaultLog<MemoryLog>>, Box<dyn Writer>) {
         let world = MemoryLog::world(Duration::from_millis(100));
         let verifier = world.lock().unwrap().identities();
         let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
@@ -3540,7 +3540,7 @@ mod tests {
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
         let roots = Arc::new(CheckpointRoot::default());
         let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), roots.clone()));
-        let identities: Arc<dyn logkeeper_contract::IdentityVerifier> = world.lock().unwrap().identities();
+        let identities: Arc<dyn logkeeper_contract::EvidenceVerifier> = world.lock().unwrap().identities();
 
         let lost_id = Uuid::from_u128(10);
         let child_id = Uuid::from_u128(20);
@@ -3673,7 +3673,7 @@ mod tests {
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
         let handle_a = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
         let handle_b = Arc::new(MemoryLog::handle(&world, [2; 32], NodeId(2), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
-        let identities: Arc<dyn logkeeper_contract::IdentityVerifier> = world.lock().unwrap().identities();
+        let identities: Arc<dyn logkeeper_contract::EvidenceVerifier> = world.lock().unwrap().identities();
         let db_uuid = Uuid::from_u128(0x10_0001);
         let log_a = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle_a), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
         let log_b = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle_b), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
@@ -3736,7 +3736,7 @@ mod tests {
         let world = MemoryLog::world(Duration::from_millis(50));
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
         let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
-        let identities: Arc<dyn logkeeper_contract::IdentityVerifier> = world.lock().unwrap().identities();
+        let identities: Arc<dyn logkeeper_contract::EvidenceVerifier> = world.lock().unwrap().identities();
         let db_uuid = Uuid::from_u128(0x10_0002);
         let registers = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new())));
         let mut log = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);

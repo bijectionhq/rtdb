@@ -74,6 +74,27 @@ pub(super) open spec fn laid_root(root: HistoryRoot) -> Seq<u8> {
     spec_u64_to_le_bytes(root.offset) + bytes32(root.length) + root.digest@
 }
 
+impl HistoryRoot {
+    /// The bytes that a catalog record holds.
+    pub closed spec fn stored(self) -> Seq<u8> { laid_root(self) }
+
+    /// Where the directory starts and ends.
+    pub closed spec fn ends(self) -> (int, int) { (self.offset as int, self.offset + self.length) }
+
+    pub(super) proof fn says(self)
+        ensures self.stored() == laid_root(self), self.ends() == (self.offset as int, self.offset + self.length),
+    {}
+}
+
+impl HistoryRange {
+    /// Where the rows start and end.
+    pub closed spec fn ends(self) -> (int, int) { (self.offset as int, self.offset + self.length) }
+
+    pub(super) proof fn says(self)
+        ensures self.ends() == (self.offset as int, self.offset + self.length),
+    {}
+}
+
 /// The directory has an allowed length and ends an object of `size` bytes.
 pub(super) open spec fn placed(root: HistoryRoot, size: int) -> bool {
     HEADER_BYTES <= root.length <= MAX_ROOT_BYTES && root.offset + root.length == size
@@ -205,7 +226,7 @@ pub(super) proof fn a_laid_root_stands(root: HistoryRoot)
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl HistoryRoot {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == laid_root(self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.stored()))]
     pub fn encode(self) -> Vec<u8> {
         let mut out: Vec<u8> = Vec::with_capacity(HEADER_BYTES);
         field::put_u64(&mut out, self.offset);
@@ -259,8 +280,8 @@ impl HistoryRoot {
 
     /// Where the directory lies. [`Self::read`] refuses a root whose end is no `u64`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.offset + self.length <= u64::MAX,
-        ensures out.start == self.offset, out.end == self.offset + self.length,
+        requires self.ends().1 <= u64::MAX,
+        ensures out.start == self.ends().0, out.end == self.ends().1,
     ))]
     pub fn range(self) -> Range<u64> { self.offset..self.offset + self.length as u64 }
 }
@@ -335,8 +356,8 @@ impl HistoryRange {
 
     /// Where the rows lie. [`check`] refuses a range whose end is no `u64`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.offset + self.length <= u64::MAX,
-        ensures out.start == self.offset, out.end == self.offset + self.length,
+        requires self.ends().1 <= u64::MAX,
+        ensures out.start == self.ends().0, out.end == self.ends().1,
     ))]
     pub fn range(self) -> Range<u64> { self.offset..self.offset + self.length as u64 }
 }

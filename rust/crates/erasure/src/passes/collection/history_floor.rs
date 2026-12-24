@@ -135,7 +135,7 @@ impl Reclamation<'_> {
         let Some(raised) = meta.raised_floor() else { return Ok(false) };
         let required = raised.position.min(history.in_force.position);
         if required <= history.collected_before { return Ok(false); }
-        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db, log.verifier.replication());
+        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db, log.verifier.now().replication());
         // An archived run keeps the versions that ended before the floor: no pruning rewrite replaces it.
         if archives_below(&meta, raised.time) { return Ok(true); }
         let Some(archive_bound) = archive_floor_bound(&archive, Some(head), self.storage.frame_facts()).await? else { return Ok(true); };

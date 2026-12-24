@@ -1,7 +1,14 @@
-use crate::limits::{LedgerRoom, removal_due};
+use crate::limits::{charged, LedgerRoom, removal_due, SUBJECT_BYTES};
 use vstd::prelude::*;
 
 verus! {
+
+proof fn a_ledger_that_grows_costs_more(subjects: nat, more: nat)
+    requires subjects <= more,
+    ensures charged(subjects) <= charged(more),
+{
+    assert(subjects * SUBJECT_BYTES <= more * SUBJECT_BYTES) by (nonlinear_arith) requires subjects <= more;
+}
 
 /// A ledger that grows never gets room back.
 fn a_growing_ledger_gains_no_room(subjects: usize, more: usize, limit: u64)
@@ -9,7 +16,7 @@ fn a_growing_ledger_gains_no_room(subjects: usize, more: usize, limit: u64)
 {
     let before = LedgerRoom::of(subjects, limit);
     let after = LedgerRoom::of(more, limit);
-    assert(subjects * 192 <= more * 192);
+    proof { a_ledger_that_grows_costs_more(subjects as nat, more as nat); }
     assert(before is Full ==> after is Full);
     assert(after is Free ==> before is Free);
 }

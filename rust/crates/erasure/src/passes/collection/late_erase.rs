@@ -133,7 +133,7 @@ impl Reclamation<'_> {
     async fn collect_superseded(&self, log: &DatabaseLog, head: &Versioned<Head>, oldest: u64) -> Result<()> {
         let db = log.database();
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        let replication = log.verifier.replication();
+        let replication = log.verifier.now().replication();
         let owed = records.segments_owed_a_drop(log, &head.value).await?;
         self.delete_late_roots(db).await?;
         root_objects::retire_root_objects(

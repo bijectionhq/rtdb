@@ -419,6 +419,13 @@ To go back, go back with the pools first.
 A keeper that stops leaves an entry under `hint/<cell>/` that says so, which Logkeeper builds before 42b38c20 cannot read.
 A release that resets the cell replaces every keeper and deletes these entries, so there the order does not matter.
 
+*Logkeeper builds from 60566e64 on need such a reset.* They state themselves in the format `LK-PRESENCE5`, earlier ones in `LK-PRESENCE4`, and neither reads the other's entry.
+In a cell that runs both, nodes still place segments, because they read the hint tries and not these entries. But:
+
+* A keeper does not learn the addresses of a keeper of the other build, so owner feeds are not forwarded between them.
+* A keeper gets no permission to leave while a segment of it names a keeper of the other build. The refresh of the second zone then retains its old instances.
+* A new build takes the entry of an old one for none and does not wait for it. So never start it as a keeper whose old process may still run: stop that process, and then wait the 30 s that its last entry can still count.
+
 === Changing the writer silence
 
 `keepers.q_ms` sets the window of the nodes and of the keepers, but a running keeper keeps its value until its instance is replaced.

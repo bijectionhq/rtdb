@@ -4,14 +4,14 @@
 //! certifies evidence that was signed no later than its retirement, and no connection: it never enters a [`Trust`] that
 //! a TLS configuration, an identity or an operator check reads.
 //!
-//! The log client hands this one verifier the replies of this moment too, and both carry the same kind of signature. So the
-//! deployment refuses a `retiredTrust` that names a CA until the client has a type for each.
+//! The log client asks for each by its own trait: a reply of this moment is judged by `trust` alone
+//! ([`EvidenceVerifier::now`]). The deployment still refuses a `retiredTrust` that names a CA.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use logkeeper_contract::{Caller, CellId, IdentitySignature, IdentityVerifier, KeeperId, SignKind, Zone};
+use logkeeper_contract::{Caller, CellId, IdentitySignature, EvidenceVerifier, IdentityVerifier, KeeperId, SignKind, Zone};
 use logkeeper_net::CaIdentityVerifier;
 use rtdb_identity::{Trust, Usage};
 use rtdb_value::error::Result;
@@ -39,20 +39,23 @@ struct Retired {
     through_ms: u64,
 }
 
-pub(super) struct EvidenceVerifier {
+pub(super) struct TrustedCas {
     live: Anchors,
     retired: Vec<Retired>,
     /// The issuers of refused evidence that the process log has named.
     named: Mutex<BTreeSet<String>>,
 }
 
-impl EvidenceVerifier {
+impl TrustedCas {
     /// The verifier of keepers' replies and of retained evidence. A signature counts only under a certificate that
     /// `trust` issued, or that a CA of `retired` issued if the signature is no later than that CA's retirement.
     ///
-    /// It refuses a retired CA whose key `trust` also holds, because its certificates still connect, and a retirement
-    /// after `now`.
-    pub(super) fn open(trust: &Trust, retired: Vec<(Trust, RetiredAt)>, now: SystemTime) -> Result<Arc<dyn IdentityVerifier>> {
+    /// It refuses a retired CA whose key `trust` also holds, because its certificates still connect, a key that `retired`
+    /// names twice, because the later retirement would win in silence, and a retirement after `now`.
+    pub(super) fn open(trust: &Trust, retired: Vec<(Trust, RetiredAt)>, now: SystemTime) -> Result<Arc<dyn EvidenceVerifier>> {
+        if retired.iter().enumerate().any(|(at, (former, _))| retired[..at].iter().any(|(other, _)| former.shares_a_key_with(other))) {
+            return Err(invalid("retiredTrust names the key of one CA twice. Keep the entry with the true retirement"));
+        }
         let retired = retired.into_iter().map(|(former, retired_at)| {
             if former.shares_a_key_with(trust) {
                 return Err(invalid("A CA of retiredTrust is also in the trust bundle, so its certificates still connect. Remove it from one of the two"));
@@ -66,8 +69,17 @@ impl EvidenceVerifier {
         Ok(Arc::new(Self { live: Anchors::new(trust.clone()), retired, named: Mutex::new(BTreeSet::new()) }))
     }
 
-    /// What the first CA that certifies the signature says of its signer.
-    fn judged<T>(
+    /// What the live CAs say of a signer who answers now.
+    fn fresh<T>(
+        &self, at_ms: u64, usage: Usage, signature: &IdentitySignature, check: impl Fn(&CaIdentityVerifier) -> Option<T>,
+    ) -> Option<T> {
+        let judged = check(&self.live.verifier);
+        if judged.is_none() { self.name_missing_ca(at_ms, usage, signature); }
+        judged
+    }
+
+    /// What the first CA that certifies the signature of kept evidence says of its signer.
+    fn kept<T>(
         &self, at_ms: u64, usage: Usage, signature: &IdentitySignature, check: impl Fn(&CaIdentityVerifier) -> Option<T>,
     ) -> Option<T> {
         let judged = check(&self.live.verifier).or_else(|| {
@@ -96,17 +108,17 @@ impl EvidenceVerifier {
     }
 }
 
-impl IdentityVerifier for EvidenceVerifier {
+impl IdentityVerifier for TrustedCas {
     fn verify_identity(
         &self, keeper: KeeperId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
     ) -> Option<Zone> {
-        self.judged(at_ms, Usage::Server, signature, |ca| ca.verify_identity(keeper, at_ms, kind, bytes, signature))
+        self.fresh(at_ms, Usage::Server, signature, |ca| ca.verify_identity(keeper, at_ms, kind, bytes, signature))
     }
 
     fn verify_keeper_node(
         &self, keeper: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
     ) -> bool {
-        self.judged(at_ms, Usage::Server, signature, |ca| {
+        self.fresh(at_ms, Usage::Server, signature, |ca| {
             ca.verify_keeper_node(keeper, cell, at_ms, kind, bytes, signature).then_some(())
         }).is_some()
     }
@@ -114,7 +126,36 @@ impl IdentityVerifier for EvidenceVerifier {
     fn verify_caller(
         &self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
     ) -> Option<Caller> {
-        self.judged(at_ms, Usage::Client, signature, |ca| ca.verify_caller(at_ms, kind, bytes, signature))
+        self.fresh(at_ms, Usage::Client, signature, |ca| ca.verify_caller(at_ms, kind, bytes, signature))
+    }
+
+    /// Its anchors are those of the process and never change.
+    fn snapshot(&self) -> Option<Arc<dyn IdentityVerifier>> { None }
+}
+
+impl EvidenceVerifier for TrustedCas {
+    fn now(&self) -> &dyn IdentityVerifier { self }
+
+    fn unchanging(&self) -> Option<Arc<dyn EvidenceVerifier>> { None }
+
+    fn kept_identity(
+        &self, keeper: KeeperId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+    ) -> Option<Zone> {
+        self.kept(at_ms, Usage::Server, signature, |ca| ca.verify_identity(keeper, at_ms, kind, bytes, signature))
+    }
+
+    fn kept_keeper_node(
+        &self, keeper: KeeperId, cell: &CellId, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+    ) -> bool {
+        self.kept(at_ms, Usage::Server, signature, |ca| {
+            ca.verify_keeper_node(keeper, cell, at_ms, kind, bytes, signature).then_some(())
+        }).is_some()
+    }
+
+    fn kept_caller(
+        &self, at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature,
+    ) -> Option<Caller> {
+        self.kept(at_ms, Usage::Client, signature, |ca| ca.verify_caller(at_ms, kind, bytes, signature))
     }
 }
 
@@ -155,30 +196,33 @@ mod tests {
         let signed_at = now_ms();
         let retirement = signed_at + 1_000;
         let later = UNIX_EPOCH + Duration::from_millis(signed_at + 60_000);
-        let verifier = EvidenceVerifier::open(&current.trust(), retired(&former, retirement), later).unwrap();
-        assert!(verifier.verify_caller(signed_at, KIND, b"genesis", &signature).is_some());
-        assert!(verifier.verify_caller(retirement, KIND, b"genesis", &signature).is_some());
-        assert!(verifier.verify_caller(retirement + 1, KIND, b"genesis", &signature).is_none());
-        assert!(verifier.verify_caller(signed_at, KIND, b"another genesis", &signature).is_none());
+        let verifier = TrustedCas::open(&current.trust(), retired(&former, retirement), later).unwrap();
+        assert!(verifier.kept_caller(signed_at, KIND, b"genesis", &signature).is_some());
+        assert!(verifier.kept_caller(retirement, KIND, b"genesis", &signature).is_some());
+        assert!(verifier.kept_caller(retirement + 1, KIND, b"genesis", &signature).is_none());
+        assert!(verifier.kept_caller(signed_at, KIND, b"another genesis", &signature).is_none());
+        // The same signature is no answer of this moment.
+        assert!(verifier.now().verify_caller(signed_at, KIND, b"genesis", &signature).is_none());
 
-        let without = EvidenceVerifier::open(&current.trust(), Vec::new(), later).unwrap();
-        assert!(without.verify_caller(signed_at, KIND, b"genesis", &signature).is_none());
+        let without = TrustedCas::open(&current.trust(), Vec::new(), later).unwrap();
+        assert!(without.kept_caller(signed_at, KIND, b"genesis", &signature).is_none());
         let live = signed(&current, b"genesis").await;
-        assert!(without.verify_caller(now_ms(), KIND, b"genesis", &live).is_some());
+        assert!(without.kept_caller(now_ms(), KIND, b"genesis", &live).is_some());
     }
 
     #[test]
-    fn a_ca_is_not_both_trusted_and_retired_nor_retired_in_the_future() {
+    fn a_ca_is_not_both_trusted_and_retired_nor_retired_twice_or_in_the_future() {
         let (former, current) = (authority(), authority());
         let now = SystemTime::now();
         let past = now_ms() - 60_000;
         for (trust, ca) in [
             (former.trust(), retired(&former, past)),
             (current.trust(), retired(&former, now_ms() + 60_000)),
+            (current.trust(), [retired(&former, past), retired(&former, past + 1)].concat()),
         ] {
-            let refused = EvidenceVerifier::open(&trust, ca, now).err().unwrap();
+            let refused = TrustedCas::open(&trust, ca, now).err().unwrap();
             assert_eq!(refused.code, crate::errors::INVALID_DEPLOYMENT);
         }
-        assert!(EvidenceVerifier::open(&current.trust(), retired(&former, past), now).is_ok());
+        assert!(TrustedCas::open(&current.trust(), retired(&former, past), now).is_ok());
     }
 }

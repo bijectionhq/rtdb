@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    CellId, DbRef, Ending, FeedKey, Head, HeadReads, Heads, IdentityVerifier, Lsn, Next, NodeId, PoolId, Refusal, RetireUnborn,
+    CellId, DbRef, Ending, EvidenceVerifier, FeedKey, Head, HeadReads, Heads, Lsn, Next, NodeId, PoolId, Refusal, RetireUnborn,
     RetireUnbornOutcome, SealEnvelope, WriteError,
 };
 use rtdb_value::error::{Anomaly, Result};
@@ -64,14 +64,15 @@ pub enum Claims {
 pub struct EndedNodeLogs {
     client: Arc<logkeeper::Log>,
     heads: Arc<NodeHeads>,
-    verifier: Arc<dyn IdentityVerifier>,
+    /// Kept evidence: the served log of an ended node was written before now, and maybe under a CA that has retired since.
+    verifier: Arc<dyn EvidenceVerifier>,
 }
 
 impl EndedNodeLogs {
     /// The logs of `node`, which has ended. `registers` takes heads of them from here on. `client` writes for the pool that
     /// the node was in.
     pub fn of(
-        client: Arc<logkeeper::Log>, registers: &ScopedHeadRegisters, verifier: Arc<dyn IdentityVerifier>,
+        client: Arc<logkeeper::Log>, registers: &ScopedHeadRegisters, verifier: Arc<dyn EvidenceVerifier>,
         cell: CellId, pool: PoolId, node: NodeId,
     ) -> Result<Self> {
         if client.node() == node {

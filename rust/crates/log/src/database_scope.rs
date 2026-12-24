@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ClockBounds, ColdImage, Cut, DbId, DbRef, Digest32, DomainId, EndCause, Ending, FeedKey,
-    FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, LossCertificate, LossEvidence, Lsn, Maintenance, NamedCheckpoint, Next, QuorumFenceOutcome, ReadResult, Refusal,
+    FenceCertificate, Head, HeadReads, HeadVersion, Heads, EvidenceVerifier, LossCertificate, LossEvidence, Lsn, Maintenance, NamedCheckpoint, Next, QuorumFenceOutcome, ReadResult, Refusal,
     RootBasis, RootFetch, Scope, SealEnvelope, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentId, SegmentKeyObservationError, SegmentKeyRetirement, SegmentKeys, SegmentReads, SegmentRef, UnknownCause, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
@@ -379,7 +379,7 @@ pub struct LiveSegmentReachability {
 /// Consume exactly the authenticated links from the installed head to the
 /// last described parent. Equal bases on successive empty links are legal.
 fn complete_walk(
-    verifier: &dyn IdentityVerifier,
+    verifier: &dyn EvidenceVerifier,
     head: &SegmentGenesis, live: &[SegmentRef], retired: &[SegmentRef], parent: &SegmentRef,
 ) -> bool {
     use crate::segment_continuity::SegmentContinuation;
@@ -609,7 +609,7 @@ pub struct PoolLog {
     native: Option<Arc<logkeeper::Log>>,
     pub(crate) monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
-    pub verifier: Arc<dyn IdentityVerifier>,
+    pub verifier: Arc<dyn EvidenceVerifier>,
     /// The cell's limits written under.
     pub limits: CellLimits,
     pub scope: Scope,
@@ -641,7 +641,7 @@ impl PoolLog {
 
     /// `scope`'s pool, through `log`, the pool's handle, for a test. It owns its node's served log alone: see [`Self::over`].
     #[cfg(any(test, feature = "test-fixtures"))]
-    pub fn new(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope) -> Self {
+    pub fn new(log: Arc<logkeeper::Log>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope) -> Self {
         let keys = Arc::clone(log.segment_keys());
         let mut pool = Self::over(log.monotonic().clone(), log.clone(), keys, verifier, limits, scope);
         pool.native = Some(log);
@@ -656,7 +656,7 @@ impl PoolLog {
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn over<L>(
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
-        log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
+        log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope,
     ) -> Self
     where
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
@@ -677,7 +677,7 @@ impl PoolLog {
 
     /// The host has one claim keeper across all routed pools.
     pub fn for_node(
-        log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
+        log: Arc<logkeeper::Log>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope,
         claims: ClaimKeeper,
     ) -> Self {
         let mut pool = Self::assemble(log.monotonic().clone(), log.clone(), log.segment_keys().clone(), verifier, limits, scope, claims);
@@ -687,7 +687,7 @@ impl PoolLog {
 
     fn assemble<L>(
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
-        log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
+        log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope,
         claims: ClaimKeeper,
     ) -> Self
     where
@@ -878,7 +878,7 @@ pub struct DatabaseLog {
     native: Option<Arc<logkeeper::Log>>,
     pub(crate) monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
-    pub verifier: Arc<dyn IdentityVerifier>,
+    pub verifier: Arc<dyn EvidenceVerifier>,
     /// The cell's limits written under.
     pub limits: CellLimits,
     pub db: DbRef,
@@ -1043,12 +1043,12 @@ impl DatabaseLog {
     }
 
     async fn checked_quorum_fence(&self, segment: &SegmentRef) -> ReadResult<Option<(FenceCertificate, Lsn, Digest32)>> {
-        if !segment.db().same_database(&self.db) || !segment.genesis.verify_writer_binding(self.verifier.as_ref()) {
+        if !segment.db().same_database(&self.db) || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) {
             return Err(Refusal::Corrupted);
         }
         match self.segments.quorum_fence(segment).await? {
             QuorumFenceOutcome::Certified(fence) => {
-                let (end, chain) = fence.verify(segment, self.verifier.as_ref())?;
+                let (end, chain) = fence.verify(segment, self.verifier.now())?;
                 Ok(Some((fence.certificate, end, chain)))
             }
             QuorumFenceOutcome::Unknown { .. } => Ok(None),
@@ -1063,7 +1063,7 @@ impl DatabaseLog {
             Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => return Ok(None),
             Err(error) => return Err(crate::log_error(error)),
         };
-        let frame = crate::segment_log::commitment::verify_opening(&segment, &page, genesis.base, self.verifier.replication())?;
+        let frame = crate::segment_log::commitment::verify_opening(&segment, &page, genesis.base, self.verifier.now().replication())?;
         let version = self.facts().home_version(&frame)?;
         rtdb_history::frame_header::FrameCoordinates::aligned_at(genesis.base, version).map(Some)
     }
@@ -1102,14 +1102,14 @@ impl DatabaseLog {
 
     /// `db` of `scope`'s pool, through `log`, the pool's handle, for a test ([`PoolLog::over`]).
     #[cfg(any(test, feature = "test-fixtures"))]
-    pub fn open(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid) -> Self {
+    pub fn open(log: Arc<logkeeper::Log>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: &Scope, db: Uuid) -> Self {
         PoolLog::new(log, verifier, limits, scope.clone()).database(db)
     }
 
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn over<L>(
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
-        log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid,
+        log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: &Scope, db: Uuid,
     ) -> Self
     where
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
@@ -1968,7 +1968,7 @@ impl DatabaseLog {
                     annex.row_deadline_append = None;
                 } else if annex.row_deadline_append.is_some() {
                     annex.row_deadlines = crate::deadline::decided_row_deadline_roots(
-                        self.segments.as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.replication(),
+                        self.segments.as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.now().replication(),
                     ).await?;
                     annex.row_deadline_append = None;
                 }
@@ -2212,7 +2212,7 @@ impl DatabaseLog {
         let mut annex = self.read_annex(&observed.head).await?;
         if let Ending::Terminal { expected_end, .. } | Ending::Split { expected_end, .. } = ending {
             let roots = crate::deadline::decided_row_deadline_roots(
-                self.segments.as_ref(), &self.db, &observed.head.value, Some(*expected_end), &annex, self.verifier.replication(),
+                self.segments.as_ref(), &self.db, &observed.head.value, Some(*expected_end), &annex, self.verifier.now().replication(),
             ).await?;
             annex.retained_deadline_slots = roots.slots;
             annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };
@@ -2560,7 +2560,7 @@ impl DatabaseLog {
     ) -> ReadResult<SegmentRetirementProbe> {
         let (opened, keeper) = match description {
             Ok(Some(segment)) if !segment.consistent() || segment.id != id || !segment.db().same_database(db)
-                || !segment.genesis.verify_writer_binding(self.verifier.as_ref()) => {
+                || !segment.genesis.verify_kept_writer_binding(self.verifier.as_ref()) => {
                 return Err(Refusal::Corrupted);
             }
             Ok(opened) => (opened, None),
@@ -2844,7 +2844,7 @@ impl DatabaseLog {
             Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Some(last.as_ref()),
             _ => None,
         };
-        if genesis.is_some_and(|genesis| !genesis.verify_writer_binding(verifier)) {
+        if genesis.is_some_and(|genesis| !genesis.verify_kept_writer_binding(verifier)) {
             return Err(Refusal::Corrupted);
         }
         head.check_basis(&self.db, verifier)
@@ -3083,23 +3083,29 @@ pub enum QuorumFenced {
 ///
 /// Fresh evidence: the caller asked for this fence a moment ago. The binding of the segment is kept evidence even so,
 /// because the segment can be old. A fence that was carried or stored goes to `kept_fenced_end`.
-pub fn fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
+pub fn fenced_end(verifier: &dyn EvidenceVerifier, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
+    certified_end(verifier, segment, |segment| certificate.check(segment, verifier.now()))
+}
+
+/// [`fenced_end`] for a fence that a head or a genesis carries. Kept evidence.
+pub(crate) fn kept_fenced_end(verifier: &dyn EvidenceVerifier, segment: &SegmentRef, carried: &FenceCertificate) -> Result<(Lsn, Digest32)> {
+    certified_end(verifier, segment, |segment| carried.check_kept(segment, verifier))
+}
+
+/// The rule of both. `checked` judges the replies of the certificate.
+fn certified_end(
+    verifier: &dyn EvidenceVerifier, segment: &SegmentRef, checked: impl FnOnce(&SegmentRef) -> ReadResult<(Lsn, Digest32, bool)>,
+) -> Result<(Lsn, Digest32)> {
     let refused = || Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "The fence's certificate does not hold a quorum of signed replies");
-    if !segment.genesis.well_formed_with_replication(verifier.replication())
-        || !segment.genesis.verify_writer_binding(verifier)
+    if !segment.genesis.well_formed_with_replication(verifier.now().replication())
+        || !segment.genesis.verify_kept_writer_binding(verifier)
     {
         return Err(refused());
     }
-    match certificate.check(segment, verifier) {
+    match checked(segment) {
         Ok((end, chain, true)) => Ok((end, chain)),
         Ok((_, _, false)) | Err(_) => Err(refused()),
     }
-}
-
-/// [`fenced_end`] for a fence that a head or a genesis carries. Kept evidence. Both kinds are judged alike while no
-/// certificate authority can retire.
-pub(crate) fn kept_fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, carried: &FenceCertificate) -> Result<(Lsn, Digest32)> {
-    fenced_end(verifier, segment, carried.clone())
 }
 
 #[cfg(test)]
