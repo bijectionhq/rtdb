@@ -201,7 +201,7 @@ Neither brings content back, and whoever was told that their data is gone must n
 A reader without a reporter publishes too, and arms no review. An interrupted publication is completed by the next status.
 No restore makes the receipt wrong.
 The erase ledger is no part of a restored head, a read admits the closure of every erase before it opens a row, and the receipt waited for each root that the restore window or a fork keeps.
-A writer that opens after the restore reads its own ledger afresh before it serves, and a restore to or below a retired erase is refused.
+A writer that opens after the restore reads its own ledger afresh before it serves, and a restore to or below a retired erase is refused. In a fork that also holds for an erase of an ancestor, from the version at which the fork took it over.
 Only a bucket that somebody sets back outside RTDB can bring content back.
 Only an erase whose newest audit passed is published.
 A failed audit is recorded under its pass, and each pass that registers a swap or rewrites a file owes an audit too.

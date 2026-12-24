@@ -631,6 +631,12 @@ impl HeadState {
             .filter_map(|(issuer, through)| self.meta.last_erase_through(issuer, through)).max()
     }
 
+    /// The last version at which an erase whose ledger entry is retired can have taken effect, if a restore to `cut` can undo
+    /// its wake ([`loses_names`](rtdb_history::row_deadline::restored_wake::loses_names)).
+    pub fn unnamed_erase_after(&self, cut: Version) -> Option<Version> {
+        self.erases_named_from().filter(|unnamed| rtdb_history::row_deadline::restored_wake::loses_names(cut.0, unnamed.0))
+    }
+
     pub fn reflected_erase_prefix(&self, database: [u8; 16]) -> Option<u64> {
         self.meta.applied_erase_mask(database).max(self.meta.shared_ancestor_through(database))
     }

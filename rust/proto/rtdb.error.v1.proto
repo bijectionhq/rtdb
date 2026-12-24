@@ -371,7 +371,8 @@ message Remedy {
     CAUSE_CUT_PAST_HEAD = 4;
     // Name a cut that is not above greatest_position, under a new retry key.
     CAUSE_RESTORE_PAST_HEAD = 5;
-    // Read at least_position or after it.
+    // Read at least_position or after it. A restore names that version or a later
+    // one, under a new retry key.
     CAUSE_CUT_BEFORE_FLOOR = 6;
     // The database committed after its legal holds were looked at. Look at them
     // again, and restore with that decision under a new retry key.

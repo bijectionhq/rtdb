@@ -706,9 +706,7 @@ impl Forks<'_> {
                 selected.recorded_time().unwrap_or(Timestamp::MIN),
             );
             self.require_restorable_lane_history(log, &observed.head, Version(position), floor.position).await?;
-            rtdb_erase_ledger::retirement::require_lineage_basis(
-                self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
-            ).await?;
+            history.require_unretired_basis(position, floor.position).await?;
             let point = match self.flushed_point(selected.cut().version(), selected.recorded_time(), time).await? {
                 Undo::Nothing(unchanged) => return Ok(unchanged),
                 Undo::Above(point) => point,
@@ -716,7 +714,7 @@ impl Forks<'_> {
             let position = point.position;
             // Re-check head retention and basis openability after flushing (C15-10): if a concurrent
             // trim or floor raise advanced past `position`, refuse before appending `Restored`.
-            {
+            let floor = {
                 let seat_log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
                 let rechecked = seat_log.observe_head().await.map_err(log_anomaly)?;
                 let history = self.database.fork_history();
@@ -724,7 +722,8 @@ impl Forks<'_> {
                 require_kept_basis(rechecked_floor.position, position)?;
                 history.open_restore_basis(&rechecked, rechecked_floor, BasisRequest::Exact(Version(position))).await?;
                 self.require_restorable_lane_history(seat_log, &rechecked.head, Version(position), rechecked_floor.position).await?;
-            }
+                rechecked_floor.position
+            };
             let (through, root) = point.registered.identity();
             let previous_marker = point.head.meta.last_restore_marker();
             let at_lsn = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
@@ -733,6 +732,7 @@ impl Forks<'_> {
             let previous = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?
                 .pipeline.grant_predecessor_time();
             let time = assign_restore_commit(previous, self.database.census_moment().await?)?;
+            self.database.fork_history().require_named_erases(position, floor)?;
             let restore = Restore {
                 position, cap: point.cap, marker_commit: Some(time), at: at_version.0, through: through.0, root,
                 kept: None, scope_change: None,
@@ -1368,6 +1368,7 @@ impl Forks<'_> {
                 self.database.erasure_work().refresh_ledgers_now().await?;
                 let erased = self.database.erasure_reader.require_reading()?.erasures().latest_inherited();
                 let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
+                self.database.fork_history().require_named_erases(position, floor)?;
                 let previous_marker = head.meta.last_restore_marker();
                 let fence = match self.database.options.census_fence_reader.as_ref() {
                     Some(reader) => reader
@@ -2413,6 +2414,35 @@ impl ForkHistory<'_> {
             floor_time.unwrap_or(Timestamp::MIN), inherited, ()).await
     }
 
+    /// Refuses a restore to `position` at or below an erase whose entry the ledger of its database retired. The refusal names the
+    /// earliest version to which a restore still goes, once the masks of this head know of the retirement.
+    async fn require_unretired_basis(&self, position: u64, floor: u64) -> Result<()> {
+        let options = &self.database.options;
+        let Err(refused) = rtdb_erase_ledger::retirement::require_lineage_basis(
+            self.database.store.as_ref(), &options.domain, options.database, position,
+        ).await else { return Ok(()) };
+        Err(match self.require_named_erases(position, floor) {
+            Err(named) if named.code == refused.code => named,
+            _ => refused,
+        })
+    }
+
+    /// Refuses a restore to `position` that can undo the wake of an erase whose entry is retired. Nothing names the rows of such
+    /// an erase any more, so the restore could tell nobody of them. An erase of an ancestor counts from the version at which
+    /// this history took it over. It is judged on the masks that the wakes are taken from, and before the record: a restore
+    /// whose record stands is finished and never refused.
+    pub(super) fn require_named_erases(&self, position: u64, floor: u64) -> Result<()> {
+        use rtdb_history::row_deadline::restored_wake::earliest_restore;
+
+        let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
+        let Some(unnamed) = head.unnamed_erase_after(Version(position)) else { return Ok(()) };
+        let refused = rtdb_erase_ledger::retirement::erase_retired();
+        Err(match earliest_restore(unnamed.0, floor, self.restore_head()?.0) {
+            Some(floor) => refused.with_remedy(rtdb_value::error::Remedy::CutBeforeFloor { floor }),
+            None => refused,
+        })
+    }
+
     fn unwoken_version(&self) -> Result<Option<Version>> {
         let state = self.database.require_prefix()?;
         let meta = &state.transactions.head().meta;
@@ -2453,9 +2483,7 @@ impl ForkHistory<'_> {
         let observed = log.observe_head().await.map_err(log_anomaly)?;
         let (floor, inherited) = self.restore_floor(log, &observed).await?;
         let opened = self.open_restore_basis(&observed, floor, BasisRequest::Exact(target)).await?;
-        rtdb_erase_ledger::retirement::require_lineage_basis(
-            self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
-        ).await?;
+        self.require_unretired_basis(position, floor.position).await?;
         let at_birth = self.birth_version().await?.is_some_and(|inherited| target <= inherited);
         let at_inherited_floor = position == floor.position && (at_birth || inherited.is_some());
         let time = opened.recorded_time();

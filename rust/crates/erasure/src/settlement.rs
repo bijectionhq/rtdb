@@ -110,7 +110,8 @@ impl<'a> ErasureRecords<'a> {
     /// a writer that opens again reads its own ledger before `start_writer` seats it, `finish_owed_erasure` reads it again
     /// while the newest folded erase is ahead of that reading, and an erase of a running writer publishes the mirror again
     /// before it is acknowledged. A restore to or below an erase whose entry was already retired is refused
-    /// ([`retirement::require_lineage_basis`]).
+    /// ([`retirement::require_lineage_basis`]), and so is one of a fork to or below the version at which it took such an erase
+    /// over from an ancestor.
     ///
     /// The receipt also waited for every root that the restore window or a fork keeps. Only a bucket that somebody sets
     /// back outside RTDB can bring content back, and that is an incident for an operator.

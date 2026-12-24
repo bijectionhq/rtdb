@@ -11805,6 +11805,100 @@ async fn an_erase_that_a_fork_inherits_wakes_its_reaction_and_the_next_firing_pa
     }
 }
 
+/// Retires the entry of the erase at `position` of the root [`DATABASE`], as the collection does once the receipt has settled.
+async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
+    use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
+    use rtdb_erase_ledger::{erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement, Windows}};
+    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState, destroyed_log_line};
+    use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
+
+    let (entry, subjects) = erase_ledger::subjects(&cell.store, domain, DATABASE, position).await.unwrap();
+    let erased = TimedCut { basis: Cut::new(DATABASE.into_bytes(), position), system_time: entry.t_e };
+    let issuer = DatabaseId::from_uuid(DATABASE);
+    let mut members: BTreeMap<_, _> = entry.scope().into_iter()
+        .map(|member| (DatabaseId::from_uuid(member), MemberDischarge::ClearAt(position))).collect();
+    members.insert(issuer, MemberDischarge::CoveredThrough(position));
+    let databases: Vec<_> = [issuer].into_iter().chain(members.keys().copied().filter(|member| *member != issuer)).collect();
+    let settled = entry.t_e;
+    let surfaces = StoreSurface::BASE.into_iter().map(|surface| match surface {
+        StoreSurface::Log => destroyed_log_line(erased, [5; 32], [4; 32], &databases, settled),
+        StoreSurface::Objects | StoreSurface::Backups => SurfaceLine {
+            surface, state: SurfaceState::Punctured, deleted: 0, punctured: u64::from(surface == StoreSurface::Objects), digest: [3; 32],
+            settled: Some(settled),
+        },
+        _ => SurfaceLine { surface, state: SurfaceState::Deleted, deleted: 0, punctured: 0, digest: [3; 32], settled: Some(settled) },
+    }).collect();
+    let archive = ArchivedPurge {
+        recovery_bucket: entry.recovery_bucket.clone(), erase_ordinals: entry.erase_ordinals.clone(),
+        held_losses: entry.held_losses.clone(), erased, requested_at: entry.requested_at,
+        observed: settled, target: settled, erase_by: entry.erase_by,
+        evidence: PurgeEvidence {
+            surfaces, key_posture: [4; 32], databases, held: 0, audit: [5; 32], kept_totals: entry.kept_totals.clone(),
+            durable_settlement: Some(DurableSettlement { members, key_shredded_positions: [position].into() }),
+            family_mask_digest: Some(erase_ledger::family_mask_digest(DATABASE, &entry.units, &subjects)),
+            log_holds: Vec::new(), lost_regions: Vec::new(), key_home: None, retired: None,
+        },
+    };
+    let second = Duration::from_secs(1);
+    let enabled = EnabledRetirement::authorize(
+        Windows { witness: second, decision: second, skew: second },
+        &BTreeSet::from(["typed.family-subject-scan".into(), "typed.unit-binding-adoption".into()]),
+    ).unwrap();
+    let late = entry.inflight().unwrap().duration() + 10 * second;
+    cell.reach(entry.t_e.0 + i64::try_from(late.as_micros()).unwrap());
+    let now = cell.keeper_time(DATABASE).witness().await.unwrap();
+    let eligible = retirement::retire_through(DATABASE, position, &entry, &subjects, Some(&archive), enabled, now, None)
+        .expect("the erase has settled and its windows are over");
+    retirement::publish(&cell.store, domain, eligible).await.unwrap();
+}
+
+/// The fork took the erase over after its birth, so its own ledger and the shared versions say nothing of it. Once the entry
+/// of the parent retired, the masks name no row of it, and a restore below it would tell nobody.
+#[tokio::test]
+async fn a_restore_of_a_fork_below_an_inherited_erase_is_refused_once_its_entry_retired() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::Db;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let inherited = submission(&cell, &root, 1, vec![], vec![put_unit(b"subject", b"erased", UNIT)]);
+    submit(&mut root, root_epoch, inherited).await;
+    let (fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let mut followed = FollowedPlace::follow(cell, fork, epoch, adapter_table(), Vec::new()).await;
+    let kept = followed.writer.head().cut();
+
+    end_idle_hold(&followed.writer).await;
+    let erase = submission(&followed.cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    assert!(followed.writer.apply_lineage_masks().await.unwrap());
+    let mask = followed.writer.head().meta.erase_on_history(DATABASE.into_bytes(), position).expect("the mask is recorded");
+    let after = followed.change(b"elsewhere", 1).await;
+    assert!(kept.basis.version() < mask && mask < after);
+
+    let log = followed.writer.db_log.seat().unwrap().log.clone();
+    let objects = followed.writer.options.row_deadline_store.clone().unwrap();
+    let memory = Arc::clone(&followed.writer.options.memory);
+    let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(CHILD));
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&log.head().await.unwrap()).await.unwrap() else { panic!("expected an open head") };
+    let named = followed.writer.places_consumed_at(&index, roots, kept).await.unwrap();
+    assert!(!named.rows.is_empty() && named.unnamed.is_empty(), "the entry still names the row: {named:?}");
+
+    let domain = followed.writer.options.domain.clone();
+    retire_erase(&followed.cell, &domain, position).await;
+    let refused = followed.writer.forks().restore_to(kept.system_time).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_RETIRED);
+    assert_eq!(refused.remedy(), Some(rtdb_value::error::Remedy::CutBeforeFloor { floor: mask.0 + 1 }));
+    assert_eq!(followed.writer.head().meta.last_restore_marker(), None, "the refusal comes before the record");
+
+    // The entry can also retire once the record stands. Then nothing names the row, and the enrollment is told.
+    let told = followed.writer.places_consumed_at(&index, roots, kept).await.unwrap();
+    assert_eq!(told.unnamed, [adapter_table().table_ref()].into());
+}
+
 #[tokio::test]
 async fn a_firing_steps_over_the_versions_that_a_restore_undid() {
     let mut followed = FollowedPlace::open().await;

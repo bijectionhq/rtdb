@@ -1,5 +1,5 @@
 {
-  "summary": "After a restore, every place whose content differs from what its reactions last saw has a wake pending, or every enrollment on its table is told of a loss. The content of the cut differs only where an erase now takes a version that stood there. The restore wakes the place of each row that an erase names, if the files still hold its key and a version that may have been consumed, also once a rewrite has taken the payload out. Where they do not, it tells the enrollments of the table (a_restore_tells_where_an_erase_took_what_was_seen). A restore that no erase concerns tells nobody (a_restore_without_an_erase_tells_nobody). The loss of an enrollment is settled only by the firing that names exactly what is owed (settles), so a later loss stays owed (a_later_loss_stays_owed). Read in the source: that the erase masks name the rows and say which erase is above the cut (`erased_since`), that the scan finds each version at or below the cut that the files hold, that the registry is the one of the cut, that a place with an erased sample is woken with every other place of its table that has a series and that the enrollments of the table are told as well, and that the wake of an enrollment is settled only through `settles`.",
+  "summary": "After a restore, every place whose content differs from what its reactions last saw has a wake pending, or every enrollment on its table is told of a loss. The content of the cut differs only where an erase now takes a version that stood there. The restore wakes the place of each row that an erase names, if the files still hold its key and a version that may have been consumed, also once a rewrite has taken the payload out. Where they do not, it tells the enrollments of the table (a_restore_tells_where_an_erase_took_what_was_seen). A restore that no erase concerns tells nobody (a_restore_without_an_erase_tells_nobody). A restore is refused where an erase whose ledger entry is retired can lie above the cut (loses_names), and the refusal names the earliest version that is left (earliest_restore). Where an entry retires after that judgement, every enrollment is told, so after an accepted restore whoever lost a row is told (an_accepted_restore_tells_whoever_lost_a_row, an_accepted_restore_has_every_erase_named). The loss of an enrollment is settled only by the firing that names exactly what is owed (settles), so a later loss stays owed (a_later_loss_stays_owed). Read in the source: that `erases_named_from` is at or after the version at which each erase with a retired entry took effect (area told_erases has the step of one ledger), that the refusal comes before the record, that the erase masks name the rows and say which erase is above the cut (`erased_since`), that the scan finds each version at or below the cut that the files hold, that the registry is the one of the cut, that a place with an erased sample is woken with every other place of its table that has a series and that the enrollments of the table are told as well, and that the wake of an enrollment is settled only through `settles`.",
   "flags": [
     "--edition",
     "2024",
@@ -11,14 +11,22 @@
     "rust/crates/fold-persisted/src/persisted/read_set/scan.rs",
     "rust/crates/typed-memory/src/memory/deadlines.rs",
     "rust/crates/fold-persisted/src/head/row_lookup.rs",
-    "rust/crates/typed/src/changes.rs"
+    "rust/crates/typed/src/changes.rs",
+    "rust/crates/fold-persisted/src/head.rs",
+    "rust/crates/writer/src/pipeline/lineage_masks.rs",
+    "rust/crates/writer/src/pipeline/restore.rs"
   ],
   "required_functions": {
     "proof::restored_wake::may_have_consumed": "rust/crates/history/src/row_deadline/restored_wake.rs",
     "proof::restored_wake::told_of": "rust/crates/history/src/row_deadline/restored_wake.rs",
+    "proof::restored_wake::loses_names": "rust/crates/history/src/row_deadline/restored_wake.rs",
+    "proof::restored_wake::earliest_restore": "rust/crates/history/src/row_deadline/restored_wake.rs",
     "proof::restored_wake::settles": "rust/crates/history/src/row_deadline/restored_wake.rs",
     "proof::laws::restore_tells": "verification/verus/restored_wake/laws.rs",
     "proof::laws::a_restore_tells_where_an_erase_took_what_was_seen": "verification/verus/restored_wake/laws.rs",
+    "proof::laws::restore_ends": "verification/verus/restored_wake/laws.rs",
+    "proof::laws::an_accepted_restore_tells_whoever_lost_a_row": "verification/verus/restored_wake/laws.rs",
+    "proof::laws::an_accepted_restore_has_every_erase_named": "verification/verus/restored_wake/laws.rs",
     "proof::laws::a_restore_without_an_erase_tells_nobody": "verification/verus/restored_wake/laws.rs",
     "proof::laws::a_later_loss_stays_owed": "verification/verus/restored_wake/laws.rs"
   },
@@ -104,6 +112,57 @@
         {
           "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
           "function": "settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_below_a_forgotten_erase_is_accepted": {
+      "defect": "A restore goes below an erase that nothing names any more, and tells nobody whose row it took.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "find": "{ cut <= unnamed }",
+          "replace": "{ false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "function": "loses_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_names_a_version_that_is_refused": {
+      "defect": "The refusal names the version of the forgotten erase itself, and a restore to it is refused again.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "find": "Some(unnamed + 1)",
+          "replace": "Some(unnamed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "function": "earliest_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_names_a_version_that_is_gone": {
+      "defect": "The refusal names a version below the floor, which the database no longer keeps.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "find": "    } else if unnamed < floor {\n        Some(floor)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "function": "earliest_restore",
           "category": "postcondition not satisfied"
         }
       ]

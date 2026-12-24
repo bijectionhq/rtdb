@@ -1011,6 +1011,7 @@ An erase blanks a retained edit down to its table, so its commit is named for ev
 Where that entry is no longer retained, the commit counts as an erased source of the place, so no effect rests on it.
 An erase that takes a sample wakes every reaction of the sample's place, at the version of the erase (`InterestIndex::observe_places`).
 A restore below an erase wakes the places that it can still name, and tells every enrollment on a table of a loss where it cannot (`restored_wake::told_of`, `ReactionRegistry::unnamed_losses`). That loss is one wake at `ReactionAddress::of_enrollment`, settled by the firing that names exactly its version.
+A restore that could undo the wake of an erase whose ledger entry is retired is refused before its record (`ForkHistory::require_named_erases`). If an entry retires after that judgement, `places_consumed_at` tells every enrollment on every followed table.
 The writer takes the places from the fold of the erase (`StagedWrite::erased_series`), and the head keeps only the table. They name no series and no time, so a reaction on a part of the key range is woken as well.
 A page from before the erase then answers an expired cursor with the applied head as its floor. This names no erase and no row. That the cursor has expired rests on the server's word: no evidence shows the reader that an erase was the cause. The reaction does not stop: its handler rebuilds once, and the next page starts at that floor.
 The page sends no erased range, because such a range promises that the rows it leaves standing follow it.

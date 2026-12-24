@@ -125,6 +125,9 @@ Each reaction on the table now gets one wake whose row key ends after the id of 
 `LookupReactionLane` refuses such a wake with `history_lost` and the new reason `LOSS_REASON_ERASED`. The host rebuilds what the reaction derived, and settles the wake with an `Advance` that has an empty place and names exactly the version of that refusal.
 A host that expects a place in every wake can refuse the whole page of the feed that holds this one. The other wakes on that page then do not arrive either.
 
+A restore of a fork to or below the version at which it took over an erase of its parent is now refused with `rtdb.erasure/erase-retired`, once the entry of that erase is retired. Until now it passed, and an erased row that nothing names any more was lost without a word.
+The refusal has the cause `CAUSE_CUT_BEFORE_FLOOR`, and `least_position` is the earliest version to which a restore still goes. It is absent where no such version is left. The same holds for the refusals below an erase of the database itself.
+
 === A watch ends when the account behind it is withdrawn
 
 A watch session, a head read, a reply to a write and a page of a publication now ask for the OIDC account behind the caller again once the answer is ready, as data reads did before.

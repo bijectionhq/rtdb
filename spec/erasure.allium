@@ -365,6 +365,7 @@ rule LedgerCarriesExactVersions {
     -- A later reflection cannot change that version.
     -- An inherited erase carries its issuer's keeper ceiling, which the receiving database's own clock may still read below.
     -- Every write decided under inherited masks therefore takes a time strictly after the latest admission time they hold, so no whole-subject mask covers a write acknowledged after it.
+    -- A restore to or below a version at which an erase with a retired ledger entry took effect here is refused EraseRetired before its record. For an erase of an ancestor that is the version at which this history took it over.
     -- A restore reads every ancestor's masking afresh under its family party. Its marker takes a time after those erases, awake or parked, and the census and row deadlines it rebuilds count no row they mask.
     -- No replay shows an erased row again, from whatever root it begins and whatever restores the log holds: the ledger through its mark names each erase at or below the root, and the records above the root name the others (RTDB.System.ErasedStays).
     -- Of a row's deadlines a restore or a birth brings back none where an erase takes the version that the row shows at the cut, whatever older version still names its key. The live index ends them by the same rule (row_deadline::removal, area deadline_rebuild).

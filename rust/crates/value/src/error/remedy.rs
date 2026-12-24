@@ -19,7 +19,8 @@ pub enum Remedy {
     CutPastHead { greatest: Option<u64> },
     /// A restore only goes back. `greatest` is the last position that this order could name.
     RestorePastHead { greatest: u64 },
-    /// The read asks for a cut before `floor`, which its own session must see.
+    /// The read asks for a cut before `floor`, which its own session must see, or the restore for one before the earliest
+    /// version to which a restore still goes.
     CutBeforeFloor { floor: u64 },
     /// The database committed after the owner of its legal holds looked at them.
     HoldDecisionOutdated,

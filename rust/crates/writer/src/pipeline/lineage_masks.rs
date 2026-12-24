@@ -247,7 +247,9 @@ impl WriterCore {
     /// What the erase masks take from the places that the reactions of `roots` followed at `cut`, for the restore to it. Each
     /// erase above the cut woke them, and the restore undoes that wake with the rest. An erase of samples leaves only a mark on
     /// its table, so it wakes each place of the table that still has a series. A place that lost every series is named by
-    /// nothing, so every enrollment on the table is told of a loss as well.
+    /// nothing, so every enrollment on the table is told of a loss as well. An erase whose ledger entry is retired names no row,
+    /// so where one can lie above the cut, every enrollment of every table is told. A restore is refused there before its
+    /// record (`ForkHistory::require_named_erases`), and the entry can still retire after that.
     pub(super) async fn places_consumed_at(
         &self, index: &RowDeadlineIndex<'_>, roots: rtdb_log::deadline::RowDeadlineRoots, cut: rtdb_value::coord::TimedCut,
     ) -> Result<MaskedPlaces> {
@@ -263,7 +265,9 @@ impl WriterCore {
             .filter(|key| followed.contains(&key.table) && samples.erased_at(&key.table).is_some_and(|erased| erased > position))
             .map(|key| (key.table.clone(), key.place.clone())).collect();
         let mut unnamed = consumed.unnamed;
-        unnamed.extend(followed.into_iter().filter(|table| samples.erased_at(table).is_some_and(|erased| erased > position)));
+        let forgotten = head.unnamed_erase_after(position).is_some();
+        unnamed.extend(followed.into_iter()
+            .filter(|table| forgotten || samples.erased_at(table).is_some_and(|erased| erased > position)));
         Ok(MaskedPlaces { rows: consumed.rows, series: series.into_iter().collect(), unnamed })
     }
 
