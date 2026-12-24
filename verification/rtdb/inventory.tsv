@@ -8236,3 +8236,25 @@ verification/verus/history_directory/laws.rs	-	verus	keep	r-w1-core	Stored direc
 verification/verus/history_directory/laws.rs	history_directory	verus	keep	r-w1-core	Stored directory of an entity history (no Lean rule): a root and an entry read back from their bytes, and a directory is accepted only where its ranges tile the object (history_directory)	design	active
 verification/verus/history_directory/proof.rs	-	verus	keep	r-w1-core	Stored directory of an entity history (no Lean rule): a root and an entry read back from their bytes, and a directory is accepted only where its ranges tile the object (history_directory)	design	active
 verification/verus/history_directory/proof.rs	history_directory	verus	keep	r-w1-core	Stored directory of an entity history (no Lean rule): a root and an entry read back from their bytes, and a directory is accepted only where its ranges tile the object (history_directory)	design	active
+rust/crates/log/src/ends.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/log/src/segment_log/replay_order.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/tx/src/replay/visit.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/value/src/algebra/join.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/value/src/coord/cut.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/value/src/coord/line.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/value/src/timestamp.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/writer/src/pipeline/seat.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/writer/src/pipeline/seat/mode.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/writer/src/pipeline/seat/occupancy.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/writer/src/pipeline/seat/phase.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/writer/src/pipeline/seat/recovery_cause.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/writer/src/pipeline/seat/serving.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	design	active
+rust/crates/writer/src/pipeline/seat/tenure_step.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/writer/src/pipeline/seat/view.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+verification/verus/seat_serving/area.json	-	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	design	active
+verification/verus/seat_serving/area.json	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	design	active
+verification/verus/seat_serving/laws.rs	-	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	design	active
+verification/verus/seat_serving/laws.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	design	active
+verification/verus/seat_serving/proof.rs	-	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	design	active
+verification/verus/seat_serving/proof.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	design	active
