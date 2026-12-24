@@ -10454,3 +10454,6 @@ verification/verus/shown_sum/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Aggregat
 verification/verus/shown_sum/laws.rs	shown_sum	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, fits (matched by reading): a live query shows the sum or the mean that a fresh read shows, or refuses (shown_sum)	design	active
 verification/verus/shown_sum/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, fits (matched by reading): a live query shows the sum or the mean that a fresh read shows, or refuses (shown_sum)	design	active
 verification/verus/shown_sum/proof.rs	shown_sum	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, fits (matched by reading): a live query shows the sum or the mean that a fresh read shows, or refuses (shown_sum)	design	active
+rust/crates/erase-ledger/src/purge_archive/receipt_step.rs	erase_last_word	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
+rust/crates/erase-ledger/src/purge_archive.rs	erase_last_word	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
+rust/crates/store/src/register/exchange.rs	erase_last_word	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active

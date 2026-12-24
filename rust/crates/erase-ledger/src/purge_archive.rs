@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 mod receipt_step;
 
-use receipt_step::{Published, preparing, withdrawing};
+use receipt_step::{Published, giving_up, preparing, withdrawing};
 
 type Receipt = receipt_step::Receipt<ArchivedPurge>;
 
@@ -207,7 +207,20 @@ impl<'a> PurgeArchive<'a> {
         }
     }
 
-    /// Publishes the prepared receipt, or answers the one that is published. `None` where the proposal was withdrawn.
+    /// Gives up the receipt of an erase that can not be proved, before anybody is told so. Whether it is given up: a receipt that
+    /// was published first stands, and then the erase is proved.
+    pub async fn give_up(&self, issuer: Uuid, position: u64) -> Result<bool> {
+        let key = self.key(issuer, position)?;
+        match self.registers.exchange(place(&key), Attempts::Unbounded, giving_up).await? {
+            Exchanged::Written(_) | Exchanged::Kept(_) => Ok(true),
+            Exchanged::Refused(Published) => Ok(false),
+            // It may have landed. Unbounded attempts never end as contended. A repeat finds what stands.
+            Exchanged::Contended | Exchanged::Unsettled => Err(unsettled(&key)),
+        }
+    }
+
+    /// Publishes the prepared receipt, or answers the one that is published. `None` where the proposal was withdrawn, or the
+    /// receipt given up.
     pub async fn publish(&self, issuer: Uuid, position: u64, entry: &Entry) -> Result<Option<ArchivedPurge>> {
         let key = self.key(issuer, position)?;
         let missing = || Anomaly::from_code(PURGE_ARCHIVE, "A prepared purge receipt disappeared");
@@ -218,7 +231,7 @@ impl<'a> PurgeArchive<'a> {
                 Self::check_entry(&receipt, entry)?;
                 Ok(Some(receipt))
             }
-            Receipt::Withdrawn => Ok(None),
+            Receipt::Withdrawn | Receipt::GivenUp => Ok(None),
             Receipt::Prepared(receipt) => {
                 self.check_live(&receipt, issuer, position, entry)?;
                 let published = Receipt::compact(receipt.clone())?;
@@ -341,6 +354,27 @@ pub(crate) mod tests {
         assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), Some(audited_again.clone()));
         assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), Some(audited_again.clone()));
         assert_eq!(archive.read(issuer, 8).await.unwrap(), Some(audited_again));
+    }
+
+    /// Whoever is told that there is no proof is never shown a receipt later, and the other way round.
+    #[tokio::test]
+    async fn a_receipt_that_was_given_up_is_never_published_and_a_published_one_is_never_given_up() {
+        let registers = Registers::in_memory();
+        let archive = PurgeArchive::new(registers.objects(), "domain", None);
+        let issuer = Uuid::from_u128(1);
+        let entry = entry(issuer);
+        archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
+        for _ in 0..2 { assert!(archive.give_up(issuer, 8).await.unwrap()); }
+        assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None, "the proposal of another node is lost");
+        archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
+        assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), None);
+        assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None);
+        assert!(archive.give_up(issuer, 8).await.unwrap());
+
+        archive.prepare(issuer, 9, &entry, receipt(issuer, 9)).await.unwrap();
+        let published = archive.publish(issuer, 9, &entry).await.unwrap();
+        assert!(published.is_some() && !archive.give_up(issuer, 9).await.unwrap());
+        assert_eq!(archive.read(issuer, 9).await.unwrap(), published);
     }
 
     #[tokio::test]

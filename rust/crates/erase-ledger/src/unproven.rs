@@ -1,7 +1,8 @@
 //! The last word on an erase of an ended issuer whose receipt can not be made ([`UnprovenErase`]).
 //!
 //! It stands beside the receipts ([`crate::purge_archive`]) and outlives the issuer as they do. The first one that is stored
-//! stays. A published receipt goes before it, so nobody who was shown a receipt is told later that there is no proof.
+//! stays. The receipt is given up at its own register before ([`crate::purge_archive::PurgeArchive::give_up`]), so an erase
+//! has a receipt or this record and never both.
 
 use std::collections::{BTreeMap, BTreeSet};
 

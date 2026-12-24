@@ -1,10 +1,17 @@
 {
-  "summary": "What becomes of an erase whose issuer ended, before the ledger and the progress go: its receipt, a wait, or a record that the content is destroyed and which lines have no proof. The disposal pass reads the facts. A legal hold and content that may be left are never ended by time, and every other wait ends at the legal deadline at the latest.",
+  "summary": "What becomes of an erase whose issuer ended, before the ledger and the progress go: its receipt, a wait, or a record that the content is destroyed and which lines have no proof. The disposal pass reads the facts. A legal hold and content that may be left are never ended by time, and every other wait ends at the legal deadline at the latest. The receipt is given up at its own register before the record is stored, and neither is ever replaced by the other.",
   "caller_sources": [
-    "rust/crates/erasure/src/passes/collection/last_word.rs"
+    "rust/crates/erasure/src/passes/collection/last_word.rs",
+    "rust/crates/erase-ledger/src/purge_archive.rs"
   ],
   "flags": [
-    "--no-external-by-default"
+    "--no-external-by-default",
+    "--verify-module",
+    "step",
+    "--verify-module",
+    "word",
+    "--verify-module",
+    "laws"
   ],
   "required_functions": {
     "proof::word::word": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
@@ -13,7 +20,10 @@
     "proof::laws::the_deadline_ends_the_wait": "verification/verus/erase_last_word/laws.rs",
     "proof::laws::a_relative_does_not_keep_a_hopeless_wait": "verification/verus/erase_last_word/laws.rs",
     "proof::laws::unproven_means_destroyed": "verification/verus/erase_last_word/laws.rs",
-    "proof::laws::no_erase_loses_its_ledger_without_a_word": "verification/verus/erase_last_word/laws.rs"
+    "proof::laws::no_erase_loses_its_ledger_without_a_word": "verification/verus/erase_last_word/laws.rs",
+    "proof::step::giving_up": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+    "proof::laws::a_given_up_receipt_stays_given_up": "verification/verus/erase_last_word/laws.rs",
+    "proof::laws::a_published_receipt_is_never_given_up": "verification/verus/erase_last_word/laws.rs"
   },
   "controls": {
     "a_hold_is_ended_by_the_deadline": {
@@ -97,6 +107,45 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
           "function": "waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_published_receipt_is_given_up": {
+      "defect": "A customer who was shown a receipt is told later that there is no proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "        None | Some(Receipt::Prepared(_) | Receipt::Withdrawn) => Ruling::Write(Receipt::GivenUp),\n        Some(Receipt::GivenUp) => Ruling::Keep,\n        Some(Receipt::PublishedDelta(..)) => Ruling::Refuse(Published),\n",
+          "replace": "        None | Some(Receipt::Prepared(_) | Receipt::Withdrawn | Receipt::PublishedDelta(_)) => Ruling::Write(Receipt::GivenUp),\n        Some(Receipt::GivenUp) => Ruling::Keep,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "function": "giving_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_proposal_revives_a_receipt_that_was_given_up": {
+      "defect": "A node publishes the receipt after the customer was told that there is no proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "        None | Some(Receipt::Withdrawn) => Ruling::Write(Receipt::Prepared(receipt.clone())),\n",
+          "replace": "        None | Some(Receipt::Withdrawn | Receipt::GivenUp) => Ruling::Write(Receipt::Prepared(receipt.clone())),\n"
+        },
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "        Some(Receipt::GivenUp) => Ruling::Keep,\n    }\n}\n\n/// Takes back",
+          "replace": "    }\n}\n\n/// Takes back"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "function": "preparing",
           "category": "postcondition not satisfied"
         }
       ]

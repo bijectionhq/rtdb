@@ -31,7 +31,7 @@ pub enum ErasureState {
     },
     /// The issuer ended, everything that RTDB kept of it is destroyed but for the `held` copies that the erase made for legal
     /// holds, and the receipt can not be made: `missing` names each line whose evidence did not come, and it never will. It
-    /// is no purge receipt. Only a receipt that was published while this was decided goes before it.
+    /// is no purge receipt, and it is final.
     Unproven {
         erased: Cut, requested_at: Option<Timestamp>, target: Timestamp, erase_by: Timestamp, held: u64,
         missing: BTreeSet<MissingLine>,

@@ -126,7 +126,7 @@ impl Reclamation<'_> {
             // With no witness nothing is late, and the next pass asks again.
             late: self.witnessed_lower(issuer).await.is_some_and(|lower| lower.as_timestamp() > erase_by),
         });
-        if said == Word::Unproven { records.record_unproven(committed, missing).await?; }
+        if said == Word::Unproven && !records.record_unproven(committed, missing).await? { return Ok(Word::Proved); }
         Ok(said)
     }
 

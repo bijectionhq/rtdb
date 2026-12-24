@@ -358,8 +358,8 @@ message ErasePending {
 
 // The erase was carried out and its proof can not be made. The database that issued it ended, everything that RTDB kept of it
 // is destroyed but for the copies under legal holds that held counts, and the records that a receipt is made from went without
-// the evidence of the lines in missing. It is no purge receipt, and a client must not count the erase as proved. Nothing more
-// comes, unless a receipt was published while this was decided: the receipt is answered from then on.
+// the evidence of the lines in missing. The answer is final: no receipt follows it. It is no
+// purge receipt itself, and a client must not count the erase as proved.
 message EraseUnproven {
   // One line of a receipt whose evidence did not come.
   message Line {

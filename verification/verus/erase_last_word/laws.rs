@@ -1,5 +1,5 @@
 // What a disposal may conclude about the erases of the database that it ends.
-use crate::word::{Asked, Word, waits, word};
+use crate::{register::Ruling, step::{Receipt, giving_up, preparing, withdrawing}, word::{Asked, Word, waits, word}};
 use vstd::prelude::*;
 
 verus! {
@@ -46,6 +46,25 @@ fn no_erase_loses_its_ledger_without_a_word(words: &[Word], at: usize)
     let kept = waits(words);
     proof { if !kept { assert(!(words@[at as int] is Wait)); } }
     assert(!kept ==> words@[at as int] is Proved || words@[at as int] is Unproven);
+}
+
+/// LAST-WORD-6: once a receipt is given up, no proposal and no withdrawal changes that, so none is published later.
+fn a_given_up_receipt_stays_given_up<P: Clone>(held: Option<&Receipt<P>>, receipt: &P) {
+    let given = giving_up(held);
+    if let Ruling::Write(next) = given {
+        let propose = preparing(Some(&next), receipt);
+        let withdraw = withdrawing(Some(&next));
+        let again = giving_up(Some(&next));
+        assert(propose is Keep && withdraw is Keep && again is Keep);
+    }
+}
+
+/// LAST-WORD-7: a published receipt is never given up.
+fn a_published_receipt_is_never_given_up<P>(held: Receipt<P>)
+    requires held is PublishedDelta,
+{
+    let given = giving_up(Some(&held));
+    assert(given is Refuse);
 }
 
 }

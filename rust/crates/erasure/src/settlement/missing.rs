@@ -93,17 +93,20 @@ impl ErasureRecords<'_> {
         Ok(matches!(answered, ErasureState::Purged { .. }))
     }
 
-    /// Stores that the receipt of `committed` can not be made, with the lines that are `missing`.
-    pub(crate) async fn record_unproven(&self, committed: &CommittedErase, missing: BTreeSet<MissingLine>) -> Result<()> {
-        let Some(marks) = self.marks else { return Ok(()) };
+    /// Stores that the receipt of `committed` can not be made, with the lines that are `missing`, and answers whether it did. A
+    /// status on another node can have published the receipt since the lines were read. Then the erase is proved.
+    pub(crate) async fn record_unproven(&self, committed: &CommittedErase, missing: BTreeSet<MissingLine>) -> Result<bool> {
+        let (Some(marks), Some(archive)) = (self.marks, self.purge_archive()) else { return Ok(false) };
         let (basis, entry) = (committed.basis, committed.entry());
+        if !archive.give_up(self.issuer, basis.position()).await? { return Ok(false); }
         marks.unproven().record(self.issuer, basis.position(), &rtdb_erase_ledger::unproven::UnprovenErase {
             erased: rtdb_value::coord::TimedCut { basis, system_time: entry.t_e },
             requested_at: entry.requested_at,
             target: rtdb_history::erasure_time::purge_target(entry.t_e).unwrap_or(entry.erase_by),
             erase_by: entry.erase_by,
             erase_ordinals: entry.erase_ordinals.clone(), held_losses: entry.held_losses.clone(), missing,
-        }).await
+        }).await?;
+        Ok(true)
     }
 
     /// Whether the last word on the erase at `position` is stored.
