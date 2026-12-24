@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_effects;
+extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/effects/src/plan/contract.rs"]
 pub mod contract;
@@ -11,6 +12,14 @@ pub mod plan {
 
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/lose_run.rs"]
 mod lose_run;
+
+#[path = "../../../rust/crates/value/src/algebra/join.rs"]
+mod join;
+pub mod algebra {
+    pub(crate) use crate::join;
+}
+#[path = "../../../rust/crates/lineage/src/lineage/hold_fence/drain_step.rs"]
+mod drain_step;
 
 mod laws;
 
