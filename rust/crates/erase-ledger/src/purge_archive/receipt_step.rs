@@ -42,7 +42,7 @@ pub(super) fn preparing<P: Clone>(held: Option<&Receipt<P>>, receipt: &P) -> Rul
 /// Takes back a proposal that is not published.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
     Ruling::Keep => held matches Some(held) ==> held is Withdrawn,
-    Ruling::Write(next) => next is Withdrawn && held matches Some(held) && held is Prepared,
+    Ruling::Write(next) => next is Withdrawn && (held matches Some(held) && held is Prepared),
     Ruling::Refuse(_) => held matches Some(held) && held is PublishedDelta,
 }))]
 pub(super) fn withdrawing<P>(held: Option<&Receipt<P>>) -> Ruling<Receipt<P>, Published> {

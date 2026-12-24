@@ -56,7 +56,7 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
-          "find": "next is Withdrawn && held matches Some(held) && held is Prepared,",
+          "find": "next is Withdrawn && (held matches Some(held) && held is Prepared),",
           "replace": "next is Withdrawn,"
         }
       ],

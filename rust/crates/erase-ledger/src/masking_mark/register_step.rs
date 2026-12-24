@@ -89,7 +89,7 @@ pub(crate) fn closing(held: Option<&MarkRegister>) -> Ruling<MarkRegister, MarkR
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
     Ruling::Keep => held matches Some(held) && !held.closed,
     Ruling::Write(next) => held is None && follows(shown(held), next) && !next.closed,
-    Ruling::Refuse(refusal) => refusal is Closed && held matches Some(held) && held.closed,
+    Ruling::Refuse(refusal) => refusal is Closed && (held matches Some(held) && held.closed),
 }))]
 pub(crate) fn opening(held: Option<&MarkRegister>) -> Ruling<MarkRegister, MarkRefusal> {
     match held {
