@@ -57,7 +57,9 @@ impl StagingRoot {
         let Some(custody) = self.unit_custody() else { return Ok(false); };
         for unit in units {
             let range = staging_range(&unit.0);
-            if !rtdb_cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }
+            let mut held = false;
+            rtdb_cow_tree::visit(pages, custody, range, memory, |_| { held = true; Ok(false) }).await?;
+            if held { return Ok(true); }
         }
         Ok(false)
     }

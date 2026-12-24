@@ -870,11 +870,13 @@ impl<'a> RowDeadlineIndex<'a> {
     /// The event of every arming an inherited lineage mask ended in `roots`.
     async fn masked_armings(&self, roots: RowDeadlineRoots) -> Result<BTreeSet<Uuid>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeSet::new()) };
-        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, KeyNamespace::MaskedArming.key(), self.memory).await?;
-        rows.iter().map(|row| {
-            row.key.strip_prefix(&[KeyNamespace::MaskedArming.byte()]).and_then(|event| Uuid::from_slice(event).ok())
-                .ok_or_else(|| invalid("Invalid masked arming key"))
-        }).collect()
+        let mut masked = BTreeSet::new();
+        rtdb_cow_tree::visit_prefix(&self.pages, &root, KeyNamespace::MaskedArming.key(), self.memory, |row| {
+            masked.insert(row.key.strip_prefix(&[KeyNamespace::MaskedArming.byte()]).and_then(|event| Uuid::from_slice(event).ok())
+                .ok_or_else(|| invalid("Invalid masked arming key"))?);
+            Ok(true)
+        }).await?;
+        Ok(masked)
     }
 
     pub async fn stage_fire(&self, roots: RowDeadlineRoots, row: RowAddress, role: &str, event_id: Uuid, witnessed_micros: i64)

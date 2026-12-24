@@ -183,24 +183,23 @@ impl<'a> Directory<'a> {
         let prefix = release_prefix(key.as_bytes(), slot);
         let mut end = prefix.clone();
         end.extend_from_slice(&[u8::MAX; 9]);
-        let rows = rtdb_cow_tree::scan(self.pages, ledger, prefix.clone()..end, self.memory).await?;
-        for row in rows {
+        let mut found = None;
+        rtdb_cow_tree::visit(self.pages, ledger, prefix.clone()..end, self.memory, |row| {
             let suffix = row.key.strip_prefix(prefix.as_slice())
                 .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
                 .ok_or_else(|| invalid("A staging release has an invalid ledger address"))?;
             let position = !u64::from_be_bytes(suffix);
-            if head.undone_restore(position).is_some() {
-                continue;
-            }
+            if head.undone_restore(position).is_some() { return Ok(true); }
             let release = StagingRelease::decode(&row.value)
                 .map_err(|_| rtdb_tx::ledger::retry_unverifiable(position))?;
             if row.key != release_key(key.as_bytes(), release) {
                 return Err(rtdb_tx::ledger::retry_unverifiable(position));
             }
             rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lo())?;
-            return Ok(Some(release));
-        }
-        Ok(None)
+            found = Some(release);
+            Ok(false)
+        }).await?;
+        Ok(found)
     }
 
     async fn record_releases(
@@ -360,14 +359,15 @@ impl<'a> Directory<'a> {
         let Some(directory) = root.directory() else { return Ok(BTreeMap::new()); };
         let range = staging_range(key);
         let prefix = range.start.clone();
-        let entries = rtdb_cow_tree::scan(self.pages, directory, range, self.memory).await?;
-        entries.into_iter().map(|row| {
+        let mut parts = BTreeMap::new();
+        rtdb_cow_tree::visit(self.pages, directory, range, self.memory, |row| {
             if !row.key.starts_with(&prefix) { return Err(invalid("A staged part key is outside its publication")); }
             let (receipt_key, address) = parse_entry(&row.key)?;
             if receipt_key != key { return Err(invalid("A staged part key is outside its publication")); }
-            let part = StagingPartRef::decode(&row.value)?;
-            Ok((address, part))
-        }).collect()
+            parts.insert(address, StagingPartRef::decode(&row.value)?);
+            Ok(true)
+        }).await?;
+        Ok(parts)
     }
 
     /// Settles K6 over the root after any selected Publish release. The emitted edit still compares the original root.
@@ -410,15 +410,15 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, marker: u64, cap: u64, decided_at: Timestamp,
     ) -> Result<Option<StagingRootEdit>> {
         let Some(directory) = root.directory() else { return Ok(None); };
-        let rows = rtdb_cow_tree::scan(self.pages, directory, Vec::new()..publication::directory_end(), self.memory).await?;
         let mut manifests = BTreeMap::<Vec<u8>, BTreeMap<PartKey, StagingPartRef>>::new();
         let mut affected = BTreeMap::new();
-        for row in rows {
+        rtdb_cow_tree::visit(self.pages, directory, Vec::new()..publication::directory_end(), self.memory, |row| {
             let (receipt_key, address) = parse_entry(&row.key)?;
             let part = StagingPartRef::decode(&row.value)?;
             accumulate_release(&mut affected, receipt_key, &row.key, &address, &part)?;
             manifests.entry(receipt_key.to_vec()).or_default().insert(address, part);
-        }
+            Ok(true)
+        }).await?;
         let mut released_total = 0u64;
         let mut records = Vec::with_capacity(affected.len());
         for (key, released) in affected {
@@ -437,11 +437,13 @@ impl<'a> Directory<'a> {
     /// Opaque directory keys indexed under a unit digest at the held root.
     pub async fn part_keys_for_unit(&self, root: &StagingRoot, unit: UnitDigest) -> Result<Vec<Vec<u8>>> {
         let Some(custody) = root.unit_custody() else { return Ok(Vec::new()); };
-        let rows = rtdb_cow_tree::scan(self.pages, custody, staging_range(&unit.0), self.memory).await?;
-        rows.into_iter().map(|row| {
-            unit_custody_address(unit, &row.key, &row.value)
-                .ok_or_else(|| invalid("Invalid staging-custody entry"))
-        }).collect()
+        let mut keys = Vec::new();
+        rtdb_cow_tree::visit(self.pages, custody, staging_range(&unit.0), self.memory, |row| {
+            keys.push(unit_custody_address(unit, &row.key, &row.value)
+                .ok_or_else(|| invalid("Invalid staging-custody entry"))?);
+            Ok(true)
+        }).await?;
+        Ok(keys)
     }
 
     async fn edit(

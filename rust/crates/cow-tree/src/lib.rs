@@ -10,7 +10,7 @@ mod split_step;
 use std::{
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
     future::Future,
-    ops::Range,
+    ops::{Deref, Range},
     pin::Pin,
     sync::Arc,
 };
@@ -22,7 +22,7 @@ use rtdb_format::cow_page::{
     PageDescriptor, RootRef, Row, decode_referenced, encode,
 };
 use {
-    rtdb_budget::memory::{MemoryBudget, MemoryReservation},
+    rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::{PaidEntries, PaidVec}},
     rtdb_value::error::{Anomaly, Result},
 };
 
@@ -403,39 +403,63 @@ pub async fn apply(
     Ok(writer.root(run).await?.map(|edge| edge.root))
 }
 
+/// Rows that were read out of a tree, with the claim that pays for them. They serve a reader that needs them side by side;
+/// a list without a known end is read with [`visit`], which holds one path of pages however long the list is.
+pub struct Rows { rows: PaidVec<Row>, bytes: MemoryReservation }
+
+/// The rows of [`Rows`] on their way out. They are paid for until the last one is out.
+pub struct IntoRows { rows: PaidEntries<Row>, _bytes: MemoryReservation }
+
+impl Rows {
+    fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let bytes = Arc::into_inner(memory.reserve(0)?).ok_or_else(|| invalid("Another holder shares the reservation of unpublished rows"))?;
+        Ok(Self { rows: PaidVec::new(memory), bytes })
+    }
+
+    fn push(&mut self, row: Row) -> Result<bool> {
+        self.bytes.extend(row.key.capacity().saturating_add(row.value.capacity()))?;
+        self.rows.push(row)?;
+        Ok(true)
+    }
+
+    pub fn as_slice(&self) -> &[Row] { &self.rows }
+}
+
+impl Deref for Rows {
+    type Target = [Row];
+    fn deref(&self) -> &[Row] { &self.rows }
+}
+
+impl IntoIterator for Rows {
+    type Item = Row;
+    type IntoIter = IntoRows;
+    fn into_iter(self) -> IntoRows { IntoRows { rows: self.rows.into_iter(), _bytes: self.bytes } }
+}
+
+impl Iterator for IntoRows {
+    type Item = Row;
+    fn next(&mut self) -> Option<Row> { self.rows.next() }
+    fn size_hint(&self) -> (usize, Option<usize>) { self.rows.size_hint() }
+}
+
 pub async fn scan(
     store: &dyn PageReader,
     root: &RootRef,
     range: Range<Vec<u8>>,
     memory: &Arc<MemoryBudget>,
-) -> Result<Vec<Row>> {
-    let mut rows = Vec::new();
-    let mut charge = memory.reserve(0)?;
-    visit(store, root, range, memory, |row| collect(&mut charge, &mut rows, row)).await?;
+) -> Result<Rows> {
+    let mut rows = Rows::new(memory)?;
+    visit(store, root, range, memory, |row| rows.push(row)).await?;
     Ok(rows)
 }
 
 /// [`scan`] of every key that begins with `prefix`.
 pub async fn scan_prefix(
     store: &dyn PageReader, root: &RootRef, prefix: Vec<u8>, memory: &Arc<MemoryBudget>,
-) -> Result<Vec<Row>> {
-    let mut rows = Vec::new();
-    let mut charge = memory.reserve(0)?;
-    visit_prefix(store, root, prefix, memory, |row| collect(&mut charge, &mut rows, row)).await?;
+) -> Result<Rows> {
+    let mut rows = Rows::new(memory)?;
+    visit_prefix(store, root, prefix, memory, |row| rows.push(row)).await?;
     Ok(rows)
-}
-
-fn collect(charge: &mut Arc<MemoryReservation>, rows: &mut Vec<Row>, row: Row) -> Result<bool> {
-    let allocation = Arc::get_mut(charge).ok_or_else(|| invalid("Another holder shares the reservation of unpublished rows"))?;
-    allocation.grow_to(
-        allocation
-            .bytes()
-            .saturating_add(128)
-            .saturating_add(row.key.len())
-            .saturating_add(row.value.len()),
-    )?;
-    rows.push(row);
-    Ok(true)
 }
 
 /// Visits the rows of `range` in key order, until `row` answers `false`. An empty end is no end, as in every key range.
@@ -862,6 +886,9 @@ mod packed_tests {
         let rows = scan(&reread, &root, 5u32.to_be_bytes().to_vec()..12u32.to_be_bytes().to_vec(), &memory).await.unwrap();
         assert_eq!(rows.iter().map(|row| row.key.clone()).collect::<Vec<_>>(),
             (5u32..12).map(|i| i.to_be_bytes().to_vec()).collect::<Vec<_>>());
+        assert!(memory.used_bytes() >= 7 * (size_of::<Row>() + 4 + 8), "the rows stay paid for");
+        assert_eq!(rows.into_iter().count(), 7);
+        assert_eq!(memory.used_bytes(), 0);
     }
 }
 
@@ -1004,6 +1031,9 @@ mod tests {
                 .is_err()
         );
         assert_eq!(page_only.used_bytes(), 0);
+        let mut visited = 0;
+        visit(&store, &root, key(1)..key(3), &page_only, |_| { visited += 1; Ok(true) }).await.unwrap();
+        assert_eq!((visited, page_only.used_bytes()), (2, 0), "a visit needs its pages alone");
     }
 
     /// A prefix whose last bytes are 0xff ends below its next sibling, and one of 0xff alone ends with the tree.

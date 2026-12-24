@@ -90,9 +90,12 @@ impl RowDeadlineIndex<'_> {
 
     pub(super) async fn withdraw_member_progress(&self, roots: RowDeadlineRoots, id: Uuid) -> Result<RowDeadlineRoots> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots); };
-        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, member_prefix(id), self.memory).await?;
-        if rows.is_empty() { return Ok(roots); }
-        let slots = self.apply_slots(roots.slots, Some(&root), rows.into_iter().map(|row| (row.key, None)).collect(), None).await?;
+        let mut edits = TreeEdits::new();
+        rtdb_cow_tree::visit_prefix(&self.pages, &root, member_prefix(id), self.memory, |row| {
+            edits.insert(row.key, None);
+            Ok(true)
+        }).await?;
+        let slots = self.apply_slots(roots.slots, Some(&root), edits, None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 

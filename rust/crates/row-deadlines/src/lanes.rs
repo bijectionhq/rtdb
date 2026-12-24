@@ -262,8 +262,12 @@ impl RowDeadlineIndex<'_> {
     pub(super) async fn withdraw_reaction_lanes(&self, roots: RowDeadlineRoots, id: Uuid) -> Result<RowDeadlineRoots> {
         let roots = self.withdraw_member_progress(roots, id).await?;
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots); };
-        let rows = rtdb_cow_tree::scan_prefix(&self.pages, &root, progress_prefix(id), self.memory).await?;
-        let slots = self.apply_slots(roots.slots, Some(&root), rows.into_iter().map(|row| (row.key, None)).collect(), None).await?;
+        let mut edits = TreeEdits::new();
+        rtdb_cow_tree::visit_prefix(&self.pages, &root, progress_prefix(id), self.memory, |row| {
+            edits.insert(row.key, None);
+            Ok(true)
+        }).await?;
+        let slots = self.apply_slots(roots.slots, Some(&root), edits, None).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
@@ -337,8 +341,8 @@ impl RowDeadlineIndex<'_> {
             if waiting.len() <= READ_ALONE {
                 let mut unread = BTreeMap::new();
                 for (key, lanes) in waiting {
-                    let row = rtdb_cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key.clone()), self.memory).await?.pop();
-                    match row {
+                    let row = rtdb_cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key.clone()), self.memory).await?;
+                    match row.first() {
                         Some(row) => above = above && hold(&lanes, &decoded_progress(&row.value, at)?)?,
                         None => { unread.insert(key, lanes); }
                     }
@@ -377,7 +381,7 @@ impl RowDeadlineIndex<'_> {
                 .filter(|(_, id, ..)| *id == enrollment.interest.id)
                 .ok_or_else(|| invalid("The reaction slot differs from its enrollment key"))?;
             let charged = Arc::get_mut(&mut charge).ok_or_else(|| invalid("Another holder shares the reservation of the pending lanes"))?;
-            charged.grow_to(charged.bytes().saturating_add(WAITING_LANE_BYTES))?;
+            charged.extend(WAITING_LANE_BYTES)?;
             let address = ReactionAddress::try_from(row).map_err(invalid)?;
             waiting.entry(progress_key(self.progress_place(&address)?)).or_default()
                 .insert((generation == layout.generation).then_some(start));
