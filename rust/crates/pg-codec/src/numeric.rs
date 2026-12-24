@@ -19,8 +19,18 @@ enum Coefficient {
     Wide(i256),
 }
 
+/// The most significant digits that the value writer holds.
+const MAX_DIGITS: usize = 64;
+const TOO_PRECISE: &str = "Decimal exceeds the pinned value writer precision";
+
 pub(crate) fn parse(text: &str) -> Result<Numeric> {
-    let decimal = rtdb_value::decimal_text::parse_decimal(text).map_err(invalid)?;
+    let spelling = rtdb_value::decimal_text::decimal_spelling(text).map_err(invalid)?;
+    let digits = spelling.ascii().bytes().take_while(|byte| !matches!(byte, b'e' | b'E')).filter(u8::is_ascii_digit);
+    // The time to read a coefficient grows with the square of its digits, so one that no value holds is not read.
+    if digits.skip_while(|digit| *digit == b'0').count() > MAX_DIGITS {
+        return Err(invalid(TOO_PRECISE));
+    }
+    let decimal = rtdb_value::decimal_text::parse_decimal(spelling.ascii()).map_err(invalid)?;
     let (coefficient, scale) = decimal.into_bigint_and_scale();
     Numeric::new(coefficient, i32::try_from(scale).map_err(invalid)?)
 }
@@ -32,7 +42,7 @@ impl Numeric {
             return Ok(Self { scale, coefficient: Coefficient::Narrow(value) });
         }
         if coefficient.bits() >= 256 {
-            return Err(invalid("Decimal exceeds the pinned value writer precision"));
+            return Err(invalid(TOO_PRECISE));
         }
         let mut limbs = coefficient.iter_u64_digits().map(u128::from);
         let mut pair = || limbs.next().unwrap_or_default() | (limbs.next().unwrap_or_default() << 64);
@@ -42,7 +52,7 @@ impl Numeric {
             .checked_mul(narrow_limit)
             .ok_or_else(|| numeric_overflow("Decimal precision limit overflow"))?;
         if magnitude >= wide_limit {
-            return Err(invalid("Decimal exceeds the pinned value writer precision"));
+            return Err(invalid(TOO_PRECISE));
         }
         let value = if coefficient.sign() == Sign::Minus {
             magnitude
