@@ -1,12 +1,15 @@
 //! The bytes of an overlay, as the key of a page view carries them.
 //!
 //! One byte names the encoding. Then come the keys of the patches, each behind its length, and the overlaid pages, each
-//! with the patch that it is read from. Every number is little-endian. Bytes that are read are the ones that are written
-//! for what they hold. `verification/verus/view_overlay` mounts this file.
+//! with the patch that it is read from. Every number is little-endian. The pages ascend, and each patch stands there once,
+//! in the order in which the pages first name them. So one overlay has one form, and two keys never name the same view of
+//! a unit. `verification/verus/view_overlay` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{byte_reader::{Misread, Reader}, field};
+use std::cmp::Ordering;
+
+use rtdb_value::{byte_reader::{Misread, Reader}, field, lex_native::compare};
 #[cfg(verus_keep_ghost)]
 use {
     rtdb_value::{
@@ -42,6 +45,18 @@ pub(super) enum Unsound {
     Encoding,
     Truncated,
     Trailing,
+    /// The key of one patch stands there twice.
+    Repeated,
+    /// A page comes twice.
+    Twice,
+    /// A page comes after a later one.
+    Pages,
+    /// A page names a patch that is not there.
+    Unnamed,
+    /// A patch stands before one that a page names earlier.
+    Patches,
+    /// No page names a patch.
+    Unused,
 }
 
 /// What an overlay has more of than its encoding counts.
@@ -84,6 +99,36 @@ pub(super) open spec fn counted(keys: Seq<Seq<u8>>, entries: Seq<Entry>) -> bool
     &&& keys.len() <= u16::MAX
     &&& entries.len() <= u32::MAX
     &&& forall|i: int| 0 <= i < keys.len() ==> (#[trigger] keys[i]).len() <= u16::MAX
+}
+
+pub(super) open spec fn distinct(keys: Seq<Seq<u8>>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < keys.len() ==> #[trigger] keys[i] != #[trigger] keys[j]
+}
+
+pub(super) open spec fn pages_ascend(entries: Seq<Entry>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < entries.len() ==> (#[trigger] entries[i]).page < (#[trigger] entries[j]).page
+}
+
+/// How many patches the entries name, where each new one has the next number.
+pub(super) open spec fn used(entries: Seq<Entry>) -> int
+    decreases entries.len(),
+{
+    if entries.len() == 0 {
+        0
+    } else {
+        let before = used(entries.drop_last());
+        if entries.last().patch == before { before + 1 } else { before }
+    }
+}
+
+/// Each entry names a patch that one before it names, or the next one.
+pub(super) open spec fn first_uses(entries: Seq<Entry>) -> bool {
+    forall|i: int| 0 <= i < entries.len() ==> (#[trigger] entries[i]).patch <= used(entries.take(i))
+}
+
+/// The one form of an overlay.
+pub(super) open spec fn proper(keys: Seq<Seq<u8>>, entries: Seq<Entry>) -> bool {
+    distinct(keys) && pages_ascend(entries) && first_uses(entries) && used(entries) == keys.len()
 }
 
 proof fn one_more_key(keys: Seq<Seq<u8>>, next: Seq<u8>)
@@ -233,9 +278,83 @@ fn read_entries(input: &mut Reader<'_>) -> Result<Vec<Entry>, Misread> {
     Ok(entries)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == distinct(texts(patches@))))]
+fn all_distinct(patches: &[&[u8]]) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost keys = texts(patches@); }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= patches@.len(), keys == texts(patches@),
+            forall|i: int, j: int| 0 <= i < j < at ==> #[trigger] keys[i] != #[trigger] keys[j],
+        decreases patches@.len() - at,
+    ))]
+    while at < patches.len() {
+        let mut before = 0usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                before <= at < patches@.len(), keys == texts(patches@),
+                forall|i: int| 0 <= i < before ==> #[trigger] keys[i] != keys[at as int],
+            decreases at - before,
+        ))]
+        while before < at {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(keys[before as int] == patches@[before as int]@ && keys[at as int] == patches@[at as int]@); }
+            if matches!(compare(patches[before], patches[at]), Ordering::Equal) { return false; }
+            before += 1;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Refuses entries that are not in the one order, and `count` patches that they do not name all of.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok ==> pages_ascend(entries@) && first_uses(entries@) && used(entries@) == count,
+))]
+fn in_order(entries: &[Entry], count: usize) -> Result<(), Unsound> {
+    let mut named = 0usize;
+    let mut at = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(used(entries@.take(0)) == 0); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= entries@.len(), named <= at, named == used(entries@.take(at as int)),
+            forall|i: int| 0 <= i < at ==> (#[trigger] entries@[i]).patch <= used(entries@.take(i)),
+            forall|i: int, j: int| 0 <= i < j < at ==> (#[trigger] entries@[i]).page < (#[trigger] entries@[j]).page,
+        decreases entries@.len() - at,
+    ))]
+    while at < entries.len() {
+        let entry = entries[at];
+        if at > 0 {
+            let before = entries[at - 1];
+            if entry.page == before.page { return Err(Unsound::Twice); }
+            if entry.page < before.page { return Err(Unsound::Pages); }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < at implies (#[trigger] entries@[i]).page < entry.page by {
+                if i < at - 1 { assert(entries@[i].page < entries@[at - 1].page); }
+            }
+            let next = entries@.take(at + 1);
+            assert(next.drop_last() =~= entries@.take(at as int));
+            assert(next.last() == entry);
+        }
+        let patch = entry.patch as usize;
+        if patch >= count { return Err(Unsound::Unnamed); }
+        if patch > named { return Err(Unsound::Patches); }
+        if patch == named { named += 1; }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(entries@.take(at as int) =~= entries@); }
+    if named == count { Ok(()) } else { Err(Unsound::Unused) }
+}
+
 /// The overlay that `bytes` are.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Ok(overlay) ==> counted(texts(overlay.patches@), overlay.entries@)
+        && proper(texts(overlay.patches@), overlay.entries@)
         && bytes@ == written(texts(overlay.patches@), overlay.entries@),
 ))]
 pub(super) fn read<'a>(bytes: &'a [u8]) -> Result<Overlay<'a>, Unsound> {
@@ -247,6 +366,8 @@ pub(super) fn read<'a>(bytes: &'a [u8]) -> Result<Overlay<'a>, Unsound> {
     let patches = match read_patches(&mut input) { Ok(patches) => patches, Err(_) => return Err(Unsound::Truncated) };
     let entries = match read_entries(&mut input) { Ok(entries) => entries, Err(_) => return Err(Unsound::Truncated) };
     if input.finish().is_err() { return Err(Unsound::Trailing); }
+    if !all_distinct(patches.as_slice()) { return Err(Unsound::Repeated); }
+    if let Err(why) = in_order(entries.as_slice(), patches.len()) { return Err(why); }
     #[cfg(verus_keep_ghost)]
     proof! { assert(bytes@ =~= written(texts(patches@), entries@)); }
     Ok(Overlay { patches, entries })

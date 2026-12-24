@@ -1,5 +1,5 @@
 {
-  "summary": "The bytes of an overlay in the key of a page view. The writer refuses what the encoding cannot count, and writes the keys of the patches and the overlaid pages. An entry reads back as it was written, and bytes that are read as an overlay are the ones that are written for it.",
+  "summary": "The bytes of an overlay in the key of a page view. The writer refuses what the encoding cannot count, and writes the keys of the patches and the overlaid pages. The reader admits only the one form: pages that ascend, and each patch once, in the order of its first use. An entry reads back as it was written, bytes that are read as an overlay are the ones that are written for it, and two different byte strings never open to the same overlay.",
   "caller_sources": [
     "rust/crates/unit-store/src/page_view.rs"
   ],
@@ -17,7 +17,12 @@
     "proof::overlay::read": "rust/crates/unit-store/src/page_view/overlay.rs",
     "proof::overlay::write": "rust/crates/unit-store/src/page_view/overlay.rs",
     "proof::laws::a_written_entry_reads_back": "verification/verus/view_overlay/laws.rs",
-    "proof::laws::an_overlay_has_one_stored_form": "verification/verus/view_overlay/laws.rs"
+    "proof::laws::an_overlay_has_one_stored_form": "verification/verus/view_overlay/laws.rs",
+    "proof::overlay::all_distinct": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::in_order": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::laws::used_grows": "verification/verus/view_overlay/laws.rs",
+    "proof::laws::same_so_far": "verification/verus/view_overlay/laws.rs",
+    "proof::laws::an_overlay_has_one_key": "verification/verus/view_overlay/laws.rs"
   },
   "controls": {
     "two_fields_of_an_entry_are_exchanged": {
@@ -102,6 +107,74 @@
           "file": "rust/crates/unit-store/src/page_view/overlay.rs",
           "function": "write",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "pages_may_descend": {
+      "defect": "A page may come after a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "            if entry.page < before.page { return Err(Unsound::Pages); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "in_order",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_patch_is_named_ahead_of_its_turn": {
+      "defect": "A page may name any patch that is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "        if patch > named { return Err(Unsound::Patches); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "in_order",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_patch_that_no_page_names": {
+      "defect": "A patch that no page names is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "if named == count { Ok(()) } else { Err(Unsound::Unused) }",
+          "replace": "Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_patch_stands_twice": {
+      "defect": "The same key may stand there twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "    if !all_distinct(patches.as_slice()) { return Err(Unsound::Repeated); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
         }
       ]
     }

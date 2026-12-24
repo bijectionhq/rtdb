@@ -319,7 +319,7 @@ impl PageView {
         ObjectKey::new(format!("{}{VIEW_SEPARATOR}{}", self.base, URL_SAFE_NO_PAD.encode(bytes)))
     }
 
-    /// The view `key` names, `None` for a key that names no view.
+    /// The view `key` names, `None` for a key that names no view. Only the key that [`Self::key`] gives a view names it.
     pub fn parse(key: &ObjectKey) -> Result<Option<Self>> {
         let Some((base, encoded)) = key.as_str().split_once(VIEW_SEPARATOR) else { return Ok(None) };
         let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| malformed("a view key's overlay is not base64"))?;
@@ -327,6 +327,12 @@ impl PageView {
             Unsound::Encoding => "a view key's overlay has an unknown encoding",
             Unsound::Truncated => "a view key's overlay is truncated",
             Unsound::Trailing => "a view key's overlay has trailing bytes",
+            Unsound::Repeated => "an overlay names one patch twice",
+            Unsound::Twice => "an overlay names one page twice",
+            Unsound::Pages => "an overlay's pages do not ascend",
+            Unsound::Unnamed => "an overlaid page names no patch",
+            Unsound::Patches => "an overlay's patches are not in the order of their first use",
+            Unsound::Unused => "no overlaid page names a patch",
         }))?;
         let patches = overlay.patches.into_iter().map(|patch| {
             ObjectKey::new(std::str::from_utf8(patch).map_err(|_| malformed("a patch key is not text"))?)
@@ -334,9 +340,7 @@ impl PageView {
         let mut pages = BTreeMap::new();
         for entry in overlay.entries {
             let patch = patches.get(usize::from(entry.patch)).ok_or_else(|| malformed("an overlaid page names no patch"))?;
-            if pages.insert(entry.page, PatchPage { patch: patch.clone(), page: entry.patch_page }).is_some() {
-                return Err(malformed("an overlay names one page twice"));
-            }
+            pages.insert(entry.page, PatchPage { patch: patch.clone(), page: entry.patch_page });
         }
         Ok(Some(Self::new(ObjectKey::new(base)?, pages)?))
     }
@@ -369,6 +373,30 @@ mod tests {
         assert_eq!(PageView::parse(&key("~objects/a/7")).unwrap(), None);
         assert_eq!(UnitSource::View(&view).base(), view.base());
         assert_eq!(UnitSource::Unit(view.base()).base(), view.base());
+    }
+
+    #[test]
+    fn a_view_has_one_key_and_every_other_form_of_its_overlay_is_refused() {
+        let (p, q) = (&b"data/d/p.pages"[..], &b"data/d/q.pages"[..]);
+        let entry = |page, patch, patch_page| Entry { page, patch, patch_page };
+        let parsed = |patches: &[&[u8]], entries: &[Entry]| {
+            let bytes = overlay::write(patches, entries).unwrap();
+            let named = key(&format!("~objects/a/7{VIEW_SEPARATOR}{}", URL_SAFE_NO_PAD.encode(bytes)));
+            PageView::parse(&named).map(|view| assert_eq!(view.unwrap().key().unwrap(), named)).map_err(|error| error.to_string())
+        };
+        assert_eq!(parsed(&[p, q], &[entry(2, 0, 1), entry(5, 1, 3), entry(6, 0, 2)]), Ok(()));
+        let refused: [(&[&[u8]], &[Entry], &str); 6] = [
+            (&[p, q], &[entry(5, 0, 3), entry(2, 1, 1)], "an overlay's pages do not ascend"),
+            (&[p], &[entry(2, 0, 1), entry(2, 0, 2)], "an overlay names one page twice"),
+            (&[p, q], &[entry(2, 1, 1), entry(5, 0, 3)], "an overlay's patches are not in the order of their first use"),
+            (&[p, q], &[entry(2, 0, 1)], "no overlaid page names a patch"),
+            (&[p, p], &[entry(2, 0, 1), entry(5, 1, 3)], "an overlay names one patch twice"),
+            (&[p], &[entry(2, 1, 1)], "an overlaid page names no patch"),
+        ];
+        for (patches, entries, reason) in refused {
+            let refusal = parsed(patches, entries).unwrap_err();
+            assert!(refusal.contains(reason), "{refusal}: {reason}");
+        }
     }
 
     #[test]
