@@ -1,6 +1,7 @@
 // What the callers of a guarded write rely on.
 use crate::{
-    adapter::AppendMark, effects::{Effects, RowEffect}, generation_floor::GenerationLease, model::BindingRetirement,
+    adapter::AppendMark, effects::{CatalogEffect, Effects, RowEffect}, generation_floor::GenerationLease, id::{EntityId, TableRef},
+    model::{BindingRetirement, Declaration},
     reservation::Turn, submission::GuardedWrite, submit::{SubmitWork, decision::Binding},
 };
 use vstd::prelude::*;
@@ -39,6 +40,20 @@ fn an_erase_is_told_wherever_it_stands(rows: Vec<RowEffect>, at: usize)
     let used = branch.used();
     assert(branch.rows@[at as int].erases());
     assert(used.erases);
+}
+
+/// The rights to an erase are judged at the table that it names.
+fn an_erase_tells_the_table_that_it_names(table: TableRef, ids: Vec<EntityId>, permit_digest: Option<[u8; 32]>) {
+    let erase = RowEffect::Erase { table, ids, permit_digest };
+    let told = erase.table();
+    assert(*told == table);
+}
+
+/// So are the rights to a declaration.
+fn a_declaration_tells_the_table_that_it_names(table: TableRef, change: Declaration) {
+    let declare = CatalogEffect::Declare { table, change };
+    let told = declare.table();
+    assert(*told == table);
 }
 
 }
