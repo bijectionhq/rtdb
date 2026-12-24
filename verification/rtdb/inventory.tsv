@@ -9080,6 +9080,20 @@ verification/verus/given_back/laws.rs	given_back	verus	keep	r-w1-core	A caller t
 verification/verus/given_back/proof.rs	-	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
 verification/verus/given_back/proof.rs	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
 rust/crates/value/src/flat_truth.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/query-operators/src/cell_scan.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+rust/crates/query-operators/src/truth_rows.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+rust/crates/value/src/word_bits.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+rust/crates/value/src/truth.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+rust/crates/value/src/key_order.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+rust/crates/value/src/float_bits.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+rust/crates/value/src/scalar_order.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+rust/crates/query-operators/src/vectorized_filter.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	inferred	active
+verification/verus/cell_scan/area.json	-	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+verification/verus/cell_scan/area.json	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+verification/verus/cell_scan/laws.rs	-	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+verification/verus/cell_scan/laws.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+verification/verus/cell_scan/proof.rs	-	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+verification/verus/cell_scan/proof.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
 rust/crates/query-operators/src/flat_scan.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/query-operators/src/vectorized_filter.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/query-operators/src/theta.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active

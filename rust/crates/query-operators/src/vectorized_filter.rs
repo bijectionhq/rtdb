@@ -35,8 +35,8 @@ use rtdb_plan::{BinaryOp, UnaryOp};
 use rtdb_value::{
     error::Result,
     flat_truth,
+    float_bits,
     logical::{LogicalType, ScalarType, TimeUnit},
-    order::TotalF64,
     scalar_order,
     truth::Definite,
     value::Value,
@@ -48,7 +48,8 @@ use crate::morsel::{
 };
 use crate::reduction::without_nullability;
 use crate::flat_scan::{integers_against, integers_beside};
-use crate::truth_rows::{Admits, TruthRows, both, chosen, decided_words, packed, placed, words_for};
+use crate::cell_scan::{cells_where, double_admitted, pairs_where, rows_where};
+use crate::truth_rows::{Admits, TruthRows, both, chosen, placed, words_for};
 
 /// Evaluates `program` over `batch` directly on Arrow column arrays using the
 /// execution context's [`MorselConfig`], returning a funded [`PredicateSelection`]
@@ -368,33 +369,6 @@ fn presence(nulls: [Option<&NullBuffer>; 2]) -> Option<Vec<u64>> {
         [Some(one), None] | [None, Some(one)] => Some(bit_words(one.inner())),
         [Some(left), Some(right)] => Some(both(bit_words(left.inner()), &bit_words(right.inner()))),
     }
-}
-
-fn scan(len: usize, execution: &ExpressionExecution, test: impl Fn(usize) -> bool) -> Result<Vec<u64>> {
-    let pack = |start: usize, end: usize| packed(end - start, |at| test(start + at));
-    decided_words(len, pack, || execution.context.check_cancelled())
-}
-
-/// The rows whose cell passes `test`. The cells of a word are one slice, so that the loop over them has no other exit.
-#[allow(clippy::indexing_slicing, reason = "`decided_words` asks only for ranges below the count that it is given.")]
-fn scan_cells<C: Copy>(cells: &[C], execution: &ExpressionExecution, test: impl Fn(C) -> bool) -> Result<Vec<u64>> {
-    let pack = |start: usize, end: usize| {
-        let cells = &cells[start..end];
-        packed(cells.len(), |at| test(cells[at]))
-    };
-    decided_words(cells.len(), pack, || execution.context.check_cancelled())
-}
-
-#[allow(clippy::indexing_slicing, reason = "`decided_words` asks only for ranges below the count that it is given.")]
-fn scan_pairs<C: Copy>(
-    left: &[C], right: &[C], execution: &ExpressionExecution, test: impl Fn(C, C) -> bool,
-) -> Result<Vec<u64>> {
-    let pack = |start: usize, end: usize| {
-        let count = end - start;
-        let (left, right) = (&left[start..][..count], &right[start..][..count]);
-        packed(count, |at| test(left[at], right[at]))
-    };
-    decided_words(left.len(), pack, || execution.context.check_cancelled())
 }
 
 /// The cells of a flat Arrow column. Integers and timestamps are both read as ticks, and [`FlatKind`] tells them apart.
@@ -771,9 +745,6 @@ fn eval_comparison(
     }
 }
 
-/// SQL compares floats by `TotalF64`: `-inf < finite < +inf < NaN`, `-0.0 = +0.0` and all NaNs are equal.
-fn float_order(left: f64, right: f64) -> std::cmp::Ordering { TotalF64::new(left).cmp(&TotalF64::new(right)) }
-
 fn eval_col_vs_scalar(
     admits: Admits,
     col: FlatCol<'_>,
@@ -799,17 +770,19 @@ fn eval_col_vs_scalar(
             integers_against(cells, literal, admits, || execution.context.check_cancelled())?
         }
         (Cells::Floats(cells), FlatScalar::Float(literal)) => {
-            scan_cells(cells, execution, |cell| admits.admits(float_order(cell, literal).into()))?
+            let literal = literal.to_bits();
+            cells_where(cells, |cell: f64| double_admitted(admits, cell.to_bits(), literal), || execution.context.check_cancelled())?
         }
         (Cells::Bools(cells), FlatScalar::Bool(literal)) => {
             let on = |value: bool| admits.admits(scalar_order::bools(value, literal));
             chosen(bit_words(cells.values()), on(true), on(false))
         }
         (Cells::Text(cells), FlatScalar::Text(literal)) => {
-            scan(len, execution, |row| admits.admits(flat_truth::texts(cells.value(row).as_bytes(), literal.as_bytes())))?
+            let test = |row| admits.admits(flat_truth::texts(cells.value(row).as_bytes(), literal.as_bytes()));
+            rows_where(len, test, || execution.context.check_cancelled())?
         }
         (Cells::Bytes(cells), FlatScalar::Bytes(literal)) => {
-            scan(len, execution, |row| admits.admits(flat_truth::texts(cells.value(row), literal)))?
+            rows_where(len, |row| admits.admits(flat_truth::texts(cells.value(row), literal)), || execution.context.check_cancelled())?
         }
         _ => return Ok(None),
     };
@@ -845,16 +818,18 @@ fn eval_col_vs_col(
             integers_beside(left, right, admits, || execution.context.check_cancelled())?
         }
         (Cells::Floats(left), Cells::Floats(right)) => {
-            scan_pairs(left, right, execution, |left, right| admits.admits(float_order(left, right).into()))?
+            let test = |left: f64, right: f64| double_admitted(admits, left.to_bits(), right.to_bits());
+            pairs_where(left, right, test, || execution.context.check_cancelled())?
         }
         (Cells::Bools(left), Cells::Bools(right)) => {
             admits.bools(bit_words(left.values()), &bit_words(right.values()))
         }
-        (Cells::Text(left), Cells::Text(right)) => scan(len, execution, |row| {
-            admits.admits(flat_truth::texts(left.value(row).as_bytes(), right.value(row).as_bytes()))
-        })?,
+        (Cells::Text(left), Cells::Text(right)) => {
+            let test = |row| admits.admits(flat_truth::texts(left.value(row).as_bytes(), right.value(row).as_bytes()));
+            rows_where(len, test, || execution.context.check_cancelled())?
+        }
         (Cells::Bytes(left), Cells::Bytes(right)) => {
-            scan(len, execution, |row| admits.admits(flat_truth::texts(left.value(row), right.value(row))))?
+            rows_where(len, |row| admits.admits(flat_truth::texts(left.value(row), right.value(row))), || execution.context.check_cancelled())?
         }
         _ => return Ok(None),
     };
@@ -890,14 +865,14 @@ impl<T: Eq + Hash> Members<T> {
     /// The rows whose cell, read by `read`, is a member. Which list it is gets asked once.
     fn scan<C: Copy>(&self, cells: &[C], execution: &ExpressionExecution, read: impl Fn(C) -> T) -> Result<Vec<u64>> {
         match self {
-            Self::Few(values) => scan_cells(cells, execution, |cell| values.contains(&read(cell))),
-            Self::Many { set, .. } => scan_cells(cells, execution, |cell| set.contains(&read(cell))),
+            Self::Few(values) => cells_where(cells, |cell| values.contains(&read(cell)), || execution.context.check_cancelled()),
+            Self::Many { set, .. } => cells_where(cells, |cell| set.contains(&read(cell)), || execution.context.check_cancelled()),
         }
     }
 }
 
 /// The bits every float SQL calls equal to `value` shares.
-fn equality_bits(value: f64) -> u64 { TotalF64::new(value).get().to_bits() }
+fn equality_bits(value: f64) -> u64 { float_bits::numeric(value.to_bits()) }
 
 fn eval_in_set(
     input: &ProgramNode,
@@ -977,12 +952,12 @@ fn eval_in_set(
         Cells::Text(cells) => {
             let texts = members.filter_map(|member| match member { FlatScalar::Text(v) => Some(v), _ => None });
             let Some(set) = Members::collect(texts, memory) else { return Ok(None); };
-            scan(len, execution, |row| set.contains(&cells.value(row)))?
+            rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled())?
         }
         Cells::Bytes(cells) => {
             let bytes = members.filter_map(|member| match member { FlatScalar::Bytes(v) => Some(v), _ => None });
             let Some(set) = Members::collect(bytes, memory) else { return Ok(None); };
-            scan(len, execution, |row| set.contains(&cells.value(row)))?
+            rows_where(len, |row| set.contains(&cells.value(row)), || execution.context.check_cancelled())?
         }
     };
     let rows = TruthRows::within(matched, presence([col.nulls, None]), absent, len);

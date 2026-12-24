@@ -1,0 +1,245 @@
+{
+  "summary": "A page of cells is tested in one pass. The bit of a row is what the test says of the cell of that row, for one column, for two side by side and for rows asked by number. Two doubles compare by the key relation of their numeric values: the zeros are equal, and all NaNs are one value.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/vectorized_filter.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cell_scan::double_admitted": "rust/crates/query-operators/src/cell_scan.rs",
+    "proof::cell_scan::word_of_cells": "rust/crates/query-operators/src/cell_scan.rs",
+    "proof::cell_scan::cells_where": "rust/crates/query-operators/src/cell_scan.rs",
+    "proof::cell_scan::word_of_pairs": "rust/crates/query-operators/src/cell_scan.rs",
+    "proof::cell_scan::pairs_where": "rust/crates/query-operators/src/cell_scan.rs",
+    "proof::cell_scan::word_of_rows": "rust/crates/query-operators/src/cell_scan.rs",
+    "proof::cell_scan::rows_where": "rust/crates/query-operators/src/cell_scan.rs",
+    "proof::laws::a_page_of_doubles_answers_as_its_rows": "verification/verus/cell_scan/laws.rs",
+    "proof::laws::two_columns_of_doubles_answer_as_their_rows": "verification/verus/cell_scan/laws.rs",
+    "proof::laws::a_list_answers_as_its_rows": "verification/verus/cell_scan/laws.rs",
+    "proof::laws::equality_reads_zeros_and_nans_as_one": "verification/verus/cell_scan/laws.rs"
+  },
+  "controls": {
+    "the_zeros_are_two_values": {
+      "defect": "Two doubles compare by their own bits, so -0.0 is below +0.0.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "scalar_order::floats(float_bits::numeric(left), float_bits::numeric(right))",
+          "replace": "scalar_order::floats(left, right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "function": "double_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_constant_stands_on_the_left": {
+      "defect": "A comparison of two doubles exchanges its sides.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "scalar_order::floats(float_bits::numeric(left), float_bits::numeric(right))",
+          "replace": "scalar_order::floats(float_bits::numeric(right), float_bits::numeric(left))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "function": "double_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_word_reads_the_first_cells": {
+      "defect": "Each word of a page tests the first cells of the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "let part = &cells[start..end];",
+          "replace": "let part = &cells[0..end - start];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "function": "word_of_cells",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_row_reads_the_first_cell": {
+      "defect": "Each row of a word tests the first cell of the word.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "{ test(part[at]) }",
+          "replace": "{ test(part[0]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "function": "word_of_cells",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "a_column_meets_itself": {
+      "defect": "Two columns are tested as the left one with itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "{ test(one_side[at], other[at]) }",
+          "replace": "{ test(one_side[at], one_side[at]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "function": "word_of_pairs",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "the_right_column_starts_over": {
+      "defect": "The right column gives its first cells to every word.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "(&left[start..end], &right[start..end])",
+          "replace": "(&left[start..end], &right[0..end - start])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "function": "word_of_pairs",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_word_asks_for_the_first_rows": {
+      "defect": "Each word of a page asks for the first rows of the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "{ test(start + at) }",
+          "replace": "{ test(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "function": "word_of_rows",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "a_scan_of_cells_forgets_its_rows": {
+      "defect": "The scan of a column gives no word for any row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "decided_words(cells.len(), pack, pulse);\n    words\n",
+          "replace": "decided_words(cells.len(), pack, pulse);\n    Ok(Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "function": "cells_where",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_of_pairs_forgets_its_rows": {
+      "defect": "The scan of two columns gives no word for any row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "decided_words(left.len(), pack, pulse);\n    words\n",
+          "replace": "decided_words(left.len(), pack, pulse);\n    Ok(Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "function": "pairs_where",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_of_rows_forgets_its_rows": {
+      "defect": "The scan by row number gives no word for any row.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "find": "decided_words(len, pack, pulse);\n    words\n",
+          "replace": "decided_words(len, pack, pulse);\n    Ok(Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/cell_scan.rs",
+          "function": "rows_where",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_forgets_the_nulls": {
+      "defect": "A comparison beside a null has an answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_scan/laws.rs",
+          "find": "TruthRows::compared(matched, there, cells.len())",
+          "replace": "TruthRows::compared(matched, None, cells.len())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_scan/laws.rs",
+          "function": "a_page_of_doubles_answers_as_its_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_columns_forget_the_nulls": {
+      "defect": "A comparison of two columns has an answer beside a null.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_scan/laws.rs",
+          "find": "TruthRows::compared(matched, there, left.len())",
+          "replace": "TruthRows::compared(matched, None, left.len())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_scan/laws.rs",
+          "function": "two_columns_of_doubles_answer_as_their_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_forgets_its_null": {
+      "defect": "A value that is not in a list with a null is told to be outside it.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_scan/laws.rs",
+          "find": "TruthRows::within(matched, there, absent, len)",
+          "replace": "TruthRows::within(matched, there, false, len)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_scan/laws.rs",
+          "function": "a_list_answers_as_its_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
