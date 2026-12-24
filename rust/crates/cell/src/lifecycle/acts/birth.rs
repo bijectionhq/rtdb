@@ -30,6 +30,13 @@ pub(super) fn birth_conflict(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
 }
 
+/// Whether the record `bound` is the one that the birth of `named` writes.
+fn same_birth(bound: &NamedRecord, named: &NamedRecord) -> bool {
+    bound.name == named.name && bound.class == named.class && bound.fork_source == named.fork_source
+        && bound.birth_access == named.birth_access && bound.statement == named.statement
+        && bound.succeeds == named.succeeds && bound.succeeds_at == named.succeeds_at
+}
+
 pub(super) fn fork_id_spent(child: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::FORK_ID_SPENT,
         format!("{child} is spent: no fork exists under this id and none ever will; fork under another id"))
@@ -104,6 +111,13 @@ impl LifecycleActs {
             BirthAdmission::Replay
         };
         let is_created = matches!(plan, BirthPlan::Created { .. });
+        // The birth root holds the class and signs the creator's access, so storage refuses the root of another birth as a
+        // conflict of bytes. The record says whose birth the id has, before anything is written. A genesis compared it above.
+        if is_created && claim != IdClaim::Genesis && admission == BirthAdmission::Replay
+            && self.records.named(&self.cell, db).await?.is_some_and(|bound| !same_birth(&bound.value, &named))
+        {
+            return Err(birth_conflict(db));
+        }
         // A loss successor's id is planned before its birth, and several calls can use it. Its record comes first: it fixes
         // the access that the birth signs, and it says which loss an unborn or unnamed successor waits for.
         let recorded_first = matches!(plan, BirthPlan::LossSuccessor { .. });
@@ -313,11 +327,7 @@ impl LifecycleActs {
     async fn record_birth(&self, db: Db, named: &NamedRecord) -> Result<()> {
         if let CasOutcome::Conflict = self.records.create_named(&self.cell, db, named).await? {
             let bound = self.records.binding(&self.cell, db).await?;
-            if bound.as_ref().is_none_or(|bound| {
-                bound.birth.name != named.name || bound.birth.class != named.class || bound.birth.fork_source != named.fork_source
-                    || bound.birth.birth_access != named.birth_access || bound.birth.statement != named.statement
-                    || bound.birth.succeeds != named.succeeds || bound.birth.succeeds_at != named.succeeds_at
-            }) {
+            if bound.as_ref().is_none_or(|bound| !same_birth(&bound.birth, named)) {
                 return Err(birth_conflict(db));
             }
         }

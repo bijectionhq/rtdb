@@ -584,6 +584,7 @@ impl ColdImage {
         Self::empty_birth(window, CensusRegister::ungrouped(), DatabaseClass::Data, terms)
     }
 
+    /// The birth root of a Create, whose repeat writes the same bytes again. A release that changes this must first finish or end every open Create.
     pub fn empty_birth(window: Duration, census: CensusRegister, class: DatabaseClass, terms: BirthTerms) -> Result<Self> {
         Self::of(&ColdRoot::Empty { window: birth_window(window)?, terms, lost: None, class, census, custody_edep: None }, RootBasis::Empty)
     }

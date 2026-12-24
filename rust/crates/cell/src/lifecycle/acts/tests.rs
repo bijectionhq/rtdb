@@ -65,6 +65,8 @@ struct Trace {
     restore_frontier: Mutex<Option<Version>>,
     epoch: Mutex<u64>,
     births: Mutex<Vec<(Db, (BirthPlan, rtdb_history::lineage::BirthTerms))>>,
+    /// The births that armed their timer.
+    armed_births: Mutex<Vec<Db>>,
     windows: Mutex<Vec<(Db, Duration)>>,
     retired: Mutex<Vec<Db>>,
     /// The head slot of every fork holds an unborn fence or a drop.
@@ -390,7 +392,10 @@ impl HeadAuthority for Trace {
             if admission == BirthAdmission::Fresh {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{db} is used")));
             }
-            assert_eq!(births[index].1, (plan, terms), "a retried birth replays the same plan");
+            // The birth object is immutable, so storage refuses another plan or other terms under the same id.
+            if births[index].1 != (plan, terms) {
+                return Err(Anomaly::from_code(rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT, format!("{db} was born of another plan")));
+            }
             self.events.lock().push(format!("birth-replayed:{db}"));
         } else {
             births.push((db, (plan, terms)));
@@ -606,14 +611,17 @@ impl HeadAuthority for Trace {
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(*self.unopened.lock()) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     async fn retire_abandoned_unborn(&self, _: Db) -> Result<crate::lifecycle::acts::AbandonedUnborn> { Ok(crate::lifecycle::acts::AbandonedUnborn::Occupied) }
-    async fn arm_unbound_birth(&self, _: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> { Ok(None) }
+    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> {
+        self.armed_births.lock().push(db);
+        Ok(None)
+    }
     async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> { Ok(()) }
     async fn birth_began(&self, _: Db) -> Result<bool> { Ok(true) }
     async fn arm_unborn_disposal(&self, _: Db) -> Result<()> { Ok(()) }
     async fn loss_predecessor(&self, _: Db) -> Result<Option<Db>> { Ok(None) }
 }
 
-fn test_birth_access(cell: &Cell, subject: &str) -> rtdb_database::attached::TenantAccess {
+pub(in crate::lifecycle) fn test_birth_access(cell: &Cell, subject: &str) -> rtdb_database::attached::TenantAccess {
     let realm = rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap();
     rtdb_database::attached::TenantAccess::restricted(
         rtdb_domain::tenant::TenantSelectors::for_local(realm, subject, rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(), Default::default(),
@@ -1154,7 +1162,7 @@ fn restore_act(db: Db, position: u64, retry: u8, keep_as: Option<(rtdb_cell_reco
 
 fn name(text: &str) -> rtdb_cell_records::name::DatabaseName { rtdb_cell_records::name::DatabaseName::parse(text).unwrap() }
 
-async fn founder_control() -> rtdb_identity::NodeIdentity {
+pub(in crate::lifecycle) async fn founder_control() -> rtdb_identity::NodeIdentity {
     use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
     let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
     let ca = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
@@ -1228,6 +1236,8 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
     assert_eq!(replayed, created);
     assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
 
+    trace.armed_births.lock().clear();
+    trace.events.lock().clear();
     let another_creator = acts.act(LifecycleAct::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         access: test_birth_access(&acts.cell, "bob"),
@@ -1235,6 +1245,7 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
         census: CensusRegister::ungrouped(), claim: IdClaim::Again,
     }).await.unwrap_err();
     assert_eq!(another_creator.code, rtdb_cell_records::errors::CLAIMED_ID_BOUND);
+    assert!(trace.armed_births.lock().is_empty() && trace.events.lock().is_empty(), "refused before the timer and the root");
     assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().access, binding.access);
 
     let other = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap_err();
@@ -1268,7 +1279,7 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
     records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
     let founder = records.open_founder_birth(&acts.cell, db, &acts.pool).await.unwrap();
     acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped() },
-        rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed), BirthAdmission::Fresh).await.unwrap();
+        rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(test_birth_access(&acts.cell, "alice").audience()), BirthAdmission::Fresh).await.unwrap();
 
     let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);
@@ -1288,11 +1299,14 @@ async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_l
     records.create_founder_authority(&acts.cell, ledger, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
     acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
     assert_eq!(records.class(&Cell::new("c1"), ledger).await.unwrap(), DatabaseClass::Ledger);
+    trace.armed_births.lock().clear();
+    trace.events.lock().clear();
     let reclassed = acts
         .act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
         .await
         .unwrap_err();
     assert_eq!(reclassed.code, rtdb_cell_records::errors::CLAIMED_ID_BOUND);
+    assert!(trace.armed_births.lock().is_empty() && trace.events.lock().is_empty(), "refused before the timer and the root");
     trace.events.lock().clear();
 
     let fork = acts

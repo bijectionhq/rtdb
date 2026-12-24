@@ -278,3 +278,54 @@ pub(crate) async fn arm_late_birth(
     marker.id = format!("{db}.{}", attempt.simple());
     registers.timers().arm_named(&marker, node, Some(&format!("{attempt}:{expires_at}"))).await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_cell_due::due_store::DueStore;
+    use rtdb_history::lineage::{BirthStatement, DatabaseClass};
+    use crate::{
+        lifecycle::{
+            acts::{BirthAdmission, BirthPlan, founder_control, test_birth_access},
+            seats::movement::tests::TestDatabases,
+        },
+        residency::Residency,
+        test_support::hosted_cell::HostedCell,
+    };
+
+    /// The store alone tells no other birth from damage: it answers for the bytes of the root. So an act compares the birth
+    /// record before it comes here, and the double of its tests answers as this store does.
+    #[tokio::test]
+    async fn the_store_refuses_the_root_of_another_creator_or_class_as_a_conflict_of_bytes() {
+        let hosted = HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10))).with_scoped_heads();
+        let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(uuid::Uuid::from_u128(77)));
+        let registers = DueStore::in_memory();
+        let records = registers.control_records();
+        records.create_founder_authority(
+            &cell, db, &pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &founder_control().await,
+        ).await.unwrap();
+        let seats = Seats::new(SeatsParts {
+            cell: cell.clone(), pool: pool.clone(), node: NodeId::new("node-2"), me: [2; 32],
+            own: hosted.logs().observer_pool(), databases: Arc::new(TestDatabases::of(&hosted)),
+            registers, residency: Arc::new(Residency::new(8, 4)),
+        });
+        let birth = async |class, creator, admission| {
+            let founder = records.open_founder_birth(&cell, db, &pool).await.unwrap();
+            let plan = BirthPlan::Created {
+                founder, custody_edep: None, window: Duration::from_secs(3600), class,
+                census: rtdb_format::census::CensusRegister::ungrouped(),
+            };
+            let access = test_birth_access(&cell, creator);
+            let terms = BirthStatement::new([0x5a; 32]).unwrap().over(access.audience());
+            seats.birth(db, &plan, terms, admission).await
+        };
+        birth(DatabaseClass::Data, "alice", BirthAdmission::Fresh).await.unwrap();
+        let born = seats.observe(db).await.unwrap().unwrap().head;
+        birth(DatabaseClass::Data, "alice", BirthAdmission::Replay).await.unwrap();
+        for (class, creator) in [(DatabaseClass::Data, "bob"), (DatabaseClass::Ledger, "alice")] {
+            let refused = birth(class, creator, BirthAdmission::Replay).await.err().expect("another birth");
+            assert_eq!(refused.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT);
+        }
+        assert_eq!(seats.observe(db).await.unwrap().unwrap().head, born, "the first birth stands");
+    }
+}
