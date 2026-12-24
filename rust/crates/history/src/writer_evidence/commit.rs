@@ -24,8 +24,8 @@ pub struct Continuation {
 /// Whether signatures show a signed decision's batch committed.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-// lean-link: commit_evidence
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: commit_evidence
 pub enum Standing {
     Committed,
     SignedOnly,
