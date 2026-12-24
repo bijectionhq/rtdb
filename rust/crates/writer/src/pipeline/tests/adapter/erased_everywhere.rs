@@ -304,6 +304,50 @@ impl World {
         false
     }
 
+    /// [`Self::settle`], then what a status and the later collections do: the receipt is archived, and the review of the erases
+    /// in their order raises the record to `position`.
+    async fn settle_in_order(&self, position: u64) {
+        assert!(Box::pin(self.settle(position, &[])).await, "no receipt: {}", self.held(position).await);
+        let cell = &self.cell;
+        let records = rtdb_erasure::settlement::ErasureRecords::new(cell.store.as_ref(), "test", DATABASE, cell.storage.masking_marks());
+        let committed = records.committed(position).await.unwrap().unwrap();
+        let erased = rtdb_value::coord::Cut::new(DATABASE.into_bytes(), position);
+        let state = records.state(erased, &committed, |_| 0).await.unwrap();
+        records.archive_settled(position, &committed, state, async { Ok(()) }).await.unwrap();
+        for _ in 0..4 {
+            cell.at(cell.time.load(Ordering::SeqCst) + 100_000_000_000);
+            cell.past_lease();
+            for &db in &self.members {
+                Collector::over(&cell.passes, cell.keeper_time(db)).run_erasures(db).await.unwrap();
+                Reclamation::over(&cell.passes, cell.keeper_time(db)).with_retirement(&cell.key_retirement)
+                    .collect_db(&cell.logs.observer(db)).await.unwrap();
+            }
+            let settled = rtdb_erase_ledger::settled::frontier(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+            if settled.is_some_and(|settled| settled.through >= position) { return; }
+        }
+        panic!("the erase has its receipt and never settled");
+    }
+
+    /// Retires the models that the erase at `position` of the root took, as the follow-up of an erase does in a cell.
+    async fn retire_models(&self, position: u64) {
+        use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
+
+        let cell = &self.cell;
+        Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+        let writer = cell.writer(DATABASE, 1).await;
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(cell.store.clone(), DATABASE, position);
+        let (keys, marking) = writer.options.units.publication(tag);
+        let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+        let models: BTreeSet<_> = subjects.reach(&rtdb_tx::typed::routers::router_models_table()).unwrap().into_keys().collect();
+        let retired = crate::WriterHandle::new(writer).retire_erased_routers(rtdb_value::coord::Version(position), models).await.unwrap();
+        let progress = EraseProgressRecords::new(marking.as_ref(), "test");
+        for retirement in retired {
+            let at_micros = cell.time.load(Ordering::SeqCst);
+            progress.write(DATABASE, position, &EraseProgress::RouterRetired { retirement, at_micros }).await.unwrap();
+        }
+        keys.publish().await.unwrap();
+    }
+
     /// What still holds the erase at `position`, for the message of a test that waits for its receipt.
     async fn held(&self, position: u64) -> String {
         let mut held = String::new();
@@ -623,6 +667,99 @@ async fn the_receipt_of_an_erase_by_row_id_waits_for_a_model_that_a_fork_trained
     assert!(matches!(standing, ImageStanding::Owed { held: ImagesHeld::Model { database, .. }, .. } if database == CHILD), "{standing:?}");
 
     assert!(Box::pin(world.settle(position, &[])).await, "{}", world.held(position).await);
+}
+
+/// The masks that `database` read last.
+fn masks_of(database: &WriterCore) -> Arc<rtdb_fold_core::erasure::LineageErasures> {
+    Arc::clone(database.erasure_reader.reading().unwrap().erasures())
+}
+
+/// Unrun. A reader and a writer that open over a settled erase leave its rows in the ledger and show the same as before. While
+/// the writer stays open, a later erase is masked in memory whatever settles.
+#[tokio::test(start_paused = true)]
+async fn a_database_that_opens_over_a_settled_erase_shows_the_same_without_its_rows_in_memory() {
+    use super::super::{erase, put, table, visible_docs, visible_docs_at};
+
+    let world = World::open().await;
+    let mut root = world.cell.writer(DATABASE, 1).await;
+    root.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+    world.cell.at(10 * DAY);
+    root.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    root.apply_transaction(&put(2, 2, "kept")).await.unwrap();
+    root.forks().retained_root(None).await.unwrap();
+    let before = root.head().cut();
+    let position = world.cell.erase(&mut root, &erase(3, 1)).await.unwrap().basis.position();
+    world.park(root).await;
+
+    let whole = world.cell.reader(DATABASE).await;
+    assert!(masks_of(&whole).left_out(None).is_empty(), "nothing is settled yet");
+    assert!(masks_of(&whole).table(&table()).is_some());
+    assert_eq!([visible_docs(&whole).await, visible_docs_at(&whole, before).await], [1, 1]);
+    drop(whole);
+
+    Box::pin(world.settle_in_order(position)).await;
+    let left = BTreeSet::from([(DATABASE.into_bytes(), position)]);
+    let reader = world.cell.reader(DATABASE).await;
+    assert_eq!(masks_of(&reader).left_out(None), left);
+    assert!(masks_of(&reader).named_rows(&table(), |_| true).is_err(), "it says that it lacks the rows, and not that there are none");
+    assert_eq!([visible_docs(&reader).await, visible_docs_at(&reader, before).await], [1, 1], "a read before the erase hides the row too");
+    drop(reader);
+
+    let mut writer = world.cell.writer(DATABASE, 1).await;
+    assert_eq!(masks_of(&writer).left_out(None), left);
+    writer.apply_transaction(&put(4, 4, "later")).await.unwrap();
+    assert_eq!(visible_docs(&writer).await, 2);
+    world.cell.erase(&mut writer, &erase(5, 2)).await.unwrap();
+    writer.erasure_work().refresh_ledgers_now().await.unwrap();
+    assert_eq!(masks_of(&writer).left_out(None), left, "the later erase is not left out");
+    assert!(masks_of(&writer).table(&table()).is_some());
+    assert_eq!([visible_docs(&writer).await, visible_docs_at(&writer, before).await], [1, 0]);
+}
+
+/// Unrun. A fork from a cut before the erase of a model keeps the lifecycle row that names the model, and no file has the model.
+/// Once the fork opens from its own root the rows of the erase stay in the ledger, but those of the model do not. Without them
+/// the lifecycle row would name a model that is lost, and every read that loads the models would fail.
+#[tokio::test(start_paused = true)]
+async fn a_fork_from_before_a_settled_erase_of_a_model_still_loads_its_models() {
+    use super::super::{erase, model_without_units, put, routed_tables, table, visible_docs};
+    use rtdb_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_core::erasure::LedgerMark;
+    use rtdb_tx::typed::routers::{committed_vector_routers, router_models_table};
+
+    let mut world = World::open().await;
+    let mut root = world.cell.writer(DATABASE, 1).await;
+    root.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+    world.cell.at(10 * DAY);
+    root.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    root.apply_transaction(&put(2, 2, "kept")).await.unwrap();
+    let epoch = root.writes().adapter_writer().await.unwrap().epoch;
+    let stage = model_without_units(&root.head(), table(), Vec::new());
+    root.writes().apply_router(epoch, &LedgerMark::empty(), rtdb_tx::request::Request::Router(stage)).await.unwrap();
+    root.forks().retained_root(None).await.unwrap();
+    let cut = root.head().cut().basis.position();
+    let position = world.cell.erase(&mut root, &erase(3, 1)).await.unwrap().basis.position();
+    world.park(root).await;
+    Box::pin(world.retire_models(position)).await;
+    Box::pin(world.settle_in_order(position)).await;
+
+    let mut root = world.cell.writer(DATABASE, 1).await;
+    let (mut fork, _) = forked_writer(&world.cell, &mut root, CHILD, ForkFrom::Position(cut)).await;
+    world.members.push(CHILD);
+    assert!(masks_of(&fork).left_out(None).is_empty(), "a birth reads every row");
+    fork.apply_transaction(&put(4, 4, "its own")).await.unwrap();
+    world.park(fork).await;
+
+    let fork = world.cell.reader(CHILD).await;
+    assert_eq!(routed_tables(&fork).await, [BTreeSet::new(), BTreeSet::from([table()])], "a lifecycle row names a model that no file has");
+    let masks = masks_of(&fork);
+    assert_eq!(masks.left_out(None), [(DATABASE.into_bytes(), position)].into());
+    assert!(masks.named_rows(&table(), |_| true).is_err());
+    assert!(masks.named_rows(&router_models_table(), |_| true).unwrap().is_some_and(|rows| !rows.is_empty()));
+    let head = fork.head();
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap().admit(0, 0).unwrap();
+    let models = committed_vector_routers(&head, &fork.buffers, head.cut(), &mut admission).await.unwrap();
+    assert!(models.is_empty(), "the erased model is passed by");
+    assert_eq!(visible_docs(&fork).await, 2);
 }
 
 /// The control for a stored piece that a purge did not repair. The retractions of an index section, which hold the key and
