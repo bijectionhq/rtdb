@@ -156,12 +156,12 @@ pub(super) open spec fn one_place(a: Place<'_>, b: Place<'_>) -> bool {
 pub(super) open spec fn some_set(bytes: Seq<u8>) -> bool { exists|i: int| 0 <= i < bytes.len() && #[trigger] bytes[i] != 0 }
 
 /// Where the link number `i` has to hang: under the root if it is the first, and else under the link directly above.
-pub(super) open spec fn place_under(root: Root<'_>, links: Seq<Link<'_>>, i: int) -> Place<'_> {
+pub(super) open spec fn place_under<'a>(root: Root<'a>, links: Seq<Link<'a>>, i: int) -> Place<'a> {
     if i == 0 { root.at } else { Place { parent: links[i - 1].digest, ..root.at } }
 }
 
 /// What is passed on to the link number `i`, by the root or by the link directly above.
-pub(super) open spec fn grant_over(root: Root<'_>, links: Seq<Link<'_>>, i: int) -> Grant<'_> {
+pub(super) open spec fn grant_over<'a>(root: Root<'a>, links: Seq<Link<'a>>, i: int) -> Grant<'a> {
     if i == 0 { root.grant } else { links[i - 1].grant }
 }
 

@@ -562,6 +562,11 @@
         {
           "file": "rust/crates/trust/src/capability/chain_step.rs",
           "function": "delegations_join",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "delegations_join",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
