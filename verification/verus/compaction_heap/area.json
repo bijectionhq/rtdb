@@ -99,6 +99,14 @@
         "file": "verification/verus/compaction_heap/laws.rs",
         "function": "every_remaining_head_is_at_or_after_the_minimum",
         "category": "assertion failed"
+      }, {
+        "file": "verification/verus/compaction_heap/laws.rs",
+        "function": "a_run_holds_each_row_once_in_order",
+        "category": "decreases not satisfied at end of loop"
+      }, {
+        "file": "verification/verus/compaction_heap/laws.rs",
+        "function": "a_run_holds_each_row_once_in_order",
+        "category": "invariant not satisfied at end of loop body"
       }]
     },
     "a_run_may_hold_an_event_twice": {

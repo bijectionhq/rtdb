@@ -63,6 +63,11 @@
           "file": "rust/crates/catalog/src/fork_cap.rs",
           "function": "tightest",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "function": "tightest",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

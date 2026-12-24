@@ -213,6 +213,11 @@
       "expect": [
         {
           "file": "verification/verus/client_write/laws.rs",
+          "function": "a_typed_row_has_its_units_posted",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/client_write/laws.rs",
           "function": "a_typed_write_reaches_only_typed_storage",
           "category": "assertion failed"
         },

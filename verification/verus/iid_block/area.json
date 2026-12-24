@@ -159,7 +159,7 @@
         {
           "file": "rust/crates/format/src/iid_block.rs",
           "find": "while row < rows {\n        let id = match id_at(row)",
-          "replace": "while row + 1 < rows {\n        let id = match id_at(row)"
+          "replace": "while rows - row > 1 {\n        let id = match id_at(row)"
         }
       ],
       "expect": [

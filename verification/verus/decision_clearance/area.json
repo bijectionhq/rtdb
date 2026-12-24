@@ -136,6 +136,11 @@
         {
           "file": "rust/crates/typed/src/filter/places.rs",
           "function": "each_pair",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/typed/src/filter/places.rs",
+          "function": "each_pair",
           "category": "postcondition not satisfied"
         }
       ]

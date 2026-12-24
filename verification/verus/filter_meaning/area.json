@@ -137,6 +137,11 @@
           "file": "verification/verus/filter_meaning/expiry.rs",
           "function": "a_live_term_keeps_what_lives",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/filter_meaning/expiry.rs",
+          "function": "a_window_keeps_what_ends_in_it",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -150,6 +155,21 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/mask.rs",
+          "function": "masked",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "may_select",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/filter_meaning/expiry.rs",
           "function": "only_a_missing_expiry_is_null",

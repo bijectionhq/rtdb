@@ -57,6 +57,11 @@
           "file": "rust/crates/value/src/key_range.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "covers",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -74,6 +79,11 @@
           "file": "rust/crates/value/src/key_range.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "covers",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -83,7 +93,7 @@
         {
           "file": "rust/crates/trust/src/capability/narrowing.rs",
           "find": "while n < asked.len() {",
-          "replace": "while n + 1 < asked.len() {"
+          "replace": "while asked.len() - n > 1 {"
         }
       ],
       "expect": [
@@ -142,6 +152,11 @@
           "file": "rust/crates/trust/src/capability/narrowing.rs",
           "function": "narrows",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "function": "narrows",
+          "category": "precondition not satisfied"
         }
       ]
     },

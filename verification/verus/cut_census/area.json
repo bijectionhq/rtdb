@@ -123,6 +123,11 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "function": "returned",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/cut_census/laws.rs",
           "function": "a_later_commit_is_not_counted",
           "category": "assertion failed"

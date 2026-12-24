@@ -143,6 +143,11 @@
           "file": "rust/crates/index-witness/src/cover.rs",
           "function": "is_separated",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/index-witness/src/cover.rs",
+          "function": "is_separated",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -159,7 +164,7 @@
         {
           "file": "rust/crates/index-witness/src/cover.rs",
           "function": "clipped",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

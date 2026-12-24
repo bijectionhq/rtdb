@@ -120,6 +120,11 @@
         {
           "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
           "function": "cut_due",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flow/flow_step.rs",
+          "function": "cut_due",
           "category": "postcondition not satisfied"
         }
       ]

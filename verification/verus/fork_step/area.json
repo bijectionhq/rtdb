@@ -278,7 +278,7 @@
         {
           "file": "rust/crates/cell-records/src/records/fork_step.rs",
           "find": "OwnAudience::Closed if reserved => ForkAudience::AsksParent,",
-          "replace": "OwnAudience::Closed | OwnAudience::Refuses if reserved => ForkAudience::AsksParent,"
+          "replace": "OwnAudience::Closed if reserved => ForkAudience::AsksParent,\n        OwnAudience::Refuses if reserved => ForkAudience::AsksParent,"
         }
       ],
       "expect": [

@@ -81,6 +81,11 @@
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "find": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage\n        | Verb::ReadGlobalGenerations | Verb::WatchIndexCoverage | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,",
           "replace": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage\n        | Verb::ReadGlobalGenerations | Verb::WatchIndexCoverage | Verb::LookupReactionLane\n        | Verb::LookupReactionLayout => true,"
+        },
+        {
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "        Verb::SubscribeGlobalChanges | Verb::ListFenceEnrollments",
+          "replace": "        Verb::ReadRecoveryCertificate | Verb::SubscribeGlobalChanges | Verb::ListFenceEnrollments"
         }
       ],
       "expect": [

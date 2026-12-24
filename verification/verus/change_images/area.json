@@ -280,11 +280,6 @@
         {
           "file": "rust/crates/typed/src/judge/row_history.rs",
           "function": "sought_rows",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/typed/src/judge/row_history.rs",
-          "function": "sought_rows",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

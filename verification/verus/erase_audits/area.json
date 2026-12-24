@@ -198,7 +198,7 @@
         {
           "file": "rust/crates/erasure/src/audits.rs",
           "function": "joined",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "precondition not met: index in bounds for this access"
         }
       ]
     }

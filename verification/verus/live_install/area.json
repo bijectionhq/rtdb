@@ -304,7 +304,7 @@
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "add_group",
-          "category": "precondition not satisfied"
+          "category": "precondition not met: index in bounds for this access"
         }
       ]
     },

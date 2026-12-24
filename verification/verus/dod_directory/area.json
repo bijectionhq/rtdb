@@ -34,7 +34,7 @@
       "expect": [
         {
           "file": "rust/crates/format/src/dod/directory.rs",
-          "function": "Entry::stands",
+          "function": "stands",
           "category": "postcondition not satisfied"
         }
       ]
@@ -51,7 +51,7 @@
       "expect": [
         {
           "file": "rust/crates/format/src/dod/directory.rs",
-          "function": "Entry::stands",
+          "function": "stands",
           "category": "postcondition not satisfied"
         }
       ]

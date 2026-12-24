@@ -20,7 +20,11 @@
     "--verify-module",
     "file_choice",
     "--rlimit",
-    "40"
+    "40",
+    "--verify-module",
+    "lex",
+    "--verify-module",
+    "iid_native"
   ],
   "required_functions": {
     "proof::iid_bounds::IidPrefixRange::bounds": "rust/crates/format/src/iid_bounds.rs",

@@ -48,7 +48,7 @@
         {
           "file": "rust/crates/value/src/index_key/span.rs",
           "function": "intersection",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -65,7 +65,7 @@
         {
           "file": "rust/crates/value/src/index_key/span.rs",
           "function": "intersection",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
