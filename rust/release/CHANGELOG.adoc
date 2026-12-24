@@ -12,6 +12,7 @@ It is one if the cell runs a build from before `03a1ee2766`, or if a build with 
 Then make a new cell or new databases with this build alone, and stop here: a rolling release does not work, and there is no migration.
 . *Read what changes for callers* before anything is replaced: `statement_timeout`, the SQL answers, the refused request fields, the refused `UPDATE` and `PATCH` of a row that carries an erasure unit outside the typed tables ("Erasure units on native writes"), and the forks for which there is no way back.
 There is no way back to the earlier build once this one has recorded a drop, the disposal of an ended census member, or a pass of an erase.
+. *Upgrade the hosts of reactions first*, before any process of this release writes: a host that does not know the wake of a whole enrollment can stop reading every wake of its pool ("A restore tells a reaction what no place names any more").
 . *Look at the open erases.*
 Start only if the release can finish well before the deadline of the earliest one, because the purge of such an erase can stand still while both builds run.
 . *Hold back drops, fork discards, installation deletes and the disposal of census members* until the last step.
@@ -114,6 +115,15 @@ An earlier build never reads them and never lists them, so both builds can serve
 Until the last Control process is replaced, the caller of a birth that ended unborn can still be told that its id is taken, and not that the birth ended.
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
+
+=== A restore tells a reaction what no place names any more
+
+*Breaking for every host of reactions: upgrade the host before any cell runs this release.*
+
+A restore to a point before an erase can meet a row, or a place of an instant series, that nothing names any more. Until now nobody was woken for it, and what a handler had derived from the erased data stayed.
+Each reaction on the table now gets one wake whose row key ends after the id of the reaction, without a place, also where the reaction has a key.
+`LookupReactionLane` refuses such a wake with `history_lost` and the new reason `LOSS_REASON_ERASED`. The host rebuilds what the reaction derived, and settles the wake with an `Advance` that has an empty place and names exactly the version of that refusal.
+A host that expects a place in every wake can refuse the whole page of the feed that holds this one. The other wakes on that page then do not arrive either.
 
 === A watch ends when the account behind it is withdrawn
 
