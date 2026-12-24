@@ -34,8 +34,9 @@ impl CollectionRecords<'_> {
         let Some(unread) = settled.unread(database, now) else { return Ok(LateWrites::Awaited) };
         let (mut damaged, mut failed) = (BTreeSet::new(), None);
         let mut after = None;
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
         loop {
-            let (page, next) = self.staged_payload_page(database, after.as_ref()).await?;
+            let (page, next) = self.staged_payload_page(database, after.as_ref(), &mut cursors).await?;
             for payload in page {
                 let object = ObjectKey::new(payload.address.to_string())?;
                 match self.destroy_late_key(&object, payload.seal).await {

@@ -20,6 +20,9 @@ impl ListContinuation {
 }
 
 /// All nonempty continuation tokens already consumed by one traversal.
+///
+/// It holds one token for each page that named another, so what it holds is bounded by the pages of the listing and not by its
+/// entries, and it goes with the traversal. Comparing a token with the last one alone misses a provider that gives two tokens in turn.
 pub struct ListingCursors {
     seen: BTreeSet<String>,
 }

@@ -23,7 +23,7 @@ pub use logkeeper_law::{Attempt, MutationSends, Sent, TaggedSettlement};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub use rtdb_blob::{DeleteOutcome, ListContinuation, Tag};
+pub use rtdb_blob::{DeleteOutcome, ListContinuation, Tag, object::ListingCursors};
 use rtdb_blob::{
     ChildPage, ChildRequest, CreateOutcome, ReadContext, ReadContextSource, RegisterSpace, ReplaceOutcome, StorageRoot, TaggedObject, error::Error, key::ObjectKey,
     memory::MemoryBlobStore,
@@ -1083,6 +1083,12 @@ impl RegisterStore {
         }
         Ok(names.into_iter().collect())
     }
+}
+
+/// Refuses a token that this walk over the directory `prefix` used before.
+pub fn observe_token(cursors: &mut ListingCursors, next: Option<&ListContinuation>, prefix: &str) -> Result<()> {
+    let directory = register_object_key(prefix.trim_end_matches('/'))?;
+    cursors.observe(next, Some(&directory)).map_err(|error| Anomaly::from_code(crate::errors::STORE, error.to_string()))
 }
 
 fn check_continuation(previous: Option<&ListContinuation>, next: &ListContinuation) -> Result<()> {

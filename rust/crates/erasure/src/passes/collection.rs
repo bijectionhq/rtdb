@@ -2109,10 +2109,11 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let mut after = None;
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
         let mut lineage = None;
         let mut retired = 0usize;
         loop {
-            let (page, next) = collection.staged_payload_page(db, after.as_ref()).await?;
+            let (page, next) = collection.staged_payload_page(db, after.as_ref(), &mut cursors).await?;
             // No admission closes a payload address. A payload that no other member holds now gets no holder later: the
             // database is lost, so nobody forks it, and every other holder takes the payload over from one that holds it.
             // So one reading of the family serves the page.

@@ -1038,7 +1038,7 @@ async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
         .await.unwrap_err();
     assert_eq!(publish.kind, release.kind);
     assert!(matches!(store.read_object(&erased_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));
-    assert!(CollectionRecords::new(&store).staged_payload_page(DATABASE, None).await.unwrap().0.is_empty());
+    assert!(CollectionRecords::new(&store).staged_payload_page(DATABASE, None, &mut Default::default()).await.unwrap().0.is_empty());
     let refusal = writer.stage_publication_part(admission, &publication(3), key, None, protected(b"unit/subject"), 4096).await.unwrap_err();
     assert_eq!(refusal.erased_unit(), Some(b"unit/subject".as_slice()));
 }
@@ -1082,7 +1082,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
 
         let store = cell.units();
         let records = CollectionRecords::new(&store);
-        let (custody, _) = records.staged_payload_page(CHILD, None).await.unwrap();
+        let (custody, _) = records.staged_payload_page(CHILD, None, &mut Default::default()).await.unwrap();
         assert_eq!(custody.len(), 1, "custody is recorded while the erase job can still read it");
         let object = ObjectKey::new(custody[0].address.to_string()).unwrap();
         assert!(!cell.stored(&object).await, "no byte is uploaded before the ledgers are read again");
@@ -1100,7 +1100,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
             units: &units, staging_limit: 4096, manifest: staged.manifest, lease_until: None, lease_cutoff: None,
         };
         let installed = member.install_stage(admission, &id, &pages, &units, edit.unwrap(), install).await;
-        let left = records.staged_payload_page(CHILD, None).await.unwrap().0;
+        let left = records.staged_payload_page(CHILD, None, &mut Default::default()).await.unwrap().0;
         if overtaken {
             assert_eq!(installed.unwrap_err().erased_unit(), Some(b"unit/subject".as_slice()));
             assert!(!cell.stored(&object).await, "the overtaken Stage uploaded its payload");
@@ -1108,7 +1108,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
             assert_eq!(member.head().meta.staging_root(), &held);
             let later = member.stage_publication_part(admission, &id, key, None, part, 4096).await.unwrap_err();
             assert_eq!(later.erased_unit(), Some(b"unit/subject".as_slice()), "the member has not resolved the erase");
-            assert!(records.staged_payload_page(CHILD, None).await.unwrap().0.is_empty());
+            assert!(records.staged_payload_page(CHILD, None, &mut Default::default()).await.unwrap().0.is_empty());
         } else {
             installed.unwrap();
             assert!(cell.stored(&object).await);

@@ -333,8 +333,9 @@ impl CollectionRecords<'_> {
     /// Whether custody of a payload key of `database` is left.
     pub async fn holds_staged_payloads(&self, database: Uuid) -> Result<bool> {
         let mut after = None;
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
         loop {
-            let (page, next) = self.staged_payload_page(database, after.as_ref()).await?;
+            let (page, next) = self.staged_payload_page(database, after.as_ref(), &mut cursors).await?;
             if !page.is_empty() { return Ok(true); }
             let Some(cursor) = next else { return Ok(false) };
             after = Some(cursor);

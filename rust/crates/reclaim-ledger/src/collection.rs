@@ -1223,9 +1223,10 @@ impl<'a> CollectionRecords<'a> {
 
     async fn retire_disposed_payloads(&self, database: Uuid, time: &rtdb_log::KeeperTime) -> Result<()> {
         let mut after = None;
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
         let mut lineage = None;
         loop {
-            let (page, next) = self.staged_payload_page(database, after.as_ref()).await?;
+            let (page, next) = self.staged_payload_page(database, after.as_ref(), &mut cursors).await?;
             for payload in page {
                 let founder = match lineage {
                     Some(founder) => founder,
@@ -1589,8 +1590,10 @@ impl<'a> CollectionRecords<'a> {
         let mut overflow_pending = 0_usize;
         let mut failure = None;
         let mut continuation = None;
+        let mut cursors = rtdb_blob::object::ListingCursors::default();
         loop {
             let page = self.store.list_page(&prefix, continuation.as_ref(), SEGMENT_JOURNAL_LIST_PAGE).await?;
+            cursors.observe(page.next.as_ref(), Some(&prefix))?;
             for loaded in self.segment_rows(log.database(), &page.entries).await {
                 match loaded {
                     Ok((segment, retirement)) => match retirement.state {
@@ -3230,7 +3233,7 @@ mod tests {
         );
         let time = rtdb_log::KeeperTime::new(&log);
         assert_eq!(records.stored_ending(db).await.unwrap(), None, "a live database gives nothing to delete its register with");
-        assert_eq!(records.staged_payload_page(db, None).await.unwrap().0.len(), 1);
+        assert_eq!(records.staged_payload_page(db, None, &mut Default::default()).await.unwrap().0.len(), 1);
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_ok());
 
         // Nobody decided about the legal holds of the lost database, so its payload stays and the clock is not asked.
@@ -3246,7 +3249,7 @@ mod tests {
         records.write_tombstone(lost, Some(founder), DisposalEnd::DeclaredLoss).await.unwrap();
         let loss = records.stored_ending(lost).await.unwrap().unwrap();
         records.delete_root_register(&loss, &time).await.unwrap();
-        assert_eq!(records.staged_payload_page(lost, None).await.unwrap().0.len(), 1);
+        assert_eq!(records.staged_payload_page(lost, None, &mut Default::default()).await.unwrap().0.len(), 1);
         let kept = Leaf { object: u32::from(undecided_seal.object), page: 0 };
         assert!(store.keys().fresh(&undecided_key, undecided_seal).await.unwrap().page_key(kept).is_ok());
 
@@ -3255,13 +3258,13 @@ mod tests {
         assert_eq!((ended.database(), ended.ending()), (db, DisposalEnd::Dropped { end: 5 }));
         assert!(records.delete_root_register(&ended, &time).await.is_err());
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_err());
-        assert_eq!(records.staged_payload_page(db, None).await.unwrap().0.len(), 1);
+        assert_eq!(records.staged_payload_page(db, None, &mut Default::default()).await.unwrap().0.len(), 1);
         let before = records.retired_key_leases(db).await.unwrap().max_deadline().unwrap();
         clock.set_target_lower(1_000_000_000);
         let restarted = rtdb_log::KeeperTime::new(&log);
         records.delete_root_register(&ended, &restarted).await.unwrap();
         assert!(records.retired_key_leases(db).await.unwrap().max_deadline().unwrap() > before);
-        assert!(records.staged_payload_page(db, None).await.unwrap().0.is_empty());
+        assert!(records.staged_payload_page(db, None, &mut Default::default()).await.unwrap().0.is_empty());
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_err());
     }
 

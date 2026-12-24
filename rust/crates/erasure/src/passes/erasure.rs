@@ -1441,8 +1441,9 @@ impl Collector {
             }
             let held = root.protected_payloads(&reader).await?;
             let mut after = None;
+            let mut cursors = rtdb_blob::object::ListingCursors::default();
             loop {
-                let (page, next) = records.staged_payload_page(member.database, after.as_ref()).await?;
+                let (page, next) = records.staged_payload_page(member.database, after.as_ref(), &mut cursors).await?;
                 if page.iter().any(|payload| !held.contains(&payload.address) && payload.units.intersects(&closed)) {
                     staged.insert(*member.database.as_bytes());
                     break;
@@ -1454,8 +1455,9 @@ impl Collector {
         for lost in frames::lost_databases(store, issuer, member_ids.iter().copied()).await? {
             if member_ids.contains(&lost) { continue; }
             let mut after = None;
+            let mut cursors = rtdb_blob::object::ListingCursors::default();
             loop {
-                let (page, next) = records.staged_payload_page(lost, after.as_ref()).await?;
+                let (page, next) = records.staged_payload_page(lost, after.as_ref(), &mut cursors).await?;
                 if page.iter().any(|payload| payload.units.intersects(&closed)) {
                     staged.insert(*lost.as_bytes());
                     break;

@@ -842,8 +842,10 @@ pub(crate) async fn retire_slot(
         return Err(occupied());
     }
     let mut after = None;
+    let mut cursors = rtdb_blob::object::ListingCursors::default();
     loop {
         let page = store.list_page(leases.key(), after.as_ref(), 1).await?;
+        cursors.observe(page.next.as_ref(), Some(leases.key()))?;
         for object in &page.entries {
             let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
             let stream = Uuid::try_parse(name).map_err(|_| malformed())?;

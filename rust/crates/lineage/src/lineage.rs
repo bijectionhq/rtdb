@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 
 use rtdb_unit_store::passthrough::{Passthrough, Register, framed, unframed};
-use rtdb_blob::{CreateOutcome, Gathering, Listing, ReplaceOutcome, Tag};
+use rtdb_blob::{CreateOutcome, Gathering, Listing, ReplaceOutcome, Tag, object::ListingCursors};
 use rtdb_store::ObjectRead;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
@@ -856,9 +856,11 @@ pub async fn birth_root_references(store: &UnitStore, parent: Uuid) -> Result<Li
 pub async fn has_owner_references(store: &UnitStore, owner: Uuid) -> Result<bool> {
     let directory = ObjectKey::new(format!("{}/{}/references", Register::Lineage.root(), owner.simple()))?;
     let mut next = None;
+    let mut cursors = ListingCursors::default();
     loop {
         let page = store.list_page(&directory, next.as_ref(), 1).await?;
         if !page.entries.is_empty() { return Ok(true); }
+        cursors.observe(page.next.as_ref(), Some(&directory))?;
         next = page.next;
         if next.is_none() { return Ok(false); }
     }
@@ -1043,11 +1045,13 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
 pub async fn has_root(store: &UnitStore, database: Uuid) -> Result<bool> {
     let directory = Passthrough::roots(database)?;
     let mut next = None;
+    let mut cursors = ListingCursors::default();
     loop {
         let page = store.list_page(&directory, next.as_ref(), 1).await?;
         for entry in &page.entries {
             if !store.name_is_closed(&entry.key).await? { return Ok(true); }
         }
+        cursors.observe(page.next.as_ref(), Some(&directory))?;
         next = page.next;
         if next.is_none() { return Ok(false); }
     }
