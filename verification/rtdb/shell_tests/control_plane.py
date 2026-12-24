@@ -1797,7 +1797,15 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a parked restore records the fires it brings back before the head names them",
-            "for fired in rtdb_row_deadlines::refired_timers(&held, &restored) {", ("for fired in [] {",),
+            "for fired in &restored.refired {", ("for fired in [] {",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a restore arms the timers that it owes and names the fires that it brings back",
+            "refired.extend(rtdb_row_deadlines::refired_timers(&held, &restored).iter().map(RowDeadlineDue::from));", ("",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "a restore decides its wakes by the enrollments that it returns to",
+            "woken = Some(taken.decide(&registry, rewind.marker, keys)?)", ("woken = Some(taken.decide(&owner.registry, rewind.marker, keys)?)",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a pool database never restores over a log without scoped heads",
@@ -1957,7 +1965,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a parked restore arms its deadlines before the head names them",
-            "for timer in rtdb_row_deadlines::rearmed_timers(&held, &restored) {", ("for timer in [] {",),
+            "for timer in &restored.armed {", ("for timer in [] {",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a write forgets the fired slots it ended only after its append settled",

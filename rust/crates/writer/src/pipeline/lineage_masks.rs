@@ -244,6 +244,26 @@ impl WriterCore {
         Ok(MaskedPlaces { rows, series })
     }
 
+    /// What the erase masks take from the places that the reactions of `roots` followed at `cut`, for the restore to it. Each
+    /// erase above the cut woke them, and the restore undoes that wake with the rest. An erase of samples leaves only a mark on
+    /// its table, so it wakes each place of the table that still has a series.
+    pub(super) async fn places_consumed_at(
+        &self, index: &RowDeadlineIndex<'_>, roots: rtdb_log::deadline::RowDeadlineRoots, cut: rtdb_value::coord::TimedCut,
+    ) -> Result<MaskedPlaces> {
+        let position = cut.basis.version();
+        let Some((_, historical)) = index.reaction_cut(roots, position).await? else { return Ok(MaskedPlaces::default()); };
+        let followed: BTreeSet<_> = index.reaction_enrollments(historical).await?.iter()
+            .map(|enrollment| enrollment.interest.table.table_ref()).collect();
+        if followed.is_empty() { return Ok(MaskedPlaces::default()); }
+        let head = self.erasure().masked(self.require_prefix()?.transactions.head())?;
+        let rows = head.rows_consumed_at(&self.buffers, &self.options.memory, &followed, cut).await?;
+        let samples = head.meta.instant_series();
+        let series: BTreeSet<_> = samples.series.keys()
+            .filter(|key| followed.contains(&key.table) && samples.erased_at(&key.table).is_some_and(|erased| erased > position))
+            .map(|key| (key.table.clone(), key.place.clone())).collect();
+        Ok(MaskedPlaces { rows, series: series.into_iter().collect() })
+    }
+
     async fn masked_deadline_rows(&self, masks: &rtdb_fold_core::erasure::LineageErasures) -> Result<RowRemovals> {
         let mut removals = RowRemovals::default();
         let Some(objects) = &self.options.row_deadline_store else { return Ok(removals); };

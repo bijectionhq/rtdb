@@ -3,7 +3,7 @@
 use super::*;
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_fold_core::erasure::Slot;
-use rtdb_history::row_deadline::removal::ShownRow;
+use rtdb_history::row_deadline::{removal::ShownRow, restored_wake::may_have_consumed};
 use rtdb_value::{coord::Version, error::FaultKind};
 
 /// A table whose rows a census counts.
@@ -224,21 +224,33 @@ pub async fn folded_row_deadlines(
         let resident = head.make_resident(std::slice::from_ref(&table)).await?;
         let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
         let iids: Vec<Iid> = slots.keys().copied().collect();
-        for (iid, row_key) in rows_keeping_deadlines(&reader, memory, &table, &iids, cut).await? {
-            if let Some(slots) = slots.remove(&iid) { rows.insert(RowAddress { table: table.clone(), row_key }, slots); }
+        for row in rows_at_cut_of(&reader, memory, &table, &iids, cut).await? {
+            if !ShownRow::of_masked(row.shown).keeps_deadlines() { continue; }
+            // A row with no version left that names its key is erased whole, or this history no longer holds it.
+            let Some(row_key) = row.key else { continue; };
+            if let Some(slots) = slots.remove(&row.iid) { rows.insert(RowAddress { table: table.clone(), row_key }, slots); }
         }
     }
     Ok(WrittenArmings::new(rows, written))
 }
 
-/// The storage key of each of `iids`, which are distinct and increasing, whose row keeps its deadlines at `cut` under the
-/// erase masks. A row with no version left that names its key is left out: it is erased whole, or this history no longer
-/// holds it. Only the key column is read.
-async fn rows_keeping_deadlines(
+/// A row that a history holds a version of at a cut.
+struct RowAtCut {
+    iid: Iid,
+    /// What the history holds of the version that the row shows then.
+    shown: Option<EventOp>,
+    /// Whether the reactions of its place may have consumed one of its versions at or below the cut.
+    consumed: bool,
+    /// The storage key, from the newest version at the cut that still names it.
+    key: Option<Vec<u8>>,
+}
+
+/// Each of `iids`, which are distinct and increasing, that `reader` holds a version of at `cut`. Only the key column is read.
+async fn rows_at_cut_of(
     reader: &Reader<'_>, memory: &Arc<MemoryBudget>, table: &TableRef, iids: &[Iid], cut: Cut,
-) -> Result<Vec<(Iid, Vec<u8>)>> {
+) -> Result<Vec<RowAtCut>> {
     let key_column = ["_id".to_owned()];
-    let mut kept = Vec::new();
+    let mut found = Vec::new();
     let mut parts = vec![iids];
     while let Some(part) = parts.pop() {
         let mut histories = BTreeMap::<Iid, Vec<StoredEvent>>::new();
@@ -260,11 +272,26 @@ async fn rows_keeping_deadlines(
         for (iid, mut events) in histories {
             newest_first(&mut events);
             let shown = visible::selected_event(&events, cut.system_time, None).map(|event| event.header().op);
-            if !ShownRow::of_masked(shown).keeps_deadlines() { continue; }
-            if let Some(row_key) = stored_row_key(&events) { kept.push((iid, row_key)); }
+            let consumed = events.iter().any(|event| may_have_consumed(event.header().op));
+            found.push(RowAtCut { iid, shown, consumed, key: stored_row_key(&events) });
         }
     }
-    Ok(kept)
+    Ok(found)
+}
+
+/// The storage keys of those of `iids` whose reactions may have consumed a version at or below `cut`, for a restore to it
+/// ([`may_have_consumed`]). No erase mask is applied. A row whose every version an erase has already rewritten names
+/// no key, and is left out.
+pub async fn consumed_row_keys(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, iids: &BTreeSet<Iid>, cut: Cut,
+) -> Result<Vec<Vec<u8>>> {
+    if iids.is_empty() { return Ok(Vec::new()); }
+    let open = head.without_masks();
+    let resident = open.make_resident(std::slice::from_ref(table)).await?;
+    let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+    let iids: Vec<Iid> = iids.iter().copied().collect();
+    let rows = rows_at_cut_of(&reader, memory, table, &iids, cut).await?;
+    Ok(rows.into_iter().filter(|row| row.consumed).filter_map(|row| row.key).collect())
 }
 
 /// The storage keys of those of `iids` that `head` holds a version of. No erase mask is applied, so a row that a mask hides is

@@ -755,7 +755,13 @@ impl Forks<'_> {
                 sections.push(rtdb_value::schema::Framed::encode(&edit)?);
             }
             let sections = rtdb_history::Entry::new(sections)?;
-            let rewind = self.restored_deadlines(Version(restore.position), restore.cap, at_version, time).await?;
+            let rewind = match self.restored_deadlines(Version(restore.position), restore.cap, at_version, time).await? {
+                Some(rewind) => {
+                    let taken = self.restored_places(rewind.cut).await?;
+                    Some((rewind, taken))
+                }
+                None => None,
+            };
             let restore_opening = self.database.writes().append_restore(writer_epoch, sections, rewind).await?;
             if let Err(error) = self.database.claim_committed_census(at_version, &stored_census).await {
                 tracing::warn!(database = %self.database.options.database, code = %error.code.name,
@@ -1750,16 +1756,19 @@ impl Forks<'_> {
         if pre_roots == RowDeadlineRoots::default() && rewind.folded.rows.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
             return Ok(None);
         }
-        let held = index.all_slots(pre_roots).await?;
-        let (next, restored) = index.stage_rewind(pre_roots, rewind).await?;
+        let keys = head.snapshot().lineage_keys();
+        let index = index.with_lineage(keys);
+        let taken = self.database.places_consumed_at(&index, pre_roots, restored_cut).await?;
+        let restored = super::writer::row_deadlines::DeadlineEdits::stage_parked_restore(&index, pre_roots, rewind, taken, keys).await?;
         if let Some(reporter) = &self.database.options.due_reporter {
-            for timer in rtdb_row_deadlines::rearmed_timers(&held, &restored) {
-                reporter.arm_row_deadline(self.database.options.database, &crate::due::RowDeadlineDue::from(&timer)).await?;
+            for timer in &restored.armed {
+                reporter.arm_row_deadline(self.database.options.database, timer).await?;
             }
-            for fired in rtdb_row_deadlines::refired_timers(&held, &restored) {
-                reporter.record_fired_row_deadline(self.database.options.database, &crate::due::RowDeadlineDue::from(&fired)).await?;
+            for fired in &restored.refired {
+                reporter.record_fired_row_deadline(self.database.options.database, fired).await?;
             }
         }
+        let next = restored.roots;
         let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
         if let Some(reporter) = &self.database.options.due_reporter {
             for (enrollment, generation) in index.reaction_conversions_due(next).await? {
@@ -1786,6 +1795,22 @@ impl Forks<'_> {
             &self.database.buffers, &self.database.options.memory, cut,
         ).await?;
         Ok(Some(rtdb_row_deadlines::RestoredDeadlines { folded, cut, marker, witnessed_upper }))
+    }
+
+    /// [`WriterCore::places_consumed_at`] at the head that the seat holds.
+    async fn restored_places(&self, cut: rtdb_value::coord::TimedCut) -> Result<super::writer::row_deadlines::reactions::MaskedPlaces> {
+        use rtdb_row_deadlines::RowDeadlineIndex;
+        use rtdb_log::deadline::RowDeadlineHead;
+
+        let options = &self.database.options;
+        let Some(objects) = &options.row_deadline_store else { return Ok(Default::default()) };
+        let log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+        let observed = log.head().await.map_err(log_anomaly)?;
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(log_anomaly)? else {
+            return Err(rtdb_log::no_writer());
+        };
+        let index = RowDeadlineIndex::new(objects, &options.memory, log.db.cell.as_str(), Db(log.database()));
+        self.database.places_consumed_at(&index, roots, cut).await
     }
 
     /// Brings the pool's timers in step with the slots a restore settled. The timers the restore arms were armed before its

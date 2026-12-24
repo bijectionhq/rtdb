@@ -7605,6 +7605,20 @@ fn an_erase_that_a_fork_inherits_wakes_each_lane_of_a_row_that_had_two_key_value
 }
 
 #[test]
+fn a_restore_below_an_erase_wakes_each_lane_that_consumed_the_row() {
+    for erases in [false, true] {
+        let mut rows = TwoValues::consumed();
+        let consumed = rows.db.head;
+        if erases { rows.erase(b"fixture/a"); } else { rows.wake_lower(); }
+        let time = Timestamp(rows.db.cut().system_time.0 + 1);
+        rows.db.restore(consumed, time).unwrap();
+        let woken: Vec<_> = rows.firings().into_iter().map(|(_, lane)| (lane.guard().start, lane.retained_after().version())).collect();
+        let expected = if erases { vec![(0, Version(5)), (UPPER, Version(5))] } else { Vec::new() };
+        assert_eq!(woken, expected);
+    }
+}
+
+#[test]
 fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
     use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
@@ -12686,6 +12700,31 @@ fn an_erase_of_a_sample_wakes_the_reactions_of_its_place() {
     apply(&mut db, 5, vec![erase_unit(b"unit/one")]);
     let [first, all] = fired(&mut db, 5);
     assert_eq!((first, all), (2, 1), "each reaction of the place is woken");
+}
+
+#[test]
+fn a_restore_below_an_erase_wakes_the_reaction_of_a_place_that_lost_a_sample() {
+    use rtdb_history::row_deadline::RowRange;
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+
+    let id = uuid::Uuid::from_u128(73);
+    let mut db = series_hold_database();
+    let sample = |series: &[u8], unit: &[u8]| Mutation::InstantSeries(Edit {
+        table: table(), place: b"one".to_vec(), series_id: series.to_vec(), key_payload: vec![], label: b"one".to_vec(),
+        op: Op::Put(Sample {
+            at_micros: 1, value: vec![1], label: b"one".to_vec(), units: [unit.to_vec()].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    });
+    apply(&mut db, 2, vec![sample(b"s", b"unit/one"), sample(b"t", b"unit/two")]);
+    apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table(), None, None).unwrap()))]);
+    let kept = db.head;
+    apply(&mut db, 4, vec![erase_unit(b"unit/one")]);
+    db.restore(kept, Timestamp(5)).unwrap();
+    db.fire_due_deadlines(Timestamp(5)).unwrap();
+    let (source, prefix) = (table().table_ref(), ReactionAddress::prefix(id));
+    assert_eq!(db.fired_deadlines(RowRange { table: Some(&source), start: &prefix, end: None }, None, 0).unwrap().len(), 1);
 }
 
 #[test]

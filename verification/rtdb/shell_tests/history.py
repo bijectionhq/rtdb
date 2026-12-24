@@ -1592,7 +1592,7 @@ class HistoryShellTests(ShellCase):
             ("a typed proof refuses an intersecting inherited erase before using row changes",
              "if inherited_erase_since(view, &table, predicate, since) {", ("if false {",)),
             ("a rebuild ends the deadlines of the row whose version at the cut is erased",
-             "if !ShownRow::of_masked(shown).keeps_deadlines() { continue; }", ("",)),
+             "if !ShownRow::of_masked(row.shown).keeps_deadlines() { continue; }", ("",)),
             ("a rebuild ends the deadlines of the row whose version at the cut is erased",
              "if weighed(&event, cut).after_cut { return Ok(()); }", ("",)),
         ):

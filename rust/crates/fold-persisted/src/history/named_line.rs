@@ -47,8 +47,8 @@ impl DbHead {
     /// The version that a lane of `table` goes on from when a commit at `at` wakes it, where it stood at `after` and owed nothing.
     /// `None` leaves it at `after`, and its page then says what it can no longer name.
     ///
-    /// Each change and each erase of a row wakes its lanes in its own commit, so none lies between. A restore wakes nobody, and
-    /// neither does a definition. The lane passes a definition that owes it the same rows as the one before, and stops at any
+    /// Each change and each erase of a row wakes its lanes in its own commit, so none lies between. A restore
+    /// wakes for none of the changes that it undoes, and a definition wakes nobody. The lane passes a definition that owes it the same rows as the one before, and stops at any
     /// other. The oldest definition that the head still holds has no known one before it, so the lane stops there too.
     pub fn idle_lane_goes_on_from(&self, table: &TableRef, after: Version, at: Version) -> Option<Version> {
         let through = at.previous()?.min(self.index().cut().basis.version());

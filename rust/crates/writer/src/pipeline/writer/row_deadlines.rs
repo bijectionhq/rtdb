@@ -42,6 +42,9 @@ pub struct DeadlineEdits {
     /// The keyed rows that the frame changes, with the head before its group, which says how far an idle lane they wake moves up.
     keyed: Option<(KeyedObservations, Arc<rtdb_fold_persisted::history::DbHead>)>,
     rewind: Option<Arc<RestoredDeadlines>>,
+    /// What the erase masks take from the places that the reactions of the restored head follow. The rewound registry decides
+    /// the wakes.
+    taken: Option<(reactions::MaskedPlaces, LineageKeys)>,
     lanes: Vec<OwnerLaneEdit>,
     /// The firing gate's keyed retirements recorded in a frameless refused entry, folded as recorded.
     retirements: Vec<rtdb_fold_persisted::history::KeyedRetirement>,
@@ -123,11 +126,14 @@ impl DeadlineEdits {
                 let rewind = write.rewind.clone();
                 if has_index && restores != rewind.is_some() { return Err(invalid_frame()); }
                 let woken = match reactions {
-                    Some(owner) if !write.masked.is_empty() =>
+                    Some(owner) if rewind.is_none() && !write.masked.is_empty() =>
                         Some((write.masked.decide(&owner.registry, write.version, owner.head.snapshot().lineage_keys())?, owner)),
                     _ => None,
                 };
+                let taken = reactions.filter(|_| rewind.is_some() && !write.masked.is_empty())
+                    .map(|owner| (write.masked.clone(), owner.head.snapshot().lineage_keys().clone()));
                 let control = (rewind.is_some() || !write.head_removals.is_empty()).then(|| Self {
+                    taken,
                     removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, rewind,
                     automatic: AutomaticExpiryEdits { removals: write.head_removals.clone(), ..Default::default() },
                     ..Self::transaction(RowRemovals::default(), Vec::new())
@@ -178,7 +184,7 @@ impl DeadlineEdits {
     fn transaction(removals: RowRemovals, edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>) -> Self {
         Self {
             removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), reactions: None,
-            rewind: None, lanes: Vec::new(), retirements: Vec::new(), retired_at: Version(0), keyed: None,
+            rewind: None, taken: None, lanes: Vec::new(), retirements: Vec::new(), retired_at: Version(0), keyed: None,
             target: DueTarget::Unsharded,
         }
     }
@@ -774,13 +780,35 @@ impl DeadlineWriter {
 
 type Timers = BTreeMap<(RowAddress, String), RowDeadlineDue>;
 
+/// The roots of a restored head, and what the pool has to hold before that head is public.
+pub(in crate::pipeline) struct RestoredRoots {
+    pub(in crate::pipeline) roots: RowDeadlineRoots,
+    pub(in crate::pipeline) armed: Vec<RowDeadlineDue>,
+    pub(in crate::pipeline) refired: Vec<RowDeadlineDue>,
+}
+
 impl DeadlineEdits {
+    /// Stages what a parked restore returns `roots` to, by the steps of an awake restore's append.
+    pub(in crate::pipeline) async fn stage_parked_restore(
+        index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, rewind: RestoredDeadlines, taken: reactions::MaskedPlaces, keys: &LineageKeys,
+    ) -> Result<RestoredRoots> {
+        let edits = Self {
+            rewind: Some(Arc::new(rewind)), taken: (!taken.is_empty()).then(|| (taken, keys.clone())),
+            transition: DeadlineTransition::LineageMask,
+            ..Self::transaction(RowRemovals::default(), Vec::new())
+        };
+        let (mut timers, mut refired, mut ended) = (Timers::new(), Vec::new(), Vec::new());
+        let roots = edits.stage(index, roots, &mut timers, &mut refired, &mut ended).await?;
+        Ok(RestoredRoots { roots, armed: timers.into_values().collect(), refired })
+    }
+
     async fn stage(
         &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, timers: &mut Timers,
         refired: &mut Vec<RowDeadlineDue>, ended: &mut Vec<RowDeadlineDue>,
     ) -> Result<RowDeadlineRoots> {
         let predecessor = roots;
         let mut roots = roots;
+        let mut woken = None;
         if let Some(rewind) = self.rewind.as_deref().filter(|rewind| roots != RowDeadlineRoots::default() || !rewind.folded.rows.is_empty()) {
             let held = index.all_slots(roots).await?;
             let (next, restored) = index.stage_rewind(roots, rewind.clone()).await?;
@@ -790,9 +818,13 @@ impl DeadlineEdits {
             }
             refired.extend(rtdb_row_deadlines::refired_timers(&held, &restored).iter().map(RowDeadlineDue::from));
             roots = next;
+            if let Some((taken, keys)) = &self.taken {
+                let registry = ReactionRegistry::from_enrollments(index.reaction_enrollments(roots).await?.into_iter().map(Into::into))?;
+                woken = Some(taken.decide(&registry, rewind.marker, keys)?).filter(|(wakes, keyed)| !wakes.slots().is_empty() || keyed.is_some());
+            }
         }
         let (mut rows, mut cancelled) = index.removed(roots, &self.removals).await?;
-        let reactions = self.reactions.as_ref();
+        let reactions = self.reactions.as_ref().or(woken.as_ref().map(|(wakes, _)| wakes));
         if let Some(reactions) = reactions {
             for edit in reactions.enrollments() {
                 match edit {
@@ -853,8 +885,9 @@ impl DeadlineEdits {
                 timers.insert(timer_key, timer(armed));
             }
         }
-        let keyed = match &self.keyed {
-            Some((observations, _)) => {
+        let observations = self.keyed.as_ref().map(|(observations, _)| observations).or(woken.as_ref().and_then(|(_, keyed)| keyed.as_ref()));
+        let keyed = match observations {
+            Some(observations) => {
                 let (next, keyed) = observations.stage(index, roots).await?;
                 roots = next;
                 Some(keyed)
@@ -896,6 +929,7 @@ impl DeadlineEdits {
                 }
             }
         }
+        // A lane that a restore wakes stays at its frontier: what lies between it and the restore was undone.
         if let Some((observations, head)) = &self.keyed {
             for (place, starts) in &idle {
                 roots = index.stage_idle_lanes(roots, place, starts, observations.at(),

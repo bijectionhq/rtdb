@@ -1,7 +1,7 @@
 //! Whether a lane that owes nothing can go on from a later version than the one it consumed.
 //!
-//! A change or an erase of a row wakes its lane, so a lane without a wake missed none. A restore wakes nobody, and neither does a
-//! definition that decides anew which rows the lanes are owed. The Verus area `named_step` mounts this file.
+//! A change or an erase of a row wakes its lane, so a lane without a wake missed none. A restore wakes for none
+//! of the changes that it undoes, and nobody is woken by a definition that decides anew which rows the lanes are owed. The Verus area `named_step` mounts this file.
 
 #![allow(unexpected_cfgs)]
 

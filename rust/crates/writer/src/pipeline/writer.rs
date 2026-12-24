@@ -3874,13 +3874,16 @@ impl Writes<'_> {
 
     pub(super) async fn append_restore(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
-        rewind: Option<rtdb_row_deadlines::RestoredDeadlines>,
+        rewind: Option<(rtdb_row_deadlines::RestoredDeadlines, row_deadlines::reactions::MaskedPlaces)>,
     ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
             let sections = RecordSections::plain(sections)?;
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
             write.carry(sections);
-            write.rewind = rewind.map(Arc::new);
+            if let Some((rewind, taken)) = rewind {
+                write.rewind = Some(Arc::new(rewind));
+                write.masked = taken;
+            }
             self.land(writer_epoch, vec![write]).await.map(|(_, restore_opening)| restore_opening)
         }).await
     }

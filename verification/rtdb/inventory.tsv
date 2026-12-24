@@ -9446,3 +9446,13 @@ verification/verus/stated_loss/laws.rs	-	verus	keep	r-w2-fold	a firing passes ch
 verification/verus/stated_loss/laws.rs	stated_loss	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
 verification/verus/stated_loss/proof.rs	-	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
 verification/verus/stated_loss/proof.rs	stated_loss	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	restored_wake	verus	keep	r-w1-core	After a restore, each place whose content an erase changed since its reactions saw it has a wake pending (restored_wake)	design	active
+rust/crates/typed-memory/src/memory/deadlines.rs	restored_wake	verus	keep	r-w1-core	After a restore, each place whose content an erase changed since its reactions saw it has a wake pending (restored_wake)	design	active
+rust/crates/history/src/row_deadline/restored_wake.rs	restored_wake	verus	keep	r-w1-core	After a restore, each place whose content an erase changed since its reactions saw it has a wake pending (restored_wake)	design	active
+rust/crates/fold-core/src/erasure/mask_step.rs	restored_wake	verus	keep	r-w1-core	After a restore, each place whose content an erase changed since its reactions saw it has a wake pending (restored_wake)	design	active
+verification/verus/restored_wake/area.json	-	verus	keep	r-w1-core	After a restore, each place whose content an erase changed since its reactions saw it has a wake pending (restored_wake)	design	active
+verification/verus/restored_wake/area.json	restored_wake	verus	keep	r-w1-core	After a restore, each place whose content an erase changed since its reactions saw it has a wake pending (restored_wake)	design	active
+verification/verus/restored_wake/laws.rs	-	verus	keep	r-w1-core	After a restore, each place whose content an erase changed since its reactions saw it has a wake pending (restored_wake)	design	active
+verification/verus/restored_wake/laws.rs	restored_wake	verus	keep	r-w1-core	After a restore, each place whose content an erase changed since its reactions saw it has a wake pending (restored_wake)	design	active
+verification/verus/restored_wake/proof.rs	-	verus	keep	r-w1-core	After a restore, each place whose content an erase changed since its reactions saw it has a wake pending (restored_wake)	design	active
+verification/verus/restored_wake/proof.rs	restored_wake	verus	keep	r-w1-core	After a restore, each place whose content an erase changed since its reactions saw it has a wake pending (restored_wake)	design	active

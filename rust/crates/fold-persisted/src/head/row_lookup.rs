@@ -233,6 +233,24 @@ impl HeadState {
         }
         Ok(rows)
     }
+
+    /// The rows of `tables` that the masks of this head name and that had a version at `cut`. A restore to `cut` wakes their
+    /// reactions, as each erase above it did in the history that the restore undoes.
+    pub async fn rows_consumed_at(
+        &self, storage: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+        tables: &BTreeSet<TableRef>, cut: rtdb_value::coord::TimedCut,
+    ) -> Result<Vec<ErasedRow>> {
+        let masks = crate::read::masks(self);
+        let mut rows = Vec::new();
+        for table in tables {
+            if !self.snapshot().contains_table(table) { continue; }
+            let Some(erased) = masks.table(table) else { continue };
+            let subjects: BTreeSet<_> = erased.affected_rows().collect();
+            let keys = crate::persisted::consumed_row_keys(self, storage, memory, table, &subjects, cut).await?;
+            rows.extend(keys.into_iter().map(|key| ErasedRow { table: table.clone(), key }));
+        }
+        Ok(rows)
+    }
 }
 
 /// About how many bytes the record of a mask takes for the evidence of one row.

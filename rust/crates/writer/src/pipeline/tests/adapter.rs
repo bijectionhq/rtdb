@@ -11006,6 +11006,71 @@ async fn a_restore_between_two_wakes_leaves_the_lane_where_it_stood() {
     assert_eq!(pending.iter().map(|(guard, _, after)| (guard.start, *after)).collect::<Vec<_>>(), [(TwoValues::UPPER, written)]);
 }
 
+/// The restore undoes the wake that the erase gave, and the erase stays, so the lanes would keep what they derived from the row.
+#[tokio::test]
+async fn a_restore_below_an_erase_wakes_each_lane_that_consumed_the_row() {
+    for erases in [false, true] {
+        let (mut rows, written) = TwoValues::consumed().await;
+        let time = rows.0.writer.head().cut().system_time;
+        if erases {
+            let erased = rows.0.write(vec![erase_unit(UNIT)]).await.unwrap();
+            rows.advance(0, erased).await;
+            rows.advance(TwoValues::UPPER, erased).await;
+        } else {
+            rows.quiet(2).await;
+        }
+        assert!(rows.woken().await.is_empty());
+        rows.0.cell.reach(time.0 + 10_000);
+        rows.0.writer.forks().restore_to(time).await.unwrap();
+
+        let pending = rows.firings().await;
+        let expected = if erases { vec![(0, written), (TwoValues::UPPER, written)] } else { Vec::new() };
+        assert_eq!(pending.iter().map(|(guard, _, after)| (guard.start, *after)).collect::<Vec<_>>(), expected);
+    }
+}
+
+/// The same for a reaction without a key, where the restore finds the database parked.
+#[tokio::test]
+async fn a_parked_restore_below_an_erase_wakes_the_reaction_of_the_row() {
+    use rtdb_history::{lineage::restore::RestoreScopeChange, row_deadline::{REACTION_PURPOSE, Slot}};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::Db;
+    use rtdb_typed::submit::reaction::ReactionAddress;
+    use rtdb_value::coord::TerminalCut;
+
+    let cell = Cell::new();
+    let (log, writer, _) = super::seated::restorable(&cell).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let first = vec![adapter::Mutation::Define(adapter_definition()), put_unit(b"a", b"private", UNIT)];
+    // The reaction is enrolled after the row was written, so nothing is pending at the cut.
+    let mut followed = FollowedPlace::follow(cell, writer, epoch, adapter_table(), first).await;
+    let kept = followed.writer.head().cut();
+    followed.write(vec![erase_unit(UNIT)]).await.unwrap();
+    let FollowedPlace { cell, mut writer, table, .. } = followed;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+
+    let observed = log.observe_head().await.unwrap();
+    let scope = RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
+        pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+    };
+    let to = TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
+    restorer.options.due_reporter = Some(Arc::new(SilentTimers));
+    let (shown, _) = restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap();
+
+    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&shown).await.unwrap() else { panic!("expected an open head"); };
+    let index = RowDeadlineIndex::new(restorer.options.row_deadline_store.as_ref().unwrap(), &restorer.options.memory, log.db.cell.as_str(), Db(DATABASE));
+    let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, FollowedPlace::REACTION).unwrap();
+    let slots = index.slots(roots, address.row()).await.unwrap();
+    assert!(matches!(slots.get(REACTION_PURPOSE), Some(Slot::Armed(_))), "the erase took the row that the reaction could see at the cut");
+}
+
 /// The gate counted the versions of the whole database, so the next change of a quiet place was refused on every retry.
 #[tokio::test]
 async fn a_firing_passes_after_more_quiet_versions_than_the_gate_takes_changes() {
