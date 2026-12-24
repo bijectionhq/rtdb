@@ -286,8 +286,8 @@ impl<T: Serialize + DeserializeOwned> Sealed<T> {
         let seal_binding = binding.to_seal_binding(key_id);
         let sealed = SealedBytes::<SessionStateKeySource>::from_bytes(body.to_vec());
         let plaintext = Record::open(key, &seal_binding, &sealed)?;
-        ciborium::from_reader(plaintext.as_slice())
-            .map_err(|err| Anomaly::from_code(INVALID_PORTABLE_STATE, err.to_string()))
+        rtdb_value::cbor_record::decode(plaintext.as_slice())
+            .map_err(|err| Anomaly::from_code(INVALID_PORTABLE_STATE, err))
     }
 }
 

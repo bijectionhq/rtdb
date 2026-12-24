@@ -22,6 +22,7 @@ arrow-buffer = { workspace = true, optional = true }
 arrow-schema = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
 bigdecimal.workspace = true
+ciborium.workspace = true
 half = { workspace = true, optional = true }
 indexmap.workspace = true
 logkeeper-law.workspace = true

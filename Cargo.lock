@@ -5768,6 +5768,7 @@ dependencies = [
  "base64 0.22.1",
  "bigdecimal",
  "bincode",
+ "ciborium",
  "half",
  "indexmap",
  "logkeeper-law",

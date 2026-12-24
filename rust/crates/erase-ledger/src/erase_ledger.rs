@@ -1042,7 +1042,7 @@ pub async fn resolution(store: &UnitStore, domain: &str, member: Uuid, issuer: U
 }
 
 fn decode_entry(bytes: &[u8]) -> Result<Entry> {
-    ciborium::from_reader(tagged(ENTRY, bytes)?).map_err(corrupt)
+    rtdb_value::cbor_record::decode(tagged(ENTRY, bytes)?).map_err(corrupt)
 }
 
 /// Opens an entry for a scan whose caller fences retirement across the whole read.
@@ -1080,7 +1080,7 @@ fn unopened_page(error: rtdb_blob::error::Error) -> Anomaly {
 }
 
 fn open_page(bytes: &[u8]) -> Result<PageSubjects> {
-    let Page { subjects, versions, places } = ciborium::from_reader(tagged(PAGE, bytes)?).map_err(corrupt)?;
+    let Page { subjects, versions, places } = rtdb_value::cbor_record::decode(tagged(PAGE, bytes)?).map_err(corrupt)?;
     Ok(PageSubjects {
         whole: subjects.into_iter().map(|(iid, ordinal)| (Iid(iid), ordinal)).collect(),
         exact: versions.into_iter().map(|(iid, time, version, ordinal)| (Iid(iid), EraseMark { time: Timestamp(time), version, ordinal })).collect(),

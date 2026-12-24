@@ -46,7 +46,7 @@ impl Replacement {
     fn decode(key: &ObjectKey, bytes: &[u8]) -> Result<Self> {
         let bytes = rtdb_value::format_tag::body(METADATA_PATCH, bytes)
             .ok_or_else(|| corrupt(format!("The metadata patch {key} has another format version")))?;
-        let MetadataPatch { file, overlay } = ciborium::from_reader(bytes).map_err(corrupt)?;
+        let MetadataPatch { file, overlay } = rtdb_value::cbor_record::decode(bytes).map_err(corrupt)?;
         let file = publication::File::decode_descriptor_body(&file)?;
         if file.metadata.is_none() { return Err(corrupt(format!("{key} names no metadata object"))) }
         let overlay = overlay.map(|pages| {

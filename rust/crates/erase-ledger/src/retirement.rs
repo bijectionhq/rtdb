@@ -150,7 +150,7 @@ fn head_key(domain: &str, issuer: Uuid) -> Result<ObjectKey> {
 }
 
 fn decode(bytes: &[u8]) -> Result<Retirement> {
-    let record: Retirement = ciborium::from_reader(format_tag::body(RECORD, bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
+    let record: Retirement = rtdb_value::cbor_record::decode(format_tag::body(RECORD, bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
     if record.through >= record.floor { return Err(invalid()); }
     Ok(record)
 }
@@ -186,7 +186,7 @@ pub async fn at(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) ->
 
 async fn observed_head(store: &UnitStore, key: &ObjectKey) -> Result<Option<(Head, Tag)>> {
     store.get_tagged(key).await?.map(|(bytes, tag)| {
-        let head: Head = ciborium::from_reader(format_tag::body(HEAD, &bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
+        let head: Head = rtdb_value::cbor_record::decode(format_tag::body(HEAD, &bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
         if head.retirement.through >= head.retirement.floor { return Err(invalid()); }
         Ok((head, tag))
     }).transpose()

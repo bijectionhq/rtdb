@@ -145,7 +145,7 @@
         "rust/crates/erasure/src/progress.rs"
       ],
       "require": {
-        "authenticated erase progress rejects unknown fact kinds and fields": "#\\[serde\\(deny_unknown_fields\\)\\]\\s*pub enum EraseProgress \\{[\\s\\S]*?fn verify_and_decode\\([\\s\\S]*?if actual != expected_digest \\{[\\s\\S]*?ciborium::from_reader\\(bytes\\)\\.map_err\\(fault\\)"
+        "authenticated erase progress rejects unknown fact kinds and fields": "#\\[serde\\(deny_unknown_fields\\)\\]\\s*pub enum EraseProgress \\{[\\s\\S]*?fn verify_and_decode\\([\\s\\S]*?if actual != expected_digest \\{[\\s\\S]*?rtdb_value::cbor_record::decode\\(bytes\\)\\.map_err\\(fault\\)"
       }
     }
   ]

@@ -1007,12 +1007,8 @@ impl ColdRoot {
                     stored::EmptyClass::Successor { lost } => (Some(Uuid::from_bytes(lost)), DatabaseClass::Data),
                     stored::EmptyClass::Ledger => (None, DatabaseClass::Ledger),
                 };
-                let mut declaration = bytes;
-                let census = ciborium::from_reader(&mut declaration)
+                let census = rtdb_value::cbor_record::decode(bytes)
                     .map_err(|_| malformed("an empty birth root's census register is malformed"))?;
-                if !declaration.is_empty() {
-                    return Err(malformed("bytes follow an empty birth root's census register"));
-                }
                 Ok(Self::Empty { window, terms, lost, class, census, custody_edep: None })
             }
             ROOT => RootRef::decode_body(bytes).map(Self::Root),

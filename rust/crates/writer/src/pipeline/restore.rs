@@ -1930,9 +1930,9 @@ impl GivenUpRestore {
 
     /// Whether `bytes` is this word for `retry`. Any receipt of a restore is not.
     fn names(bytes: &[u8], database: Uuid, retry: [u8; 32]) -> Result<bool> {
-        let Some(mut input) = bytes.strip_prefix(GIVEN_UP_FORMAT) else { return Ok(false) };
-        let word: Self = ciborium::from_reader(&mut input).map_err(|_| invalid_restore())?;
-        if !input.is_empty() || word.database != *database.as_bytes() || word.retry != retry { return Err(invalid_restore()); }
+        let Some(input) = bytes.strip_prefix(GIVEN_UP_FORMAT) else { return Ok(false) };
+        let word: Self = rtdb_value::cbor_record::decode(input).map_err(|_| invalid_restore())?;
+        if word.database != *database.as_bytes() || word.retry != retry { return Err(invalid_restore()); }
         Ok(true)
     }
 }
@@ -2052,9 +2052,9 @@ impl RecordedHeadRestore {
     }
 
     fn decode(bytes: &[u8], database: Uuid, retry: [u8; 32]) -> Result<Option<Self>> {
-        let Some(mut input) = bytes.strip_prefix(STAMPED_HEAD_FORMAT) else { return Ok(None) };
-        let receipt: Self = ciborium::from_reader(&mut input).map_err(|_| invalid_restore())?;
-        if !input.is_empty() || receipt.database != *database.as_bytes() || receipt.retry != retry {
+        let Some(input) = bytes.strip_prefix(STAMPED_HEAD_FORMAT) else { return Ok(None) };
+        let receipt: Self = rtdb_value::cbor_record::decode(input).map_err(|_| invalid_restore())?;
+        if receipt.database != *database.as_bytes() || receipt.retry != retry {
             return Err(invalid_restore());
         }
         Ok(Some(receipt))
@@ -2115,14 +2115,13 @@ impl RecordedRestore {
         replication: logkeeper_contract::Replication,
     ) -> Result<Self> {
         let bytes = bytes.strip_prefix(RESTORE_RECEIPT_FORMAT).ok_or_else(invalid_restore)?;
-        let mut input = bytes;
-        let recorded: Self = ciborium::from_reader(&mut input).map_err(|_| invalid_restore())?;
+        let recorded: Self = rtdb_value::cbor_record::decode(bytes).map_err(|_| invalid_restore())?;
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
         let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(&recorded.sealed_restore, facts, replication).map_err(restore_proof_error)?;
         let at = sealed_restore.marker_position();
         let expected_cap_time = (recorded.restore.position > 0).then_some(scope.cut_time_micros).flatten();
-        if !input.is_empty() || scope.database != database.into_bytes() || scope.retry_digest != retry
+        if scope.database != database.into_bytes() || scope.retry_digest != retry
             || rtdb_log::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
             || next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at
             || sealed_restore.sealed != seal || sealed_restore.frame.opening.header.digest() != recorded.marker.frame_digest

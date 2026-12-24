@@ -151,7 +151,7 @@ impl ScanFragment {
     pub fn decode_wire(bytes: &[u8]) -> Result<Self> {
         let bytes = format_tag::body(FRAGMENT, bytes)
             .ok_or_else(|| invalid(rtdb_format::errors::FRAGMENT_DECODE, "The scan fragment has another format"))?;
-        let fragment: Self = ciborium::from_reader(bytes)
+        let fragment: Self = rtdb_value::cbor_record::decode(bytes)
             .map_err(|error| invalid(rtdb_format::errors::FRAGMENT_DECODE, format!("Failed to decode scan fragment: {error}")))?;
         if fragment.scan.predicates.iter().any(|predicate| !portable(predicate)) {
             return Err(invalid(crate::errors::FRAGMENT_PREDICATE, "A scan fragment carries only portable predicates"));

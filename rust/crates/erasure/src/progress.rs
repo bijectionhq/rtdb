@@ -745,7 +745,7 @@ fn verify_and_decode(key: &ObjectKey, expected_digest: [u8; 32], bytes: &[u8]) -
     }
     let bytes = rtdb_value::format_tag::body(PROGRESS, bytes)
         .ok_or_else(|| fault(format!("Erase-progress unit {} has another format version", key.as_str())))?;
-    ciborium::from_reader(bytes).map_err(fault)
+    rtdb_value::cbor_record::decode(bytes).map_err(fault)
 }
 
 #[cfg(test)]
