@@ -1,0 +1,106 @@
+{
+  "summary": "Which stored version of a row a reader at one instant sees. shown walks the versions newest first and answers the first one that the reader does not look past, if that is a put: every newer version is aside of the instant or of an earlier generation, and none of them erased the row. It answers none only where every version is looked past, or where a delete, a redaction or an erase hides the rest.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/db_writer.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_shown::shown": "rust/crates/tx/src/transact/row_shown.rs",
+    "proof::laws::nothing_below_an_erase_shows": "verification/verus/row_shown/laws.rs",
+    "proof::laws::a_standing_put_shows": "verification/verus/row_shown/laws.rs"
+  },
+  "controls": {
+    "an_erase_is_looked_past": {
+      "defect": "A version below an erase of the row shows.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/row_shown.rs",
+          "find": "            Did::Erase => false,\n            Did::Put { earlier } => !version.covers || earlier,",
+          "replace": "            Did::Erase => true,\n            Did::Put { earlier } => !version.covers || earlier,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/row_shown.rs",
+          "function": "shown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_dropped_generation_shows": {
+      "defect": "A put from before the drop of its table shows.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/row_shown.rs",
+          "find": "            Did::Put { earlier } => !version.covers || earlier,\n            Did::End",
+          "replace": "            Did::Put { earlier: _ } => !version.covers,\n            Did::End"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/row_shown.rs",
+          "function": "shown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_delete_is_looked_past": {
+      "defect": "A delete at the instant does not hide the put below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/row_shown.rs",
+          "find": "            Did::End => !version.covers,\n        };\n        if",
+          "replace": "            Did::End => true,\n        };\n        if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/row_shown.rs",
+          "function": "shown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "nothing_ever_shows": {
+      "defect": "A put at the instant shows nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/row_shown.rs",
+          "find": "{ Some(at) } else { None };",
+          "replace": "{ None } else { None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/row_shown.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_newer_version_is_not_told": {
+      "defect": "The walk does not promise that every newer version was looked past.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/row_shown.rs",
+          "find": "            &&& at < events@.len()\n            &&& all_passed(read, events@, at as int)\n",
+          "replace": "            &&& at < events@.len()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_shown/laws.rs",
+          "function": "nothing_below_an_erase_shows",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/row_shown/laws.rs",
+          "function": "a_standing_put_shows",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
