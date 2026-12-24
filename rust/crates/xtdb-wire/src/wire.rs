@@ -6,7 +6,7 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{byte_reader::Reader, error::{Anomaly, Result}};
 
 /// Maximum nesting depth permitted by the Transit wire codec.
 pub const MAX_DEPTH: usize = 128;
@@ -249,7 +249,7 @@ pub fn decode_msgpack_with_in<B: TransitReadBuilder>(
     memory: &Arc<MemoryBudget>,
     builder: &mut B,
 ) -> Result<(B::Value, Arc<MemoryReservation>)> {
-    let mut cursor = Cursor { input: Input::Slice(bytes), admission: ReadAdmission::new(memory)? };
+    let mut cursor = Cursor { input: Input::Slice(Reader::new(bytes)), admission: ReadAdmission::new(memory)? };
     let packed = cursor.complete_value()?;
     unpacked(packed, memory, builder)
 }
@@ -316,7 +316,7 @@ fn json_sequence_error(error: serde_json::Error, offending: Option<u8>) -> Anoma
 pub fn decode_msgpack_sequence(
     bytes: &[u8], memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<(TransitValue, Arc<MemoryReservation>)>> {
-    let mut cursor = Cursor { input: Input::Slice(bytes), admission: ReadAdmission::new(memory)? };
+    let mut cursor = Cursor { input: Input::Slice(Reader::new(bytes)), admission: ReadAdmission::new(memory)? };
     let mut values = Vec::new();
     cursor.visit_sequence(memory, &mut WireValues, |value, charge| values.push((value, charge)))?;
     Ok(values)
@@ -887,7 +887,7 @@ fn unpack_array<B: TransitReadBuilder>(
 }
 
 enum Input<'a> {
-    Slice(&'a [u8]),
+    Slice(Reader<'a>),
     Stream { reader: &'a mut dyn Read, remaining: usize, io_error: fn(io::Error) -> Anomaly },
 }
 
@@ -919,7 +919,7 @@ impl<'a> Cursor<'a> {
 
     fn remaining(&self) -> usize {
         match &self.input {
-            Input::Slice(bytes) => bytes.len(),
+            Input::Slice(input) => input.left().len(),
             Input::Stream { remaining, .. } => *remaining,
         }
     }
@@ -933,9 +933,8 @@ impl<'a> Cursor<'a> {
             .ok_or_else(|| invalid("A MessagePack integer has at most eight bytes"))?;
         match &mut self.input {
             Input::Slice(input) => {
-                let (head, tail) = input.split_at(count);
+                let head = input.take(count).map_err(|_| invalid("Truncated MessagePack value"))?;
                 target.copy_from_slice(head);
-                *input = tail;
             }
             Input::Stream { reader, remaining, io_error } => {
                 reader.read_exact(target).map_err(*io_error)?;
@@ -951,8 +950,7 @@ impl<'a> Cursor<'a> {
         }
         let text = match &mut self.input {
             Input::Slice(input) => {
-                let (head, tail) = input.split_at(len);
-                *input = tail;
+                let head = input.take(len).map_err(|_| invalid("Truncated MessagePack value"))?;
                 let text = std::str::from_utf8(head).map_err(invalid)?;
                 self.admission.bytes(len)?;
                 text.to_owned()

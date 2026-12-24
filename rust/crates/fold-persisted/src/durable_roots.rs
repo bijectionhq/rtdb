@@ -50,7 +50,7 @@ use rtdb_store::ObjectRead;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use bytes::{Buf, BufMut, Bytes, BytesMut};
+use bytes::{BufMut, Bytes, BytesMut};
 use rtdb_format::census::CensusRegister;
 use rtdb_domain::names::CellName;
 use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
@@ -63,7 +63,7 @@ use logkeeper_contract::{
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_reclaim_ledger::collection::RootRegister;
 use rtdb_value::codec::{CanonicalCodec as _, image};
-use rtdb_value::{decimal20, ordered_hex::parse_hex_bytes, schema::Schema as _};
+use rtdb_value::{byte_reader::Reader, decimal20, ordered_hex::parse_hex_bytes, schema::Schema as _};
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
 use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding}};
 use uuid::Uuid;
@@ -977,10 +977,10 @@ impl ColdRoot {
         let tag = take_u8(&mut bytes)?;
         // The other bare roots hold a publication, which names the encoder.
         let mut bytes = match tag {
-            EMPTY | FORK if bytes.remaining() < 8 => return Err(malformed("a birth root names no fold encoder")),
             EMPTY | FORK => {
-                let named = bytes.get_u64();
-                crate::sections::opened_base(named, bytes)?
+                let mut input = Reader::new(bytes);
+                let named = input.u64_be().map_err(|_| malformed("a birth root names no fold encoder"))?;
+                crate::sections::opened_base(named, input.left())?
             }
             _ => bytes,
         };
@@ -1134,15 +1134,16 @@ fn put_owed(bytes: &mut Vec<u8>, owed: &[AppliedClosure]) -> Result<()> {
 }
 
 fn take_owed(bytes: &mut &[u8]) -> Result<Vec<AppliedClosure>> {
-    if bytes.remaining() < 4 {
-        return Err(malformed("a root's owed family erases are truncated"));
-    }
+    let mut input = Reader::new(*bytes);
+    let count = input.u32_be().map_err(|_| malformed("a root's owed family erases are truncated"))?;
+    *bytes = input.left();
     let mut owed = Vec::new();
-    for _ in 0..bytes.get_u32() {
+    for _ in 0..count {
         let (head, rest) = stored::OwedErase::restore(bytes).map_err(|_| malformed("a root's owed family erase is truncated"))?;
         let length = usize::try_from(head.length).map_err(|_| malformed("an owed family erase is too large"))?;
-        let (erase, rest) = rest.split_at_checked(length).ok_or_else(|| malformed("a root's owed family erase is truncated"))?;
-        *bytes = rest;
+        let mut input = Reader::new(rest);
+        let erase = input.take(length).map_err(|_| malformed("a root's owed family erase is truncated"))?;
+        *bytes = input.left();
         let erase = FamilyEraseEffect::decode(erase)
             .map_err(|_| malformed("a root's owed family erase is not canonical"))?;
         owed.push(AppliedClosure { issuer: Uuid::from_bytes(head.issuer), position: head.position, erase });
@@ -1698,10 +1699,10 @@ fn require_format(bytes: &mut &[u8]) -> Result<()> {
 }
 
 fn take_u8(bytes: &mut &[u8]) -> Result<u8> {
-    if bytes.is_empty() {
-        return Err(malformed("a root is truncated"));
-    }
-    Ok(bytes.get_u8())
+    let mut input = Reader::new(*bytes);
+    let byte = input.u8().map_err(|_| malformed("a root is truncated"))?;
+    *bytes = input.left();
+    Ok(byte)
 }
 
 /// A window a database may be born with: more than zero and at most [`MAX_HISTORY_WINDOW`]. Only the absolute bound is

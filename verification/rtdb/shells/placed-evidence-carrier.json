@@ -5,7 +5,7 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "A framed retired parent opening refuses at the sealed birth decoder": "if let Some\\(rest\\) = bytes\\.strip_prefix\\(&0_u32\\.to_be_bytes\\(\\)\\) \\{\\s*let \\(length, rest\\) = rest\\.split_first_chunk::<4>\\(\\)\\.ok_or_else\\(malformed\\)\\?;\\s*rest\\.split_at_checked\\(u32::from_be_bytes\\(\\*length\\) as usize\\)\\.ok_or_else\\(malformed\\)\\?;\\s*return Err\\(rtdb_history::frame_header::extension_unsupported\\(\\)\\);"
+        "A framed retired parent opening refuses at the sealed birth decoder": "if let Some\\(rest\\) = bytes\\.strip_prefix\\(&0_u32\\.to_be_bytes\\(\\)\\) \\{\\s*Reader::new\\(rest\\)\\.prefixed32_be\\(usize::MAX\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;\\s*return Err\\(rtdb_history::frame_header::extension_unsupported\\(\\)\\);"
       }
     }
   ]
