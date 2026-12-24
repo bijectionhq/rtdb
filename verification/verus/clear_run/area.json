@@ -1,0 +1,127 @@
+{
+  "summary": "The clearance of a quarantine. The mark goes only off the head that was read again after the exact successor of the held batch stood, and only with the bound that the keepers verified. A late clearance takes no other incident's mark. Nothing follows a write without an answer, and a repeat goes on from the head that stands.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/terminal.rs"
+  ],
+  "required_functions": {
+    "proof::clear_run::begin": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+    "proof::clear_run::ClearRun::on": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+    "proof::clear_run::ClearRun::step": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+    "proof::laws::a_version_holds_one_mark": "verification/verus/clear_run/laws.rs",
+    "proof::laws::a_late_clearance_takes_no_other_mark": "verification/verus/clear_run/laws.rs",
+    "proof::laws::a_repeat_ends_as_cleared": "verification/verus/clear_run/laws.rs",
+    "proof::laws::a_failed_act_ends_the_run": "verification/verus/clear_run/laws.rs",
+    "proof::laws::a_head_that_changed_keeps_its_mark": "verification/verus/clear_run/laws.rs"
+  },
+  "controls": {
+    "an_unrecorded_bound_is_skipped": {
+      "defect": "The successor is installed although the head doesn't say how far the held batch was verified.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "(Stage::Bounding { at }, Told::Bounded { through, recorded: false }) =>\n                Next::Ask(Act::Verify { over: at, through }, ClearRun { stage: Stage::Verifying { through } }),",
+          "replace": "(Stage::Bounding { at }, Told::Bounded { through, recorded: false }) =>\n                Next::Ask(Act::Install { over: at, through }, ClearRun { stage: Stage::Installing { through } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_changed_standing_is_cleared": {
+      "defect": "A second incident was marked after the successor stood, and its mark is taken off.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "=> if version == at && same {\n                Next::Ask(",
+          "replace": "=> if version == at {\n                Next::Ask("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_successor_is_cleared": {
+      "defect": "Another writer sealed the head onward, and the mark is taken off a head that nobody checked.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "=> if version == at && same {\n                Next::Ask(Act::Clear { over: at, through }",
+          "replace": "=> if same {\n                Next::Ask(Act::Clear { over: version, through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_counts_as_cleared": {
+      "defect": "A clearance without an answer is told as done, while the mark can still stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "(_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "(_, Told::Failed(_)) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cleared_database_gets_no_writer": {
+      "defect": "The mark is off and nobody is asked for a writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "=> if suspended {\n                Next::Done(Ok(()))",
+          "replace": "=> if suspended || !suspended {\n                Next::Done(Ok(()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_register_ignores_the_version": {
+      "defect": "The head takes a clearance over any later version.",
+      "mutate": [
+        {
+          "file": "verification/verus/clear_run/laws.rs",
+          "find": "Reaches::Ours(Act::Clear { over, .. }) => if head.version == over {",
+          "replace": "Reaches::Ours(Act::Clear { over, .. }) => if head.version >= over {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/clear_run/laws.rs",
+          "function": "a_late_clearance_takes_no_other_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

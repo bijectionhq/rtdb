@@ -1,6 +1,8 @@
 //! Drop, terminal seals, quarantine and declared loss.
 
+use std::convert::Infallible;
 use std::time::Duration;
+use rtdb_effects::plan::drive;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_store::register::CasOutcome;
@@ -19,7 +21,14 @@ use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;
+use super::clear_run::{self, Act, Told, Unfinished};
 use super::verbs::{ended, over, quarantined_during};
+
+/// The incident that a clearance ends, and the standing that marks it.
+struct Clearance {
+    evidence: rtdb_cell_records::records::QuarantineEvidenceRecord,
+    current: Standing,
+}
 
 /// What the end of an unnamed database came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -495,35 +504,64 @@ impl LifecycleActs {
         if evidence.held.as_deref() != Some(seal) {
             return Err(quarantined(db));
         }
-        let verified_through = self.heads.verify_quarantine_bound(db, &evidence, seal).await?;
-        let verified = current
-            .step(StandingEvent::VerifyQuarantine { verified_through })
-            .map_err(|refusal| refusal.into_anomaly())?;
-        let verified_version = if verified != current {
-            let op = SealOp::CommitStanding { expected_version: version, next_standing: verified.clone() };
-            match self.heads.apply_seal(db, op).await? {
-                SealOutcome::Sealed { version, .. } => version,
-                SealOutcome::Equivocated(_) => return Err(quarantined_during("quarantine verification")),
-            }
-        } else {
-            version
+        let clearance = &Clearance { evidence, current };
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.clear_act(db, tenancy, seal, clearance, act).await.unwrap_or_else(Told::Failed))
         };
-        let successor = self.heads.install_quarantine_successor(db, &evidence, seal, verified_version).await?;
-        let (version, _, installed) = self.heads.read_standing(db).await?;
-        if version != successor || installed != verified {
-            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head changed during quarantine clearance")));
+        let Ok(end) = drive(clear_run::begin(version), port).await;
+        match end {
+            Ok(()) => Ok(LifecycleOutcome::QuarantineCleared { database: db }),
+            Err(Unfinished::Moved) =>
+                Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head changed during quarantine clearance"))),
+            Err(Unfinished::Unsettled) => Err(crate::lifecycle::pool_heads::seal_unsettled(db)),
+            Err(Unfinished::Failed(error)) => Err(error),
         }
-        let next_standing = installed.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
-        let suspended = next_standing.is_suspended();
-        let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
-        let clearance = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
-        let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: version, next_standing }, exact, clearance);
-        if let SealOutcome::Equivocated(_) = self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
-            return Err(quarantined_during("quarantine clearance"));
-        }
-        // A suspended database holds no idle seat, so its clearance ends here and its Resume seats the writer.
-        if !suspended { self.wake_cleared(db, tenancy).await?; }
-        Ok(LifecycleOutcome::QuarantineCleared { database: db })
+    }
+
+    /// Carries out one act of the clearance of the incident that `clearance` read. An error says nothing of whether a write
+    /// landed.
+    async fn clear_act(
+        &self, db: Db, tenancy: &Tenancy, seal: &[u8], clearance: &Clearance, act: Act,
+    ) -> Result<Told<Anomaly>> {
+        let Clearance { evidence, current } = clearance;
+        let verified = |through| current.step(StandingEvent::VerifyQuarantine { verified_through: through })
+            .map_err(|refusal| refusal.into_anomaly());
+        Ok(match act {
+            Act::Bound { .. } => {
+                let through = self.heads.verify_quarantine_bound(db, evidence, seal).await?;
+                Told::Bounded { through, recorded: verified(through)? == *current }
+            }
+            Act::Verify { over, through } => {
+                let op = SealOp::CommitStanding { expected_version: over, next_standing: verified(through)? };
+                match self.heads.apply_seal(db, op).await? {
+                    SealOutcome::Sealed { version, .. } => Told::Verified { version },
+                    SealOutcome::Equivocated(_) => return Err(quarantined_during("quarantine verification")),
+                }
+            }
+            Act::Install { over, .. } => {
+                Told::Installed { version: self.heads.install_quarantine_successor(db, evidence, seal, over).await? }
+            }
+            Act::Confirm { through, .. } => {
+                let (version, _, installed) = self.heads.read_standing(db).await?;
+                Told::Read { version, same: installed == verified(through)? }
+            }
+            Act::Clear { over, through } => {
+                let next_standing = verified(through)?.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
+                let suspended = next_standing.is_suspended();
+                let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
+                let clearance = next_u64(over, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+                let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: over, next_standing }, exact, clearance);
+                if let SealOutcome::Equivocated(_) = self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
+                    return Err(quarantined_during("quarantine clearance"));
+                }
+                // A suspended database holds no idle seat, so its clearance ends here and its Resume seats the writer.
+                Told::Cleared { suspended }
+            }
+            Act::Wake => {
+                self.wake_cleared(db, tenancy).await?;
+                Told::Woken
+            }
+        })
     }
 
     /// Seats the writer that an earlier clearance did not get to. Only a head whose own epoch is retired shows that: a Resume
