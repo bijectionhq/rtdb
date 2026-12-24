@@ -59,6 +59,8 @@ pub struct FeedRead<'a, A> {
     pub after_event: Option<&'a proto::ChangeEventPosition>,
     pub open: &'a DecodedChangesOpen,
     pub witness_after: Option<u64>,
+    /// The head when the feed opened, for an opener who held nothing then.
+    pub holds_nothing_at: Option<u64>,
     pub drain_through: Option<u64>,
 }
 
@@ -203,6 +205,9 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// Observes the database's writer raising its restorable floor above the position `observed`, including a raise
     /// before the call, and answers the raised position.
     async fn floor_raised(&self, observed: u64) -> Outcome<u64>;
+
+    /// The applied head of the source that every later page of the feed is read from. No later page is read below it.
+    async fn applied_head(&self) -> Outcome<u64>;
 
     /// The database's restorable floors as `RestorableFloors` reads them, unsealed and admitted to no one: what the feed
     /// compares its advances with. `None` when the feed carries none (its listener serves no directory reads).

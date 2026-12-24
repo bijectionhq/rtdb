@@ -844,6 +844,18 @@ class ReadShellTests(ShellCase):
             "mark.filter(|at| includes(at.0))", ("mark.filter(|_| false)",),
         )
 
+    def test_a_feed_opened_empty_passes_no_later_erase(self):
+        for original, replacement in (
+            ("self.holds_nothing_at.is_some_and(|opened| at <= opened)", "self.holds_nothing_at.is_some()"),
+            ("matches!(self, Follows::Rows(request) if request.holds_nothing_at.is_some_and(|opened| at <= opened))",
+             "matches!(self, Follows::Rows(request) if request.holds_nothing_at.is_some())"),
+            ("request.holds_nothing_at.is_some_and(|opened| opened > seen)", "false"),
+        ):
+            self.check_rejected_replacements(
+                "sealed-changes", "a feed opened empty passes the erases up to its opening head alone, and reads no older head",
+                original, (replacement,),
+            )
+
     def test_no_marker_passes_a_restore_whose_erases_were_not_judged(self):
         for original, replacement in (
             ("past_restore(owner, home.fold(), storage, after, mark, follows, cells).await?",

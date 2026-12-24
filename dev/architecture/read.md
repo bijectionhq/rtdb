@@ -1011,6 +1011,15 @@ Router transitions select the affected table and place and the evaluator seeks t
 An uncertain activity window calls for the ordinary witness judgment at the held cut.
 Each witness keeps its own judgment and any pending invalidation drains through the required row cursor.
 
+### A feed whose opener holds nothing
+
+An opener that keeps no row, sample or answer from an earlier read or page says so with `ChangesOpen.holds_nothing`.
+The server then fixes the head that is applied at the opening, and no erase at or below it ends the feed.
+Each page is read at that head or a later one, so it shows nothing that such an erase took.
+An erase above that head ends the feed as before, and a cursor below the retained floor still expires.
+A reader that opens again with rows of an earlier feed leaves the field out.
+The embedded engine has the same feed as `changes_holding_nothing`, where the caller keeps the opening head.
+
 ### Cursor pins and witnessed changes
 
 A single-owner feed can enroll its starting cursor with `ChangesOpen.cursor_pin_id`.

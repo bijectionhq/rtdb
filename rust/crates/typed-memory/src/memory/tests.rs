@@ -12781,6 +12781,74 @@ fn a_series_feed_names_no_series_of_an_erased_sample() {
     assert_eq!(told(&parent, start), (BTreeSet::new(), 8));
 }
 
+/// A reader who held nothing at its opening lists every kept version of a sample past an erase of another one.
+#[test]
+fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    use rtdb_value::labels::{LabelScope, Visibility};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.valid_mode = rtdb_typed::model::ValidMode::Instant;
+    def.indexes.clear();
+    def.columns = ["value", "label"].map(|name| ColumnDef {
+        name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+    }).into();
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } }]);
+    let defined = db.head;
+    let put = |series: u8, value: u8, units: &[&[u8]]| Mutation::InstantSeries(Edit {
+        table: table(), place: b"one".to_vec(), series_id: vec![series], key_payload: vec![series], label: vec![1],
+        op: Op::Put(Sample {
+            at_micros: 10, value: vec![value], label: vec![1], units: units.iter().map(|unit| unit.to_vec()).collect(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    });
+    apply(&mut db, 2, vec![put(7, 1, &[b"unit/held"])]);
+    let cap = db.head;
+    apply(&mut db, 3, vec![put(7, 2, &[])]);
+    apply(&mut db, 4, vec![put(8, 3, &[b"unit/gone"])]);
+    let before_erase = db.head;
+    apply(&mut db, 5, vec![erase_unit(b"unit/gone")]);
+    let opened = db.head;
+    let selection = Selection { table: table(), places: [b"one".to_vec()].into(), families: Default::default(), filter: None,
+        projection: ChangeProjection::Full };
+    let page = |db: &MemoryDatabase, opened: Option<u64>, after: u64, scope: &ReaderScope| {
+        let cursor = ChangeCursor::Commit(Version(after));
+        match opened {
+            Some(opened) => db.changes_holding_nothing(Version(opened), cursor, None, ChangeLimits::default(), &selection, scope),
+            None => db.changes(cursor, None, ChangeLimits::default(), &selection, scope),
+        }.unwrap()
+    };
+    let every = ReaderScope::Unrestricted;
+    assert!(matches!(page(&db, None, defined, &every), Changes::Expired(_)), "a reader who may hold the erased sample reads again");
+    assert!(matches!(page(&db, Some(before_erase), defined, &every), Changes::Expired(_)), "it was erased after the opening");
+    let Changes::Page { groups, .. } = page(&db, Some(opened), defined, &every) else { panic!("the feed opened past the erase") };
+    let told = groups.into_iter().flat_map(|group| group.events).map(|event| event.change).collect::<Vec<_>>();
+    let samples = told.iter().filter_map(|change| match &change.action {
+        ChangeAction::InstantSeries(Edit { series_id, op: Op::Put(sample), .. }) => Some((series_id[0], sample.value[0], sample.units.clone())),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(samples, [(7, 1, [b"unit/held".to_vec()].into()), (7, 2, BTreeSet::new())]);
+    let [erased] = &told[2..] else { panic!("one edit of the erased sample: {told:?}") };
+    assert!(matches!(erased.action, ChangeAction::ErasedAddress) && erased.place.is_empty() && erased.id.is_empty());
+    // A reader of labels cannot be told of an edit without a name, and could keep the sample that such an edit replaced.
+    let labels = ReaderScope::scoped(LabelScope { read: [vec![1]].into(), ..Default::default() });
+    assert!(matches!(page(&db, Some(opened), defined, &labels), Changes::Expired(_)));
+    assert!(db.changes_holding_nothing(Version(db.head + 1), ChangeCursor::Commit(Version(defined)), None, ChangeLimits::default(),
+        &selection, &every).is_err(), "no feed opened past the head");
+
+    // The restore undoes the commit of the erase and not the erase.
+    let mut restored = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
+    restored.restore(cap, Timestamp(6)).unwrap();
+    assert!(matches!(page(&restored, None, cap, &every), Changes::Expired(_)));
+    assert!(matches!(page(&restored, Some(before_erase), cap, &every), Changes::Expired(_)));
+    assert!(matches!(page(&restored, Some(opened), cap, &every), Changes::Restored { .. }));
+
+    apply(&mut db, 6, vec![erase_unit(b"unit/held")]);
+    assert!(matches!(page(&db, Some(opened), defined, &every), Changes::Expired(_)), "an erase after the opening ends the feed");
+    assert!(matches!(page(&db, Some(db.head), defined, &every), Changes::Page { .. }), "a new feed opens past it");
+}
+
 #[test]
 fn a_snapshot_after_an_erase_holds_no_key_of_the_erased_sample() {
     use rtdb_typed::instant::{Edit, Op, Sample};

@@ -433,6 +433,8 @@ pub struct DecodedChangesOpen {
     pub owner_scope: Option<DecodedOwnerScope>,
     pub through: Option<u64>,
     pub pin_id: Option<u64>,
+    /// The opener keeps nothing from an earlier read or page.
+    pub holds_nothing: bool,
     /// What the feed's reads observed, for the refusal that ends it.
     pub work: rtdb_typed::read::ReadReport,
 }
@@ -451,6 +453,10 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
         require_pair(open.pin_id.is_some(), Bound::Excludes, open.cursor_pin_id.is_some(), "a change feed binds at most one pin")?;
         let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
         require_pair(owner_scope.is_some(), Bound::Excludes, open.cursor_pin_id.is_some(), "an owner feed uses an already admitted named pin")?;
+        // Each of them continues an earlier feed, and an owner feed names no head at its opening.
+        require_pair(open.holds_nothing, Bound::Excludes, event.is_some(), "a reader who holds nothing resumes no event")?;
+        require_pair(open.holds_nothing, Bound::Excludes, open.cursor_pin_id.is_some(), "a reader who holds nothing enrolls no cursor")?;
+        require_pair(open.holds_nothing, Bound::Excludes, owner_scope.is_some(), "an owner feed takes no reader who holds nothing")?;
         Ok(Self {
             name: open.database.clone(),
             database,
@@ -465,6 +471,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             owner_scope,
             through: open.through,
             pin_id: open.pin_id,
+            holds_nothing: open.holds_nothing,
             work: Default::default(),
         })
     }
@@ -1271,6 +1278,7 @@ mod tests {
             owner_scope: None,
             through: None,
             pin_id: None,
+            holds_nothing: false,
             require_seal_evidence: true,
         };
         let admitted = DecodedChangesOpen::try_from(&open).unwrap();
@@ -1309,6 +1317,29 @@ mod tests {
         assert_eq!(admitted.pin_id, Some(27));
         open.cursor_pin_id = Some(27);
         assert!(DecodedChangesOpen::try_from(&open).is_err());
+    }
+
+    #[test]
+    fn a_reader_who_holds_nothing_continues_no_earlier_feed() {
+        let open = proto::ChangesOpen {
+            database_id: Bytes::from_static(&[6; 16]), after: 12, holds_nothing: true, ..Default::default()
+        };
+        assert!(DecodedChangesOpen::try_from(&open).unwrap().holds_nothing);
+        let pages = |after| Some(proto::ChangePageOptions { after, limit_events: 9, limit_bytes: 4096 });
+        assert!(DecodedChangesOpen::try_from(&proto::ChangesOpen { event_pages: pages(None), pin_id: Some(27), ..open.clone() }).is_ok());
+        let inside = proto::ChangeEventPosition { event_key: Bytes::from_static(&[8; 32]), interest: 9 };
+        let scope = proto::OwnerScope {
+            table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+            cells: Some(proto::CellWindow { start: 5, end: Some(9) }), owner_hint: Some(2),
+        };
+        for refused in [
+            proto::ChangesOpen { event_pages: pages(Some(inside)), ..open.clone() },
+            proto::ChangesOpen { cursor_pin_id: Some(27), ..open.clone() },
+            proto::ChangesOpen { owner_scope: Some(scope), ..open },
+        ] {
+            assert!(DecodedChangesOpen::try_from(&refused).is_err());
+            assert!(DecodedChangesOpen::try_from(&proto::ChangesOpen { holds_nothing: false, ..refused }).is_ok());
+        }
     }
 
     #[test]

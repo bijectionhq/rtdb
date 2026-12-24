@@ -31,7 +31,8 @@ pub struct ErasedRow {
     pub reads: bool,
     /// Something still held names a label the reader reads, or nothing held can rule that out.
     pub may_read: bool,
-    /// The reader follows from before the first commit, so no page or snapshot gave it a row.
+    /// The reader cannot hold what the erase took: it follows from before the first commit, or its feed opened, holding
+    /// nothing, at a head that had the erase already. No page or snapshot gave it the row.
     pub starts_empty: bool,
     /// The feed can name the row to a reader who reads it.
     pub named: bool,

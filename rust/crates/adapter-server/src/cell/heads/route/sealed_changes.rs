@@ -124,7 +124,7 @@ impl BoundHeads {
                 } else {
                     let read = TypedChangesRead {
                         interests: &interests, after: request.after, through: Some(window.through.basis.position()),
-                        limit_groups: request.limit_groups, after_event: None, event_pages: None,
+                        limit_groups: request.limit_groups, after_event: None, event_pages: None, holds_nothing_at: None,
                     };
                     project_typed_changes(&source, database, read).await?
                 };
@@ -142,7 +142,7 @@ impl BoundHeads {
             None => {
                 let read = TypedChangesRead {
                     interests: &interests, after: request.after, through: Some(target), limit_groups: request.limit_groups,
-                    after_event: None, event_pages: None,
+                    after_event: None, event_pages: None, holds_nothing_at: None,
                 };
                 (project_typed_changes(&source, database, read).await?, None)
             }
@@ -221,7 +221,7 @@ impl BoundHeads {
         let certificate = archive.certify(after, target, &selection, owner.hint, false).await.map_err(archive_refusal)?;
         let response = render_owner_page(&archive, certificate, request.database, &owner, TypedChangesRead {
             interests, after: after.0, through: request.through, limit_groups: request.limit_groups,
-            after_event: None, event_pages: None,
+            after_event: None, event_pages: None, holds_nothing_at: None,
         }, None).await?;
         let response = archive.clear_family(report, SealedChangeResponse::Rows(response)).await.map_err(|error| refusal(&error))?;
         if archive.terminal() {

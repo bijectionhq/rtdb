@@ -181,6 +181,13 @@ message ChangesOpen {
   optional uint64 pin_id = 12;
   reserved 13;
   reserved "reuse_certificates";
+  // The opener keeps no row, sample or answer of this database from an earlier read or page. An erase at or below the
+  // head that the server saw when the feed opened then does not end the feed: every page is served after it and shows
+  // nothing that it took. An erase above that head ends the feed as before, and the retained floor stays.
+  // A reader who opens again and still holds rows of an earlier feed must leave it out.
+  // InvalidRequest together with event_pages.after, cursor_pin_id or owner_scope. The feed follows selections of rows
+  // and latest rows only, and refuses any other interest InvalidRequest.
+  bool holds_nothing = 15;
 }
 
 message ChangePageOptions {

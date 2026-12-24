@@ -323,7 +323,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "witness progress is the judged version and advances separately from the row cursor (R43)": "(?s)let\\s+witnessed\\s+=\\s+interests\\.has_witnesses\\(\\)\\.then_some\\(witness_position\\);.*?let\\s+read\\s+=\\s+FeedRead\\s+\\{\\s+interests:\\s+\\&interests,\\s+after:\\s+position,\\s+after_event:\\s+after_event\\.as_ref\\(\\),\\s+open:\\s+\\&open,\\s+witness_after:\\s+witnessed,\\s+drain_through,\\s+\\};.*?advanced\\s+=\\s+port\\.advanced\\(read,\\s+witnessed\\),\\s+if\\s+reading\\s+\\&\\&\\s+!owed\\s+=>\\s+Step::Advanced\\(advanced\\),.*?if\\s+let\\s+Some\\(observed\\)\\s+=\\s+advances\\.observed\\s+\\{\\s+witness_position\\s+=\\s+witness_position\\.max\\(observed\\);\\s+\\}"
+        "witness progress is the judged version and advances separately from the row cursor (R43)": "(?s)let\\s+witnessed\\s+=\\s+interests\\.has_witnesses\\(\\)\\.then_some\\(witness_position\\);.*?let\\s+read\\s+=\\s+FeedRead\\s+\\{\\s+interests:\\s+\\&interests,\\s+after:\\s+position,\\s+after_event:\\s+after_event\\.as_ref\\(\\),\\s+open:\\s+\\&open,\\s+witness_after:\\s+witnessed,\\s+holds_nothing_at,\\s+drain_through,\\s+\\};.*?advanced\\s+=\\s+port\\.advanced\\(read,\\s+witnessed\\),\\s+if\\s+reading\\s+\\&\\&\\s+!owed\\s+=>\\s+Step::Advanced\\(advanced\\),.*?if\\s+let\\s+Some\\(observed\\)\\s+=\\s+advances\\.observed\\s+\\{\\s+witness_position\\s+=\\s+witness_position\\.max\\(observed\\);\\s+\\}"
       }
     }
   ]

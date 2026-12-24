@@ -146,6 +146,7 @@ impl Adapter {
             owner_scope: None,
             through: None,
             pin_id: None,
+            holds_nothing: false,
         }
     }
 

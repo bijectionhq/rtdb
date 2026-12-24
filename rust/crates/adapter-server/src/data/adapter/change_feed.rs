@@ -509,6 +509,11 @@ impl ChangeFeedPort for FeedPort {
 
     async fn floor_raised(&self, observed: u64) -> Outcome<u64> { self.opened.wait_for_floor(observed).await }
 
+    async fn applied_head(&self) -> Outcome<u64> {
+        self.opened.attachment().admitted_feed_head().await
+            .map(|head| rtdb_database::feeds::applied_position(&head)).map_err(|error| refusal_of(&error))
+    }
+
     async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>> {
         let Some((heads, database_id)) = &self.floors else { return Ok(None) };
         heads.restorable_floors_unsealed(database_id).await.map(Some)

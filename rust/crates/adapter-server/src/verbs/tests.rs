@@ -1207,6 +1207,8 @@ struct FeedBackend {
     grants: Arc<Mutex<HashMap<Vec<u8>, Grant>>>,
     revoked: Arc<Mutex<Vec<Vec<u8>>>>,
     reads: Arc<Mutex<Vec<(u64, usize)>>>,
+    /// The opening head that each page read named.
+    opened: Arc<Mutex<Vec<Option<u64>>>>,
     pin_commands: Arc<Mutex<Vec<(u64, rtdb_history::history_pin::CursorPinCommand)>>>,
     restored: Option<(u64, u64)>,
     refused: Option<proto::refusal::Reason>,
@@ -1240,6 +1242,7 @@ impl FeedBackend {
             grants: Default::default(),
             revoked: Default::default(),
             reads: Default::default(),
+            opened: Default::default(),
             pin_commands: Default::default(),
             restored: None,
             refused: None,
@@ -1371,6 +1374,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             return Ok(change_feed::FeedPage::AuthorityLapsed(lapsed));
         }
         self.reads.lock().unwrap().push((read.after, read.interests.len()));
+        self.opened.lock().unwrap().push(read.holds_nothing_at);
         if let Some(reason) = self.refused.clone() {
             return Err(reason);
         }
@@ -1429,6 +1433,8 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         floor.wait_for(|floor| *floor > observed).await.map(|floor| *floor)
             .map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
+
+    async fn applied_head(&self) -> Outcome<u64> { Ok(*self.head.borrow()) }
 
     async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>> { Ok(self.floors.lock().unwrap().clone()) }
 
@@ -1741,6 +1747,30 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
     assert_eq!(refused.id, 11);
     assert!(matches!(refused.refusal.unwrap().reason, Some(Reason::Unindexed(_))));
     assert!(backend.reads().is_empty());
+}
+
+#[tokio::test]
+async fn a_feed_opened_empty_keeps_its_opening_head_and_follows_rows_alone() {
+    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target, refusal::Reason};
+
+    let backend = FeedBackend::at(4);
+    let (commands, mut replies) = open_feed(&backend, proto::ChangesOpen { holds_nothing: true, ..feed_open(2) }, 1 << 20);
+    let register = |id, target| commands.unbounded_send(Ok(proto::ChangesCommand {
+        command: Some(Command::RegisterInterest(proto::RegisterInterest {
+            interest: Some(proto::Interest { id, target: Some(target) }), authority_handle: Some(0),
+        })),
+    })).unwrap();
+    register(21, Target::HeldAnswer(Bytes::from_static(b"held")));
+    let Outcome::InterestRefused(refused) = next_outcome(&mut replies).await else { panic!("a held answer is something held") };
+    assert_eq!(refused.id, 21);
+    assert!(matches!(refusal_of(refused.refusal), Reason::InvalidRequest(_)));
+    register(22, Target::Selection(at_home()));
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Page(_)));
+    backend.head.send_replace(6);
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Page(_)));
+    let opened = backend.opened.lock().unwrap().clone();
+    assert!(opened.len() > 1 && opened.iter().all(|head| *head == Some(4)), "the opening head stays that of the opening: {opened:?}");
 }
 
 #[tokio::test]

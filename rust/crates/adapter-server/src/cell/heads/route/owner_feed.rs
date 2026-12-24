@@ -241,7 +241,7 @@ impl OwnerFeedPort {
         ).await.map_err(archive_refusal)?;
         let page = render_owner_page(&snapshot.archive, certificate, request.database, &port.scope, TypedChangesRead {
             interests: &interests, after: request.after, through: request.through, limit_groups: request.limit_groups,
-            after_event: None, event_pages: None,
+            after_event: None, event_pages: None, holds_nothing_at: None,
         }, Some((&snapshot.seat, &snapshot.head))).await?;
         let release = port.release_interest(&opener).await?;
         let page = snapshot.archive.clear_family(&decoded.work, SealedChangeResponse::Rows(page)).await.map_err(|error| refusal(&error))?;
@@ -330,7 +330,7 @@ impl OwnerFeedPort {
         };
         render_owner_page(&snapshot.archive, certificate, self.authority.database(), &self.scope, TypedChangesRead {
             interests: read.interests, after: read.after, through: read.open.through, limit_groups: read.open.limit_groups,
-            after_event: read.after_event, event_pages: read.open.event_limits,
+            after_event: read.after_event, event_pages: read.open.event_limits, holds_nothing_at: None,
         }, Some((&snapshot.seat, &snapshot.head))).await
             .map(OwnerPage::Read)
     }
@@ -449,6 +449,8 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn floor_raised(&self, _: u64) -> Reply<u64> { pending().await }
+
+    async fn applied_head(&self) -> Reply<u64> { Err(invalid_owner_feed()) }
 
     async fn floors(&self) -> Reply<Option<proto::RestorableFloors>> { Ok(None) }
 

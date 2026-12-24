@@ -413,7 +413,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         let selection = followed_place();
         let request = AdapterChangesRequest {
             columns: None, table: table().table_ref(), ranges: vec![place_key_range(PLACE).unwrap()], pinned_rows: BTreeMap::new(),
-            after, after_event: None, scan_events: None, through: None, scope: scope.clone(),
+            after, after_event: None, scan_events: None, holds_nothing_at: None, through: None, scope: scope.clone(),
         };
         let (through, touches, times) = match self.hosted.adapter_changes(request, &CancellationToken::new()).await.unwrap() {
             AdapterChanges::Touches { through, touches, times, .. } => (through, touches, times),

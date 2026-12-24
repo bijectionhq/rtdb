@@ -35,6 +35,11 @@ would pass the mark ends the feed (`erase_notice`). An edit over an erased sampl
   a cursor that names an edit by its address, as an earlier build wrote it. After a restore a mark above its cap ends the feed of
   a reader below it. The judge refuses a drop of such a table. A reader who starts empty has `old = []`, and `m` is the head of his first page. The mark does not end that
   page, because each of its edits is served by a head that holds the erase.
+* A reader who opens a feed at any cursor and holds nothing (`ChangesOpen.holds_nothing`) has `old = []` too, and `m` is the head
+  that the server saw when the feed opened. A mark at or below `m` ends no page, and a mark above it ends the feed (`open_`).
+  `bound` is why: `open_window` refuses a page at a head below `m`. He knows nothing of an address whose last edit lies at or
+  below his cursor, and what he holds of the others is what `follow` gives. An edit without a key ends the feed of a reader
+  of labels here as well.
 * A sample that expires stays in the copy, as a row does, until an edit removes it. A read judges the expiry at its own time.
 
 ## What stays an assumption
