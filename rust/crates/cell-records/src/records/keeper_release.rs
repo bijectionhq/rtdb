@@ -58,7 +58,8 @@ impl ControlRecords {
     pub async fn hold_pool_segments(&self, pool: &Pool, db: Db) -> Result<()> {
         let key = self.pool_segment_hold_key(pool, db)?;
         self.pool_segment_holds()
-            .cas_update(&key, DEFAULT_CAS_BUDGET, |_| Ok(Some(PoolSegmentHold { database: db }))).await?
+            .exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |_| Ruling::Write(PoolSegmentHold { database: db })).await?
+            .into_update(&key)?
             .or_contended(&key)?;
         Ok(())
     }

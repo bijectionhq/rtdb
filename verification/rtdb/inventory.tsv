@@ -9545,3 +9545,16 @@ verification/verus/lane_birth/laws.rs	-	verus	keep	r-w2-fold	no change that a ke
 verification/verus/lane_birth/laws.rs	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
 verification/verus/lane_birth/proof.rs	-	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
 verification/verus/lane_birth/proof.rs	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
+rust/crates/store/src/register/exchange.rs	control_words	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	design	active
+rust/crates/cell-records/src/records/roster_step.rs	control_words	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	design	active
+rust/crates/cell-records/src/records/admission_floor_step.rs	control_words	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	design	active
+rust/crates/cell-records/src/records/kek_order_step.rs	control_words	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	design	active
+rust/crates/cell-records/src/records/control_members.rs	control_words	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	inferred	active
+rust/crates/cell-records/src/records/store_admission.rs	control_words	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	inferred	active
+rust/crates/cell-records/src/records/pool_kek.rs	control_words	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	inferred	active
+verification/verus/control_words/area.json	-	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	design	active
+verification/verus/control_words/area.json	control_words	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	design	active
+verification/verus/control_words/laws.rs	-	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	design	active
+verification/verus/control_words/laws.rs	control_words	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	design	active
+verification/verus/control_words/proof.rs	-	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	design	active
+verification/verus/control_words/proof.rs	control_words	verus	keep	r-w1-core	CONTROL-WORDS-1..5: control seats, the admission floor and key orders change only by a proved step	design	active

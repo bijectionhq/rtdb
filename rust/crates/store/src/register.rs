@@ -5,7 +5,7 @@
 //! - [`Tagged<T>`], [`Register<T>`] and create-once,
 //! - [`RemovableRegister<T>`], which alone can delete, and which only a family declared with deletion has,
 //! - [`Register::exchange`], the one way to change a record by a rule: read it, let a step rule on it, and write over
-//!   exactly that reading. [`Register::update`] and [`Register::cas_update`] are older forms over the same loop,
+//!   exactly that reading,
 //! - [`RegisterFamily`] declarations whose constructors are the sole key builders, emitting
 //!   `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment,
 //! - key-bounds checks and macro-built [`Owner`] segments so cross-owner collisions cannot be
@@ -620,21 +620,12 @@ pub enum RegisterRead<T> {
     Changed(Tagged<T>),
 }
 
-/// Decision returned by a caller's pure transition function inside [`Register::update`].
-#[derive(Clone, Debug, PartialEq)]
-pub enum UpdateAction<T> {
-    /// Write the new value conditionally on the observed tag (or on absence if missing).
-    Write(T),
-    /// Leave the register unchanged and finish.
-    Noop,
-}
-
-/// Outcome of a bounded [`Register::update`] or [`Register::cas_update`].
+/// The ending of an [`Register::exchange`] whose refusals are errors, from [`Exchanged::into_update`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum UpdateOutcome<T> {
     /// The CAS succeeded and installed `Tagged<T>`.
     Applied(Tagged<T>),
-    /// The transition returned [`UpdateAction::Noop`], carrying the last observed value.
+    /// The step kept the record, as it was read last.
     Unchanged(Option<Tagged<T>>),
     /// The bounded retry budget was exhausted under concurrent writers.
     Contended,
@@ -1584,36 +1575,6 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
             Exchanged::Unsettled => Err(unsettled(key.as_str())),
         }
     }
-
-    /// [`Self::exchange`] with at most `max_attempts` offers, for a step whose refusals are anomalies. A write that stays
-    /// unsettled is an `OUTCOME_UNKNOWN` error.
-    pub async fn update(
-        &self,
-        key: &RegisterKey,
-        max_attempts: usize,
-        mut step: impl FnMut(Option<&T>) -> Result<UpdateAction<T>>,
-    ) -> Result<UpdateOutcome<T>> {
-        self.exchange(key, Attempts::UpTo(max_attempts), |current| match step(current) {
-            Ok(UpdateAction::Write(next)) => Ruling::Write(next),
-            Ok(UpdateAction::Noop) => Ruling::Keep,
-            Err(refusal) => Ruling::Refuse(refusal),
-        }).await?.into_update(key)
-    }
-
-    /// Convenience bounded CAS update where `step` returns `Ok(Some(next))` to write or `Ok(None)`
-    /// to leave unchanged.
-    pub async fn cas_update(
-        &self,
-        key: &RegisterKey,
-        max_attempts: usize,
-        mut step: impl FnMut(Option<&T>) -> Result<Option<T>>,
-    ) -> Result<UpdateOutcome<T>> {
-        self.update(key, max_attempts, |current| match step(current)? {
-            Some(next) => Ok(UpdateAction::Write(next)),
-            None => Ok(UpdateAction::Noop),
-        })
-        .await
-    }
 }
 
 #[cfg(test)]
@@ -1797,7 +1758,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn register_create_cas_update_and_tagged_delete() {
+    async fn register_create_exchange_and_tagged_delete() {
         let store = RegisterStore::in_memory();
         let reg: RemovableRegister<Counter> = store.removable(crate::removable_family!(TEST_FAMILY));
         let key = reg.key("pool-a", &["c1"]).unwrap();
@@ -1807,8 +1768,9 @@ mod tests {
         assert_eq!(reg.create(&key, &Counter { n: 2 }).await.unwrap(), CasOutcome::Conflict);
 
         let updated = reg
-            .cas_update(&key, DEFAULT_CAS_BUDGET, |cur| Ok(Some(Counter { n: cur.map_or(0, |c| c.n) + 1 })))
+            .exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |cur| Ruling::Write(Counter { n: cur.map_or(0, |c| c.n) + 1 }))
             .await
+            .and_then(|ended| ended.into_update(&key))
             .unwrap();
         let tag2 = match updated {
             UpdateOutcome::Applied(tagged) => {
@@ -1885,15 +1847,16 @@ mod tests {
         assert_eq!(reg.cas(&key, Some(&observed.tag), &Counter { n: 3 }).await.unwrap(), CasOutcome::Conflict);
 
         let outcome = reg
-            .update(&key, 2, |cur| {
+            .exchange(&key, Attempts::UpTo(2), |cur| {
                 let n = cur.map_or(0, |c| c.n);
                 if n == 2 {
-                    Ok(UpdateAction::Noop)
+                    Ruling::Keep
                 } else {
-                    Ok(UpdateAction::Write(Counter { n: n + 1 }))
+                    Ruling::Write(Counter { n: n + 1 })
                 }
             })
             .await
+            .and_then(|ended| ended.into_update(&key))
             .unwrap();
         assert!(matches!(outcome, UpdateOutcome::Unchanged(Some(Tagged { value: Counter { n: 2 }, .. }))));
     }

@@ -212,7 +212,7 @@
 -- Azure mints only a local run id before payload.
 -- Allocated records exact native custody before a separate Writing CAS to Attached authorizes the first payload.
 -- A failed custody write gets one cleanup-only retry, including while Draining still owns the unarmed slot, then direct cancellation if custody cannot be saved.
--- A lost attachment reply authorizes only through the exact prepared WriteId in Register::update.
+-- A lost attachment reply authorizes only through the exact prepared WriteId in Register::exchange.
 -- Identical Attached bytes under a rival WriteId establish custody but grant the losing caller no transfer.
 -- Failed authorization leaves the recorded session for the due worker.
 -- Logkeeper ForkCancellation supplies releases_allocation for both empty cleanup paths and fences_transfer for authorized payloads.
@@ -798,7 +798,7 @@ rule CreateOnlyRegister {
     -- Either difference supersedes the target, even on recreation with a reused tag.
     -- Absence answers the current state without attributing the deletion.
     -- When an in-doubt PreparedWrite or PreparedDelete fails to read back during Register::settle or Register::settle_delete, settlement returns OUTCOME_UNKNOWN rather than downgrading doubt to a read error.
-    -- Bounded Register::update loops and ForkStaging::attach / ForkStaging::settle settle lost replies through PreparedWrite / PreparedDelete without silently resending Pending writes or authorizing transfer after a non-unknown refusal or interrupted read-back.
+    -- Bounded Register::exchange loops and ForkStaging::attach / ForkStaging::settle settle lost replies through PreparedWrite / PreparedDelete without silently resending Pending writes or authorizing transfer after a non-unknown refusal or interrupted read-back.
     -- A new logical mutation draws a fresh WriteId.
     -- Immutable content-addressed publications and deterministic transactional values (such as folded-table and copy-on-write row-deadline entries) carry no random write identity.
     when: RegisterCreateRequested(store, key, tag)

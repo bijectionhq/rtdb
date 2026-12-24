@@ -227,7 +227,7 @@ impl WritingForkStaging {
             ruling
         }).await;
         if let Err(error) = result {
-            // Register::update already settled this precise WriteId. Another
+            // The exchange already settled this precise WriteId. Another
             // writer can install identical Attached bytes with a different
             // WriteId. Only custody is idempotent across those callers.
             if !matches!(attached.fence, ForkUploadFence::Allocated(_)) || !is_outcome_unknown(&error) {

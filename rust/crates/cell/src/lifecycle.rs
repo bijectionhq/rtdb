@@ -84,8 +84,8 @@ pub(crate) async fn seed_receipt_watermark(
     through: i64,
 ) -> rtdb_value::error::Result<()> {
     let key = records.receipt_watermark_key(pool)?;
-    records.receipt_watermarks().cas_update(&key, 1, |prior| {
-        Ok(Some(prior.copied().map_or(through, |old| old.max(through))))
-    }).await?.or_contended(&key)?;
+    records.receipt_watermarks().exchange(&key, rtdb_store::register::Attempts::UpTo(1), |prior| {
+        rtdb_store::register::Ruling::Write(prior.copied().map_or(through, |old| old.max(through)))
+    }).await?.into_update(&key)?.or_contended(&key)?;
     Ok(())
 }

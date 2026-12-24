@@ -1,0 +1,62 @@
+// Three records of the control plane that a step rules on.
+use crate::{admission_floor_step::{HeldFloor, settling}, kek_order_step::{ordering, telling}, register::Ruling,
+    roster_step::{HeldSeat, seating, stays}};
+use vstd::prelude::*;
+
+verus! {
+
+/// CONTROL-WORDS-1: a control replica whose lease runs loses its seat only to a caller that names its registration.
+fn a_running_seat_is_given_only_to_its_holder(expires_at_millis: i64, names_one: bool, now_millis: i64)
+    requires expires_at_millis > now_millis,
+{
+    let ruling: Ruling<(), ()> = seating(Some(HeldSeat { named: false, expires_at_millis }), names_one, now_millis);
+    assert(ruling is Keep);
+}
+
+/// CONTROL-WORDS-2: a write leaves out no lease that still runs, so whoever is left out could be replaced already.
+fn only_an_ended_lease_is_left_out(expires_at_millis: i64, now_millis: i64) {
+    let kept = stays(expires_at_millis, now_millis);
+    let ruling: Ruling<(), ()> = seating(Some(HeldSeat { named: false, expires_at_millis }), false, now_millis);
+    assert(!kept <==> ruling is Write);
+}
+
+/// CONTROL-WORDS-3: keepers refuse an older generation only once no keeper can accept an append that was allowed under it.
+/// `allowed` is any instant at which one was allowed, so it is no later than the end of the first round.
+fn the_floor_waits_for_every_older_append(
+    generation: u64, floor: u64, first_lo: i64, first_hi: i64, later_lo: i64, later_hi: i64, term: u32, behind: u64,
+    allowed: i64,
+)
+    requires
+        floor != generation,
+        allowed <= first_hi,
+{
+    let held = Some(HeldFloor { generation, floor, closes_after_micros: None });
+    let first: Ruling<_, ()> = settling(held, generation, first_lo, first_hi, term, behind);
+    assert(first is Write);
+    if let Ruling::Write(waits) = first {
+        assert(waits.floor == floor);
+        let held = Some(HeldFloor { generation, floor: waits.floor, closes_after_micros: waits.closes_after_micros });
+        let second: Ruling<_, ()> = settling(held, generation, later_lo, later_hi, term, behind);
+        assert(second is Write ==> later_lo > allowed + term + behind);
+    }
+}
+
+/// CONTROL-WORDS-4: a round for a generation that is no longer recorded changes nothing.
+fn an_older_round_moves_no_floor(held: HeldFloor, judged: u64, lo: i64, hi: i64, term: u32, behind: u64)
+    requires held.generation != judged,
+{
+    let ruling: Ruling<_, ()> = settling(Some(held), judged, lo, hi, term, behind);
+    assert(ruling is Keep);
+}
+
+/// CONTROL-WORDS-5: the first order and the first word on it stay, and a word orders nothing.
+fn the_first_order_and_the_first_word_stay(order: u64) {
+    let second: Ruling<(), ()> = ordering(true);
+    assert(second is Keep);
+    let repeated: Ruling<u64, ()> = telling(Some(order), true);
+    assert(repeated is Keep);
+    let unordered: Ruling<u64, ()> = telling(None, false);
+    assert(unordered is Keep);
+}
+
+}
