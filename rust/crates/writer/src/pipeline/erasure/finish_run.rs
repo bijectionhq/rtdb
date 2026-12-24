@@ -22,8 +22,9 @@ pub enum Ask {
 
 pub enum Told<E> {
     Settled(bool),
-    /// The answer to [`Ask::Finish`] and [`Ask::Report`].
-    Done,
+    /// Whether nothing is left to finish.
+    Finished(bool),
+    Reported,
     /// The step failed, or nothing says that it was done.
     Failed(E),
 }
@@ -63,8 +64,8 @@ pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
     match (ask, told) {
         (_, Told::Failed(_)) => true,
         (Ask::Settle, Told::Settled(all)) => all ==> decided(),
-        (Ask::Finish, Told::Done) => finished(),
-        (Ask::Report, Told::Done) => reported(),
+        (Ask::Finish, Told::Finished(all)) => all ==> finished(),
+        (Ask::Report, Told::Reported) => reported(),
         _ => false,
     }
 }
@@ -130,8 +131,9 @@ impl<E> Plan<Ask, Told<E>, Result<bool, Refusal<E>>> for FinishRun {
         match (self.stage, answer) {
             (Stage::Settling, Told::Settled(true)) => Next::Ask(Ask::Finish, FinishRun { stage: Stage::Finishing }),
             (Stage::Settling, Told::Settled(false)) => Next::Done(Ok(false)),
-            (Stage::Finishing, Told::Done) => Next::Ask(Ask::Report, FinishRun { stage: Stage::Reporting }),
-            (Stage::Reporting, Told::Done) => Next::Done(Ok(true)),
+            (Stage::Finishing, Told::Finished(true)) => Next::Ask(Ask::Report, FinishRun { stage: Stage::Reporting }),
+            (Stage::Finishing, Told::Finished(false)) => Next::Done(Ok(false)),
+            (Stage::Reporting, Told::Reported) => Next::Done(Ok(true)),
             (_, Told::Failed(why)) => Next::Done(Err(Refusal::Failed(why))),
             _ => Next::Done(Err(Refusal::Stray)),
         }

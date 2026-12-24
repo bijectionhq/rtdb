@@ -4336,6 +4336,12 @@ class ControlPlaneShellTests(ShellCase):
             ("the due of an erase looks at the log only over a settled prefix",
              "Err(error) if error.code == crate::errors::FLUSH_UNSETTLED => Ok(false),",
              ("Err(error) if error.code == crate::errors::FLUSH_UNSETTLED => Ok(true),",)),
+            ("the due of an erase goes only where the ledgers were read and nothing is left",
+             "&& self.database.erasure_reader.reading().is_some_and(|read| !read.erasures().has_unresolved()))", (")",)),
+            ("a parked database answers the due of an erase as a seated one does",
+             "if finishes { handle.writer().finish_erases().await } else { Ok(true) }", ("Ok(true)",)),
+            ("a suspended database is woken for the due of an erase and gives its answer",
+             "        mover.finish_parked_erases(db).await\n", ("        mover.prune_parked_history(db).await.map(|()| true)\n",)),
             ("the due of an erase stays while its record can still land",
              "if finished { MaintenanceProgress::Done } else { MaintenanceProgress::RetrySoon }", ("MaintenanceProgress::Done",)),
         ):

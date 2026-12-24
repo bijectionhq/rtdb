@@ -231,6 +231,11 @@ impl Mover {
         self.residency.prune_parked_history(db).await
     }
 
+    /// Wakes the parked `db` here to finish its erases, and parks it again. False while one is left.
+    pub(crate) async fn finish_parked_erases(&self, db: Db) -> Result<bool> {
+        self.residency.finish_parked_erases(db).await
+    }
+
     pub(crate) async fn maintain(&self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
         use rtdb_cell_due::due_runner::FireOutcome;
 

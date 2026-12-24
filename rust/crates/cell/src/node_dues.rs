@@ -114,8 +114,8 @@ pub trait PoolDueWork: Send + Sync {
     async fn wake_suspended_for_erases(&self, db: Db) -> Result<()>;
     /// The history window of the parked `db`, read from its root. `None` while it has a writer.
     async fn parked_window(&self, db: Db) -> Result<Option<std::time::Duration>>;
-    /// Wakes the suspended `db` for the held copies alone whose erase never closed, and parks it again. The writer removes them
-    /// as it opens. False while the database is still being suspended: its writer has not parked.
+    /// Wakes the suspended `db` for its unfinished erases alone, with the held copies whose erase never closed, and parks it
+    /// again. False while one is left, or while the database is still being suspended: its writer has not parked.
     async fn wake_suspended_for_held_copies(&self, db: Db) -> Result<bool>;
     /// Closes an abandoned fork edge `parent -> child` from the parent's lineage manifest alone.
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()>;
@@ -490,8 +490,9 @@ impl PoolDueWork for NodePoolDueWork {
     async fn wake_suspended_for_held_copies(&self, db: Db) -> Result<bool> {
         let head = self.log.database(db.0).head().await.map_err(log_error)?;
         let (Head::Cold(..), Some(mover)) = (&head.value, &self.family_peers) else { return Ok(false) };
-        self.wake_parked(mover, db, std::future::ready(Ok(true))).await?;
-        Ok(true)
+        let turn = self.wake_turn(db);
+        let _turn = turn.lock().await;
+        mover.finish_parked_erases(db).await
     }
 
     async fn erase(&self, db: Db) -> Result<()> {

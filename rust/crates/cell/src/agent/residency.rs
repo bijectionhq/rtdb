@@ -868,13 +868,23 @@ impl NodeServing {
         seat.writer().reclaim_keys().await
     }
 
-    pub(super) async fn prune_parked_history(&self, db: Db) -> Result<()> {
+    pub(super) async fn prune_parked_history(&self, db: Db) -> Result<()> { self.visit_parked(db, false).await.map(drop) }
+
+    /// [`Self::prune_parked_history`] for the due of an unfinished erase. Answers whether that due may go.
+    pub(super) async fn finish_parked_erases(&self, db: Db) -> Result<bool> { self.visit_parked(db, true).await }
+
+    /// Opens the parked `db`, does what it owes and parks it again. With `finishes` it answers as `finish_erases` does, whether
+    /// or not the park runs.
+    async fn visit_parked(&self, db: Db, finishes: bool) -> Result<bool> {
         let database = DatabaseId::from(db.0);
         let kind = WakeKind::Erasure;
         let (_, hold) = self.wake_admitted(database, kind, &DispatchBudget::standard(&self.monotonic)).await?;
         let hold = hold.ok_or_else(not_held)?;
         let handle = hold.attachment.upgrade().ok_or_else(not_held)?;
-        let result = self.prune_seated(db, &handle).await;
+        let result = async {
+            self.prune_seated(db, &handle).await?;
+            if finishes { handle.writer().finish_erases().await } else { Ok(true) }
+        }.await;
         drop(hold);
         let erase_only = self.residency.holdings.lock().get(&database)
             .filter(|(seated, _)| Arc::ptr_eq(&seated.seat, &handle))
