@@ -761,9 +761,7 @@ fn lower_mutations(
             Some(Op::RaiseFence(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::raise(wire)?)),
             Some(Op::SealFenceRange(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::seal(wire)?)),
             Some(Op::ConfirmFences(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::confirm(wire)?)),
-            Some(Op::LineageStamp(wire)) => Ok(tx::Mutation::Fence(rtdb_typed::fence::FenceWrite::Stamp {
-                stamp: typed_wire::fences::stamp(wire)?, ledger: wire.ledger,
-            })),
+            Some(Op::LineageStamp(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::stamp_write(wire)?)),
             Some(Op::SetGlobal(change)) => Ok(tx::Mutation::SetGlobal {
                 key: typed_wire::global_key(&change.key)?,
                 value_digest: change.value_digest.as_ref().try_into().map_err(|_| invalid_request_status("invalid global value digest"))?,

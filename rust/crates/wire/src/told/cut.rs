@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use super::field::{exact, present, Lack, Refused};
+use rtdb_value::needed::{exact, present, Lack, Refused};
 
 /// The fields of `rtdb.data.v1.NamedCut` as they came or as they go.
 #[derive(Clone, Copy)]

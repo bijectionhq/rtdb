@@ -1,10 +1,11 @@
 // What a message says after it has crossed the wire, where a slip destroys something. The code that holds the generated
-// structs carries the fields by name, and the tables of rtdb-wire alone say what they mean.
+// structs carries the fields by name, and the tables of rtdb-wire and rtdb-typed alone say what they mean.
 use crate::cut::{named_form, named_of, one_cut, Named, NamedForm};
 use crate::holds::{
     one_region_ruling, one_statement, placed, region_form, region_of, statement_form, statement_of, Placement, RegionForm, RegionRuling,
     Ruling, RulingForm, Statement, StatementForm,
 };
+use crate::issued::{issued_form, issued_of, one_issued, Issued, IssuedForm};
 use crate::unit::{one_unit, unit_form, unit_of, Unit, UnitForm};
 use vstd::prelude::*;
 
@@ -104,11 +105,29 @@ fn a_unit_without_its_generation_is_refused(form: UnitForm<'_>)
     assert(read is Err);
 }
 
+/// The issuer that was written is the one that is read, also in the first epoch.
+fn an_issuer_crosses(issued: &Issued) {
+    let form = issued_form(issued);
+    let read = issued_of(form);
+    assert(form.says(*issued));
+    assert(read is Ok);
+    proof { one_issued(form, read->Ok_0, *issued); }
+    assert(read->Ok_0 == *issued);
+}
+
+/// An issuer without its epoch is not one of the first epoch.
+fn an_issuer_without_its_epoch_is_refused(form: IssuedForm<'_>)
+    requires form.store_epoch is None,
+{
+    let read = issued_of(form);
+    assert(read is Err);
+}
+
 /// What a sender may say of a place is what the reader takes, and nothing else passes either of them.
 fn a_placement_crosses(placement: Placement<'_>) {
     if let Ok(sent) = placed(Some(placement)) {
         let read = placed(Some(sent));
-        assert(read == Ok::<Placement<'_>, crate::field::Refused>(placement));
+        assert(read == Ok::<Placement<'_>, crate::needed::Refused>(placement));
     }
 }
 

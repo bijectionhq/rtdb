@@ -20,11 +20,18 @@ Nothing was compiled, run or measured for it, and every size is an estimate.
 | The index of archived log (`reclaim-ledger`, `seal_archive.rs`) | `RTDB-SEAL-INDEX` 3, a counted list of packs | Each read of the index would be refused with `rtdb/seal-index-format`. A writer that owes a pack and every collection read it, so an erase would not end |
 | The custody of a staged payload (`reclaim-ledger`, `staged_payload.rs`) | the number of units has eight bytes in place of four, and units out of order are refused | Where such a record is left, no writer would start and no disposal would end, with `rtdb/staged-payload-format` |
 
-**An existing database is refused when it opens.** The fold encoder is 8, and every root of an earlier build names a lower one, so the answer is `rtdb/fold-encoder` and the head stays as it is ([version fence](version-fence.md#the-fence-at-the-opening)).
+**An existing database is refused when it opens.** The fold encoder was 8 with this change and is 9 now, and every root of an earlier build names a lower one, so the answer is `rtdb/fold-encoder` and the head stays as it is ([version fence](version-fence.md#the-fence-at-the-opening)).
 This also closes a database that never forked, never archived log and has no staged payload open. To tell it apart, each opening would have to read all three kinds of record, and there is no production data to save.
 Databases that a build before `3872593b5c` wrote were refused already, because that commit had advanced the encoder an hour before these records changed.
 All need the reset that this page asks for: let each open erase end under the old build, take its receipt, and start from new databases. The release notes say the same.
 This comes from reading. Nobody opened an old database with the new build.
+
+A later change raised the fold encoder to 9. Some fields of these records could not say that they were missing, so a field that was lost was read as zero or as false.
+
+| Record | What changed | What a lost field did before |
+|---|---|---|
+| The erasure snapshot (`rtdb.fold.ErasureSnapshot`): `SettledEvent`, `SettledCorrection`, `HeldCopies` | each field has presence and is required | A settled event without its time was one from 1970, so the next compaction forgot it and the event could settle twice |
+| The fence floors (`rtdb.fold.FenceFloors`) and the fence edits (`rtdb.fold.FenceEdits`), with the enrollment tags | the epoch and the generation of an issuer, `enrolled`, `active_enrollment` and `ledger_stamp` have presence and are required | An issuer without its epoch was one from before the register was rebuilt, and an active enrollment became an inactive one |
 
 Four records of the cell name the fence of a suspension by its version too, and two name the end of a declared loss by it, since the versions of an imported database are not its log positions. The new field is required, and nothing converts an earlier record. A cell is made anew for the move of Bijection, so none should meet one.
 

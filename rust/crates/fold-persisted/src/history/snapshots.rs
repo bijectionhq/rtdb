@@ -451,11 +451,12 @@ impl Schema for Erasure {
                 origin_shard: None, origin_version: None,
             }).collect(),
             settled_events: self.settled_events.iter().map(|((key, place, event), (time, at))| proto::erasure_snapshot::SettledEvent {
-                schema: key.table.schema.clone(), table: key.table.table.clone(), generation: key.generation,
-                projection: key.identity.to_vec(), place: place.clone(), event: event.to_vec(), time: time.0, admitted_version: Some(*at),
+                schema: Some(key.table.schema.clone()), table: Some(key.table.table.clone()), generation: Some(key.generation),
+                projection: Some(key.identity.to_vec()), place: Some(place.clone()), event: Some(event.to_vec()), time: Some(time.0),
+                admitted_version: Some(*at),
             }).collect(),
             settled_corrections: self.settled_corrections.iter().map(|((version, owner), time)| proto::erasure_snapshot::SettledCorrection {
-                version: *version, owner: *owner, time: time.0,
+                version: Some(*version), owner: Some(*owner), time: Some(time.0),
             }).collect(),
             held_copies: self.held_copies.entries(),
         }.encode_to_vec())
@@ -505,18 +506,25 @@ impl Schema for Erasure {
         let mut settled_events = Map::new();
         for settled in snapshot.settled_events {
             let key = rtdb_index::section::SectionKey {
-                table: TableRef::new(&settled.schema, &settled.table),
-                generation: settled.generation,
-                identity: SNAPSHOT.fixed::<32>(Some(settled.projection), "a settled event's projection")?,
+                table: TableRef::new(&SNAPSHOT.required(settled.schema, "a settled event's schema")?,
+                    &SNAPSHOT.required(settled.table, "a settled event's table")?),
+                generation: SNAPSHOT.required(settled.generation, "a settled event's generation")?,
+                identity: SNAPSHOT.fixed::<32>(settled.projection, "a settled event's projection")?,
             };
-            let event = SNAPSHOT.fixed::<32>(Some(settled.event), "a settled event's identity")?;
-            if settled_events.insert((key, settled.place, event), (Timestamp(settled.time), SNAPSHOT.required(settled.admitted_version, "a settlement version")?)).is_some() {
+            let place = SNAPSHOT.required(settled.place, "a settled event's place")?;
+            let event = SNAPSHOT.fixed::<32>(settled.event, "a settled event's identity")?;
+            let at = (Timestamp(SNAPSHOT.required(settled.time, "the time of a settlement")?),
+                SNAPSHOT.required(settled.admitted_version, "a settlement version")?);
+            if settled_events.insert((key, place, event), at).is_some() {
                 return Err(invalid("An erasure snapshot settles an event twice at one place"));
             }
         }
         let mut settled_corrections = Map::new();
         for settled in snapshot.settled_corrections {
-            if settled_corrections.insert((settled.version, settled.owner), Timestamp(settled.time)).is_some() {
+            let decision = (SNAPSHOT.required(settled.version, "the version of a settled correction")?,
+                SNAPSHOT.required(settled.owner, "the owner of a settled correction")?);
+            let time = Timestamp(SNAPSHOT.required(settled.time, "the time of a settled correction")?);
+            if settled_corrections.insert(decision, time).is_some() {
                 return Err(invalid("An erasure snapshot settles an owner's corrections twice at one decision"));
             }
         }

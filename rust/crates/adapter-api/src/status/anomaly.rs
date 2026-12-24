@@ -143,7 +143,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::IncarnationChanged) => Reason::IncarnationChanged(Empty {}),
         Kind::Conflict(ConflictKind::FenceLineageSuperseded) => Reason::FenceLineageSuperseded(proto::refusal::FenceLineageSuperseded {
             current_lineage: error.current_lineage().map(|current| proto::Lineage {
-                generation: current.generation, lineage: current.lineage.to_vec().into(), store_epoch: current.store_epoch,
+                generation: Some(current.generation), lineage: current.lineage.to_vec().into(), store_epoch: Some(current.store_epoch),
             }),
         }),
         Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => Reason::FenceEnrolledCellMove(Empty {}),

@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use super::field::{exact, present, Refused};
+use rtdb_value::needed::{exact, present, Refused};
 
 /// The fields of `rtdb.data.v1.GenerationUnit` as they came or as they go.
 #[derive(Clone, Copy)]

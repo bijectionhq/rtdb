@@ -29,17 +29,17 @@ message FenceFloors {
   message Ledger {
     optional bytes namespace = 1;
     optional bytes ledger_id = 2;
-    bool enrolled = 3;
+    optional bool enrolled = 3;
     repeated Entry entries = 4;
     repeated Seal seals = 5;
     repeated Confirmation confirmations = 6;
     Issuer enrollment = 7;
-    bool active_enrollment = 8;
+    optional bool active_enrollment = 8;
   }
   message Issuer {
-    uint64 generation = 1;
+    optional uint64 generation = 1;
     optional bytes lineage = 2;
-    uint64 store_epoch = 3;
+    optional uint64 store_epoch = 3;
   }
   message Stamp {
     Issuer issuer = 1;

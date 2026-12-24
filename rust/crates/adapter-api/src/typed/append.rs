@@ -121,7 +121,7 @@ fn mutations(
                 super::global_key(&wire.key)?;
             }
             Some(Op::LineageStamp(wire)) => {
-                super::fences::stamp(wire)?;
+                super::fences::stamp_write(wire)?;
             }
             None => return Err(invalid_request_status("missing adapter mutation").into()),
         }

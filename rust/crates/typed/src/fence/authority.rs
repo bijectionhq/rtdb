@@ -6,6 +6,7 @@ use std::num::NonZeroU64;
 use rtdb_value::coord::DatabaseId;
 use serde::{Deserialize, Serialize};
 
+use super::issued::Issued;
 use super::{FenceKey, FenceLineage, FenceMutation, FenceSpan, FenceUpper, FenceValue};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -16,7 +17,17 @@ pub struct FenceIssuer {
     pub lineage: FenceLineage,
 }
 
+impl From<Issued> for FenceIssuer {
+    fn from(issued: Issued) -> Self {
+        Self { store_epoch: issued.store_epoch, generation: issued.generation, lineage: FenceLineage::from_bytes(issued.lineage) }
+    }
+}
+
 impl FenceIssuer {
+    pub fn issued(self) -> Issued {
+        Issued { store_epoch: self.store_epoch, generation: self.generation, lineage: self.lineage.bytes() }
+    }
+
     pub fn edition(self) -> (u64, NonZeroU64) {
         (self.store_epoch, self.generation)
     }

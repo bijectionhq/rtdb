@@ -17,10 +17,12 @@ message FenceId {
   bytes key = 2;
 }
 
+// Who issued a fence. Every field is required, and one that is left out is refused by name.
 message Lineage {
-  uint64 generation = 1;
+  optional uint64 generation = 1;
   bytes lineage = 2;
-  uint64 store_epoch = 3;
+  // How often the store of the register was rebuilt. Zero is said, and never assumed.
+  optional uint64 store_epoch = 3;
 }
 
 message RaiseFence {
@@ -49,7 +51,8 @@ message LineageStamp {
   Lineage stamp = 1;
   repeated bytes sealed_ids = 2;
   bytes sealed_below = 3;
-  bool ledger = 4;
+  // Required, true or false: whether the ledger itself carries this stamp.
+  optional bool ledger = 4;
 }
 
 message FenceClaim {

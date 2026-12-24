@@ -1,18 +1,20 @@
 {
-  "summary": "What a message says after it has crossed the wire, where a slip destroys something: the decision about legal holds over a drop and over a lost region, the place of a held copy, the cut that a restore, a seal or a resume names, and the generation that an erase closes. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
+  "summary": "What a message says after it has crossed the wire, where a slip destroys something: the decision about legal holds over a drop and over a lost region, the place of a held copy, the cut that a restore, a seal or a resume names, the generation that an erase closes, and the issuer of a fence. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
   "caller_sources": [
     "rust/crates/adapter-api/src/lib.rs",
+    "rust/crates/adapter-api/src/typed/fences.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
     "rust/crates/adapter-server/src/admin/cell_operator.rs",
     "rust/crates/adapter-server/src/protocol/decode/cell.rs",
-    "rust/crates/adapter-server/src/protocol/native.rs"
+    "rust/crates/adapter-server/src/protocol/native.rs",
+    "rust/crates/fold-persisted/src/history/fence_floors.rs"
   ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
     "--verify-module",
-    "field",
+    "needed",
     "--verify-module",
     "cut",
     "--verify-module",
@@ -20,11 +22,13 @@
     "--verify-module",
     "unit",
     "--verify-module",
+    "issued",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
-    "proof::field::present": "rust/crates/wire/src/told/field.rs",
-    "proof::field::exact": "rust/crates/wire/src/told/field.rs",
+    "proof::needed::present": "rust/crates/value/src/needed/rule.rs",
+    "proof::needed::exact": "rust/crates/value/src/needed/rule.rs",
     "proof::cut::one_cut": "rust/crates/wire/src/told/cut.rs",
     "proof::cut::named_form": "rust/crates/wire/src/told/cut.rs",
     "proof::cut::named_of": "rust/crates/wire/src/told/cut.rs",
@@ -39,6 +43,9 @@
     "proof::unit::one_unit": "rust/crates/wire/src/told/unit.rs",
     "proof::unit::unit_form": "rust/crates/wire/src/told/unit.rs",
     "proof::unit::unit_of": "rust/crates/wire/src/told/unit.rs",
+    "proof::issued::one_issued": "rust/crates/typed/src/fence/issued.rs",
+    "proof::issued::issued_form": "rust/crates/typed/src/fence/issued.rs",
+    "proof::issued::issued_of": "rust/crates/typed/src/fence/issued.rs",
     "proof::laws::a_hold_decision_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_decision_without_its_reading_drops_nothing": "verification/verus/told/laws.rs",
     "proof::laws::silence_drops_nothing": "verification/verus/told/laws.rs",
@@ -49,6 +56,8 @@
     "proof::laws::a_cut_without_its_position_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_generation_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_unit_without_its_generation_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::an_issuer_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::an_issuer_without_its_epoch_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_placement_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_hold_without_a_place_is_refused": "verification/verus/told/laws.rs"
   },
@@ -57,14 +66,14 @@
       "defect": "A field that was left out is refused as one of a wrong length.",
       "mutate": [
         {
-          "file": "rust/crates/wire/src/told/field.rs",
+          "file": "rust/crates/value/src/needed/rule.rs",
           "find": "if bytes.is_empty() { Lack::Missing } else { Lack::Length }",
           "replace": "if bytes.is_empty() { Lack::Length } else { Lack::Length }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/wire/src/told/field.rs",
+          "file": "rust/crates/value/src/needed/rule.rs",
           "function": "exact",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +83,14 @@
       "defect": "A value that was left out is told as one that names something else.",
       "mutate": [
         {
-          "file": "rust/crates/wire/src/told/field.rs",
+          "file": "rust/crates/value/src/needed/rule.rs",
           "find": "        None => Err(Refused { field, lack: Lack::Missing }),\n    }\n}\n\n/// Exactly",
           "replace": "        None => Err(Refused { field, lack: Lack::Another }),\n    }\n}\n\n/// Exactly"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/wire/src/told/field.rs",
+          "file": "rust/crates/value/src/needed/rule.rs",
           "function": "present",
           "category": "postcondition not satisfied"
         }
@@ -467,6 +476,91 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "a_hold_without_a_place_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_missing_epoch_is_the_first": {
+      "defect": "An issuer without its epoch is taken for one from before the register was rebuilt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/issued.rs",
+          "find": "    let store_epoch = present(\"issuer.store_epoch\", form.store_epoch)?;\n",
+          "replace": "    let store_epoch = match form.store_epoch { Some(epoch) => epoch, None => 0 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/issued.rs",
+          "function": "issued_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_epoch_and_the_generation_are_swapped": {
+      "defect": "The epoch of an issuer is read from the field of its generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/issued.rs",
+          "find": "present(\"issuer.store_epoch\", form.store_epoch)?",
+          "replace": "present(\"issuer.store_epoch\", form.generation)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/issued.rs",
+          "function": "issued_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_leaves_out_the_epoch": {
+      "defect": "The writer of an issuer leaves out its epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/issued.rs",
+          "find": "store_epoch: Some(issued.store_epoch), generation",
+          "replace": "store_epoch: None, generation"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/issued.rs",
+          "function": "issued_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_an_issuer_promises_nothing": {
+      "defect": "The reader of an issuer does not say when it refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/issued.rs",
+          "find": "    out is Err ==> forall|issued: Issued| !#[trigger] form.says(issued),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "an_issuer_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_an_issuer_may_invent": {
+      "defect": "The reader of an issuer does not say that it reads what was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/issued.rs",
+          "find": "    out matches Ok(issued) ==> form.says(issued),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "an_issuer_without_its_epoch_is_refused",
           "category": "assertion failed"
         }
       ]

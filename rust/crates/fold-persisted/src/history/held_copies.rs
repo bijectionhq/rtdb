@@ -66,7 +66,7 @@ impl HeldCopiesRegister {
 
     pub(super) fn entries(&self) -> Vec<wire::HeldCopies> {
         self.0.values().map(|preparation| wire::HeldCopies {
-            unit: preparation.unit.to_vec(), first: preparation.first, ended: preparation.ended,
+            unit: Some(preparation.unit.to_vec()), first: Some(preparation.first), ended: preparation.ended,
             state: Some(match preparation.state {
                 HeldCopies::Writing { copies } => State::Writing(copies),
                 HeldCopies::Removing { parts } => State::Removing(parts),
@@ -82,6 +82,7 @@ impl HeldCopiesRegister {
         let mut register = Map::new();
         let mut through = Some(0);
         for entry in entries {
+            let first = SNAPSHOT.required(entry.first, "the first record of held copies")?;
             let state = match entry.state.ok_or_else(malformed)? {
                 State::Writing(copies) => HeldCopies::Writing { copies },
                 State::Removing(parts) => HeldCopies::Removing { parts },
@@ -89,14 +90,14 @@ impl HeldCopiesRegister {
                 State::Removed(true) => HeldCopies::Removed,
                 _ => return Err(malformed()),
             };
-            if through.is_none_or(|through| entry.first <= through) || state.is_open() != entry.ended.is_none()
-                || entry.ended.is_some_and(|end| end <= entry.first)
+            if through.is_none_or(|through| first <= through) || state.is_open() != entry.ended.is_none()
+                || entry.ended.is_some_and(|end| end <= first)
             {
                 return Err(malformed());
             }
             through = entry.ended;
-            let unit = SNAPSHOT.fixed::<32>(Some(entry.unit), "the unit of held copies")?;
-            register.insert(entry.first, HeldPreparation { unit, first: entry.first, state, ended: entry.ended });
+            let unit = SNAPSHOT.fixed::<32>(entry.unit, "the unit of held copies")?;
+            register.insert(first, HeldPreparation { unit, first, state, ended: entry.ended });
         }
         Ok(Self(register))
     }
@@ -210,9 +211,11 @@ mod tests {
             HeldCopiesRegister::of_entries(entries)
         };
         assert!(with(0, |entry| entry.ended = None).is_err());
-        assert!(with(1, |entry| entry.first = 6).is_err());
+        assert!(with(1, |entry| entry.first = Some(6)).is_err());
         assert!(with(2, |entry| entry.ended = Some(12)).is_err());
         assert!(with(0, |entry| entry.state = None).is_err());
-        assert!(with(1, |entry| entry.unit.truncate(4)).is_err());
+        assert!(with(1, |entry| entry.unit = Some(vec![1; 4])).is_err());
+        assert!(with(1, |entry| entry.unit = None).is_err());
+        assert!(with(0, |entry| entry.first = None).is_err());
     }
 }

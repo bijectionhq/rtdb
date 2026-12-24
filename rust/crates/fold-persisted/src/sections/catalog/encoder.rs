@@ -24,7 +24,9 @@ use vstd::prelude::*;
 /// Encoder 5 wrote the labels of a batch in the clear into its record and its row of `rtdb$batches`.
 /// Encoder 6 kept the text statistics of a named place that a restore took back to a cut where it counted nothing.
 /// Encoder 7 wrote the fork list, the archive index and the custody of a staged payload without the lengths of their lists.
-pub const FOLD_ENCODER: u64 = 8;
+/// Encoder 8 wrote the settled events and corrections, the held copies, the enrollment of a fence ledger, the kind of a fence
+/// stamp and the issuer of a fence so that a zero there and a field that is lost were the same bytes.
+pub const FOLD_ENCODER: u64 = 9;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

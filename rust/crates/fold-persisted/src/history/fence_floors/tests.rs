@@ -155,6 +155,26 @@ fn fence_floors_reject_an_empty_image_a_zero_raise_and_duplicate_ledger_scopes()
 }
 
 #[test]
+fn a_fence_ledger_says_whether_its_enrollment_is_active_and_under_which_epoch() -> Result<()> {
+    let image = FenceFloors(enrolled_head()?.fence_floors().clone()).wire();
+    let without = |change: fn(&mut wire::Ledger)| {
+        let mut image = image.clone();
+        change(&mut image.ledgers[0]);
+        FenceFloors::try_decode(&image.encode_to_vec())
+    };
+    assert!(without(|_| ()).is_ok());
+    for change in [
+        (|ledger| ledger.active_enrollment = None) as fn(&mut wire::Ledger),
+        |ledger| ledger.enrolled = None,
+        |ledger| ledger.enrollment.as_mut().unwrap().store_epoch = None,
+        |ledger| ledger.enrollment.as_mut().unwrap().generation = None,
+    ] {
+        assert_eq!(without(change).unwrap_err().code, crate::errors::FOLD_INVALID_SNAPSHOT);
+    }
+    Ok(())
+}
+
+#[test]
 fn fence_floors_without_a_lineage_tag_keep_the_floor_but_require_readmission() -> Result<()> {
     let head = enrolled_head()?;
     let mut encoded = FenceFloors(head.fence_floors().clone()).wire();
@@ -164,8 +184,8 @@ fn fence_floors_without_a_lineage_tag_keep_the_floor_but_require_readmission() -
         crate::errors::FOLD_INVALID_SNAPSHOT,
     );
 
-    encoded.ledgers[0].enrolled = false;
-    encoded.ledgers[0].active_enrollment = false;
+    encoded.ledgers[0].enrolled = Some(false);
+    encoded.ledgers[0].active_enrollment = Some(false);
     let opened = FenceFloors::try_decode(&encoded.encode_to_vec())?.0;
     assert!(!opened.is_enrolled(NAMESPACE, LEDGER));
     assert_eq!(opened.claim_enrollment(NAMESPACE, LEDGER), None);

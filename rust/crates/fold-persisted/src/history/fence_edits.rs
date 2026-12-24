@@ -172,7 +172,7 @@ pub fn encode_fence_operation(operation: &FenceWrite) -> wire::Operation {
         }),
         FenceWrite::Stamp { stamp, .. } => Kind::Stamp(stamp_to_wire(stamp)),
     };
-    let ledger_stamp = matches!(operation, FenceWrite::Stamp { ledger: true, .. });
+    let ledger_stamp = Some(matches!(operation, FenceWrite::Stamp { ledger: true, .. }));
     wire::Operation { kind: Some(kind), ledger_stamp }
 }
 
@@ -186,7 +186,8 @@ fn stamp_to_wire(stamp: &LineageStamp) -> fence_floors::Stamp {
 
 pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> {
     use wire::operation::Kind;
-    if operation.ledger_stamp && !matches!(&operation.kind, Some(Kind::Stamp(_))) {
+    let ledger_stamp = SNAPSHOT.required(operation.ledger_stamp, "whether a fence operation is a ledger stamp")?;
+    if ledger_stamp && !matches!(&operation.kind, Some(Kind::Stamp(_))) {
         return Err(invalid("Only a lineage stamp can be a ledger stamp"));
     }
     Ok(
@@ -236,7 +237,7 @@ pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> 
             },
             Kind::Stamp(stamp) => FenceWrite::Stamp {
                 stamp: stamp_of(&stamp)?,
-                ledger: operation.ledger_stamp,
+                ledger: ledger_stamp,
             },
         },
     )

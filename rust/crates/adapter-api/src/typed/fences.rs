@@ -4,13 +4,14 @@ use std::{collections::BTreeSet, num::NonZeroU64};
 
 use bytes::Bytes;
 use rtdb_typed::fence::{
+    issued::{IssuedForm, issued_form, issued_of},
     FenceClaim, FenceId, FenceIncarnation, FenceIssuer, FenceKey, FenceLineage, FenceNamespace,
     FenceSpan, FenceState, FenceUpper, FenceValue, FenceWrite, LineageStamp,
 };
 use rtdb_value::coord::{DatabaseId, Version};
 use tonic::Status;
 
-use crate::{data::v1 as proto, status::invalid_request_status};
+use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
 
 fn fixed<const N: usize>(encoded: &[u8]) -> Result<[u8; N], Status> {
     encoded.try_into().map_err(|_| invalid_request_status("Invalid tenure fence field width"))
@@ -30,19 +31,14 @@ pub fn incarnation(encoded: &[u8]) -> Result<FenceIncarnation, Status> {
 
 pub fn issuer(wire: Option<&proto::Lineage>) -> Result<FenceIssuer, Status> {
     let wire = wire.ok_or_else(invalid)?;
-    Ok(FenceIssuer {
-        store_epoch: wire.store_epoch,
-        generation: NonZeroU64::new(wire.generation).ok_or_else(invalid)?,
-        lineage: lineage(&wire.lineage)?,
-    })
+    let form = IssuedForm { store_epoch: wire.store_epoch, generation: wire.generation, lineage: &wire.lineage };
+    issued_of(form).map(FenceIssuer::from).map_err(field_refused)
 }
 
 pub fn issuer_to_wire(issuer: FenceIssuer) -> proto::Lineage {
-    proto::Lineage {
-        generation: issuer.generation.get(),
-        lineage: Bytes::copy_from_slice(&issuer.lineage.bytes()),
-        store_epoch: issuer.store_epoch,
-    }
+    let issued = issuer.issued();
+    let IssuedForm { store_epoch, generation, lineage } = issued_form(&issued);
+    proto::Lineage { generation, lineage: Bytes::copy_from_slice(lineage), store_epoch }
 }
 
 pub fn id(wire: Option<&proto::FenceId>) -> Result<FenceId, Status> {
@@ -130,8 +126,14 @@ pub fn stamp_to_wire(stamp: &LineageStamp, ledger: bool) -> proto::LineageStamp 
         stamp: Some(issuer_to_wire(stamp.issuer())),
         sealed_ids: stamp.sealed_ids().iter().map(|id| Bytes::copy_from_slice(&id.0)).collect(),
         sealed_below: Bytes::copy_from_slice(&stamp.sealed_below().bytes()),
-        ledger,
+        ledger: Some(ledger),
     }
+}
+
+/// The write of a stamp, which says whether the ledger itself carries it.
+pub fn stamp_write(wire: &proto::LineageStamp) -> Result<FenceWrite, Status> {
+    let ledger = present("lineage_stamp.ledger", wire.ledger).map_err(field_refused)?;
+    Ok(FenceWrite::Stamp { stamp: stamp(wire)?, ledger })
 }
 
 pub fn raise(wire: &proto::RaiseFence) -> Result<FenceWrite, Status> {
@@ -213,6 +215,23 @@ mod tests {
         assert_eq!(raise(&wire).unwrap(), original);
         wire.value = Some(proto::FenceValue { v: Some(proto::fence_value::V::At(0)) });
         assert!(raise(&wire).is_err());
+    }
+
+    #[test]
+    fn an_issuer_or_a_stamp_that_leaves_a_field_out_is_refused_by_its_name() {
+        let lineage = FenceLineage { ledger: DatabaseId([6; 16]), marker: 32, epoch: 5 };
+        let first = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
+        let wire = issuer_to_wire(first);
+        assert_eq!(issuer(Some(&wire)).unwrap(), first);
+        let refused = |wire: proto::Lineage| issuer(Some(&wire)).unwrap_err().message().to_owned();
+        assert_eq!(refused(proto::Lineage { store_epoch: None, ..wire.clone() }), "issuer.store_epoch is missing");
+        assert_eq!(refused(proto::Lineage { generation: None, ..wire.clone() }), "issuer.generation is missing");
+        assert_eq!(refused(proto::Lineage { generation: Some(0), ..wire }), "issuer.generation is zero");
+        let stamp = LineageStamp::new(first, BTreeSet::new(), lineage).unwrap();
+        let sent = stamp_to_wire(&stamp, false);
+        assert_eq!(stamp_write(&sent).unwrap(), FenceWrite::Stamp { stamp, ledger: false });
+        let silent = proto::LineageStamp { ledger: None, ..sent };
+        assert_eq!(stamp_write(&silent).unwrap_err().message(), "lineage_stamp.ledger is missing");
     }
 
     #[test]

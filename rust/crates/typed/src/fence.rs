@@ -12,6 +12,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 mod authority;
+pub mod issued;
 mod lineage;
 mod mark;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

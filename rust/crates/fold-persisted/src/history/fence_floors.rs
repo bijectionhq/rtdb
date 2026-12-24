@@ -5,6 +5,7 @@ use std::num::NonZeroU64;
 
 use prost::Message;
 use rtdb_typed::fence::{
+    issued::{issued_form, issued_of, IssuedForm},
     FenceAuthority, FenceId, FenceIncarnation, FenceIssuer, FenceKey, FenceLineage, FenceNamespace,
     FenceRegister, FenceSpan, FenceUpper, FenceValue, LineageStamp,
 };
@@ -35,12 +36,12 @@ impl FenceFloors {
                     wire::Ledger {
                         namespace: Some(namespace.0.to_vec()),
                         ledger_id: Some(ledger.0.to_vec()),
-                        enrolled: enrollment.is_some(),
+                        enrolled: Some(enrollment.is_some()),
                         entries: Vec::new(),
                         seals: Vec::new(),
                         confirmations: Vec::new(),
                         enrollment: enrollment.map(issuer_to_wire),
-                        active_enrollment: self.0.claim_enrollment(namespace, ledger).is_some(),
+                        active_enrollment: Some(self.0.claim_enrollment(namespace, ledger).is_some()),
                     },
                 )
             })
@@ -127,9 +128,14 @@ impl Schema for FenceFloors {
             let namespace = FenceNamespace(SNAPSHOT.fixed(ledger.namespace.as_deref(), "a fence ledger's namespace")?);
             let id = DatabaseId(SNAPSHOT.fixed(ledger.ledger_id.as_deref(), "a fence ledger's id")?);
             image.remember_ledger(namespace, id);
+            let enrolled = SNAPSHOT.required(ledger.enrolled, "whether a fence ledger is enrolled")?;
+            let active = SNAPSHOT.required(ledger.active_enrollment, "whether a fence ledger's enrollment is active")?;
+            if enrolled != ledger.enrollment.is_some() {
+                return Err(invalid("A fence ledger is enrolled exactly where it names the issuer of its enrollment"));
+            }
             if let Some(enrollment) = ledger.enrollment.as_ref() {
                 let issuer = issuer_of(Some(enrollment))?;
-                image.store_enrollment(namespace, id, issuer, ledger.active_enrollment)
+                image.store_enrollment(namespace, id, issuer, active)
                     .map_err(|_| invalid("Conflicting enrollment stamps"))?;
             }
             for seal in &ledger.seals {
@@ -193,23 +199,16 @@ impl Schema for FenceFloors {
 }
 
 pub(super) fn issuer_to_wire(issuer: FenceIssuer) -> wire::Issuer {
-    wire::Issuer {
-        generation: issuer.generation.get(),
-        lineage: Some(issuer.lineage.bytes().to_vec()),
-        store_epoch: issuer.store_epoch,
-    }
+    let issued = issuer.issued();
+    let IssuedForm { store_epoch, generation, lineage } = issued_form(&issued);
+    wire::Issuer { generation, lineage: Some(lineage.to_vec()), store_epoch }
 }
 
 pub(super) fn issuer_of(issuer: Option<&wire::Issuer>) -> Result<FenceIssuer> {
     let issuer = issuer.ok_or_else(|| invalid("Fence authority must name an issuer"))?;
-    let generation = NonZeroU64::new(issuer.generation)
-        .ok_or_else(|| invalid("A fence issuer must name a positive generation"))?;
-    let lineage = FenceLineage::from_bytes(SNAPSHOT.fixed(issuer.lineage.as_deref(), "a fence issuer's lineage")?);
-    Ok(FenceIssuer {
-        store_epoch: issuer.store_epoch,
-        generation,
-        lineage,
-    })
+    let lineage = issuer.lineage.as_deref().unwrap_or_default();
+    issued_of(IssuedForm { store_epoch: issuer.store_epoch, generation: issuer.generation, lineage })
+        .map(FenceIssuer::from).map_err(|refused| invalid(refused.to_string()))
 }
 
 pub(super) fn stamp_of(stamp: &wire::Stamp) -> Result<LineageStamp> {

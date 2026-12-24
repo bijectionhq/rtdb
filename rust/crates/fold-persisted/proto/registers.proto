@@ -171,13 +171,13 @@ message ErasureSnapshot {
   // One entry of the settle-once ledger (SHARD-v2 R44): a kept event settled at its projection section and place, by its
   // identity, and the system time it was settled at.
   message SettledEvent {
-    string schema = 1;
-    string table = 2;
-    uint64 generation = 3;
-    bytes projection = 4;
-    bytes place = 5;
-    bytes event = 6;
-    sint64 time = 7;
+    optional string schema = 1;
+    optional string table = 2;
+    optional uint64 generation = 3;
+    optional bytes projection = 4;
+    optional bytes place = 5;
+    optional bytes event = 6;
+    optional sint64 time = 7;
     optional uint64 admitted_version = 8;
   }
   repeated EraseDeadlineEntry deadlines = 1;
@@ -188,16 +188,16 @@ message ErasureSnapshot {
   // One entry of the owner-correction settle-once ledger (SHARD-v2 R51): the decision's version, the owner whose numeric
   // text-erase corrections were applied, and the system time they were applied at.
   message SettledCorrection {
-    uint64 version = 1;
-    uint32 owner = 2;
-    sint64 time = 3;
+    optional uint64 version = 1;
+    optional uint32 owner = 2;
+    optional sint64 time = 3;
   }
   repeated SettledCorrection settled_corrections = 6;
   // The held copies that records of their own wrote ahead of the erase that keeps them, by the position of the first one.
   message HeldCopies {
     // The digest of the unit that every copy of it carries.
-    bytes unit = 1;
-    uint64 first = 2;
+    optional bytes unit = 1;
+    optional uint64 first = 2;
     // The record that ended it. Left out while it is open.
     optional uint64 ended = 3;
     oneof state {

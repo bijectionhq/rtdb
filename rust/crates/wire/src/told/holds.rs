@@ -8,7 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use super::field::{exact, present, Lack, Refused};
+use rtdb_value::needed::{exact, present, Lack, Refused};
 
 /// A decision over a drop, with the two databases that it names.
 #[derive(Clone, Copy)]
