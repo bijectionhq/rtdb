@@ -2,9 +2,9 @@
 use std::{io, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use futures::StreamExt;
-use logkeeper_contract::effects::WallClock;
+use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_identity::{OperatorAdmission, OperatorIdentity};
-use rtdb_net::{BoundListener, NetStream, Network};
+use rtdb_net::{BoundListener, NetStream, Network, listen::{AcceptConfig, AcceptMetrics, next_stream}};
 use rtdb_trust::operator::OperatorActor;
 use rtdb_adapter_api::{operator::v1 as proto, whole_stream::WholeAnswers, OperatorClient};
 use rtdb_cell::control::ControlPlane;
@@ -178,9 +178,10 @@ pub async fn serve_operator(
     recovery: OperatorRecovery,
     listener: Box<dyn BoundListener>,
     admission: OperatorAdmission,
+    monotonic: Arc<dyn Monotonic>,
     cancellation: CancellationToken,
 ) -> rtdb_value::error::Result<()> {
-    let incoming = connections(listener, admission);
+    let incoming = connections(listener, admission, monotonic);
     Server::builder()
         .http2_max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES)
         .max_concurrent_streams(16)
@@ -191,16 +192,18 @@ pub async fn serve_operator(
 }
 
 fn connections(
-    listener: Box<dyn BoundListener>, admission: OperatorAdmission,
+    listener: Box<dyn BoundListener>, admission: OperatorAdmission, monotonic: Arc<dyn Monotonic>,
 ) -> futures::stream::BoxStream<'static, io::Result<Connection<OperatorPeer>>> {
-    struct Listener(Box<dyn BoundListener>);
     let admission = Arc::new(admission);
-    futures::stream::try_unfold(Listener(listener), |mut listener| async move {
-        listener.0.accept().await.map(|stream| Some((stream, listener)))
-    }).map(move |next| {
+    // The server stops when this stream ends, so a failed accept must not end it.
+    futures::stream::unfold((listener, monotonic), |(mut listener, monotonic)| async move {
+        let stream = next_stream(
+            listener.as_mut(), &AcceptConfig::default(), &AcceptMetrics::default(), monotonic.as_ref(),
+        ).await;
+        Some((stream, (listener, monotonic)))
+    }).map(move |stream| {
         let admission = admission.clone();
         async move {
-            let stream = next.map_err(io::Error::other)?;
             let ip = stream.peer_addr().as_tcp().map(|addr| addr.ip());
             match admission.accept(stream, Duration::from_secs(10)).await {
                 Ok((stream, certified)) => Ok(Some(Connection(stream, OperatorPeer {

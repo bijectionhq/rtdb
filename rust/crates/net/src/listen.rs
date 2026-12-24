@@ -56,6 +56,26 @@ impl Default for AcceptConfig {
     }
 }
 
+/// The next connection of `listener`. A failed accept, as for want of a file descriptor, says nothing of the next one, so it
+/// is counted and logged, and the listener is asked again after a pause.
+pub async fn next_stream(
+    listener: &mut dyn BoundListener, config: &AcceptConfig, metrics: &AcceptMetrics, monotonic: &dyn Monotonic,
+) -> NetStream {
+    let mut paused = None;
+    loop {
+        match listener.accept().await {
+            Ok(stream) => return stream,
+            Err(error) => {
+                metrics.accept_errors.fetch_add(1, Ordering::Relaxed);
+                let backoff = next_pause(paused, config.backoff_initial, config.backoff_max);
+                paused = Some(backoff);
+                tracing::warn!(%error, delay_ms = backoff.as_millis() as u64, "Listener accept failed; backing off");
+                monotonic.sleep(backoff).await;
+            }
+        }
+    }
+}
+
 /// Active Object driving one listener with connection permits, accept backoff and
 /// independently scheduled handshakes.
 pub struct Listening {
@@ -112,35 +132,17 @@ impl Listening {
     {
         let serve = Arc::new(serve);
         let refuse = Arc::new(refuse);
-        let mut paused = None;
         let mut tasks = JoinSet::new();
         let connections = CancellationToken::new();
         // Keep saturated clients that wait on protocol refusal from accumulating tasks.
         let refusals = Arc::new(Semaphore::new(self.config.max_connections.max(1)));
 
         loop {
-            let accepted = tokio::select! {
+            let mut stream = tokio::select! {
                 biased;
                 _ = self.shutdown.cancelled() => break,
                 _ = tasks.join_next(), if !tasks.is_empty() => continue,
-                result = self.listener.accept() => result,
-            };
-
-            let mut stream = match accepted {
-                Ok(stream) => {
-                    paused = None;
-                    stream
-                }
-                Err(error) => {
-                    self.metrics.accept_errors.fetch_add(1, Ordering::Relaxed);
-                    let backoff = next_pause(paused, self.config.backoff_initial, self.config.backoff_max);
-                    paused = Some(backoff);
-                    tracing::warn!(%error, delay_ms = backoff.as_millis() as u64, "Listener accept failed; backing off");
-                    if self.shutdown.run_until_cancelled(self.monotonic.sleep(backoff)).await.is_none() {
-                        break;
-                    }
-                    continue;
-                }
+                stream = next_stream(self.listener.as_mut(), &self.config, &self.metrics, self.monotonic.as_ref()) => stream,
             };
 
             let within = self.config.handshake_timeout;
@@ -211,6 +213,38 @@ mod tests {
     use crate::{MemoryNetwork, Network};
     use rtdb_crypto::ConnectionProof;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Refuses its first accepts, as a process without a free file descriptor does.
+    struct Failing(u32, Box<dyn BoundListener>);
+
+    #[async_trait::async_trait]
+    impl BoundListener for Failing {
+        fn local_addr(&self) -> NetAddress { self.1.local_addr() }
+
+        async fn accept(&mut self) -> Result<NetStream> {
+            if self.0 > 0 {
+                self.0 -= 1;
+                return Err(rtdb_value::error::Anomaly::from_code(crate::errors::ACCEPT_FAILED, "no file descriptor"));
+            }
+            self.1.accept().await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_accept_ends_no_listener() {
+        let monotonic = rtdb_effects::system::monotonic();
+        let net = MemoryNetwork::new(monotonic.clone());
+        let mut listener = Failing(3, net.bind(NetAddress::ephemeral_memory()).await.unwrap());
+        let address = listener.local_addr();
+        let metrics = AcceptMetrics::default();
+        let config = AcceptConfig::default();
+        let (_accepted, dialled) = tokio::join!(
+            next_stream(&mut listener, &config, &metrics, monotonic.as_ref()),
+            net.dial(&address, Duration::from_secs(5)),
+        );
+        dialled.unwrap();
+        assert_eq!(metrics.accept_errors.load(Ordering::Relaxed), 3);
+    }
 
     #[tokio::test]
     async fn plain_accept_loop_yields_anonymous_proof_and_invokes_in_protocol_refusal_on_permit_exhaustion() {
