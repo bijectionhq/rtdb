@@ -275,6 +275,23 @@
     "proof::order::Queue::next_position": "rust/crates/writer/src/speculation/order.rs"
   },
   "controls": {
+    "an_answer_leaves_as_a_replay": {
+      "defect": "The caller of a first write is told that it repeated one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "find": "pub(crate) fn into_receipt(self) -> Receipt { self.0 }",
+          "replace": "pub(crate) fn into_receipt(self) -> Receipt { let mut receipt = self.0; receipt.replayed = true; receipt }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
+          "function": "into_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "stagedbatch_installable_always_none": {
       "defect": "`installable` always ends with the answer `None`.",
       "mutate": [

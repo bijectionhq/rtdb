@@ -63,6 +63,55 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "code_and_contract_pass_a_write_of_any_receipt": {
+      "defect": "Code and contract forget the writes that may have changed any receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "find": "&& read_at < self.through && self.any <= read_at\n",
+          "replace": "&& read_at < self.through\n"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "find": "self.covers(read_at) && self.any <= read_at && match",
+          "replace": "self.covers(read_at) && match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_span/laws.rs",
+          "function": "a_read_that_moves_passes_no_write_of_its_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_move_a_read_below_the_scan": {
+      "defect": "Code and contract move a read past writes that nobody looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "find": "out == (self.from <= read_at && read_at < self.through)",
+          "replace": "out == (read_at < self.through)"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "find": "-> bool { self.from <= read_at && read_at < self.through }",
+          "replace": "-> bool { read_at < self.through }"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "find": "out == (self.from <= read_at && read_at < self.through && self.any",
+          "replace": "out == (read_at < self.through && self.any"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_span/laws.rs",
+          "function": "a_read_below_the_examined_writes_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

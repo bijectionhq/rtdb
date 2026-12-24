@@ -127,6 +127,28 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "code_and_contract_walk_over_a_gap": {
+      "defect": "Code and contract take a segment that ends before the place where the walk stands, so the records between are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/tail.rs",
+          "find": "end + 1 && end + 1 == old(self).low())",
+          "replace": "end + 1 && end + 1 <= old(self).low())"
+        },
+        {
+          "file": "rust/crates/writer/src/recovery/tail.rs",
+          "find": "if base == 0 || base > self.low || end.checked_add(1) != Some(self.low) { return false; }",
+          "replace": "if base == 0 || end >= self.low || base > end + 1 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_tail/laws.rs",
+          "function": "recovers",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }

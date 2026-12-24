@@ -192,6 +192,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_empty_line_counts_an_arrival": {
+      "defect": "A line that nobody joined says that somebody arrived.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "find": "Self { entries: Vec::new(), arrivals: 0 }",
+          "replace": "Self { entries: Vec::new(), arrivals: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_turn.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

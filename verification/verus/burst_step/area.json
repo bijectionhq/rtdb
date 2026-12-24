@@ -515,6 +515,28 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_landing_leaves_the_last_gate_shut": {
+      "defect": "Code and contract agree that a gate that waits for the last landing stays shut after it, so the burst waits for a landing that cannot come.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "== Some(SendGate::Drain) && remaining > 0 { SendGate::Drain } else",
+          "replace": "== Some(SendGate::Drain) { SendGate::Drain } else"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
+          "find": "        let gate = match self {\n            Self::Ready { gate, .. } => gate.after_landing(remaining),",
+          "replace": "        let remaining = if remaining == 0 { 1 } else { remaining };\n        let gate = match self {\n            Self::Ready { gate, .. } => gate.after_landing(remaining),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/burst_step/laws.rs",
+          "function": "a_landing_keeps_the_stage_right",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

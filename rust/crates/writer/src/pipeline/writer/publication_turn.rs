@@ -14,7 +14,7 @@ pub(super) type TurnKey = (u8, i64, u64);
 /// The publications that wait for the cut in flight, in the order in which they go once it is published.
 pub(super) struct TurnLine<T> {
     pub(super) entries: Vec<(TurnKey, T)>,
-    /// The arrival of the newest.
+    /// The arrival of the newest, or zero before the first.
     pub(super) arrivals: u64,
 }
 
@@ -113,7 +113,7 @@ fn erases(key: TurnKey) -> bool { key.0 == 0 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> TurnLine<T> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.ordered(), out.entries@.len() == 0))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.ordered(), out.entries@.len() == 0, out.arrivals == 0))]
     pub(super) fn new() -> Self { Self { entries: Vec::new(), arrivals: 0 } }
 
     /// The place of a new key: behind each that goes before it.

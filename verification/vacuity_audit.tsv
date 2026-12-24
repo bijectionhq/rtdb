@@ -149,11 +149,9 @@ control	rust/crates/value/src/time/origin_bytes.rs	owed	encode		No negative cont
 control	rust/crates/value/src/time/position_bytes.rs	owed	encode		No negative control breaks the promise yet.
 control	rust/crates/value/src/varint.rs	owed	split split_u128		No negative control breaks the promise yet.
 control	rust/crates/wire/src/error_codec/table.rs	owed	limit_of move_cause_of overload_of refused_limit_of remedy_told row_of stock_of		No negative control breaks the promise yet.
-control	rust/crates/writer/src/pipeline/writer/publication_turn.rs	owed	TurnLine::new		No negative control breaks the promise yet.
-control	rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	owed	Serving::replayed		No negative control breaks the promise yet.
-control	rust/crates/writer/src/pipeline/writer/stages/answer.rs	owed	Answer::into_receipt		No negative control breaks the promise yet.
-control	rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	owed	OwnedNow::installed		No negative control breaks the promise yet.
-control	rust/crates/writer/src/speculation/order.rs	owed	Pending::contents Queue::entries Queue::new		No negative control breaks the promise yet.
+control	rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	accepted	Serving::replayed		It lends the only replay that the token holds. A replay is formed by a finished replay alone, so no body here has another one to lend.
+control	rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	accepted	OwnedNow::installed		The stage holds one settled group, and only the log's acknowledgement forms another. So no body here has another group to pass on.
+control	rust/crates/writer/src/speculation/order.rs	accepted	Pending::contents Queue::entries Queue::new		They lend the fields themselves, and an empty queue has no entry and no key. The types are parameters, so no body here has another value of them.
 control	verification/rtdb/dependencies/append_groups/positioned.rs	owed	received sent		No negative control breaks the promise yet.
 control	verification/rtdb/dependencies/own_cut/proof.rs	owed	installed_head reopened		No negative control breaks the promise yet.
 control	verification/rtdb/dependencies/packet_cover/natives.rs	accepted	Checkpoint::genesis		A copy of the function of Logkeeper, with its contract and its body. Logkeeper controls the original.
@@ -175,7 +173,6 @@ control	verification/verus/basis_selection/laws.rs	owed	an_admitted_version_stay
 control	verification/verus/bit_run/laws.rs	owed	a_run_reads_back flags_read_back		No negative control breaks the promise yet.
 control	verification/verus/block_dates/laws.rs	owed	a_block_shows_its_samples_from_the_version_that_wrote_them a_later_block_holds_only_later_samples a_mask_hides_only_what_its_block_shows a_merged_repeat_hides_what_one_of_the_two_hides all_fit no_cut_shows_two_samples_of_one_start		No negative control breaks the promise yet.
 control	verification/verus/block_entry/laws.rs	owed	a_block_with_a_sample_in_the_window_is_read		No negative control breaks the promise yet.
-control	verification/verus/burst_step/laws.rs	owed	a_landing_keeps_the_stage_right		No negative control breaks the promise yet.
 control	verification/verus/byte_budget/laws.rs	owed	one_overdraft_at_a_time_goes_beyond the_parent_gets_back_what_it_gave		No negative control breaks the promise yet.
 control	verification/verus/byte_sum/laws.rs	owed	a_refusal_is_the_callers a_reservation_is_the_whole_sum		No negative control breaks the promise yet.
 control	verification/verus/cadence/laws.rs	owed	a_stop_is_final		No negative control breaks the promise yet.
@@ -224,7 +221,6 @@ control	verification/verus/fold/journal_pages.rs	owed	any_answers clipped_delive
 control	verification/verus/fold/laws.rs	owed	replay_charges shown_holds_every_decision_once		No negative control breaks the promise yet.
 control	verification/verus/fold/root_rotation.rs	owed	a_journalled_publication_lies_inside_the_prefix applied_publication_keeps_two_distinct_roots the_opening_publication_is_not_journalled trim_forgets_only_older_roots_below_the_floor		No negative control breaks the promise yet.
 control	verification/verus/fresh_cut/laws.rs	owed	a_leased_answer_holds_every_earlier_commit a_prefix_that_holds_the_read_holds_every_earlier_commit an_answer_holds_every_earlier_commit the_round_of_a_read_is_sent_after_it		No negative control breaks the promise yet.
-control	verification/verus/group_budget/laws.rs	owed	a_group_ends		No negative control breaks the promise yet.
 control	verification/verus/head_round/laws.rs	owed	only_another_writer_fences_the_seat		No negative control breaks the promise yet.
 control	verification/verus/header_commitment/laws.rs	owed	header_commits_record names_what_its_body_reads sealed_header written_opens		No negative control breaks the promise yet.
 control	verification/verus/held_seat/laws.rs	owed	an_answer_is_final		No negative control breaks the promise yet.
@@ -277,14 +273,12 @@ control	verification/verus/read_ahead/laws.rs	owed	an_idle_scan_reads_on two_pag
 control	verification/verus/read_conflict/laws.rs	owed	a_dropped_record_lies_at_or_below_every_snapshot a_table_without_a_new_write_has_no_changed_range no_write_above_a_snapshot_is_missed		No negative control breaks the promise yet.
 control	verification/verus/read_restarts/laws.rs	owed	a_kept_snapshot_is_read_once a_read_restarts_four_times_at_most another_failure_is_told_at_once		No negative control breaks the promise yet.
 control	verification/verus/receipt_evidence/laws.rs	owed	opened_receipt		No negative control breaks the promise yet.
-control	verification/verus/receipt_span/laws.rs	owed	a_read_below_the_examined_writes_stays a_read_that_moves_passes_no_write_of_its_receipt		No negative control breaks the promise yet.
 control	verification/verus/receipt_visibility/delivery.rs	owed	read retry_at		No negative control breaks the promise yet.
 control	verification/verus/receipt_visibility/proof.rs	owed	issuer_state selected		No negative control breaks the promise yet.
 control	verification/verus/receipt_visibility/round.rs	owed	accumulated fetch install		No negative control breaks the promise yet.
 control	verification/verus/receipt_visibility/storage.rs	owed	finish kept logged record stored		No negative control breaks the promise yet.
 control	verification/verus/reclaim_kernel/laws.rs	owed	checked_predecessor checked_terminal_deadline collection_receipt_matches_journal		No negative control breaks the promise yet.
 control	verification/verus/reclaim_kernel_step/laws.rs	owed	walk_to_an_empty_frontier		No negative control breaks the promise yet.
-control	verification/verus/recovery_tail/laws.rs	owed	recovers		No negative control breaks the promise yet.
 control	verification/verus/reply_inputs/hashing.rs	owed	Hashing::finish Hashing::new Hashing::part		No negative control breaks the promise yet.
 control	verification/verus/restore_spans/pages.rs	owed	split visit		No negative control breaks the promise yet.
 control	verification/verus/restore_spans/proof.rs	owed	compact_field first_surviving install		No negative control breaks the promise yet.
@@ -315,7 +309,6 @@ control	verification/verus/staged_payload/proof.rs	owed	visit		No negative contr
 control	verification/verus/stale_nomination/laws.rs	owed	a_gap_is_told_only_of_what_it_reaches		No negative control breaks the promise yet.
 control	verification/verus/standing_discharge/laws.rs	owed	a_yes_rests_on_the_named_job no_later_pass_withdraws_a_discharge		No negative control breaks the promise yet.
 control	verification/verus/stepped_line/laws.rs	owed	a_change_that_leaves_still_counts		No negative control breaks the promise yet.
-control	verification/verus/suspended_drop/laws.rs	owed	a_reading_leaves_no_gap a_suspended_writer_drops_only_what_it_read_as_erasure		No negative control breaks the promise yet.
 control	verification/verus/system_time/laws.rs	owed	given later_events_take_later_ordinals		No negative control breaks the promise yet.
 control	verification/verus/take_once/laws.rs	owed	the_first_equal_row_that_stands_is_taken		No negative control breaks the promise yet.
 control	verification/verus/temporal/laws.rs	owed	an_early_recency_stop_bounds_all_preceding_valid_intervals an_ordinary_future_event_is_excluded clipping_never_skips_a_queried_point exact_cut_excludes_a_later_position_and_applies_erasure no_older_event_survives_a_preceding_erase one_split recency_cannot_prune_a_live_point		No negative control breaks the promise yet.
@@ -338,7 +331,6 @@ control	verification/verus/visible_slices/laws.rs	owed	a_closed_run_moves_no_sta
 control	verification/verus/witness_floor/laws.rs	owed	a_met_round_is_no_tighter_than_its_evidence no_quorum_takes_an_instant_back the_upper_end_covers_every_reading		No negative control breaks the promise yet.
 control	verification/verus/witness_record/laws.rs	owed	a_floor_never_goes_back an_admitted_loss_keeps_naming_the_newest_cut an_expired_newest_rules_out_the_older an_exposure_never_goes_back no_renewal_shortens_a_grant		No negative control breaks the promise yet.
 control	verification/verus/write_discipline/laws.rs	owed	a_register_loses_only_what_its_discipline_gives_up		No negative control breaks the promise yet.
-control	verification/verus/writer_turns/laws.rs	owed	every_turn_is_planned		No negative control breaks the promise yet.
 control	verification/verus/zone_skip/laws.rs	owed	a_skipped_page_has_no_answer		No negative control breaks the promise yet.
 control	verification/verus/header_image/proof.rs	accepted	ClockBounds::is_valid		Stands for the function of Logkeeper's `law/src/clock_bounds.rs`, with its contract. Logkeeper's area `append_claim` proves that one and has three controls that break it.
 control	verification/verus/idle_bound/proof.rs	accepted	ClockBounds::is_valid		Stands for the function of Logkeeper's `law/src/clock_bounds.rs`, with its contract. Logkeeper's area `append_claim` proves that one and has three controls that break it.

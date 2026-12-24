@@ -154,6 +154,33 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_empty_write_costs_nothing": {
+      "defect": "Code and contract charge a write its size alone, so empty writes fill a group without end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "    out >= 512,\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "out == (if bytes < 512 { 512 } else { bytes }),",
+          "replace": "out == bytes,"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs",
+          "find": "    if bytes < 512 { 512 } else { bytes }\n",
+          "replace": "    bytes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_budget/laws.rs",
+          "function": "a_group_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

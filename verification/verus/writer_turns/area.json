@@ -139,6 +139,28 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_plan_is_not_heard": {
+      "defect": "Code and contract drop the plan that was made after a turn, so the writer hears nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "            self is Planning ==> (event matches WriterEvent::Planned(gates) ==> out == Turns::Listening(gates)),\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "            (Self::Planning, WriterEvent::Planned(gates)) => Self::Listening(gates),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_turns/laws.rs",
+          "function": "every_turn_is_planned",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
