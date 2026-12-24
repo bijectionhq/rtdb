@@ -1,0 +1,88 @@
+{
+  "summary": "The mark of an index section in a live segment after a group of writes is the mark after its writes one by one, so a promoted group and the replay of its records agree. A section that stays complete was derived by every write that wrote rows of its generation.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/state/index.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::section_mark::after": "rust/crates/fold-persisted/src/live/section_mark.rs",
+    "proof::section_mark::over": "rust/crates/fold-persisted/src/live/section_mark.rs",
+    "proof::laws::a_run_splits_anywhere": "verification/verus/section_group/laws.rs",
+    "proof::laws::over_all": "verification/verus/section_group/laws.rs",
+    "proof::laws::a_group_is_its_parts": "verification/verus/section_group/laws.rs",
+    "proof::laws::a_gap_lasts": "verification/verus/section_group/laws.rs",
+    "proof::laws::a_complete_section_misses_no_write": "verification/verus/section_group/laws.rs"
+  },
+  "controls": {
+    "a_write_without_the_section_is_overlooked": {
+      "defect": "A write of rows that did not derive the section leaves it complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "find": "        mark.complete && !leaves_gap(mark.complete, wrote_rows, false, position, generation)\n",
+          "replace": "        mark.complete\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rows_of_a_write_are_not_noted": {
+      "defect": "The segment does not note where it last took rows, so a later write closes a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "find": "last_rows_at: if wrote_rows { Some(position) } else { mark.last_rows_at } }\n}\n\n/// The mark after each",
+          "replace": "last_rows_at: mark.last_rows_at }\n}\n\n/// The mark after each"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_write_of_a_group_is_left_out": {
+      "defect": "The first write of a group is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "find": "        out = after(out, seen, generation);\n",
+          "replace": "        if next > 0 { out = after(out, seen, generation); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "function": "over",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "each_write_starts_from_the_head": {
+      "defect": "Each write of a group is marked from the state before the group, so a gap that an earlier write left is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "find": "        out = after(out, seen, generation);\n",
+          "replace": "        out = after(mark, seen, generation);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "function": "over",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

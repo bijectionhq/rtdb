@@ -9,6 +9,8 @@ mod transaction;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod relation;
 mod rows;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod section_mark;
 mod state;
 
 pub use boundary::Boundary;

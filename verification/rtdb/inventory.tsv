@@ -10216,3 +10216,12 @@ verification/verus/summary_stay/laws.rs	summary_stay	verus	keep	r-w1-core	A row 
 verification/verus/summary_stay/proof.rs	-	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
 verification/verus/summary_stay/proof.rs	summary_stay	verus	keep	r-w1-core	A row counts in a live total between its two ends, at every clock (summary_stay)	design	active
 rust/crates/index-witness/src/witness.rs	summary_stay	verus	keep	r-w1-core	A row counts in a live total from the clock that admits it until its earlier end (summary_stay)	design	active
+rust/crates/fold-persisted/src/index/section_status.rs	section_group	verus	keep	r-w2-fold	SECTION-GROUP-1/2: a group of writes leaves the marks that its writes leave one by one, and a complete section misses no write	design	active
+rust/crates/fold-persisted/src/live/section_mark.rs	section_group	verus	keep	r-w2-fold	SECTION-GROUP-1/2: a group of writes leaves the marks that its writes leave one by one, and a complete section misses no write	design	active
+rust/crates/fold-persisted/src/live/state/index.rs	section_group	verus	keep	r-w2-fold	SECTION-GROUP-1/2: a group of writes leaves the marks that its writes leave one by one, and a complete section misses no write	inferred	active
+verification/verus/section_group/area.json	-	verus	keep	r-w2-fold	SECTION-GROUP-1/2: a group of writes leaves the marks that its writes leave one by one, and a complete section misses no write	design	active
+verification/verus/section_group/area.json	section_group	verus	keep	r-w2-fold	SECTION-GROUP-1/2: a group of writes leaves the marks that its writes leave one by one, and a complete section misses no write	design	active
+verification/verus/section_group/laws.rs	-	verus	keep	r-w2-fold	SECTION-GROUP-1/2: a group of writes leaves the marks that its writes leave one by one, and a complete section misses no write	design	active
+verification/verus/section_group/laws.rs	section_group	verus	keep	r-w2-fold	SECTION-GROUP-1/2: a group of writes leaves the marks that its writes leave one by one, and a complete section misses no write	design	active
+verification/verus/section_group/proof.rs	-	verus	keep	r-w2-fold	SECTION-GROUP-1/2: a group of writes leaves the marks that its writes leave one by one, and a complete section misses no write	design	active
+verification/verus/section_group/proof.rs	section_group	verus	keep	r-w2-fold	SECTION-GROUP-1/2: a group of writes leaves the marks that its writes leave one by one, and a complete section misses no write	design	active

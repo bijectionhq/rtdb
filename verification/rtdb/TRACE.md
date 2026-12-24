@@ -1328,6 +1328,7 @@ The table says what is registered. A run record says what passed.
 | [`section_carry`](../verus/section_carry/area.json) | 10 | 6 | `rust/crates/maintenance/src/carry_step.rs` |
 | [`section_family`](../verus/section_family/area.json) | 14 | 14 | `rust/crates/history/src/section_family.rs` |
 | [`section_fields`](../verus/section_fields/area.json) | 47 | 41 | `rust/crates/fold-persisted/src/history/decided_through/newest.rs`, `rust/crates/fold-persisted/src/history/index_rows/record.rs`, `rust/crates/fold-persisted/src/sections/fields.rs`, `rust/crates/fold-persisted/src/sections/plain.rs` |
+| [`section_group`](../verus/section_group/area.json) | 7 | 4 | `rust/crates/fold-persisted/src/live/section_mark.rs` |
 | [`section_status`](../verus/section_status/area.json) | 15 | 7 | `rust/crates/catalog/src/cold_manifest/recorded_sections.rs`, `rust/crates/fold-persisted/src/index/section_status.rs` |
 | [`seek_window`](../verus/seek_window/area.json) | 7 | 5 | `rust/crates/typed/src/seek/window.rs`, `rust/crates/value/src/lex.rs` |
 | [`segment_account`](../verus/segment_account/area.json) | 5 | 4 | `rust/crates/log/src/unread/segment_read.rs` |
