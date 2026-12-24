@@ -1,8 +1,8 @@
 //! What a map holds at a key.
 //!
 //! A lookup answers by the order of the key type, so its contract says what that order must be. It holds where the order is
-//! proved: [`stands`] asks for a lawful order and a map that was built under it. For a key type whose order has no
-//! specification, such as `String`, nothing is claimed.
+//! proved: [`stands`] asks for a lawful order and a map that was built under it. A map of texts is asked with
+//! [`crate::text_lookup::under`].
 //!
 //! `verification/verus/map_lookup` mounts this file. Its law `a_number_finds_its_own_entry` shows how a caller proves the
 //! premise for a key type and then reads the answer as an equality of keys.

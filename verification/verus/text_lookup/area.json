@@ -1,5 +1,5 @@
 {
-  "summary": "What a map holds under a name (rtdb_value::text_lookup::under), found by the borrowed form of its key. The premise texts_are_ordered is an assumption about the order of String and str that vstd does not state, so no caller can discharge it: the area is a trial of the borrowed lookup.",
+  "summary": "The order of texts and a lookup by it. rtdb_value::text_order trusts one sentence of the standard library, that String and str compare as their bytes do, and proves that this order is lawful, that only equal texts compare equal, and that a String asked by str compares as itself. rtdb_value::text_lookup::under then answers what a map holds under a name. The law builds the map that it asks, so no premise is left open.",
   "caller_sources": [
     "rust/crates/value/src/error/facts.rs"
   ],
@@ -41,6 +41,23 @@
         {
           "file": "verification/verus/text_lookup/laws.rs",
           "function": "one_name_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_comparison_says_nothing": {
+      "defect": "Texts that compare equal may differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/text_order.rs",
+          "find": "        forall|a: &str, b: &str| (#[trigger] <str as OrdSpec>::cmp_spec(a, b) == Ordering::Equal) <==> a@ == b@,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/text_lookup.rs",
+          "function": "under",
           "category": "postcondition not satisfied"
         }
       ]

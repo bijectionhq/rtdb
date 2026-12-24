@@ -1,18 +1,20 @@
-use crate::text_lookup::{texts_are_ordered, under};
+use crate::text_lookup::under;
+use crate::text_order::texts_are_ordered;
 use std::collections::BTreeMap;
-use vstd::{prelude::*, std_specs::btree::*};
+use vstd::prelude::*;
 
 verus! {
 
-// LAW: a map that holds one name answers its value under that name, and nothing under any other.
-pub fn one_name_is_found_and_no_other(map: &BTreeMap<String, u64>, held: Ghost<String>, name: &str) -> (out: Option<u64>)
-    requires
-        texts_are_ordered(), btree_map_inv(map),
-        map@.contains_key(held@),
-        forall|key: String| #[trigger] map@.contains_key(key) ==> key == held@,
-    ensures out == if held@@ == name@ { Some(map@[held@]) } else { None::<u64> },
+// LAW: a map that was given one name answers its value under that name, and nothing under any other.
+pub fn one_name_is_found_and_no_other(held: String, value: u64, name: &str) -> (out: Option<u64>)
+    ensures out == if held@ == name@ { Some(value) } else { None::<u64> },
 {
-    match under(map, name) {
+    proof { texts_are_ordered(); }
+    let ghost given = held;
+    let mut map: BTreeMap<String, u64> = BTreeMap::new();
+    let _replaced = map.insert(held, value);
+    proof { assert(map@.contains_key(given)); }
+    match under(&map, name) {
         Some(value) => Some(*value),
         None => None,
     }

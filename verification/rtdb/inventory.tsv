@@ -8403,3 +8403,13 @@ verification/verus/erase_limits/laws.rs	-	verus	keep	r-w7-erase	RTDB.Erase (no L
 verification/verus/erase_limits/laws.rs	erase_limits	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): a full ledger refuses new erases alone, and an erase that arrived late leaves its removal a whole window [dev/architecture/erasure.md] (erase_limits)	design	active
 verification/verus/erase_limits/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): a full ledger refuses new erases alone, and an erase that arrived late leaves its removal a whole window [dev/architecture/erasure.md] (erase_limits)	design	active
 verification/verus/erase_limits/proof.rs	erase_limits	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): a full ledger refuses new erases alone, and an erase that arrived late leaves its removal a whole window [dev/architecture/erasure.md] (erase_limits)	design	active
+rust/crates/value/src/text_lookup.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
+rust/crates/value/src/error/facts.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	inferred	active
+verification/verus/text_lookup/area.json	-	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
+verification/verus/text_lookup/area.json	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
+verification/verus/text_lookup/laws.rs	-	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
+verification/verus/text_lookup/laws.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
+verification/verus/text_lookup/proof.rs	-	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
+verification/verus/text_lookup/proof.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
+rust/crates/value/src/lex.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
+rust/crates/value/src/text_order.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active

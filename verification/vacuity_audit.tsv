@@ -351,6 +351,7 @@ ensures	verification/verus/session_values/proof.rs	accepted	OpenWrite::is_confir
 trust	rust/crates/cell-due/src/due_runner/director.rs	accepted	review	verification/rtdb/TRACE.md#`review` returns, and it changes nothing but the pending shards and the hints	It has no contract, so the proof takes nothing from its result.
 trust	rust/crates/format/src/iid_native.rs	accepted	<u128>::from_be_bytes	verification/rtdb/TRACE.md#`u128::from_be_bytes` gives the number that the bytes spell	Documented by the standard library.
 trust	rust/crates/value/src/lex_native.rs	accepted	<[T]asOrd>::cmp	verification/rtdb/TRACE.md#The library compares slices item by item	Documented by the standard library.
+trust	rust/crates/value/src/text_order.rs	accepted	texts_compare_by_their_bytes	verification/rtdb/TRACE.md#The library compares `String` and `str` lexicographically by their bytes	Documented by the standard library.
 trust	verification/verus/error_codes/proof.rs	accepted	Kind::name	verification/rtdb/TRACE.md#The name of a kind has no property in the proof of its code	The stand-in promises nothing.
 trust	verification/verus/exact_sum/wide.rs	accepted	Wide at_least bits of shifted	verification/rtdb/TRACE.md#A whole number of `num_bigint` is a number	Each is one call of `num_bigint`.
 trust	verification/verus/exact_sum/wide.rs	owed	divided of_limbs	verification/rtdb/TRACE.md#`divided` gives the quotient and how the rest compares	Our bodies over `num_bigint` are not proved.
