@@ -7,6 +7,7 @@ use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, HoldDecision, HoldStatement, RestoreBasis, RestoreStatement}};
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, DatabaseClass, ForkPurpose};
+use rtdb_adapter_api::carried::{self, ForkForm, RestoreForm, SealForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_cell_records::{
     records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
@@ -809,13 +810,14 @@ impl DecodedFork {
     ) -> Result<Self, Status> {
         use crate::protocol::fields::{exact_writer_seal, reserved_uuid};
 
-        let child = reserved_uuid(&request.child_database_id)?;
+        let ForkForm { child, parent } = carried::fork(request);
+        let child = reserved_uuid(child)?;
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
         require_at_most(request.feed_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long")?;
         let retry_key = ForkRetryKey::from_wire(&request.retry_key)
             .map_err(|error| invalid_request_status(error.message.unwrap_or_default()))?;
         let cut = request.parent_cut.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires a parent cut"))?;
-        let parent = Db(uuid::Uuid::from_bytes(decode_database_id(&cut.database_id)?.0));
+        let parent = Db(uuid::Uuid::from_bytes(decode_database_id(parent.unwrap_or_default())?.0));
         require(parent != child, "adapter fork requires a distinct child")?;
         require(cut.position > 0 && cut.time_micros.is_some(), "adapter fork requires an exact timed parent cut")?;
         let filter = decode_fork_filter(&request.filter)?;
@@ -939,21 +941,10 @@ pub struct DecodedDrop {
 /// The hold decision of a Drop order. An order that has none, or an incomplete one, is refused: silence is not a decision.
 /// Whether it names the database that the order drops is decided where the order is accepted (`DropHolds::ordered`).
 pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Result<HoldStatement, Status> {
-    use rtdb_wire::admission::v1::hold_decision::Decision;
-    use rtdb_wire::told::holds::{Ruling, RulingForm, Statement, StatementForm, statement_of};
+    use rtdb_wire::told::holds::{Ruling, Statement, statement_of};
 
     let wire = wire.ok_or_else(|| invalid_request_status("A Drop names what the owner of the legal holds decided"))?;
-    let ruling = wire.decision.as_ref().map(|decision| match decision {
-        Decision::NoneStands(none) => RulingForm::NoneStands {
-            database: &none.database_id, position: none.position, fence_version: none.fence_version,
-        },
-        Decision::Released(released) => RulingForm::Released {
-            statement: &released.statement_digest, fence_version: released.fence_version,
-        },
-        Decision::NoInstallation(_) => RulingForm::NoInstallation,
-        Decision::BranchRetired(retired) => RulingForm::BranchRetired { database: &retired.database_id, position: retired.position },
-    });
-    let form = StatementForm { dropped: &wire.dropped_database_id, listed: &wire.listed_database_id, ruling };
+    let form = carried::statement(&wire);
     let Statement { dropped, listed, ruling } = statement_of(form).map_err(field_refused)?;
     let id = |bytes| Db(uuid::Uuid::from_bytes(bytes));
     let decision = match ruling {
@@ -1014,17 +1005,19 @@ impl TryFrom<proto::RestoreRequest> for DecodedRestore {
     fn try_from(request: proto::RestoreRequest) -> Result<Self, Self::Error> {
         use LifecycleDecodeError::{Invalid, Malformed};
         let scope = decode_scope(request.scope.as_ref()).map_err(Malformed)?;
-        let target = named_cut("to", request.to.as_ref(), scope.database_id).map_err(Malformed)?;
-        retry_key(&request.retry_key).map_err(Malformed)?;
-        retry_key(&request.suspension_retry_key).map_err(Malformed)?;
-        let fence = named_cut("fence_cut", request.fence_cut.as_ref(), scope.database_id).map_err(Malformed)?;
+        let RestoreForm { to, fence_cut, retry_key: own_key, suspension_retry_key } = carried::restore(&request);
+        let target = named_cut("to", to, scope.database_id).map_err(Malformed)?;
+        retry_key(own_key).map_err(Malformed)?;
+        retry_key(suspension_retry_key).map_err(Malformed)?;
+        let suspension_retry_key = suspension_retry_key.to_vec();
+        let fence = named_cut("fence_cut", fence_cut, scope.database_id).map_err(Malformed)?;
         let undecided = || Malformed(invalid_request_status("A Restore names what the owner of the legal holds decided"));
         let holds = request.holds.ok_or_else(undecided)?;
         let restored = Db(uuid::Uuid::from_bytes(decode_database_id(&holds.restored_database_id).map_err(Malformed)?.0));
         let basis = match holds.decision.ok_or_else(undecided)? {
             proto::restore_holds::Decision::NoneStands(_) => RestoreBasis::NoneStands {
                 writer_epoch: scope.writer_epoch,
-                retry_key: request.suspension_retry_key.to_vec(),
+                retry_key: suspension_retry_key,
                 fence,
             },
         };
@@ -1070,7 +1063,8 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
         use proto::seal_terminal_request::Cause;
         use LifecycleDecodeError::{Invalid, Malformed};
 
-        let database = Db(uuid::Uuid::from_bytes(decode_database_id(&request.database_id).map_err(Malformed)?.0));
+        let SealForm { database, successor: named_successor } = carried::terminal_seal(request);
+        let database = Db(uuid::Uuid::from_bytes(decode_database_id(database).map_err(Malformed)?.0));
         retry_key(&request.retry_key).map_err(Malformed)?;
         let capture_digest = request.capture_digest.as_ref().try_into()
             .map_err(|_| Malformed(invalid_request_status("adapter seal_terminal requires a 32-byte capture digest")))?;
@@ -1079,8 +1073,8 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
         let cut = named_cut("expected_head", request.expected_head.as_ref(), database).map_err(Malformed)?;
         let mode = lifecycle_mode(request.mode);
         let (successor, split_children, split_source) = match &request.cause {
-            Some(Cause::SuccessorDatabaseId(successor)) => {
-                let successor = uuid::Uuid::from_bytes(decode_database_id(successor).map_err(Malformed)?.0);
+            Some(Cause::SuccessorDatabaseId(_)) => {
+                let successor = uuid::Uuid::from_bytes(decode_database_id(named_successor.unwrap_or_default()).map_err(Malformed)?.0);
                 require(database.0 != successor, "adapter seal_terminal names the database as its own successor")
                     .map_err(Malformed)?;
                 if successor.is_nil() && mode == Some(proto::LifecycleMode::Order) {

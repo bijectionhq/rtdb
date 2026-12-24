@@ -15,7 +15,7 @@ use rtdb_value::{
     schema::{Schema, SchemaId},
 };
 
-use super::snapshots::{invalid, malformed, SNAPSHOT};
+use super::{folded_fields::{issuer_numbers, IssuerNumbers}, snapshots::{invalid, malformed, SNAPSHOT}};
 use crate::{
     proto::{self, fence_floors as wire},
     schemas::{FENCE_FLOORS_ID, FENCE_FLOORS_NAME},
@@ -207,7 +207,8 @@ pub(super) fn issuer_to_wire(issuer: FenceIssuer) -> wire::Issuer {
 pub(super) fn issuer_of(issuer: Option<&wire::Issuer>) -> Result<FenceIssuer> {
     let issuer = issuer.ok_or_else(|| invalid("Fence authority must name an issuer"))?;
     let lineage = issuer.lineage.as_deref().unwrap_or_default();
-    issued_of(IssuedForm { store_epoch: issuer.store_epoch, generation: issuer.generation, lineage })
+    let IssuerNumbers { generation, store_epoch } = issuer_numbers(issuer);
+    issued_of(IssuedForm { store_epoch, generation, lineage })
         .map(FenceIssuer::from).map_err(|refused| invalid(refused.to_string()))
 }
 

@@ -10515,6 +10515,7 @@ verification/verus/join_runs/laws.rs	-	verus	keep	r-w1-core	The four ways to joi
 verification/verus/join_runs/laws.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
 verification/verus/join_runs/proof.rs	-	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
 verification/verus/join_runs/proof.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
+<<<<<<< HEAD
 rust/crates/lineage/src/lineage/body/stored.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
 rust/crates/value/src/big_endian.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
 rust/crates/value/src/framing.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
@@ -10608,3 +10609,16 @@ verification/verus/deadline_step/laws.rs	-	verus	keep	r-w1-core	New deadline roo
 verification/verus/deadline_step/laws.rs	deadline_step	verus	keep	r-w1-core	New deadline roots replace the roots that they were computed from, and no others (deadline_step)	design	active
 verification/verus/deadline_step/proof.rs	-	verus	keep	r-w1-core	New deadline roots replace the roots that they were computed from, and no others (deadline_step)	design	active
 verification/verus/deadline_step/proof.rs	deadline_step	verus	keep	r-w1-core	New deadline roots replace the roots that they were computed from, and no others (deadline_step)	design	active
+=======
+rust/crates/adapter-api/src/carried.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/tx/src/family/kept_fields.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/fold-persisted/src/history/folded_fields.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/fold-persisted/src/history/held_copies.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/fold-persisted/src/history/snapshots.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/adapter-api/src/typed/append.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/adapter-api/src/typed/retention.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/tx/src/family/typed.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/tx/src/transact/outcome.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+verification/verus/told/messages.rs	-	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+verification/verus/told/messages.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+>>>>>>> 70ba654f0e (feat(adapter-api,adapter-server,fold-persisted): fields of one type reach the field of the same name (unverified))

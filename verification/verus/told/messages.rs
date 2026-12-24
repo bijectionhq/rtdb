@@ -1,0 +1,179 @@
+//! The declarations of the messages that `carried.rs`, `kept_fields.rs` and `folded_fields.rs` take apart.
+//!
+//! prost makes the shipped ones from the .proto files. Each reader names every field of its message and leaves none out
+//! with `..`, so it compiles against these declarations and against the generated ones only while both have the same field
+//! names, and each field that it carries has the type of its form. `u8` stands for a field that no reader carries. A field
+//! of bytes is a `Vec<u8>` here, and `Bytes` in some of the generated ones.
+
+pub mod data {
+    pub mod v1 {
+        #[derive(Clone, Copy)]
+        pub struct Empty {}
+        pub struct Lineage { pub generation: Option<u64>, pub lineage: Vec<u8>, pub store_epoch: Option<u64> }
+        pub struct NamedCut { pub database_id: Vec<u8>, pub position: Option<u64>, pub time_micros: Option<i64> }
+        pub struct Cut { pub database_id: Vec<u8>, pub position: u64, pub time_micros: Option<i64> }
+        pub struct HistoryWindow { pub start: Option<history_window::Start>, pub end: Option<history_window::End> }
+        pub mod history_window {
+            use super::Empty;
+            #[derive(Clone, Copy)]
+            pub enum Start { NotBefore(i64), FromAny(Empty) }
+            #[derive(Clone, Copy)]
+            pub enum End { Before(i64), ToAny(Empty) }
+        }
+        #[derive(Clone, Copy)]
+        pub struct ValidTimeBound { pub bound: Option<valid_time_bound::Bound> }
+        pub mod valid_time_bound {
+            use super::Empty;
+            #[derive(Clone, Copy)]
+            pub enum Bound { AtMicros(i64), CommitTimePlusMicros(i64), Unbounded(Empty) }
+        }
+        pub struct Retract { pub row: u8, pub from: Option<ValidTimeBound>, pub to: Option<ValidTimeBound>, pub units: u8 }
+        pub struct ChangesOpen {
+            pub database_id: u8, pub after: u64, pub limit_groups: u8, pub require_seal_evidence: u8, pub database: u8,
+            pub event_pages: u8, pub cursor_pin_id: Option<u64>, pub cursor_account: u8, pub owner_scope: u8,
+            pub pin_id: Option<u64>, pub holds_nothing: u8, pub until: Option<changes_open::Until>,
+        }
+        pub mod changes_open {
+            use super::Empty;
+            #[derive(Clone, Copy)]
+            pub enum Until { Through(u64), Live(Empty) }
+        }
+        pub struct SealedChangesRequest {
+            pub database_id: u8, pub after: u64, pub limit_groups: u8, pub interests: u8, pub writer_epoch: Option<u64>,
+            pub expected_registry_digest: u8, pub owner_scope: u8, pub pin_id: Option<u64>,
+            pub until: Option<sealed_changes_request::Until>,
+        }
+        pub mod sealed_changes_request {
+            use super::Empty;
+            #[derive(Clone, Copy)]
+            pub enum Until { Through(u64), Terminal(Empty) }
+        }
+        pub struct PinFeedRequest {
+            pub database_id: u8, pub pin_id: Option<u64>, pub after: Option<u64>, pub until_micros: u8, pub database: u8,
+            pub pin_class: u8, pub settlement: u8, pub account: u8,
+        }
+        pub struct RaiseFloorRequest { pub database_id: u8, pub database: u8, pub writer_epoch: Option<u64>, pub floor: Option<u64> }
+        pub struct FenceId { pub namespace: Vec<u8>, pub key: Vec<u8> }
+        pub struct SealFenceRange { pub from: Vec<u8>, pub issued_under: u8, pub upper: Option<seal_fence_range::Upper> }
+        pub mod seal_fence_range {
+            use super::Empty;
+            pub enum Upper { To(Vec<u8>), IdEnd(Empty) }
+        }
+        pub struct UnitBindingRef {
+            pub place: u8, pub subject: u8, pub proposed_unit: u8, pub must_exist: Option<bool>, pub descendant: u8,
+            pub attach_only: Option<bool>,
+        }
+        pub struct BoundedAdd {
+            pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: i64, pub min: i64, pub max: i64,
+            pub overflow: u8, pub expires_at_micros: u8, pub units_on_create: u8, pub bound_debits: u8, pub bindings: u8,
+        }
+        pub struct FieldDelta {
+            pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: i64, pub min_bound: Option<i64>,
+            pub max_bound: Option<i64>,
+        }
+    }
+}
+
+pub mod cell {
+    pub mod v1 {
+        use crate::messages::data::v1::{Cut, NamedCut};
+        pub struct RestoreRequest {
+            pub scope: u8, pub retry_key: Vec<u8>, pub to: Option<NamedCut>, pub keep_undone: u8, pub custody_edep: u8,
+            pub suspension_retry_key: Vec<u8>, pub fence_cut: Option<NamedCut>, pub holds: u8, pub mode: u8,
+        }
+        pub struct ForkRequest {
+            pub retry_key: u8, pub mode: u8, pub parent_cut: Option<Cut>, pub parent_seal: u8, pub child_database_id: Vec<u8>,
+            pub feed_key: u8, pub filter: u8, pub custody_edep: u8, pub statement: u8, pub audience: u8, pub purpose: u8,
+        }
+        pub struct SealTerminalRequest {
+            pub database_id: Vec<u8>, pub expected_head: u8, pub capture_digest: u8, pub retry_key: u8, pub mode: u8,
+            pub retain_for: u8, pub cause: Option<seal_terminal_request::Cause>,
+        }
+        pub mod seal_terminal_request {
+            pub enum Cause { SuccessorDatabaseId(Vec<u8>), Split(u8) }
+        }
+    }
+}
+
+pub mod admission {
+    pub mod v1 {
+        pub struct HoldDecision {
+            pub dropped_database_id: Vec<u8>, pub listed_database_id: Vec<u8>, pub decision: Option<hold_decision::Decision>,
+        }
+        pub mod hold_decision {
+            pub struct NoneStands { pub database_id: Vec<u8>, pub position: Option<u64>, pub fence_version: Option<u64> }
+            pub struct Released { pub statement_digest: Vec<u8>, pub fence_version: Option<u64> }
+            pub struct NoInstallation {}
+            pub struct BranchRetired { pub database_id: Vec<u8>, pub position: Option<u64> }
+            pub enum Decision {
+                NoneStands(NoneStands), Released(Released), NoInstallation(NoInstallation), BranchRetired(BranchRetired),
+            }
+        }
+    }
+}
+
+pub mod submit {
+    /// `rtdb_typed::submit::Instant`. The area `valid_selection` proves what it means.
+    #[derive(Clone, Copy)]
+    pub enum Instant { At(i64), CommitTime { plus_micros: i64 } }
+}
+
+/// `rtdb.tx`.
+pub mod kept {
+    #[derive(Clone, Copy)]
+    pub struct Empty {}
+    #[derive(Clone, Copy)]
+    pub struct Instant { pub kind: Option<instant::Kind> }
+    pub mod instant {
+        #[derive(Clone, Copy)]
+        pub enum Kind { At(i64), CommitTimePlusMicros(i64) }
+    }
+    #[derive(Clone, Copy)]
+    pub struct RetractBound { pub kind: Option<retract_bound::Kind> }
+    pub mod retract_bound {
+        use super::Empty;
+        #[derive(Clone, Copy)]
+        pub enum Kind { At(i64), CommitTimePlusMicros(i64), Unbounded(Empty) }
+    }
+    pub mod mutation {
+        use super::RetractBound;
+        pub struct Retract {
+            pub table: u8, pub place: u8, pub id: u8, pub from: Option<RetractBound>, pub to: Option<RetractBound>, pub units: u8,
+        }
+        pub struct BindingRef {
+            pub place: u8, pub subject: u8, pub proposed_unit: u8, pub must_exist: Option<bool>, pub descendant: u8,
+            pub attach_only: Option<bool>,
+        }
+    }
+    pub struct PutRow {
+        pub id: u8, pub place: u8, pub units: u8, pub valid_from: Option<Instant>, pub valid_to: Option<Instant>,
+        pub expires: Option<Instant>, pub columns: u8,
+    }
+    pub struct BoundedAdd {
+        pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min: Option<i64>,
+        pub max: Option<i64>, pub overflow: u8, pub expires: Option<i64>, pub units_on_create: u8, pub bound_debits: u8,
+        pub bindings: u8,
+    }
+    pub struct FieldDelta {
+        pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: Option<i64>, pub min_bound: Option<i64>,
+        pub max_bound: Option<i64>,
+    }
+    pub struct HeldErasureLosses {
+        pub ordinal: u8, pub counted: u8, pub lines: u8, pub omitted: Option<u64>, pub copies: Option<u64>,
+        pub outside: Option<u64>, pub unfound: u8, pub unfound_omitted: Option<u64>,
+    }
+}
+
+/// `rtdb.fold`.
+pub mod folded {
+    pub mod fence_floors {
+        pub struct Issuer { pub generation: Option<u64>, pub lineage: u8, pub store_epoch: Option<u64> }
+    }
+    pub mod erasure_snapshot {
+        pub struct HeldCopies { pub unit: u8, pub first: Option<u64>, pub ended: Option<u64>, pub state: u8 }
+        pub struct SettledEvent {
+            pub schema: Option<String>, pub table: Option<String>, pub generation: Option<u64>, pub projection: Option<Vec<u8>>,
+            pub place: Option<Vec<u8>>, pub event: Option<Vec<u8>>, pub time: Option<i64>, pub admitted_version: Option<u64>,
+        }
+    }
+}

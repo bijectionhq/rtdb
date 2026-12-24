@@ -1,3 +1,4 @@
+use rtdb_adapter_api::carried;
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_adapter_api::typed as typed_wire;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode, binding_refs};
@@ -7,7 +8,7 @@ use rtdb_tx::publication::{Part, PartError};
 use rtdb_tx::transact::FencePremises;
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
-use rtdb_wire::told::{field::present, holds::{Placement, placed}, reach::{Reach, limit_of}, unit::{Unit, UnitForm, unit_of}};
+use rtdb_wire::told::{field::present, holds::{Placement, placed}, reach::limit_of, unit::{Unit, UnitForm, unit_of}};
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
@@ -551,15 +552,14 @@ fn lower_bound_debits(wire: &[proto::BoundDebit]) -> Result<tx::BoundDebits, Sta
 }
 
 fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
+    let carried::AddForm { delta, min, max } = carried::add(add);
     Ok(tx::BoundedAdd {
         bound_debits: lower_bound_debits(&add.bound_debits)?,
+        delta, min, max,
         table: typed_wire::table(add.table.as_ref())?,
         place: add.place.to_vec(),
         id: add.id.to_vec(),
         column: add.column.clone(),
-        delta: add.delta,
-        min: add.min,
-        max: add.max,
         overflow: match proto::Overflow::try_from(add.overflow) {
             Ok(proto::Overflow::Refuse) => rtdb_index::total::Overflow::Refuse,
             Ok(proto::Overflow::Clamp) => rtdb_index::total::Overflow::Clamp,
@@ -673,22 +673,14 @@ fn removal_units(wire: &[Bytes]) -> Result<std::collections::BTreeSet<Vec<u8>>, 
 }
 
 fn lower_retract(retract: &proto::Retract) -> Result<tx::Mutation, Status> {
-    use proto::valid_time_bound::Bound;
-    let bound = |field, value: Option<&proto::ValidTimeBound>| {
-        let told = value.and_then(|value| value.bound.as_ref()).map(|bound| match bound {
-            Bound::Unbounded(_) => Reach::Everything,
-            Bound::AtMicros(micros) => Reach::To(tx::Instant::At(*micros)),
-            Bound::CommitTimePlusMicros(plus_micros) => Reach::To(tx::Instant::CommitTime { plus_micros: *plus_micros }),
-        });
-        limit_of(field, told).map_err(field_refused)
-    };
+    let carried::Ends { from, to } = carried::retract(retract);
     let row = retract.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter retract row"))?;
     Ok(tx::Mutation::Retract {
         table: typed_wire::table(row.table.as_ref())?,
         place: row.place.to_vec(),
         id: row.id.to_vec(),
-        from: bound("retract.from", retract.from.as_ref())?,
-        to: bound("retract.to", retract.to.as_ref())?,
+        from: limit_of("retract.from", from).map_err(field_refused)?,
+        to: limit_of("retract.to", to).map_err(field_refused)?,
         units: removal_units(&retract.units)?,
     })
 }
@@ -746,10 +738,13 @@ fn lower_mutations(
                 })
             }
             Some(Op::Retract(retract)) => Ok(lower_retract(retract)?),
-            Some(Op::Delta(d)) => Ok(tx::Mutation::Delta(tx::FieldDelta {
-                table: typed_wire::table(d.table.as_ref())?, place: d.place.to_vec(), id: d.id.to_vec(),
-                column: d.column.clone(), delta: d.delta, min_bound: d.min_bound, max_bound: d.max_bound,
-            })),
+            Some(Op::Delta(d)) => {
+                let carried::DeltaForm { delta, min_bound, max_bound } = carried::delta(d);
+                Ok(tx::Mutation::Delta(tx::FieldDelta {
+                    table: typed_wire::table(d.table.as_ref())?, place: d.place.to_vec(), id: d.id.to_vec(),
+                    column: d.column.clone(), delta, min_bound, max_bound,
+                }))
+            }
             Some(Op::Add(add)) => Ok(tx::Mutation::Add(lower_add(add)?)),
             Some(Op::Erase(erase)) => Ok(tx::Mutation::Erase(tx::EraseUnits {
                 units: erase.units.iter().map(|unit| Ok(unit.to_vec()))

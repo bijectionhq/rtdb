@@ -1,0 +1,412 @@
+//! Fields of one type that stand beside each other in a message, taken from it under their own names.
+//!
+//! Two positions, two flags or two database ids that are swapped pass every other check and destroy what nobody named. So
+//! each function here takes the whole generated struct apart, without `..`, and builds the form in the same expression. A
+//! field that the message gains does not compile until it is named here. `verification/verus/told` proves each form
+//! against the declarations of these messages.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+use rtdb_typed::{fence::issued::IssuedForm, submit::Instant};
+use rtdb_wire::{
+    admission::v1::{hold_decision::{BranchRetired, Decision, NoInstallation, NoneStands, Released}, HoldDecision},
+    told::{holds::{RulingForm, StatementForm}, reach::{reach, Reach}},
+};
+
+use crate::{
+    cell::v1::{seal_terminal_request::Cause, ForkRequest, RestoreRequest, SealTerminalRequest},
+    data::v1::{
+        changes_open, history_window::{End, Start}, seal_fence_range::Upper, sealed_changes_request, valid_time_bound::Bound,
+        BoundedAdd, ChangesOpen, Cut, Empty, FenceId, FieldDelta, HistoryWindow, Lineage, NamedCut, PinFeedRequest,
+        RaiseFloorRequest, Retract, SealFenceRange, SealedChangesRequest, UnitBindingRef, ValidTimeBound,
+    },
+};
+
+/// The two ends of a stretch of time. An end that was left out is `None`, and one without a limit says so.
+#[derive(Clone, Copy)]
+pub struct Ends<T> {
+    pub from: Option<Reach<T>>,
+    pub to: Option<Reach<T>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct RestoreForm<'a> {
+    pub to: Option<&'a NamedCut>,
+    pub fence_cut: Option<&'a NamedCut>,
+    pub retry_key: &'a [u8],
+    pub suspension_retry_key: &'a [u8],
+}
+
+#[derive(Clone, Copy)]
+pub struct ForkForm<'a> {
+    pub child: &'a [u8],
+    /// The database of the parent's cut.
+    pub parent: Option<&'a [u8]>,
+}
+
+#[derive(Clone, Copy)]
+pub struct SealForm<'a> {
+    pub database: &'a [u8],
+    /// The successor that the order names, if it names one and no split.
+    pub successor: Option<&'a [u8]>,
+}
+
+#[derive(Clone, Copy)]
+pub struct FeedForm {
+    pub after: u64,
+    pub until: Option<Reach<u64>>,
+    pub pin_id: Option<u64>,
+    pub cursor_pin_id: Option<u64>,
+}
+
+#[derive(Clone, Copy)]
+pub struct SealedForm {
+    pub after: u64,
+    pub until: Option<Reach<u64>>,
+    pub pin_id: Option<u64>,
+    pub writer_epoch: Option<u64>,
+}
+
+#[derive(Clone, Copy)]
+pub struct PinForm {
+    pub pin_id: Option<u64>,
+    pub after: Option<u64>,
+}
+
+#[derive(Clone, Copy)]
+pub struct FloorForm {
+    pub writer_epoch: Option<u64>,
+    pub floor: Option<u64>,
+}
+
+#[derive(Clone, Copy)]
+pub struct FenceForm<'a> {
+    pub namespace: &'a [u8],
+    pub key: &'a [u8],
+}
+
+#[derive(Clone, Copy)]
+pub struct RangeForm<'a> {
+    pub from: &'a [u8],
+    pub to: Option<Reach<&'a [u8]>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct BindingFlags {
+    pub must_exist: Option<bool>,
+    pub attach_only: Option<bool>,
+}
+
+/// What an add moves and the bounds that it keeps to.
+#[derive(Clone, Copy)]
+pub struct AddForm {
+    pub delta: i64,
+    pub min: i64,
+    pub max: i64,
+}
+
+#[derive(Clone, Copy)]
+pub struct DeltaForm {
+    pub delta: i64,
+    pub min_bound: Option<i64>,
+    pub max_bound: Option<i64>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// What a bound of the valid time says.
+pub open spec fn bound_says(bound: Option<ValidTimeBound>) -> Option<Reach<Instant>> {
+    match bound {
+        Some(ValidTimeBound { bound: Some(Bound::Unbounded(_)) }) => Some(Reach::Everything),
+        Some(ValidTimeBound { bound: Some(Bound::AtMicros(at)) }) => Some(Reach::To(Instant::At(at))),
+        Some(ValidTimeBound { bound: Some(Bound::CommitTimePlusMicros(plus_micros)) }) =>
+            Some(Reach::To(Instant::CommitTime { plus_micros })),
+        _ => None,
+    }
+}
+
+/// The two ends that a window says.
+pub open spec fn window_says(window: HistoryWindow) -> Ends<i64> {
+    Ends {
+        from: match window.start {
+            Some(Start::FromAny(_)) => Some(Reach::Everything),
+            Some(Start::NotBefore(at)) => Some(Reach::To(at)),
+            None => None,
+        },
+        to: match window.end {
+            Some(End::ToAny(_)) => Some(Reach::Everything),
+            Some(End::Before(at)) => Some(Reach::To(at)),
+            None => None,
+        },
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.store_epoch == wire.store_epoch, out.generation == wire.generation, out.lineage@ == wire.lineage@,
+))]
+pub fn issuer(wire: &Lineage) -> IssuedForm<'_> {
+    let Lineage { generation, lineage, store_epoch } = wire;
+    IssuedForm { store_epoch: *store_epoch, generation: *generation, lineage }
+}
+
+/// The decision over a drop. The dropped database and the one that the owner lists are never each other.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.dropped@ == wire.dropped_database_id@, out.listed@ == wire.listed_database_id@,
+    out.ruling is None <==> wire.decision is None,
+    wire.decision matches Some(Decision::NoneStands(none)) ==> (out.ruling matches Some(RulingForm::NoneStands {
+        database, position, fence_version,
+    }) && database@ == none.database_id@ && position == none.position && fence_version == none.fence_version),
+    wire.decision matches Some(Decision::Released(released)) ==> (out.ruling matches Some(RulingForm::Released {
+        statement, fence_version,
+    }) && statement@ == released.statement_digest@ && fence_version == released.fence_version),
+    wire.decision matches Some(Decision::NoInstallation(_)) ==> (out.ruling matches Some(RulingForm::NoInstallation)),
+    wire.decision matches Some(Decision::BranchRetired(retired)) ==> (out.ruling matches Some(RulingForm::BranchRetired {
+        database, position,
+    }) && database@ == retired.database_id@ && position == retired.position),
+))]
+pub fn statement(wire: &HoldDecision) -> StatementForm<'_> {
+    let HoldDecision { dropped_database_id, listed_database_id, decision } = wire;
+    StatementForm {
+        dropped: dropped_database_id,
+        listed: listed_database_id,
+        ruling: match decision {
+            Some(Decision::NoneStands(NoneStands { database_id, position, fence_version })) => Some(RulingForm::NoneStands {
+                database: database_id, position: *position, fence_version: *fence_version,
+            }),
+            Some(Decision::Released(Released { statement_digest, fence_version })) => Some(RulingForm::Released {
+                statement: statement_digest, fence_version: *fence_version,
+            }),
+            Some(Decision::NoInstallation(NoInstallation {})) => Some(RulingForm::NoInstallation),
+            Some(Decision::BranchRetired(BranchRetired { database_id, position })) => Some(RulingForm::BranchRetired {
+                database: database_id, position: *position,
+            }),
+            None => None,
+        },
+    }
+}
+
+/// The cut that a restore goes back to and the cut of the fence that it was decided behind.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.to is None <==> wire.to is None, out.to matches Some(cut) ==> wire.to == Some(*cut),
+    out.fence_cut is None <==> wire.fence_cut is None, out.fence_cut matches Some(cut) ==> wire.fence_cut == Some(*cut),
+    out.retry_key@ == wire.retry_key@, out.suspension_retry_key@ == wire.suspension_retry_key@,
+))]
+pub fn restore(wire: &RestoreRequest) -> RestoreForm<'_> {
+    let RestoreRequest {
+        scope: _, retry_key, to, keep_undone: _, custody_edep: _, suspension_retry_key, fence_cut, holds: _, mode: _,
+    } = wire;
+    RestoreForm { to: to.as_ref(), fence_cut: fence_cut.as_ref(), retry_key, suspension_retry_key }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.child@ == wire.child_database_id@,
+    out.parent is None <==> wire.parent_cut is None,
+    out.parent matches Some(parent) ==> (wire.parent_cut matches Some(cut) && parent@ == cut.database_id@),
+))]
+pub fn fork(wire: &ForkRequest) -> ForkForm<'_> {
+    let ForkRequest {
+        retry_key: _, mode: _, parent_cut, parent_seal: _, child_database_id, feed_key: _, filter: _, custody_edep: _,
+        statement: _, audience: _, purpose: _,
+    } = wire;
+    ForkForm {
+        child: child_database_id,
+        parent: match parent_cut {
+            Some(Cut { database_id, position: _, time_micros: _ }) => Some(database_id),
+            None => None,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.database@ == wire.database_id@,
+    out.successor is Some <==> (wire.cause matches Some(Cause::SuccessorDatabaseId(_))),
+    out.successor matches Some(successor) ==>
+        (wire.cause matches Some(Cause::SuccessorDatabaseId(told)) && successor@ == told@),
+))]
+pub fn terminal_seal(wire: &SealTerminalRequest) -> SealForm<'_> {
+    let SealTerminalRequest {
+        database_id, expected_head: _, capture_digest: _, retry_key: _, mode: _, retain_for: _, cause,
+    } = wire;
+    SealForm {
+        database: database_id,
+        successor: match cause {
+            Some(Cause::SuccessorDatabaseId(successor)) => Some(successor),
+            Some(Cause::Split(_)) | None => None,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == window_says(*wire)))]
+pub fn window(wire: &HistoryWindow) -> Ends<i64> {
+    let HistoryWindow { start, end } = wire;
+    Ends {
+        from: match start {
+            Some(Start::FromAny(_)) => Some(Reach::Everything),
+            Some(Start::NotBefore(at)) => Some(Reach::To(*at)),
+            None => None,
+        },
+        to: match end {
+            Some(End::ToAny(_)) => Some(Reach::Everything),
+            Some(End::Before(at)) => Some(Reach::To(*at)),
+            None => None,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    rtdb_wire::told::reach::says(window_says(out).from, not_before), rtdb_wire::told::reach::says(window_says(out).to, before),
+))]
+pub fn window_message(not_before: Option<i64>, before: Option<i64>) -> HistoryWindow {
+    HistoryWindow {
+        start: Some(match reach(not_before) { Reach::Everything => Start::FromAny(Empty {}), Reach::To(at) => Start::NotBefore(at) }),
+        end: Some(match reach(before) { Reach::Everything => End::ToAny(Empty {}), Reach::To(at) => End::Before(at) }),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bound_says(bound)))]
+fn bound(bound: Option<ValidTimeBound>) -> Option<Reach<Instant>> {
+    let Some(ValidTimeBound { bound }) = bound else { return None };
+    match bound {
+        Some(Bound::Unbounded(_)) => Some(Reach::Everything),
+        Some(Bound::AtMicros(at)) => Some(Reach::To(Instant::At(at))),
+        Some(Bound::CommitTimePlusMicros(plus_micros)) => Some(Reach::To(Instant::CommitTime { plus_micros })),
+        None => None,
+    }
+}
+
+/// The stretch of a row's history that a removal takes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]
+pub fn retract(wire: &Retract) -> Ends<Instant> {
+    let Retract { row: _, from, to, units: _ } = wire;
+    Ends { from: bound(*from), to: bound(*to) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures rtdb_wire::told::reach::says(bound_says(Some(out)), limit)))]
+pub fn bound_message(limit: Option<Instant>) -> ValidTimeBound {
+    ValidTimeBound {
+        bound: Some(match reach(limit) {
+            Reach::Everything => Bound::Unbounded(Empty {}),
+            Reach::To(Instant::At(at)) => Bound::AtMicros(at),
+            Reach::To(Instant::CommitTime { plus_micros }) => Bound::CommitTimePlusMicros(plus_micros),
+        }),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.after == wire.after, out.pin_id == wire.pin_id, out.cursor_pin_id == wire.cursor_pin_id,
+    out.until == (match wire.until {
+        Some(changes_open::Until::Live(_)) => Some(Reach::Everything),
+        Some(changes_open::Until::Through(version)) => Some(Reach::To(version)),
+        None => None,
+    }),
+))]
+pub fn feed(wire: &ChangesOpen) -> FeedForm {
+    let ChangesOpen {
+        database_id: _, after, limit_groups: _, require_seal_evidence: _, database: _, event_pages: _, cursor_pin_id,
+        cursor_account: _, owner_scope: _, pin_id, holds_nothing: _, until,
+    } = wire;
+    FeedForm {
+        after: *after,
+        until: match until {
+            Some(changes_open::Until::Live(_)) => Some(Reach::Everything),
+            Some(changes_open::Until::Through(version)) => Some(Reach::To(*version)),
+            None => None,
+        },
+        pin_id: *pin_id,
+        cursor_pin_id: *cursor_pin_id,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.after == wire.after, out.pin_id == wire.pin_id, out.writer_epoch == wire.writer_epoch,
+    out.until == (match wire.until {
+        Some(sealed_changes_request::Until::Terminal(_)) => Some(Reach::Everything),
+        Some(sealed_changes_request::Until::Through(version)) => Some(Reach::To(version)),
+        None => None,
+    }),
+))]
+pub fn sealed_changes(wire: &SealedChangesRequest) -> SealedForm {
+    let SealedChangesRequest {
+        database_id: _, after, limit_groups: _, interests: _, writer_epoch, expected_registry_digest: _, owner_scope: _, pin_id,
+        until,
+    } = wire;
+    SealedForm {
+        after: *after,
+        until: match until {
+            Some(sealed_changes_request::Until::Terminal(_)) => Some(Reach::Everything),
+            Some(sealed_changes_request::Until::Through(version)) => Some(Reach::To(*version)),
+            None => None,
+        },
+        pin_id: *pin_id,
+        writer_epoch: *writer_epoch,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.pin_id == wire.pin_id, out.after == wire.after))]
+pub fn pin(wire: &PinFeedRequest) -> PinForm {
+    let PinFeedRequest {
+        database_id: _, pin_id, after, until_micros: _, database: _, pin_class: _, settlement: _, account: _,
+    } = wire;
+    PinForm { pin_id: *pin_id, after: *after }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.writer_epoch == wire.writer_epoch, out.floor == wire.floor))]
+pub fn floor(wire: &RaiseFloorRequest) -> FloorForm {
+    let RaiseFloorRequest { database_id: _, database: _, writer_epoch, floor } = wire;
+    FloorForm { writer_epoch: *writer_epoch, floor: *floor }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.namespace@ == wire.namespace@, out.key@ == wire.key@))]
+pub fn fence(wire: &FenceId) -> FenceForm<'_> {
+    let FenceId { namespace, key } = wire;
+    FenceForm { namespace, key }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.from@ == wire.from@,
+    out.to is None <==> wire.upper is None,
+    (out.to matches Some(Reach::Everything)) <==> (wire.upper matches Some(Upper::IdEnd(_))),
+    out.to matches Some(Reach::To(to)) ==> (wire.upper matches Some(Upper::To(told)) && to@ == told@),
+))]
+pub fn fence_range(wire: &SealFenceRange) -> RangeForm<'_> {
+    let SealFenceRange { from, issued_under: _, upper } = wire;
+    RangeForm {
+        from,
+        to: match upper {
+            Some(Upper::To(to)) => Some(Reach::To(to)),
+            Some(Upper::IdEnd(_)) => Some(Reach::Everything),
+            None => None,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.must_exist == wire.must_exist, out.attach_only == wire.attach_only))]
+pub fn binding_flags(wire: &UnitBindingRef) -> BindingFlags {
+    let UnitBindingRef { place: _, subject: _, proposed_unit: _, must_exist, descendant: _, attach_only } = wire;
+    BindingFlags { must_exist: *must_exist, attach_only: *attach_only }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.delta == wire.delta, out.min == wire.min, out.max == wire.max,
+))]
+pub fn add(wire: &BoundedAdd) -> AddForm {
+    let BoundedAdd {
+        table: _, place: _, id: _, column: _, delta, min, max, overflow: _, expires_at_micros: _, units_on_create: _,
+        bound_debits: _, bindings: _,
+    } = wire;
+    AddForm { delta: *delta, min: *min, max: *max }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.delta == wire.delta, out.min_bound == wire.min_bound, out.max_bound == wire.max_bound,
+))]
+pub fn delta(wire: &FieldDelta) -> DeltaForm {
+    let FieldDelta { table: _, place: _, id: _, column: _, delta, min_bound, max_bound } = wire;
+    DeltaForm { delta: *delta, min_bound: *min_bound, max_bound: *max_bound }
+}

@@ -389,16 +389,8 @@ fn mutations_to_wire<'a>(
             Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
             Mutation::Reaction(edit) => Op::Reaction(reaction_to_wire(edit)?),
             Mutation::Retract { table, place, id, from, to, units } => {
-                use proto::valid_time_bound::Bound;
-
-                let bound = |limit: Option<Instant>| Some(proto::ValidTimeBound {
-                    bound: Some(match reach(limit) {
-                        Reach::Everything => Bound::Unbounded(proto::Empty {}),
-                        Reach::To(Instant::At(at)) => Bound::AtMicros(at),
-                        Reach::To(Instant::CommitTime { plus_micros }) => Bound::CommitTimePlusMicros(plus_micros),
-                    }),
-                });
-                Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: bound(from), to: bound(to), units: units_to_wire(units) })
+                let bound = |limit| Some(crate::carried::bound_message(limit));
+                Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: bound(*from), to: bound(*to), units: units_to_wire(units) })
             }
             Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => return Err(invalid("a maintenance operation requires the writer's maintenance port")),
             Mutation::SetGlobal { key, value_digest } => Op::SetGlobal(proto::SetGlobal {

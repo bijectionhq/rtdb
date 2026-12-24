@@ -6,7 +6,7 @@
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{meta::Map, proto::erasure_snapshot::{self as wire, held_copies::State}};
-use super::{DbHead, held_copies_step::{HeldCopies, HeldCopiesStep, cut_short, final_later, step}, snapshots::{invalid, SNAPSHOT}};
+use super::{DbHead, folded_fields::{copies_span, CopiesSpan}, held_copies_step::{HeldCopies, HeldCopiesStep, cut_short, final_later, step}, snapshots::{invalid, SNAPSHOT}};
 
 /// One preparation of held copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,7 +82,8 @@ impl HeldCopiesRegister {
         let mut register = Map::new();
         let mut through = Some(0);
         for entry in entries {
-            let first = SNAPSHOT.required(entry.first, "the first record of held copies")?;
+            let CopiesSpan { first, ended } = copies_span(&entry);
+            let first = SNAPSHOT.required(first, "the first record of held copies")?;
             let state = match entry.state.ok_or_else(malformed)? {
                 State::Writing(copies) => HeldCopies::Writing { copies },
                 State::Removing(parts) => HeldCopies::Removing { parts },
@@ -90,14 +91,14 @@ impl HeldCopiesRegister {
                 State::Removed(true) => HeldCopies::Removed,
                 _ => return Err(malformed()),
             };
-            if through.is_none_or(|through| first <= through) || state.is_open() != entry.ended.is_none()
-                || entry.ended.is_some_and(|end| end <= first)
+            if through.is_none_or(|through| first <= through) || state.is_open() != ended.is_none()
+                || ended.is_some_and(|end| end <= first)
             {
                 return Err(malformed());
             }
-            through = entry.ended;
+            through = ended;
             let unit = SNAPSHOT.fixed::<32>(entry.unit, "the unit of held copies")?;
-            register.insert(first, HeldPreparation { unit, first, state, ended: entry.ended });
+            register.insert(first, HeldPreparation { unit, first, state, ended });
         }
         Ok(Self(register))
     }

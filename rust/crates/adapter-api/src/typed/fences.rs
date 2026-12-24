@@ -11,7 +11,7 @@ use rtdb_typed::fence::{
 use rtdb_value::coord::{DatabaseId, Version};
 use tonic::Status;
 
-use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
+use crate::{carried, data::v1 as proto, status::{field_refused, invalid_request_status}, told::{field::present, reach::Reach}};
 
 fn fixed<const N: usize>(encoded: &[u8]) -> Result<[u8; N], Status> {
     encoded.try_into().map_err(|_| invalid_request_status("Invalid tenure fence field width"))
@@ -31,8 +31,7 @@ pub fn incarnation(encoded: &[u8]) -> Result<FenceIncarnation, Status> {
 
 pub fn issuer(wire: Option<&proto::Lineage>) -> Result<FenceIssuer, Status> {
     let wire = wire.ok_or_else(invalid)?;
-    let form = IssuedForm { store_epoch: wire.store_epoch, generation: wire.generation, lineage: &wire.lineage };
-    issued_of(form).map(FenceIssuer::from).map_err(field_refused)
+    issued_of(carried::issuer(wire)).map(FenceIssuer::from).map_err(field_refused)
 }
 
 pub fn issuer_to_wire(issuer: FenceIssuer) -> proto::Lineage {
@@ -43,10 +42,8 @@ pub fn issuer_to_wire(issuer: FenceIssuer) -> proto::Lineage {
 
 pub fn id(wire: Option<&proto::FenceId>) -> Result<FenceId, Status> {
     let wire = wire.ok_or_else(invalid)?;
-    Ok(FenceId {
-        namespace: FenceNamespace(fixed(&wire.namespace)?),
-        key: FenceKey::from_bytes(fixed(&wire.key)?),
-    })
+    let carried::FenceForm { namespace, key } = carried::fence(wire);
+    Ok(FenceId { namespace: FenceNamespace(fixed(namespace)?), key: FenceKey::from_bytes(fixed(key)?) })
 }
 
 pub fn id_to_wire(id: FenceId) -> proto::FenceId {
@@ -145,14 +142,13 @@ pub fn raise(wire: &proto::RaiseFence) -> Result<FenceWrite, Status> {
 }
 
 pub fn seal(wire: &proto::SealFenceRange) -> Result<FenceWrite, Status> {
-    use proto::seal_fence_range::Upper;
-    let upper = match wire.upper.as_ref() {
-        Some(Upper::To(to)) => FenceUpper::To(lineage(to)?),
-        Some(Upper::IdEnd(_)) => FenceUpper::IdEnd,
-        None => return Err(invalid()),
+    let carried::RangeForm { from, to } = carried::fence_range(wire);
+    let upper = match to.ok_or_else(invalid)? {
+        Reach::To(to) => FenceUpper::To(lineage(to)?),
+        Reach::Everything => FenceUpper::IdEnd,
     };
     Ok(FenceWrite::Seal {
-        span: FenceSpan::new(lineage(&wire.from)?, upper).ok_or_else(invalid)?,
+        span: FenceSpan::new(lineage(from)?, upper).ok_or_else(invalid)?,
         issued_under: issuer(wire.issued_under.as_ref())?,
     })
 }

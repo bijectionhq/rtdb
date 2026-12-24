@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_typed;
 extern crate self as rtdb_value;
+extern crate self as rtdb_wire;
 
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
@@ -10,13 +12,29 @@ pub mod needed;
 #[path = "../../../rust/crates/wire/src/told/cut.rs"]
 mod cut;
 #[path = "../../../rust/crates/wire/src/told/holds.rs"]
-mod holds;
+pub mod holds;
 #[path = "../../../rust/crates/wire/src/told/reach.rs"]
-mod reach;
+pub mod reach;
 #[path = "../../../rust/crates/wire/src/told/unit.rs"]
 mod unit;
 #[path = "../../../rust/crates/typed/src/fence/issued.rs"]
-mod issued;
+pub mod issued;
+
+pub mod messages;
+pub use messages::{admission, cell, data, submit};
+/// The paths by which the readers below name the tables above.
+pub mod told { pub use crate::{holds, reach}; }
+pub mod fence { pub use crate::issued; }
+/// `rtdb.tx` as `kept_fields.rs` names it, and `rtdb.fold` as `folded_fields.rs` does.
+pub mod family { pub use crate::messages::kept as proto; }
+pub use messages::folded as proto;
+
+#[path = "../../../rust/crates/adapter-api/src/carried.rs"]
+pub mod carried;
+#[path = "../../../rust/crates/tx/src/family/kept_fields.rs"]
+mod kept_fields;
+#[path = "../../../rust/crates/fold-persisted/src/history/folded_fields.rs"]
+mod folded_fields;
 
 mod laws;
 

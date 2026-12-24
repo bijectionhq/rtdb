@@ -5,7 +5,7 @@
         "rust/crates/adapter-api/src/typed/append.rs"
       ],
       "require": {
-        "AD1 an undated binding is refused on every wire intent": "(?s)pub fn binding_ref_from_wire.*?invalid_request_status\\(.*?intent: BindingIntent::from_unit\\(\\s*BoundUnit::from_bytes\\(&binding\\.proposed_unit\\)\\.ok_or_else\\(invalid\\)\\?,\\s*present\\(\"binding\\.must_exist\", binding\\.must_exist\\).*?binding\\.descendant.*?binding\\.attach_only"
+        "AD1 an undated binding is refused on every wire intent": "(?s)pub fn binding_ref_from_wire.*?invalid_request_status\\(.*?let BindingFlags \\{ must_exist, attach_only \\} = binding_flags\\(binding\\);.*?intent: BindingIntent::from_unit\\(\\s*BoundUnit::from_bytes\\(&binding\\.proposed_unit\\)\\.ok_or_else\\(invalid\\)\\?,\\s*present\\(\"binding\\.must_exist\", must_exist\\).*?binding\\.descendant.*?present\\(\"binding\\.attach_only\", attach_only\\)"
       }
     },
     {

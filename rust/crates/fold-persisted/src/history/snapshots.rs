@@ -35,6 +35,7 @@ use rtdb_value::labels::Visibility;
 
 use rtdb_history::history_pin::HistoryPinState;
 
+use super::folded_fields::{self, SettledFields};
 use super::erasure::open::{Entry as OpenEntry, Observation, OpenErases};
 use super::lineage::{Caps, EvictedRestore};
 use super::{DeclaredSchema, Definitions, Erasure, HeadWitness, HeldScope, Lineage, Restore, Retention, TableSchema};
@@ -505,16 +506,17 @@ impl Schema for Erasure {
         }
         let mut settled_events = Map::new();
         for settled in snapshot.settled_events {
+            let SettledFields { schema, table, generation, projection, place, event, time, admitted_version } = folded_fields::settled(settled);
             let key = rtdb_index::section::SectionKey {
-                table: TableRef::new(&SNAPSHOT.required(settled.schema, "a settled event's schema")?,
-                    &SNAPSHOT.required(settled.table, "a settled event's table")?),
-                generation: SNAPSHOT.required(settled.generation, "a settled event's generation")?,
-                identity: SNAPSHOT.fixed::<32>(settled.projection, "a settled event's projection")?,
+                table: TableRef::new(&SNAPSHOT.required(schema, "a settled event's schema")?,
+                    &SNAPSHOT.required(table, "a settled event's table")?),
+                generation: SNAPSHOT.required(generation, "a settled event's generation")?,
+                identity: SNAPSHOT.fixed::<32>(projection, "a settled event's projection")?,
             };
-            let place = SNAPSHOT.required(settled.place, "a settled event's place")?;
-            let event = SNAPSHOT.fixed::<32>(settled.event, "a settled event's identity")?;
-            let at = (Timestamp(SNAPSHOT.required(settled.time, "the time of a settlement")?),
-                SNAPSHOT.required(settled.admitted_version, "a settlement version")?);
+            let place = SNAPSHOT.required(place, "a settled event's place")?;
+            let event = SNAPSHOT.fixed::<32>(event, "a settled event's identity")?;
+            let at = (Timestamp(SNAPSHOT.required(time, "the time of a settlement")?),
+                SNAPSHOT.required(admitted_version, "a settlement version")?);
             if settled_events.insert((key, place, event), at).is_some() {
                 return Err(invalid("An erasure snapshot settles an event twice at one place"));
             }

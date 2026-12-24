@@ -5,6 +5,7 @@ use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::{
+    carried::{self, PinForm},
     data::v1::{
         PinAccount as WirePinAccount, PinFeedRequest, PinRegister as WirePinRegister, PinRegisterAccount, PinRegisterClass,
         ReadPinRegisterRequest,
@@ -24,10 +25,11 @@ impl TryFrom<&PinFeedRequest> for FeedPinRequest {
             .ok_or_else(|| invalid_request_status("missing adapter feed pin expiry"))?;
         let class = PinClass::from_number(request.pin_class)
             .map_err(|_| invalid_request_status("adapter feed pin must name its register class"))?;
+        let PinForm { pin_id, after } = carried::pin(request);
         Ok(Self {
             database,
-            client_id: present("pin_feed.pin_id", request.pin_id).map_err(field_refused)?,
-            after: Version(present("pin_feed.after", request.after).map_err(field_refused)?),
+            client_id: present("pin_feed.pin_id", pin_id).map_err(field_refused)?,
+            after: Version(present("pin_feed.after", after).map_err(field_refused)?),
             until: Timestamp(until),
             class,
         })

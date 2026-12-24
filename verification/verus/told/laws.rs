@@ -1,12 +1,17 @@
 // What a message says after it has crossed the wire, where a slip destroys something. The code that holds the generated
 // structs carries the fields by name, and the tables of rtdb-wire and rtdb-typed alone say what they mean.
+use crate::carried::{bound_message, bound_says, retract, window, window_message};
 use crate::cut::{named_form, named_of, one_cut, Named, NamedForm};
 use crate::holds::{
     one_region_ruling, one_statement, placed, region_form, region_of, statement_form, statement_of, Placement, RegionForm, RegionRuling,
     Ruling, RulingForm, Statement, StatementForm,
 };
+use crate::data::v1::Retract;
+use crate::family::proto::mutation::Retract as KeptRetract;
 use crate::issued::{issued_form, issued_of, one_issued, Issued, IssuedForm};
+use crate::kept_fields;
 use crate::reach::{limit_of, one_limit, reach, says};
+use crate::submit::Instant;
 use crate::unit::{one_unit, unit_form, unit_of, Unit, UnitForm};
 use vstd::prelude::*;
 
@@ -139,6 +144,37 @@ fn a_limit_crosses<T>(field: &'static str, limit: Option<T>) {
 fn silence_reaches_nothing<T>(field: &'static str) {
     let read = limit_of::<T>(field, None);
     assert(read is Err);
+}
+
+/// The window that was written is the one that is read, and its start is never its end.
+fn a_window_crosses(not_before: Option<i64>, before: Option<i64>) {
+    let sent = window_message(not_before, before);
+    let told = window(&sent);
+    let from = limit_of("within.start", told.from);
+    let to = limit_of("within.end", told.to);
+    assert(from is Ok && to is Ok);
+    proof {
+        one_limit(told.from, from->Ok_0, not_before);
+        one_limit(told.to, to->Ok_0, before);
+    }
+    assert(from->Ok_0 == not_before && to->Ok_0 == before);
+}
+
+/// The stretch of history that a removal names is the one that is read, on the wire.
+fn a_removal_crosses(row: u8, units: u8, from: Option<Instant>, to: Option<Instant>) {
+    let sent = Retract { row, from: Some(bound_message(from)), to: Some(bound_message(to)), units };
+    let told = retract(&sent);
+    assert(says(bound_says(sent.from), from) && says(bound_says(sent.to), to));
+    assert(says(told.from, from) && says(told.to, to));
+}
+
+/// And in the record of the submission, which a replay reads.
+fn a_kept_removal_crosses(table: u8, place: u8, id: u8, units: u8, from: Option<Instant>, to: Option<Instant>) {
+    let kept = KeptRetract {
+        table, place, id, from: Some(kept_fields::bound_message(from)), to: Some(kept_fields::bound_message(to)), units,
+    };
+    let told = kept_fields::retract(&kept);
+    assert(says(told.from, from) && says(told.to, to));
 }
 
 /// What a sender may say of a place is what the reader takes, and nothing else passes either of them.

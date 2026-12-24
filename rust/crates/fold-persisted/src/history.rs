@@ -25,6 +25,7 @@ mod fence_edits;
 mod fence_floors;
 mod fences_enrolled;
 mod filtered;
+mod folded_fields;
 mod fork_child;
 mod generation_floors;
 mod global_generations;

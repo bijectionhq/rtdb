@@ -1,5 +1,5 @@
 {
-  "summary": "What a message says after it has crossed the wire, where a slip destroys something: the decision about legal holds over a drop and over a lost region, the place of a held copy, the cut that a restore, a seal or a resume names, the generation that an erase closes, the issuer of a fence, and how far a request reaches that may also reach everything. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
+  "summary": "What a message says after it has crossed the wire, where a slip destroys something: the decision about legal holds over a drop and over a lost region, the place of a held copy, the cut that a restore, a seal or a resume names, the generation that an erase closes, the issuer of a fence, and how far a request reaches that may also reach everything. Fields of one type that stand beside each other in a message or a record are read under their own names, against the declarations in messages.rs. What was written is what is read, zero as well. A field that was left out is refused by name, and never read as zero.",
   "caller_sources": [
     "rust/crates/adapter-api/src/lib.rs",
     "rust/crates/adapter-api/src/typed/fences.rs",
@@ -9,7 +9,13 @@
     "rust/crates/adapter-server/src/protocol/decode/data.rs",
     "rust/crates/adapter-server/src/data/adapter/publication.rs",
     "rust/crates/adapter-server/src/protocol/native.rs",
-    "rust/crates/fold-persisted/src/history/fence_floors.rs"
+    "rust/crates/fold-persisted/src/history/fence_floors.rs",
+    "rust/crates/fold-persisted/src/history/held_copies.rs",
+    "rust/crates/fold-persisted/src/history/snapshots.rs",
+    "rust/crates/adapter-api/src/typed/append.rs",
+    "rust/crates/adapter-api/src/typed/retention.rs",
+    "rust/crates/tx/src/family/typed.rs",
+    "rust/crates/tx/src/transact/outcome.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -27,6 +33,12 @@
     "reach",
     "--verify-module",
     "issued",
+    "--verify-module",
+    "carried",
+    "--verify-module",
+    "kept_fields",
+    "--verify-module",
+    "folded_fields",
     "--verify-module",
     "laws"
   ],
@@ -53,6 +65,36 @@
     "proof::reach::one_limit": "rust/crates/wire/src/told/reach.rs",
     "proof::reach::reach": "rust/crates/wire/src/told/reach.rs",
     "proof::reach::limit_of": "rust/crates/wire/src/told/reach.rs",
+    "proof::carried::issuer": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::statement": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::restore": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::fork": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::terminal_seal": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::window": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::window_message": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::bound": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::retract": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::bound_message": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::feed": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::sealed_changes": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::pin": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::floor": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::fence": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::fence_range": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::binding_flags": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::add": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::delta": "rust/crates/adapter-api/src/carried.rs",
+    "proof::kept_fields::bound": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::bound_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::retract": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::put_times": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::add": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::delta": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::binding_flags": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::losses": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::folded_fields::issuer_numbers": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::copies_span": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::settled": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::laws::a_hold_decision_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_decision_without_its_reading_drops_nothing": "verification/verus/told/laws.rs",
     "proof::laws::silence_drops_nothing": "verification/verus/told/laws.rs",
@@ -67,6 +109,9 @@
     "proof::laws::an_issuer_without_its_epoch_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_limit_crosses": "verification/verus/told/laws.rs",
     "proof::laws::silence_reaches_nothing": "verification/verus/told/laws.rs",
+    "proof::laws::a_window_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_removal_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_kept_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_placement_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_hold_without_a_place_is_refused": "verification/verus/told/laws.rs"
   },
@@ -672,6 +717,618 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "silence_reaches_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_issuer_swaps_its_numbers": {
+      "defect": "The epoch of an issuer on the wire is read from its generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "store_epoch: *store_epoch, generation: *generation, lineage }",
+          "replace": "store_epoch: *generation, generation: *store_epoch, lineage }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_dropped_is_the_listed": {
+      "defect": "The database that a drop takes is carried from the field of the listed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "        dropped: dropped_database_id,\n        listed: listed_database_id,\n",
+          "replace": "        dropped: listed_database_id,\n        listed: dropped_database_id,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reading_is_the_fence": {
+      "defect": "The version of the reading and the version of the fence change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "position: *position, fence_version: *fence_version,\n",
+          "replace": "position: *fence_version, fence_version: *position,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "statement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_goes_to_its_fence": {
+      "defect": "A restore goes to the cut of its fence, so it undoes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "to: to.as_ref(), fence_cut: fence_cut.as_ref()",
+          "replace": "to: fence_cut.as_ref(), fence_cut: to.as_ref()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_retry_keys_of_a_restore_are_swapped": {
+      "defect": "The key of a restore is read as the key of its suspension.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "fence_cut: fence_cut.as_ref(), retry_key, suspension_retry_key }",
+          "replace": "fence_cut: fence_cut.as_ref(), retry_key: suspension_retry_key, suspension_retry_key: retry_key }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_starts_from_its_child": {
+      "defect": "The parent of a fork is read from the field of its child.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "=> Some(database_id),\n            None => None,\n        },\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out.database@",
+          "replace": "=> Some(child_database_id),\n            None => None,\n        },\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out.database@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_successor_is_the_database": {
+      "defect": "A terminal seal names the sealed database as its own successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "=> Some(successor),",
+          "replace": "=> Some(database_id),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "terminal_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_swaps_its_ends": {
+      "defect": "The end of a window is read as its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "Some(Start::NotBefore(at)) => Some(Reach::To(*at)),\n            None => None,\n        },\n        to: match end {\n            Some(End::ToAny(_)) => Some(Reach::Everything),\n            Some(End::Before(at)) => Some(Reach::To(*at)),",
+          "replace": "Some(Start::NotBefore(at)) => Some(Reach::To(*at)),\n            None => None,\n        },\n        to: match end {\n            Some(End::ToAny(_)) => None,\n            Some(End::Before(at)) => Some(Reach::To(*at)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_of_a_window_swaps_its_ends": {
+      "defect": "The writer of a window tells its end as its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "start: Some(match reach(not_before)",
+          "replace": "start: Some(match reach(before)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "window_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_offset_is_an_instant": {
+      "defect": "An offset from the commit is read as an instant of 1970.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "Some(Bound::CommitTimePlusMicros(plus_micros)) => Some(Reach::To(Instant::CommitTime { plus_micros })),",
+          "replace": "Some(Bound::CommitTimePlusMicros(plus_micros)) => Some(Reach::To(Instant::At(plus_micros))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_removal_swaps_its_ends": {
+      "defect": "A removal takes the history outside of its two ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "from: bound(*from), to: bound(*to)",
+          "replace": "from: bound(*to), to: bound(*from)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "retract",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_tells_an_offset_as_an_instant": {
+      "defect": "The writer of a bound tells an offset as an instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "=> Bound::CommitTimePlusMicros(plus_micros),\n",
+          "replace": "=> Bound::AtMicros(plus_micros),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "bound_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_swaps_its_pins": {
+      "defect": "The pin that a feed reads under is taken for the one that it moves.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "        pin_id: *pin_id,\n        cursor_pin_id: *cursor_pin_id,\n",
+          "replace": "        pin_id: *cursor_pin_id,\n        cursor_pin_id: *pin_id,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "feed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sealed_read_swaps_epoch_and_pin": {
+      "defect": "The writer epoch of a sealed read is taken for its pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "        pin_id: *pin_id,\n        writer_epoch: *writer_epoch,\n",
+          "replace": "        pin_id: *writer_epoch,\n        writer_epoch: *pin_id,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "sealed_changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pin_swaps_id_and_cursor": {
+      "defect": "The id of a pin is taken for the position that it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "pin_id: *pin_id, after: *after }",
+          "replace": "pin_id: *after, after: *pin_id }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "pin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_epoch_is_the_floor": {
+      "defect": "A floor is raised to the number of the writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "writer_epoch: *writer_epoch, floor: *floor }",
+          "replace": "writer_epoch: *floor, floor: *writer_epoch }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_swaps_namespace_and_key": {
+      "defect": "The namespace of a fence is read from its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "FenceForm { namespace, key }",
+          "replace": "FenceForm { namespace: key, key: namespace }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_ends_where_it_starts": {
+      "defect": "The end of a sealed range is read from its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "Some(Upper::To(to)) => Some(Reach::To(to)),",
+          "replace": "Some(Upper::To(_)) => Some(Reach::To(from)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "fence_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_binding_swaps_its_flags": {
+      "defect": "A binding that must exist is taken for one that only attaches.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "must_exist: *must_exist, attach_only: *attach_only }",
+          "replace": "must_exist: *attach_only, attach_only: *must_exist }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "binding_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_add_swaps_its_bounds": {
+      "defect": "The lower bound of an add is taken for the upper one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "min: *min, max: *max }",
+          "replace": "min: *max, max: *min }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delta_swaps_its_bounds": {
+      "defect": "The lower bound of a delta is taken for the upper one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "min_bound: *min_bound, max_bound: *max_bound }",
+          "replace": "min_bound: *max_bound, max_bound: *min_bound }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_offset_is_an_instant": {
+      "defect": "An offset from the commit in a record is read as an instant of 1970.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "Some(retract_bound::Kind::CommitTimePlusMicros(plus_micros)) => Some(Reach::To(Instant::CommitTime { plus_micros })),",
+          "replace": "Some(retract_bound::Kind::CommitTimePlusMicros(plus_micros)) => Some(Reach::To(Instant::At(plus_micros))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_kept_bound_is_everything": {
+      "defect": "A bound that a record lost is read as none, so a replay removes the whole history.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "let Some(RetractBound { kind }) = bound else { return None };",
+          "replace": "let Some(RetractBound { kind }) = bound else { return Some(Reach::Everything) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_record_tells_an_offset_as_an_instant": {
+      "defect": "The record of a removal tells an offset as an instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "=> retract_bound::Kind::CommitTimePlusMicros(plus_micros),\n",
+          "replace": "=> retract_bound::Kind::At(plus_micros),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "bound_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_removal_swaps_its_ends": {
+      "defect": "A replayed removal takes the history outside of its two ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "from: bound(*from), to: bound(*to)",
+          "replace": "from: bound(*to), to: bound(*from)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "retract",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_put_swaps_its_times": {
+      "defect": "The end of a kept row is read as its expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "valid_to: *valid_to, expires: *expires }",
+          "replace": "valid_to: *expires, expires: *valid_to }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "put_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_add_swaps_its_bounds": {
+      "defect": "The lower bound of a kept add is taken for the upper one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "min: *min, max: *max, expires",
+          "replace": "min: *max, max: *min, expires"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_delta_swaps_its_bounds": {
+      "defect": "The lower bound of a kept delta is taken for the upper one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "min_bound: *min_bound, max_bound: *max_bound }",
+          "replace": "min_bound: *max_bound, max_bound: *min_bound }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_binding_swaps_its_flags": {
+      "defect": "A kept binding that must exist is taken for one that only attaches.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "must_exist: *must_exist, attach_only: *attach_only }",
+          "replace": "must_exist: *attach_only, attach_only: *must_exist }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "binding_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_copies_are_the_versions_outside": {
+      "defect": "The versions that no hold covered are told as copies that were made.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "copies: *copies, outside: *outside",
+          "replace": "copies: *outside, outside: *copies"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "losses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_issuer_swaps_its_numbers": {
+      "defect": "The epoch of a stored issuer is read from its generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "generation: *generation, store_epoch: *store_epoch }",
+          "replace": "generation: *store_epoch, store_epoch: *generation }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "issuer_numbers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_copies_end_where_they_start": {
+      "defect": "The first record of held copies is taken for the one that ended them.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "first: *first, ended: *ended }",
+          "replace": "first: *ended, ended: *first }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "copies_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settlement_swaps_event_and_place": {
+      "defect": "The event of a settlement is read from its place, so it can settle twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "projection, place, event, time, admitted_version }\n}",
+          "replace": "projection, place: event, event: place, time, admitted_version }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_a_window_promises_nothing": {
+      "defect": "The reader of a window does not say that it reads both ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == window_says(*wire)))]\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_window_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_removal_promises_nothing": {
+      "defect": "The reader of a removal does not say that it reads both ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_removal_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_kept_removal_promises_nothing": {
+      "defect": "The reader of a kept removal does not say that it reads both ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.from == bound_says(wire.from), out.to == bound_says(wire.to)))]\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_kept_removal_crosses",
           "category": "assertion failed"
         }
       ]

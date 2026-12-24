@@ -5,8 +5,9 @@ use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::{Ar
 use bytes::{Buf, Bytes};
 use prost::{Message, Name};
 use rtdb_adapter_api::evidence::retired_wire::{Walked, check_request_choices, check_request_fields};
+use rtdb_adapter_api::carried::{self, FeedForm, PinForm, SealedForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
-use rtdb_adapter_api::told::field::present;
+use rtdb_adapter_api::told::{field::present, reach::limit_of};
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedPinRequest;
 use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
@@ -377,8 +378,9 @@ impl TryFrom<&proto::PinFeedRequest> for DecodedPinFeed {
     type Error = Status;
 
     fn try_from(request: &proto::PinFeedRequest) -> std::result::Result<Self, Status> {
-        present("pin_feed.pin_id", request.pin_id).map_err(field_refused)?;
-        present("pin_feed.after", request.after).map_err(field_refused)?;
+        let PinForm { pin_id, after } = carried::pin(request);
+        present("pin_feed.pin_id", pin_id).map_err(field_refused)?;
+        present("pin_feed.after", after).map_err(field_refused)?;
         let order = if request.until_micros.is_none() {
             PinFeedOrder::MissingExpiry
         } else if rtdb_history::history_pin::PinClass::from_number(request.pin_class).is_err() {
@@ -457,7 +459,7 @@ impl TryFrom<&proto::RaiseFloorRequest> for DecodedRaiseFloor {
     type Error = Status;
 
     fn try_from(request: &proto::RaiseFloorRequest) -> std::result::Result<Self, Status> {
-        let floor = present("raise_floor.floor", request.floor).map_err(field_refused)?;
+        let floor = present("raise_floor.floor", carried::floor(request).floor).map_err(field_refused)?;
         Ok(Self { database: database(&request.database_id)?, floor: Version(floor) })
     }
 }
@@ -491,8 +493,9 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
         if let Some(after) = &event {
             require(open.after != 0 && after.event_key.len() == 32, "invalid event cursor")?;
         }
-        let through = proto::changes_open::Until::limit(open.until.as_ref()).map_err(field_refused)?;
-        require(through.is_none_or(|through| open.after < through), "a bounded change feed ends after its opening cursor")?;
+        let FeedForm { after: position, until, pin_id, cursor_pin_id } = carried::feed(open);
+        let through = limit_of("changes_open.until", until).map_err(field_refused)?;
+        require(through.is_none_or(|through| position < through), "a bounded change feed ends after its opening cursor")?;
         require_pair(open.cursor_account.is_some(), Bound::Needs, open.cursor_pin_id.is_some(), "a cursor account requires cursor enrollment")?;
         require_pair(open.pin_id.is_some(), Bound::Excludes, open.cursor_pin_id.is_some(), "a change feed binds at most one pin")?;
         let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
@@ -504,17 +507,17 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
         Ok(Self {
             name: open.database.clone(),
             database,
-            starting: proto::ChangeCursor { position: open.after, event },
+            starting: proto::ChangeCursor { position, event },
             limit_groups: open.limit_groups,
             event_limits: open.event_pages.as_ref().map(|options| ChangeLimits {
                 groups: 0, events: options.limit_events, bytes: options.limit_bytes,
             }),
             cut_evidence: open.require_seal_evidence || through.is_some() || owner_scope.is_some(),
-            cursor_pin_id: open.cursor_pin_id,
+            cursor_pin_id,
             cursor_account: open.cursor_account.as_ref().map(rtdb_adapter_api::typed::feed_pin_account).transpose()?,
             owner_scope,
             through,
-            pin_id: open.pin_id,
+            pin_id,
             holds_nothing: open.holds_nothing,
             work: Default::default(),
         })
@@ -827,12 +830,13 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
     fn try_from(request: proto::SealedChangesRequest) -> std::result::Result<Self, Status> {
         require_read_request_budget(request.encoded_len())?;
         let database = database(&request.database_id)?;
-        let through = proto::sealed_changes_request::Until::limit(request.until.as_ref()).map_err(field_refused)?;
-        require(through.is_none_or(|through| request.after <= through),
+        let SealedForm { after, until, pin_id, writer_epoch } = carried::sealed_changes(&request);
+        let through = limit_of("sealed_changes.until", until).map_err(field_refused)?;
+        require(through.is_none_or(|through| after <= through),
             "adapter sealed changes cursor is above the requested cut")?;
         let interests = SealedInterests::decode(&request.interests)?;
         let owner_scope = request.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
-        require_pair(owner_scope.is_some(), Bound::Excludes, request.writer_epoch.is_some(), "an owner archive has no writer epoch")?;
+        require_pair(owner_scope.is_some(), Bound::Excludes, writer_epoch.is_some(), "an owner archive has no writer epoch")?;
         require_pair(owner_scope.is_some(), Bound::Excludes, interests.is_indexed(), "an owner archive selects rows in one table")?;
         require(request.expected_registry_digest.as_ref().is_none_or(|digest| interests.is_indexed() && digest.len() == 32),
             "a registry digest names an indexed selection and is 32 bytes")?;
@@ -841,9 +845,9 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
             array.copy_from_slice(digest.as_ref());
             array
         });
-        let range = SealedChangeRange { database, after: request.after, through,
+        let range = SealedChangeRange { database, after, through,
             limit_groups: request.limit_groups, indexed: interests.is_indexed(), owner_scoped: owner_scope.is_some(),
-            pin_id: request.pin_id };
+            pin_id };
         Ok(Self { range, interests, owner_scope, expected_registry_digest, work: Default::default() })
     }
 }

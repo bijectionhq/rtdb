@@ -13,7 +13,7 @@ use rtdb_typed::{
 use tonic::Status;
 
 use super::{rows::{SubmitBatch, SubmitRow}, submit_rows, submit_rows_columnar};
-use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
+use crate::{carried::{binding_flags, BindingFlags}, data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
 
 fn permit(digest: &[u8]) -> Result<(), Status> {
     require(digest.len() == 32, "adapter permit digest must be 32 bytes")
@@ -560,14 +560,15 @@ pub fn binding_ref_from_wire(binding: &proto::UnitBindingRef) -> Result<BindingR
     if binding.place.is_empty() || binding.place.len() > MAX_KEY_BYTES {
         return Err(invalid());
     }
+    let BindingFlags { must_exist, attach_only } = binding_flags(binding);
     Ok(BindingRef {
         place: binding.place.to_vec(),
         subject: binding.subject.as_ref().try_into().map_err(|_| invalid())?,
         intent: BindingIntent::from_unit(
             BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?,
-            present("binding.must_exist", binding.must_exist).map_err(field_refused)?,
+            present("binding.must_exist", must_exist).map_err(field_refused)?,
             binding.descendant.as_deref().map(|id| rtdb_value::coord::DatabaseId::from_slice(id).ok_or_else(invalid)).transpose()?,
-            present("binding.attach_only", binding.attach_only).map_err(field_refused)?,
+            present("binding.attach_only", attach_only).map_err(field_refused)?,
         ).ok_or_else(invalid)?,
     })
 }
