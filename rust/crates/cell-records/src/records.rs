@@ -44,6 +44,7 @@ pub use control_family::{ControlFamily, CreateOnlyScope, MembershipHistory};
 mod control_members;
 pub use control_members::{ControlRoster, MemberStanding};
 mod authority_cut;
+mod cut_step;
 pub use authority_cut::AuthorityEpoch;
 mod drop;
 mod ended;

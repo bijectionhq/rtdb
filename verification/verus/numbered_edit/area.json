@@ -1,0 +1,96 @@
+{
+  "summary": "An edit of a record that carries the number of its last edit. It is written only over the number that its caller saw, its repeat writes nothing, and another edit since then refuses it.",
+  "caller_sources": [
+    "rust/crates/store/src/register.rs",
+    "rust/crates/identity/src/issuer_records/accounts.rs",
+    "rust/crates/cell-records/src/records/reservation_limits.rs",
+    "rust/crates/cell-records/src/records/store_admission.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "numbered_edit",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::numbered_edit::numbering": "rust/crates/store/src/register/numbered_edit.rs",
+    "proof::laws::one_edit_wins_over_a_number": "verification/verus/numbered_edit/laws.rs",
+    "proof::laws::the_number_only_rises": "verification/verus/numbered_edit/laws.rs"
+  },
+  "controls": {
+    "an_edit_replaces_a_later_one": {
+      "defect": "An edit is written over a number that its caller did not see.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/numbered_edit.rs",
+          "find": "} else if at == seen && seen < u64::MAX {",
+          "replace": "} else if at >= seen && seen < u64::MAX {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/numbered_edit.rs",
+          "function": "numbering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeat_is_told_as_moved": {
+      "defect": "The repeat of an edit whose answer was lost is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/numbered_edit.rs",
+          "find": "(at, same && (at == seen || (at > 0 && at - 1 == seen)))",
+          "replace": "(at, same && at == seen)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/numbered_edit.rs",
+          "function": "numbering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_edit_of_the_same_content_is_a_repeat": {
+      "defect": "A record of a much later edit is told as this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/numbered_edit.rs",
+          "find": "at > 0 && at - 1 == seen",
+          "replace": "at > seen"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/numbered_edit.rs",
+          "function": "numbering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_does_not_name_the_number": {
+      "defect": "The contract lets an edit be written over any number.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/numbered_edit.rs",
+          "find": "!repeats(held, same, seen) && number_of(held) == seen && next as int == seen + 1,",
+          "replace": "next as int == seen + 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/numbered_edit/laws.rs",
+          "function": "one_edit_wins_over_a_number",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/numbered_edit/laws.rs",
+          "function": "the_number_only_rises",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -1,12 +1,9 @@
 //! The cell's account authority. Control publishes one permanent register per cell account.
 
-use std::num::NonZeroU64;
-
 use async_trait::async_trait;
 use rtdb_effects::{page_read, plan::drive};
 use rtdb_store::register::{
-    Cell, DEFAULT_CAS_BUDGET, GrantClass, Register, RegisterFamily, RegisterKey, RegisterStore,
-    UpdateOutcome, WriteDiscipline, decode_envelope,
+    Cell, GrantClass, NumberedEdit, Register, RegisterFamily, RegisterKey, RegisterStore, WriteDiscipline, decode_envelope,
 };
 use rtdb_value::{error::{Anomaly, Result}, page::PageSize};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
@@ -50,24 +47,12 @@ impl AccountRecords {
 
     pub async fn set(&self, account: &AccountId, expected: u64, state: CellAccountState) -> Result<AccountEdit> {
         let key = account_key(self.cell.as_str(), account)?;
-        let successor = expected.checked_add(1).and_then(NonZeroU64::new);
-        let is_repeat = |record: CellAccount| {
-            record.state == state && (record.revision.get() == expected || Some(record.revision) == successor)
-        };
-        let outcome = self.register.cas_update(&key, DEFAULT_CAS_BUDGET, |current| {
-            let revision = current.map_or(0, |record| record.revision.get());
-            if revision != expected || current.copied().is_some_and(is_repeat) {
-                return Ok(None);
-            }
-            Ok(successor.map(|revision| CellAccount { revision, state }))
-        }).await?;
-        Ok(match outcome {
-            UpdateOutcome::Applied(record) => AccountEdit::Recorded(record.value),
-            UpdateOutcome::Unchanged(Some(record)) if is_repeat(record.value) => AccountEdit::Recorded(record.value),
-            UpdateOutcome::Unchanged(current) => AccountEdit::Conflict(current.map(|record| record.value)),
-            UpdateOutcome::Contended => {
-                return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Cell account edit contended"));
-            }
+        let edit = self.register.edit_numbered(
+            &key, expected, |record| record.revision.get(), |record| record.state == state, |_, revision| CellAccount { revision, state },
+        ).await?;
+        Ok(match edit {
+            NumberedEdit::Recorded(record) => AccountEdit::Recorded(record),
+            NumberedEdit::Moved(current) => AccountEdit::Conflict(current),
         })
     }
 
@@ -114,6 +99,8 @@ impl CellAccountSource for AccountRecords {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU64;
+
     use super::*;
 
     #[tokio::test]

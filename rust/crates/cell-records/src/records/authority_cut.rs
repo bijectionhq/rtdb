@@ -2,14 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_store::register::{RegisterNamespace, ScopeKind};
+use rtdb_store::register::{Attempts, RegisterNamespace, ScopeKind};
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest};
 use rtdb_domain::names::CellName;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use super::{Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey};
+use super::{Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey, cut_step::{HeldCut, activating, beginning}};
 
 const SCAN_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-scan/v1\0";
 const GRANT_ROOT_OWNER_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-owner/grant-roots/v1\0";
@@ -190,6 +190,18 @@ enum CutState {
     Active { plan: CutPlan, closure: CutClosure },
 }
 
+impl CutState {
+    /// This cut, compared with the plan and the closure of a caller.
+    fn compared(&self, plan: &CutPlan, closure: Option<&CutClosure>) -> HeldCut {
+        match self {
+            Self::Closing { plan: held } => HeldCut::Closing { same_plan: held == plan },
+            Self::Active { plan: held, closure: evidence } => {
+                HeldCut::Active { same_plan: held == plan, same_closure: closure == Some(evidence) }
+            }
+        }
+    }
+}
+
 /// Control's answer to opening the cell's authority epoch at start.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AuthorityEpoch {
@@ -217,11 +229,9 @@ impl ControlRecords {
     pub(super) async fn begin_authority_cut(&self, cell: &Cell, plan: &CutPlan) -> Result<()> {
         plan.validate(cell)?;
         let (register, key) = self.authority_cut(cell)?;
-        register.cas_update(&key, DEFAULT_CAS_BUDGET, |existing| match existing {
-            None => Ok(Some(CutState::Closing { plan: plan.clone() })),
-            Some(CutState::Closing { plan: current } | CutState::Active { plan: current, .. }) if current == plan => Ok(None),
-            Some(_) => Err(unavailable()),
-        }).await?.or_contended(&key)?;
+        register.exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            beginning(held.map(|cut| cut.compared(plan, None)), unavailable()).map(|()| CutState::Closing { plan: plan.clone() })
+        }).await?.into_update(&key)?.or_contended(&key)?;
         Ok(())
     }
 
@@ -229,13 +239,10 @@ impl ControlRecords {
         plan.validate(cell)?;
         closure.validate(plan)?;
         let (register, key) = self.authority_cut(cell)?;
-        register.cas_update(&key, DEFAULT_CAS_BUDGET, |existing| match existing {
-            Some(CutState::Closing { plan: current }) if current == plan => {
-                Ok(Some(CutState::Active { plan: plan.clone(), closure: closure.clone() }))
-            }
-            Some(CutState::Active { plan: current, closure: evidence }) if current == plan && evidence == closure => Ok(None),
-            _ => Err(unavailable()),
-        }).await?.or_contended(&key)?;
+        register.exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            activating(held.map(|cut| cut.compared(plan, Some(closure))), unavailable())
+                .map(|()| CutState::Active { plan: plan.clone(), closure: closure.clone() })
+        }).await?.into_update(&key)?.or_contended(&key)?;
         Ok(())
     }
 

@@ -4,6 +4,7 @@
 //! (`rtdb_cell::store_admission`). A caller's `ServedRevisions` never reaches it.
 
 use rtdb_domain::revision::RevisionSet;
+use rtdb_store::register::NumberedEdit;
 use serde::{Deserialize, Serialize};
 
 use super::{Anomaly, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey, Result, UpdateOutcome};
@@ -75,23 +76,22 @@ impl ControlRecords {
     pub async fn set_store_admission(
         &self, cell: &Cell, expected: u64, revisions: RevisionSet,
     ) -> Result<StoreAdmissionEdit> {
-        let generation = expected.checked_add(1)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::CONFIGURATION, "The admission generation is exhausted"))?;
-        let repeats = |record: &StoreAdmissionRecord| record.generation == generation && record.revisions == revisions;
-        let outcome = self.store_admissions().cas_update(&key(cell)?, DEFAULT_CAS_BUDGET, |current| {
-            if current.map_or(0, |record| record.generation) != expected {
-                return Ok(None);
-            }
-            Ok(Some(StoreAdmissionRecord {
-                generation, revisions: revisions.clone(), floor: current.map_or(0, |record| record.floor), closes_after_micros: None,
-            }))
-        }).await?;
-        match outcome {
-            UpdateOutcome::Applied(record) => Ok(StoreAdmissionEdit::Recorded(record.value)),
-            UpdateOutcome::Unchanged(Some(record)) if repeats(&record.value) => Ok(StoreAdmissionEdit::Recorded(record.value)),
-            UpdateOutcome::Unchanged(current) => Ok(StoreAdmissionEdit::Conflict(current.map(|record| record.value))),
-            UpdateOutcome::Contended => Err(contended()),
+        if expected == u64::MAX {
+            return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "The admission generation is exhausted"));
         }
+        // The same builds over the generation that the caller saw are a new generation, so that one is no repeat.
+        let repeats = |record: &StoreAdmissionRecord| record.generation != expected && record.revisions == revisions;
+        let edit = self.store_admissions().edit_numbered(
+            &key(cell)?, expected, |record| record.generation, repeats,
+            |current, generation| StoreAdmissionRecord {
+                generation: generation.get(), revisions: revisions.clone(), floor: current.map_or(0, |record| record.floor),
+                closes_after_micros: None,
+            },
+        ).await?;
+        Ok(match edit {
+            NumberedEdit::Recorded(record) => StoreAdmissionEdit::Recorded(record),
+            NumberedEdit::Moved(current) => StoreAdmissionEdit::Conflict(current),
+        })
     }
 
     /// Advances the floor of `generation` by one step from `witness`, a keeper round begun after `generation` was read.

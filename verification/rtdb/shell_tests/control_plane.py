@@ -950,8 +950,9 @@ class ControlPlaneShellTests(ShellCase):
             ("activation validates the matching inventory including fenced holders",
              "Self::Fenced(proof) => family.holder() && nonzero(&proof)", "Self::Fenced(proof) => nonzero(&proof)"),
             ("the same plan and installed successor predecessors precede the activation CAS",
-             "Some(CutState::Closing { plan: current }) if current == plan => {",
-             "Some(CutState::Closing { .. }) => {"),
+             "HeldCut::Closing { same_plan: held == plan }", "HeldCut::Closing { same_plan: true }"),
+            ("the same plan and installed successor predecessors precede the activation CAS",
+             "activating(held.map(|cut| cut.compared(plan, Some(closure))), unavailable())", "Ruling::Write(())"),
             ("the same plan and installed successor predecessors precede the activation CAS",
              "!self.installed.iter().map(|(owner, _)| owner).eq(plan.successor_owners.iter())", "false"),
             ("an active epoch reopens only against the exact authenticated successor predecessor",
@@ -2034,8 +2035,8 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "an account edit compares the observed revision",
-                "if revision != expected || current.copied().is_some_and(is_repeat) {",
-                "if current.copied().is_some_and(is_repeat) {",
+                "|record| record.state == state,",
+                "|_| true,",
             ),
         ):
             self.check_rejected_replacements("member-account-control", law, original, (mutant,))

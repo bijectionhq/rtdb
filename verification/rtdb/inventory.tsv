@@ -9215,3 +9215,24 @@ rust/crates/writer/src/pipeline/writer.rs	writer_asked	verus	keep	r-w1-core	Requ
 rust/crates/writer/src/pipeline/writer/ports.rs	writer_asked	verus	keep	r-w1-core	Requests of a writer handle (no Lean rule): the queue takes what the caller's closure made of the caller's reply, and only a lost publication is reported unknown (writer_asked)	design	active
 rust/crates/writer/src/pipeline/writer/publication.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 rust/crates/writer/src/pipeline/writer/publication.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+rust/crates/store/src/register/exchange.rs	numbered_edit	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	design	active
+rust/crates/store/src/register/numbered_edit.rs	numbered_edit	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	design	active
+rust/crates/store/src/register.rs	numbered_edit	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	inferred	active
+rust/crates/identity/src/issuer_records/accounts.rs	numbered_edit	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	inferred	active
+rust/crates/cell-records/src/records/reservation_limits.rs	numbered_edit	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	inferred	active
+rust/crates/cell-records/src/records/store_admission.rs	numbered_edit	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	inferred	active
+verification/verus/numbered_edit/area.json	-	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	design	active
+verification/verus/numbered_edit/area.json	numbered_edit	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	design	active
+verification/verus/numbered_edit/laws.rs	-	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	design	active
+verification/verus/numbered_edit/laws.rs	numbered_edit	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	design	active
+verification/verus/numbered_edit/proof.rs	-	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	design	active
+verification/verus/numbered_edit/proof.rs	numbered_edit	verus	keep	r-w1-core	NUMBERED-1..2: one edit wins over a number that its caller saw, and the number only rises	design	active
+rust/crates/store/src/register/exchange.rs	authority_cut	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	design	active
+rust/crates/cell-records/src/records/cut_step.rs	authority_cut	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	design	active
+rust/crates/cell-records/src/records/authority_cut.rs	authority_cut	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	inferred	active
+verification/verus/authority_cut/area.json	-	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	design	active
+verification/verus/authority_cut/area.json	authority_cut	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	design	active
+verification/verus/authority_cut/laws.rs	-	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	design	active
+verification/verus/authority_cut/laws.rs	authority_cut	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	design	active
+verification/verus/authority_cut/proof.rs	-	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	design	active
+verification/verus/authority_cut/proof.rs	authority_cut	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	design	active

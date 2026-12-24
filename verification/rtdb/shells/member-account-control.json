@@ -13,7 +13,7 @@
         "rust/crates/identity/src/issuer_records/accounts.rs"
       ],
       "require": {
-        "an account edit compares the observed revision": "if\\ revision\\ !=\\ expected\\ \\|\\|\\ current\\.copied\\(\\)\\.is_some_and\\(is_repeat\\)\\ \\{"
+        "an account edit compares the observed revision": "self\\.register\\.edit_numbered\\(\\s*&key, expected, \\|record\\| record\\.revision\\.get\\(\\), \\|record\\| record\\.state == state,"
       }
     },
     {

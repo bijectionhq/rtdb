@@ -14,7 +14,7 @@
 //! Control-plane and application register families are declared by their owners.
 
 use std::{collections::BTreeSet, fmt, time::Duration};
-use std::marker::PhantomData;
+use std::{marker::PhantomData, num::NonZeroU64};
 
 use bytes::Bytes;
 use logkeeper_law::{settle_tagged_delete, settle_tagged_mutation, settled_tagged_write};
@@ -32,6 +32,7 @@ use rtdb_blob::{
 mod family;
 pub use family::{GrantClass, Owner, RegisterFamily, ScopeKind};
 mod exchange;
+mod numbered_edit;
 mod write_discipline;
 pub use exchange::{Attempts, Ruling};
 use exchange::{After, Judged, Landing, Proposal, Rounds, judge};
@@ -677,6 +678,16 @@ pub enum Exchanged<T, R> {
     /// The write has no answer, and a read-back does not settle it. It may have landed, or may land yet. Nobody may be told
     /// that it did not. [`unsettled`] is the anomaly that says so.
     Unsettled,
+}
+
+/// How one [`Register::edit_numbered`] ended.
+#[must_use]
+#[derive(Clone, Debug, PartialEq)]
+pub enum NumberedEdit<T> {
+    /// The edit stands in this record, from this call or from an earlier one that said the same.
+    Recorded(T),
+    /// The record does not stand at the number that the caller saw. This is what stands.
+    Moved(Option<T>),
 }
 
 impl<T> Exchanged<T, Anomaly> {
@@ -1487,6 +1498,36 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
     ) -> Result<Exchanged<T, R>> {
         self.check_family(key.1)?;
         self.store.exchange(self.place(key), attempts, step).await
+    }
+
+    /// Edits a record that carries the number of its last edit, by the rule of `numbered_edit::numbering`. The caller saw
+    /// the number `seen`, and zero where it saw no record. `number_of` reads the number, `same` says that a held record has
+    /// the content of this edit, and `next` makes the record at the number that it is given.
+    ///
+    /// An edit without an answer is an `OUTCOME_UNKNOWN` error, and its repeat finds what it wrote.
+    pub async fn edit_numbered(
+        &self, key: &RegisterKey, seen: u64, number_of: impl Fn(&T) -> u64, same: impl Fn(&T) -> bool,
+        next: impl Fn(Option<&T>, NonZeroU64) -> T,
+    ) -> Result<NumberedEdit<T>> where T: Clone {
+        let ended = self.exchange(key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            match numbered_edit::numbering(held.map(&number_of), held.is_some_and(&same), seen) {
+                Ruling::Keep => Ruling::Keep,
+                Ruling::Write(number) => match NonZeroU64::new(number) {
+                    Some(number) => Ruling::Write(next(held, number)),
+                    None => Ruling::Refuse(held.cloned()),
+                },
+                Ruling::Refuse(()) => Ruling::Refuse(held.cloned()),
+            }
+        }).await?;
+        match ended {
+            Exchanged::Written(record) | Exchanged::Kept(Some(record)) => Ok(NumberedEdit::Recorded(record.value)),
+            Exchanged::Kept(None) => Ok(NumberedEdit::Moved(None)),
+            Exchanged::Refused(held) => Ok(NumberedEdit::Moved(held)),
+            Exchanged::Contended => Err(Anomaly::from_code(
+                crate::errors::CONTENDED, format!("The edit of {key} was contended, and nothing was written"),
+            )),
+            Exchanged::Unsettled => Err(unsettled(key.as_str())),
+        }
     }
 
     /// [`Self::exchange`] with at most `max_attempts` offers, for a step whose refusals are anomalies. A write that stays

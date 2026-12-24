@@ -1,0 +1,95 @@
+{
+  "summary": "When the authority cut of a cell is written. The first plan stands, only that plan is activated, and the closure of an active cut is never replaced.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/authority_cut.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "cut_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::cut_step::beginning": "rust/crates/cell-records/src/records/cut_step.rs",
+    "proof::cut_step::activating": "rust/crates/cell-records/src/records/cut_step.rs",
+    "proof::laws::the_first_plan_stands": "verification/verus/authority_cut/laws.rs",
+    "proof::laws::an_active_cut_is_final": "verification/verus/authority_cut/laws.rs",
+    "proof::laws::only_a_begun_plan_becomes_active": "verification/verus/authority_cut/laws.rs"
+  },
+  "controls": {
+    "another_plan_begins_over_the_first": {
+      "defect": "A plan is written over another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/cut_step.rs",
+          "find": "Some(HeldCut::Closing { same_plan: false } | HeldCut::Active { same_plan: false, .. }) => Ruling::Refuse(refusal),",
+          "replace": "Some(HeldCut::Closing { same_plan: false } | HeldCut::Active { same_plan: false, .. }) => Ruling::Write(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/cut_step.rs",
+          "function": "beginning",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_plan_is_activated": {
+      "defect": "A closure is written over the plan of somebody else.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/cut_step.rs",
+          "find": "Some(HeldCut::Closing { same_plan: true }) => Ruling::Write(()),",
+          "replace": "Some(HeldCut::Closing { .. }) => Ruling::Write(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/cut_step.rs",
+          "function": "activating",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_closure_is_told_as_active": {
+      "defect": "A caller whose closure is not the recorded one learns that its cut is active.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/cut_step.rs",
+          "find": "Some(HeldCut::Active { same_plan: true, same_closure: true }) => Ruling::Keep,",
+          "replace": "Some(HeldCut::Active { same_plan: true, .. }) => Ruling::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/cut_step.rs",
+          "function": "activating",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_does_not_say_when_a_plan_begins": {
+      "defect": "The contract lets a plan be written over one that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/cut_step.rs",
+          "find": "Ruling::Write(_) => held is None,",
+          "replace": "Ruling::Write(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/authority_cut/laws.rs",
+          "function": "the_first_plan_stands",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/authority_cut/laws.rs",
+          "function": "an_active_cut_is_final",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
