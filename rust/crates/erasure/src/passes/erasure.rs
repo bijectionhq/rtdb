@@ -696,6 +696,9 @@ pub enum ErasureIncident {
     /// `object`, which a collection of `database` has to delete, does not decode, or is gone although no removal of it began.
     /// Its replacements are therefore unknown. The object and what leads to it stay, and every other object goes.
     ObjectUnsettled { database: Uuid, object: ObjectKey },
+    /// `uploads` files that writers of `database` stored, `object` among them, still wait for a published root a day after
+    /// their lease ended. They can be the only copy of commits, so they stay until such a root stands or the database ends.
+    UploadUnrooted { database: Uuid, object: ObjectKey, uploads: usize },
     /// Within [`DEADLINE_MARGIN`] of `erase_by`, frames of `database` at or before the erase at `position` of `issuer` are
     /// not destroyed. `held` names what holds them, and `code` the refusal of the attempt to destroy them, if it had one.
     /// `damaged` names each root object of `database` that does not open: such a root bounds no frame and proves nothing, so
@@ -834,6 +837,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::ObjectUnsettled.metric(), %database, %object,
                     "Collection cannot delete an object because its stored bytes do not decode, or because it is gone without a removal. Restore its bytes from a version that the provider keeps");
                 (IncidentKind::ObjectUnsettled, Some(*database))
+            }
+            Self::UploadUnrooted { database, object, uploads } => {
+                tracing::error!(metric = IncidentKind::UploadUnrooted.metric(), %database, %object, uploads,
+                    "Files that a writer uploaded wait for a published root that covers them, a day after their lease ended. They can be the only copy of commits. Open the database, so that it publishes a root. If its log is lost, declare the loss");
+                (IncidentKind::UploadUnrooted, Some(*database))
             }
             Self::FramesHeldLate { issuer, position, database, erase_by, held, damaged, code } => {
                 tracing::error!(metric = IncidentKind::FramesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,

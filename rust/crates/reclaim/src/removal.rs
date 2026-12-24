@@ -161,8 +161,11 @@ pub fn claim_collectable(
     ended: bool,
 ) -> bool {
     let claimant = match claim.claimant {
-        ClaimantKind::WriterEpoch { epoch, lapsed } => {
-            if lapsed && epoch != 0 {
+        ClaimantKind::WriterEpoch { epoch, lapsed, rooted } => {
+            if epoch != 0 && !rooted {
+                // It can be the only copy of commits that the log lost, and nobody has declared the loss yet.
+                kernel_step::ClaimStep::Held
+            } else if lapsed && epoch != 0 {
                 // A keeper-witnessed lapsed upload attempt in a live writer epoch reconciles against
                 // reachability and unrooted log-tail records without waiting for the writer epoch to end.
                 kernel_step::ClaimStep::EraseJob { active: false }
@@ -1029,11 +1032,15 @@ mod tests {
         let object = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
         let roots = RootSet { registered_epoch: 5, published: BTreeSet::from([(7, [1; 32])]), ..RootSet::default() };
         let claims = Claims::default();
-        let claim = |epoch, lapsed| ClaimEvidence {
+        let claim_of = |epoch, lapsed, rooted| ClaimEvidence {
             database: DB,
-            claimant: ClaimantKind::WriterEpoch { epoch, lapsed },
+            claimant: ClaimantKind::WriterEpoch { epoch, lapsed, rooted },
             object: object.clone(),
         };
+        let claim = |epoch, lapsed| claim_of(epoch, lapsed, true);
+        assert!(!claim_collectable(&claim_of(5, true, false), &roots, &claims, false), "a lapsed upload that no root covers holds");
+        assert!(!claim_collectable(&claim_of(4, false, false), &roots, &claims, false), "so does one of an ended epoch");
+        assert!(claim_collectable(&claim_of(5, true, false), &roots, &claims, true), "the end of the database releases it");
         assert!(!claim_collectable(&claim(5, false), &roots, &claims, false), "active live-epoch upload holds");
         assert!(claim_collectable(&claim(5, true), &roots, &claims, false), "lapsed live-epoch upload reconciles");
         assert!(claim_collectable(&claim(4, false), &roots, &claims, false), "ended writer epoch is collectable");

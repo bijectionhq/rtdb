@@ -393,7 +393,7 @@ class ReclamationShellTests(ShellCase):
         law = "orphan collection deletes only on the kernel Delete"
         for original, replacement in (
             ("        let expired_claims = claims.with(Claims::default());\n        family.refresh(db).await?;", "        let expired_claims = claims.with(Claims::default());\n        "),
-            ("        let claims = self.project_claims(&rechecked_claims, rooted_through, witnessed_lower).await?;\n", ""),
+            ("        let claims = self.project_claims(&rechecked_claims, rooted_through, witnessed_lower, covers.as_ref()).await?;\n", ""),
             ("                unneeded = unneeded.earliest(withdrawn.since);\n", ""),
             ("Ok(Reader::Absent(since)) => unneeded = unneeded.earliest(since),\n                    Err(error) => {\n                        if erase_err", "Ok(Reader::Absent(_)) => {}\n                    Err(error) => {\n                        if erase_err"),
             ("let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {", "let decision = RemovalDecision::Keep(KeepReason::LiveClaim);"),
@@ -1894,6 +1894,8 @@ class ReclamationShellTests(ShellCase):
             ("claim_collectable delegates to kernel_step::claim_collectable_step",
              "kernel_step::ClaimStep::EraseJob { active: !lapsed && claims.active_erases.contains(&(issuer, position)) }",
              "kernel_step::ClaimStep::EraseJob { active: false }"),
+            ("claim_collectable delegates to kernel_step::claim_collectable_step",
+             "if epoch != 0 && !rooted {", "if epoch != 0 && !rooted && !lapsed {"),
             ("claim_collectable delegates to kernel_step::claim_collectable_step",
              "!roots.published.is_empty()", "!roots.live.is_empty()"),
             ("claim_collectable delegates to kernel_step::claim_collectable_step",

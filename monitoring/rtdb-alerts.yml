@@ -278,6 +278,11 @@ groups:
         expr: increase(rtdb_erasure_object_unsettled_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: An object that has to be deleted does not decode, or is gone without a removal, so it and what leads to it stay. The log line names the database and the object
+      - alert: RtdbErasureUploadUnrooted
+        # A pass looks at such a file once a day, so the window covers two passes.
+        expr: increase(rtdb_erasure_upload_unrooted_total{job="rtdb"}[2d]) > 0
+        annotations:
+          summary: A file that a writer uploaded waits for a root that covers it, a day after its lease ended. It can be the only copy of commits. The log line names the database and the file
       - alert: RtdbErasureDropUnreadableLate
         expr: increase(rtdb_erasure_drop_unreadable_late_total{job="rtdb"}[15m]) > 0
         annotations:

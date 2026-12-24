@@ -9,6 +9,7 @@ use crate::production::{
     below_restorable, candidate, covered_by, rank_roots, ranked_prefix, replaced, root_deletion_key, root_may_retire,
     root_restore_time, root_time_permitted, selected_policy,
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, disposal_step,
+    RootReach, TenuresEnded, UploadContent, UploadStep, upload_covered, upload_covered_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
@@ -739,6 +740,84 @@ pub fn the_end_releases_every_claim_and_only_it_releases_a_held_one(
     let at_the_end = claim_collectable_step(true, claimant, registered_epoch, has_live_roots);
     let held = claim_collectable_step(false, ClaimStep::Held, registered_epoch, has_live_roots);
     assert(at_the_end && !held);
+}
+
+// While a database has not ended, its log can already have lost its tail. An upload goes only under a published root that
+// covers every record the upload can hold.
+
+/// The log that the evidence of a covered upload is read from: the writer epoch and the time of the record at each position.
+pub ghost struct LogRecords {
+    pub epoch: spec_fn(int) -> int,
+    pub made: spec_fn(int) -> int,
+    /// The distance of the versions of the database above its positions.
+    pub offset: int,
+}
+
+impl LogRecords {
+    pub open spec fn ordered(self) -> bool {
+        forall|p: int, q: int| p <= q ==> #[trigger] (self.made)(p) <= #[trigger] (self.made)(q)
+    }
+
+    /// `content` is the last record the upload can hold. One that names no version was taken under its lease.
+    pub open spec fn holds(self, upload: UploadStep, content: int) -> bool {
+        &&& (self.epoch)(content) <= upload.epoch
+        &&& match upload.content {
+            UploadContent::Root(at) => content <= at,
+            UploadContent::Version(0) => (self.made)(content) < upload.expires,
+            UploadContent::Version(version) => content + self.offset <= version,
+        }
+    }
+
+    pub open spec fn roots(self, root: RootReach) -> bool {
+        &&& root.version matches Some(version) ==> version == root.at + self.offset
+        &&& root.witnessed matches Some(lower) ==> exists|p: int| p <= root.at && lower <= #[trigger] (self.made)(p)
+    }
+
+    pub open spec fn ends(self, tenures: TenuresEnded) -> bool {
+        forall|p: int| #[trigger] (self.epoch)(p) < tenures.below ==> p <= tenures.through
+    }
+}
+
+pub proof fn a_covered_upload_holds_no_record_above_the_root(
+    log: LogRecords, upload: UploadStep, content: int, root: RootReach, ended: Option<TenuresEnded>,
+)
+    requires
+        upload.expires != 0,
+        upload_covered(upload, Some(root), ended),
+        log.ordered(),
+        log.holds(upload, content),
+        log.roots(root),
+        ended matches Some(tenures) ==> log.ends(tenures),
+    ensures
+        content <= root.at,
+{
+    if content > root.at {
+        if let Some(lower) = root.witnessed {
+            let p = choose|p: int| p <= root.at && lower <= #[trigger] (log.made)(p);
+            assert((log.made)(p) <= (log.made)(content));
+        }
+        if let Some(tenures) = ended {
+            assert((log.epoch)(content) < tenures.below ==> content <= tenures.through);
+        }
+    }
+}
+
+pub fn a_leased_upload_stays_while_no_root_is_published(epoch: u64, content: UploadContent, expires: u64, ended: Option<TenuresEnded>)
+    requires
+        expires != 0,
+{
+    let covered = upload_covered_step(UploadStep { epoch, content, expires }, None, ended);
+    assert(!covered);
+}
+
+pub fn an_upload_that_names_no_version_stays_while_its_own_tenure_writes(epoch: u64, expires: u64, root: RootReach, through: u64)
+    requires
+        expires != 0,
+        root.witnessed is None,
+{
+    let upload = UploadStep { epoch, content: UploadContent::Version(0), expires };
+    let covered = upload_covered_step(upload, Some(root), Some(TenuresEnded { below: epoch, through }));
+    assert(!covered);
 }
 
 // Obligation 8: a loss without a successor constructs no ending; a loss retires only after its successor rooted or

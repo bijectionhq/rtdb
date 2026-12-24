@@ -145,7 +145,7 @@ impl Reclamation<'_> {
         due.retain(|(_, record)| falls_under(record.at, oldest));
         let mut family = Reachability::of(self, db).await?;
         self.settle_records(&mut family, db, due).await?;
-        self.collect_orphans(&mut family, db, Some(head), replication, &owed).await?;
+        self.collect_orphans(&mut family, db, Some(head), Some(log), replication, &owed).await?;
         Ok(())
     }
 }

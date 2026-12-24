@@ -52,7 +52,10 @@ impl RootSet {
 /// Immutable claimant kind carried by a projected claim.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ClaimantKind {
-    WriterEpoch { epoch: u64, lapsed: bool },
+    /// `rooted` says that a published root of the database covers everything the upload can hold ([`upload_covered_step`]).
+    ///
+    /// [`upload_covered_step`]: crate::kernel_step::upload_covered_step
+    WriterEpoch { epoch: u64, lapsed: bool, rooted: bool },
     LogTail(u64),
     Rewrite(Uuid),
     EraseJob { issuer: Uuid, position: u64, lapsed: bool },

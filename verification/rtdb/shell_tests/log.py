@@ -606,10 +606,30 @@ class LogShellTests(ShellCase):
             ("Claimant::WriterEpoch { .. } => ClaimantKind::WriterEpoch { epoch: 0,",),
         )
         self.check_rejected_replacements(
+            "lost-roots", wiring,
+            "rooted: covers.is_some_and(|covers| covers.reaches(claim)),",
+            ("rooted: covers.is_none_or(|covers| covers.reaches(claim)),", "rooted: true,"),
+        )
+        self.check_rejected_replacements(
             "lost-roots", "unregistered databases report writer epoch zero",
             "self.read_root_register(database).await?.map_or(0, |register| register.epoch)",
             ("self.read_root_register(database).await?.map_or(1, |register| register.epoch)",),
         )
+
+    def test_an_upload_stays_until_a_published_root_covers_it(self):
+        judged = "an upload is judged by what its claim or its name says it holds, and by the newest published root"
+        tenure = "only a head that records a writer epoch ends an earlier one, through the end of its own predecessor"
+        for law, original, replacement in (
+            (judged, "UploadStep { epoch: epoch.0, content, expires }, self.newest, self.ended", "UploadStep { epoch: 0, content, expires }, self.newest, self.ended"),
+            (judged, "UploadContent::Version(projected.0)", "UploadContent::Version(projected.0.max(1))"),
+            (judged, "roots.published.last() else { return cover };", "roots.live.last().map(|(_, at, digest)| (at, digest)) else { return cover };"),
+            (judged, "reach.version = read_cover(db, \"version\", self.version_at(db, at).await);", "reach.version = Some(at);"),
+            (judged, "Ok(Some(root.version_line()?.version(Lsn(at))?.0))", "Ok(Some(at))"),
+            (tenure, "if log.scoped_heads.is_none() { return Ok(None); }", ""),
+            (tenure, "Head::Hot { .. } => seen.writer_epoch.0,", "Head::Hot { .. } => seen.head.version.0,"),
+            (tenure, "through: seen.head.value.recorded().0", "through: 0"),
+        ):
+            self.check_rejected_replacements("lost-roots", law, original, (replacement,))
 
     def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
         safety = "if let DisposalVerdict::Retire(plan) = verdict"
@@ -832,7 +852,7 @@ class LogShellTests(ShellCase):
             ("a segment that left the installed record is looked up in the journal after it",
              "chain(named), &journal)", "chain(named), &[])"),
             ("a pass keeps the packs of every segment of its own log that still owes a drop",
-             "self.collect_retired(db, head, replication, &owed).await", "self.collect_retired(db, head, replication, &BTreeSet::new()).await"),
+             "self.collect_retired(db, head, log, replication, &owed).await", "self.collect_retired(db, head, log, replication, &BTreeSet::new()).await"),
             ("a history is accounted for only through whole packs",
              "whole_through(&manifest.packs, manifest.retired_through, through)", "true"),
             ("the retired mark passes no gap",

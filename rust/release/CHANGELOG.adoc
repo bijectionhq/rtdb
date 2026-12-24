@@ -1133,6 +1133,9 @@ After such a crash an erase settles up to about 15 minutes later than before, be
 A database that is being dropped stays at `DROPPING` for as long.
 `rtdb_erasure_disposal_waits_total` now also counts each pass of a drop that waits for uploads. An ordinary drop can count a few within these 15 minutes, so let an alert look for a reason that lasts longer.
 
+An abandoned upload now also waits for a published root that covers what it can hold, because the log can have lost its end before anybody declares the loss.
+On a database that is written to, the next root ends that wait. `rtdb_erasure_upload_unrooted_total` counts one that still waits a day after its lease, and the alert is `RtdbErasureUploadUnrooted`.
+
 Builds before this one gave up the claims of some abandoned uploads without a record of their key. Bytes of such an upload that arrive late can still be opened while that key lives.
 
 === A Resume whose caller left is finished

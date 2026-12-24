@@ -87,6 +87,7 @@ incidents! {
     LostRegionHeld, LOST_REGION_HELD_TOTAL, "rtdb_erasure_lost_region_held_total";
     SegmentUndropped, SEGMENT_UNDROPPED_TOTAL, "rtdb_erasure_segment_undropped_total";
     ObjectUnsettled, OBJECT_UNSETTLED_TOTAL, "rtdb_erasure_object_unsettled_total";
+    UploadUnrooted, UPLOAD_UNROOTED_TOTAL, "rtdb_erasure_upload_unrooted_total";
     LedgerShort, LEDGER_SHORT_TOTAL, "rtdb_erasure_ledger_short_total";
     LedgerSilent, LEDGER_SILENT_TOTAL, "rtdb_erasure_ledger_silent_total";
     AuditFailed, AUDIT_FAILED_TOTAL, "rtdb_erasure_audit_failed_total";

@@ -510,6 +510,11 @@ The error log names the database and the object. Restore its bytes from a versio
 A name under `roots/` is a superseded root of the index of row deadlines. It names no row, so it holds neither an erase nor a disposal, but a change that would write the same root again is refused until its bytes are restored.
 |`RtdbErasureObjectUnsettled`
 
+|`rtdb_erasure_upload_unrooted_total`
+|A file that a writer uploaded still waits for a published root that covers it, a day after its lease ended. It can be the only copy of commits, so it stays. A pass counts it again about once a day.
+The error log names the database, one file and their number. Open the database, so that it publishes a root: the next pass then deletes the file if no root names it. If the database cannot open because its log is lost, declare the loss.
+|`RtdbErasureUploadUnrooted`
+
 |`rtdb_erasure_drop_unreadable_late_total`
 |The disposal of a dropped database is unfinished within seven days of its legal deadline, after it, or while that deadline cannot be read.
 |`RtdbErasureDropUnreadableLate`

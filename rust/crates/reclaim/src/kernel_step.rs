@@ -253,6 +253,18 @@ pub open spec fn claim_released(ended: bool, claimant: ClaimStep, registered_epo
     }
 }
 
+/// `upload_covered_step`: a published root holds everything that the upload can hold.
+pub open spec fn upload_covered(upload: UploadStep, root: Option<RootReach>, ended: Option<TenuresEnded>) -> bool {
+    upload.expires == 0 || (root matches Some(root) && {
+        ||| match upload.content {
+            UploadContent::Root(at) => at <= root.at,
+            UploadContent::Version(0) => root.witnessed matches Some(lower) && upload.expires <= lower,
+            UploadContent::Version(version) => root.version matches Some(covered) && version <= covered,
+        }
+        ||| ended matches Some(tenures) && upload.epoch < tenures.below && tenures.through <= root.at
+    })
+}
+
 /// `decideRemoval` once reachability answered: Unknown is Keep, before anything else.
 pub open spec fn removal_of<R>(
     coverage_known: bool, unsettled: bool, reached: Option<R>, unrooted_tail: bool, live_claim: bool,
@@ -887,6 +899,71 @@ pub fn claim_collectable_step(ended: bool, claimant: ClaimStep, registered_epoch
         ClaimStep::WriterEpoch(epoch) => epoch < registered_epoch,
         ClaimStep::EraseJob { active } => !active,
         ClaimStep::Held => false,
+    }
+}
+
+/// What an upload holds, as far as its claim or its name says.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum UploadContent {
+    /// The database through this version. Zero names none: the content can reach a record that was under way.
+    Version(u64),
+    /// A root object, named for the log position that it covers.
+    Root(u64),
+}
+
+/// One upload of a writer.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct UploadStep {
+    pub epoch: u64,
+    pub content: UploadContent,
+    /// The end of its lease, in keeper time. Zero is an upload without a lease, which holds no row.
+    pub expires: u64,
+}
+
+/// What the newest published root of a database covers, as far as it was read.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct RootReach {
+    pub at: u64,
+    /// The version of `at`, on the version line that the database was born with.
+    pub version: Option<u64>,
+    /// The newest keeper time that a record at or below `at` carries. The record was made after that time.
+    pub witnessed: Option<u64>,
+}
+
+/// Every record of a writer epoch below `below` lies at or below the position `through`.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct TenuresEnded {
+    pub below: u64,
+    pub through: u64,
+}
+
+/// Whether the newest published root covers everything that an upload can hold. The log can lose its tail before the end of
+/// the database is declared, so until then an upload can be the only copy of an acknowledged commit. A published root stays
+/// true, and a reading of the keepers does not.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == upload_covered(upload, root, ended),
+))]
+pub fn upload_covered_step(upload: UploadStep, root: Option<RootReach>, ended: Option<TenuresEnded>) -> bool {
+    if upload.expires == 0 {
+        return true;
+    }
+    match root {
+        None => false,
+        Some(root) => {
+            let named = match upload.content {
+                UploadContent::Root(at) => at <= root.at,
+                UploadContent::Version(0) => match root.witnessed { Some(lower) => upload.expires <= lower, None => false },
+                UploadContent::Version(version) => match root.version { Some(covered) => version <= covered, None => false },
+            };
+            named || match ended {
+                Some(tenures) => upload.epoch < tenures.below && tenures.through <= root.at,
+                None => false,
+            }
+        }
     }
 }
 
@@ -1648,6 +1725,27 @@ mod tests {
         assert!(!claim_collectable_step(false, ClaimStep::WriterEpoch(3), 3, true));
         assert!(!claim_collectable_step(false, ClaimStep::EraseJob { active: true }, 3, true));
         assert!(claim_collectable_step(false, ClaimStep::EraseJob { active: false }, 3, true));
+    }
+
+    #[test]
+    fn an_upload_is_covered_only_by_a_published_root_that_reaches_all_it_can_hold() {
+        // An imported database: its versions lie 100 above its positions.
+        fn root(at: u64, witnessed: Option<u64>) -> Option<RootReach> { Some(RootReach { at, version: Some(at + 100), witnessed }) }
+        fn upload(content: UploadContent) -> UploadStep { UploadStep { epoch: 4, content, expires: 50 } }
+        let version = upload(UploadContent::Version(107));
+        assert!(!upload_covered_step(version, None, None));
+        assert!(!upload_covered_step(version, root(6, Some(90)), None), "a later time says nothing of a named version");
+        assert!(upload_covered_step(version, root(7, None), None));
+        assert!(!upload_covered_step(version, Some(RootReach { at: 200, version: None, witnessed: None }), None), "a position is no version");
+        let unnamed = upload(UploadContent::Version(0));
+        assert!(!upload_covered_step(unnamed, root(200, Some(49)), None));
+        assert!(upload_covered_step(unnamed, root(200, Some(50)), None));
+        assert!(!upload_covered_step(unnamed, root(200, None), Some(TenuresEnded { below: 4, through: 9 })), "its own tenure still writes");
+        assert!(!upload_covered_step(unnamed, root(8, None), Some(TenuresEnded { below: 5, through: 9 })), "a root below the end of the tenure");
+        assert!(upload_covered_step(unnamed, root(9, None), Some(TenuresEnded { below: 5, through: 9 })));
+        assert!(upload_covered_step(upload(UploadContent::Root(7)), root(7, None), None));
+        assert!(!upload_covered_step(upload(UploadContent::Root(8)), root(7, None), None));
+        assert!(upload_covered_step(UploadStep { expires: 0, ..unnamed }, None, None), "an upload without a lease holds no row");
     }
 
     #[test]

@@ -5685,6 +5685,57 @@ async fn an_unanswered_upload_does_not_keep_a_disposal_open() {
     }
 }
 
+/// Unrun. While the head names a writer, the keepers can already have lost the end of the log. So an ended upload that a
+/// published root does not cover can be the only copy of commits, and it waits for the root that covers it. One that names
+/// no version waits as well, and goes once a later writer has published a root over the whole tenure of its writer.
+#[tokio::test]
+async fn an_ended_upload_goes_only_after_a_root_that_covers_it() {
+    use rtdb_reclaim_ledger::collection::CollectionRecords;
+    use rtdb_unit_store::publication::UploadTag;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let register = records.read_root_register(DATABASE).await.unwrap().unwrap();
+    let rooted = register.root_published().max().unwrap().0;
+    let upload = async |name: &str, projected: u64| {
+        let unit = unit_named(DATABASE, name);
+        let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(register.epoch), 50_000).projected_at(Version(projected));
+        let (keys, uploads) = cell.storage.units().clone()
+            .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
+        uploads.put_unit(&unit, &rtdb_layout::FIXED, bytes::Bytes::from_static(b"file")).await.unwrap();
+        keys.publish().await.unwrap();
+        unit
+    };
+    let (covered, above, unnamed) = (upload("covered", rooted).await, upload("above", rooted + 1).await, upload("unnamed", 0).await);
+
+    let log = cell.logs.observer(DATABASE);
+    let collect = async || {
+        Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap()
+    };
+    cell.at(5_000_000);
+    collect().await;
+    assert!(!cell.stored(covered.key()).await, "the newest root holds what it holds");
+    assert!(cell.stored(above.key()).await && cell.stored(unnamed.key()).await, "no root covers them");
+
+    writer.transact(put_many(5, 3..=4)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    collect().await;
+    assert!(!cell.stored(above.key()).await, "the next root covers it");
+
+    drop(writer);
+    let mut successor = cell.writer(DATABASE, 2).await;
+    successor.transact(put_many(6, 5..=6)).await.unwrap();
+    successor.retained_root(None).await.unwrap();
+    collect().await;
+    assert!(!cell.stored(unnamed.key()).await, "a root covers the whole tenure of its writer");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 6);
+}
+
 /// Unrun. The writer is slow, not dead. Its name closes while the send is open, and the bytes arrive afterwards. The upload has
 /// no receipt then, and the publication of the whole keyring is refused, also for a unit whose send was answered before
 /// the close. A root names a unit only after both.
@@ -5696,10 +5747,12 @@ async fn a_send_that_outlives_the_close_of_its_name_is_not_published() {
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
-    let writer = cell.writer(DATABASE, 1).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put_many(1, 1..=2)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
     let records = CollectionRecords::new(cell.store.as_ref());
     let epoch = WriterEpoch(records.registered_epoch(DATABASE).await.unwrap());
-    let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, epoch, 50_000);
+    let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, epoch, 50_000).projected_at(Version(1));
     let (keys, uploads) = cell.storage.units().clone()
         .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
     let (answered, slow) = (unit_named(DATABASE, "answered"), unit_named(DATABASE, "slow"));
@@ -5759,7 +5812,7 @@ async fn a_database_collects_again_after_an_unanswered_root() {
         let records = CollectionRecords::new(cell.store.as_ref());
         let epoch = records.registered_epoch(DATABASE).await.unwrap();
         let lost = unanswered_root(&cell, DATABASE, epoch, cause).await;
-        let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(epoch), 50_000);
+        let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, WriterEpoch(epoch), 50_000).projected_at(Version(1));
         let (keys, uploads) = cell.storage.units().clone()
             .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
         let litter = unit_named(DATABASE, "litter");

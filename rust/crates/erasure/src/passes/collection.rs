@@ -66,6 +66,7 @@ mod root_names;
 mod withdrawal;
 mod announcement;
 mod rooted;
+mod unrooted_uploads;
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod catalog_candidates;
 mod history_floor;
@@ -1997,7 +1998,7 @@ impl Reclamation<'_> {
             (Some(log), Some(head)) => records.segments_owed_a_drop(log, &head.value).await?,
             _ => BTreeSet::new(),
         };
-        self.collect_retired(db, head, replication, &owed).await
+        self.collect_retired(db, head, log, replication, &owed).await
     }
 
     /// Resume the child's own prepared completion after tombstone removal. A blocked or
@@ -2029,7 +2030,8 @@ impl Reclamation<'_> {
 
     /// `owed` names the segments of `db` whose drop is not settled, read from the log that `head` belongs to.
     async fn collect_retired(
-        &self, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication, owed: &BTreeSet<u128>,
+        &self, db: Uuid, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>, replication: logkeeper_contract::Replication,
+        owed: &BTreeSet<u128>,
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
@@ -2072,7 +2074,7 @@ impl Reclamation<'_> {
                 }
             }
         }
-        let orphans = self.collect_orphans(&mut family, db, head, replication, owed).await?;
+        let orphans = self.collect_orphans(&mut family, db, head, log, replication, owed).await?;
         collected.deleted += orphans.deleted;
         collected.pending += orphans.pending;
         collected.revisit = orphans.revisit;
@@ -2753,10 +2755,12 @@ impl Reclamation<'_> {
     /// current root of the lineage reaches, keeping what a `Publish` beyond `db`'s newest root names. An object a root
     /// reaches loses its tag instead. A leased erase upload requires both expiry and closure, even after
     /// the issuer ends or the ledger entry leaves. Only the subsequent fresh reach walk can release it.
+    /// Until the database ends, what a writer uploaded also waits for a published root that covers all it can hold
+    /// ([`unrooted_uploads`]). `log` is the log of `db`, where the caller has one.
     /// Recheck candidate claims after sampling their physical admission revision.
     async fn collect_orphans(
-        &self, family: &mut Reachability<'_>, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication,
-        owed: &BTreeSet<u128>,
+        &self, family: &mut Reachability<'_>, db: Uuid, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>,
+        replication: logkeeper_contract::Replication, owed: &BTreeSet<u128>,
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
@@ -2779,7 +2783,10 @@ impl Reclamation<'_> {
         let revisit = kept.until.or_else(|| self.review_owed_pack(db, head, kept.owed?, witnessed_lower?));
         let mut expired: BTreeSet<_> = archive.retired(kept.before).await?.into_iter().collect();
         expired.extend(tags.keys().filter(|key| archive.expired_upload(key, kept.before)).cloned());
-        let claims = self.project_claims(&tags, rooted_through, witnessed_lower).await?;
+        let covers = if ended { None } else { Some(self.root_cover(db, log, &family.root_set, &tags, witnessed_lower).await) };
+        let revisit = covers.as_ref().and_then(|covers| self.tell_unrooted_uploads(db, covers, &tags, witnessed_lower))
+            .into_iter().chain(revisit).min();
+        let claims = self.project_claims(&tags, rooted_through, witnessed_lower, covers.as_ref()).await?;
         let collectable = |claim: &ClaimEvidence| rtdb_reclaim::claim_collectable(claim, &family.root_set, &claims, ended);
         let mut ended_claims: BTreeMap<_, &[Claim]> = BTreeMap::new();
         for (key, listed) in tags.iter() {
@@ -2835,7 +2842,7 @@ impl Reclamation<'_> {
         // has begun, preserving the per-key happens-before order without O(N^2) claim listings
         // or per-candidate reachability cache wipes.
         let rechecked_claims = collection.claims_listing(db).await?;
-        let claims = self.project_claims(&rechecked_claims, rooted_through, witnessed_lower).await?;
+        let claims = self.project_claims(&rechecked_claims, rooted_through, witnessed_lower, covers.as_ref()).await?;
         // An archive upload past its floor has expired: no claim or log tail keeps it, only reach does.
         let expired_claims = claims.with(Claims::default());
         family.refresh(db).await?;
@@ -2962,9 +2969,11 @@ impl Reclamation<'_> {
     /// What keeps each claimed object, as the decisions take it. The active erases are listed after the claims that name
     /// them, and an entry precedes the claims of its job, so a job that the ledger does not name has finished. Where the
     /// ledger lost an entry this does not follow, so each job above its frontier counts as active: only the files that those
-    /// jobs claimed stay, and the incident is raised in every pass.
+    /// jobs claimed stay, and the incident is raised in every pass. `covers` is `None` once the database ended, which releases
+    /// every claim.
     async fn project_claims(
         &self, tags: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>, rooted_through: Option<u64>, witnessed_lower: Option<Timestamp>,
+        covers: Option<&unrooted_uploads::RootCover>,
     ) -> Result<Listing<Claims>> {
         let erase_jobs: BTreeSet<(Uuid, u64)> = tags.values().flatten()
             .filter_map(|claim| match claim.claimant {
@@ -2986,7 +2995,7 @@ impl Reclamation<'_> {
         let by_object: BTreeMap<_, Vec<_>> = tags.iter().map(|(key, claims)| {
             let effective = claims.iter().filter(|claim| {
                 !matches!(claim.claimant, Claimant::LogTail { position: at, .. } if rooted_through.is_some_and(|through| at <= through))
-            }).map(|claim| claim_evidence(claim, witnessed_lower)).collect();
+            }).map(|claim| claim_evidence(claim, witnessed_lower, covers)).collect();
             (key.clone(), effective)
         }).collect();
         let unrooted_tail = by_object.iter().filter(|(_, claims)| {
@@ -3244,7 +3253,7 @@ impl Reclamation<'_> {
             collected.pending += final_collected.pending;
         }
         let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.replication());
-        collected.deleted += self.collect_orphans(&mut family, db_id, None, replication, &BTreeSet::new()).await?.deleted;
+        collected.deleted += self.collect_orphans(&mut family, db_id, None, None, replication, &BTreeSet::new()).await?.deleted;
         if collected.pending > 0
             && !self.certified_leaf_birth_release(&mut family, db_id, &mut collected).await?
         {
@@ -3285,7 +3294,7 @@ impl Reclamation<'_> {
             let mut ancestry = lineage::Ancestry::of(store, live);
             loop {
                 if disposal(store, live).await? == Disposal::Undisposed && !collection.has_final_retirement(live).await? {
-                    collected.deleted += self.collect_retired(live, None, replication, &BTreeSet::new()).await?.deleted;
+                    collected.deleted += self.collect_retired(live, None, None, replication, &BTreeSet::new()).await?.deleted;
                 }
                 let Some(inherited) = ancestry.parent().await? else { break };
                 live = inherited.birth.database;
@@ -4133,7 +4142,9 @@ fn swap_claim_closed(claim: &Claim, closed: &BTreeMap<(Uuid, u64), u64>) -> bool
 }
 
 /// One stored claim as the kernel's evidence.
-fn claim_evidence(claim: &Claim, witnessed_lower: Option<Timestamp>) -> ClaimEvidence {
+fn claim_evidence(
+    claim: &Claim, witnessed_lower: Option<Timestamp>, covers: Option<&unrooted_uploads::RootCover>,
+) -> ClaimEvidence {
     ClaimEvidence {
         database: claim.db,
         claimant: match claim.claimant {
@@ -4141,6 +4152,7 @@ fn claim_evidence(claim: &Claim, witnessed_lower: Option<Timestamp>) -> ClaimEvi
                 epoch: epoch.0,
                 lapsed: expires > 0
                     && rtdb_value::lapse::lapsed(Timestamp(i64::try_from(expires).unwrap_or(i64::MAX)), witnessed_lower),
+                rooted: covers.is_some_and(|covers| covers.reaches(claim)),
             },
             Claimant::LogTail { position, .. } => ClaimantKind::LogTail(position),
             Claimant::Rewrite(job) => ClaimantKind::Rewrite(job),

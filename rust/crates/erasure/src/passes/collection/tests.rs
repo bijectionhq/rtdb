@@ -1218,9 +1218,9 @@ async fn no_file_goes_before_the_object_of_a_released_root() {
     let retired = ObjectKey::new(format!("~objects/{}/retired", CHILD.simple())).unwrap();
     for key in [&page, &retired] { cell.publish_unit(CHILD, CHILD, key, Bytes::from_static(b"file")).await; }
     let records = CollectionRecords::new(store.as_ref());
-    records.write_root_register(CHILD, 1, [], None).await.unwrap();
+    records.write_root_register(CHILD, 2, [], None).await.unwrap();
     records.write_retirement(CHILD, &Retirement::from_keys(1, [0; 32], [retired.clone()], []).unwrap()).await.unwrap();
-    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 5 }, None, page.clone()).await.unwrap();
+    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, page.clone()).await.unwrap();
     let held = records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 10_000_000 }, None, root.clone()).await.unwrap();
 
     let blocked = cell.reclamation(CHILD).collect_after_head(CHILD, false, None, None).await.unwrap();
@@ -1232,7 +1232,7 @@ async fn no_file_goes_before_the_object_of_a_released_root() {
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &root).await.unwrap().close(&store).await.unwrap());
     cell.erasure.object_retirement().retire(store.as_ref(), &root).await.unwrap();
     records.release_claim_key(held.claim_key()).await.unwrap();
-    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 5 }, None, root.clone()).await.unwrap();
+    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, root.clone()).await.unwrap();
     let resumed = cell.reclamation(CHILD).collect_after_head(CHILD, false, None, None).await.unwrap();
     assert_eq!(resumed.pending, 0);
     assert!(!cell.raw.holds(&page).await && !cell.raw.holds(&retired).await, "the files are found without the root");
@@ -1291,12 +1291,12 @@ async fn a_damaged_object_of_a_released_root_stops_no_pass() {
     let page = ObjectKey::new(format!("~objects/{}/page", CHILD.simple())).unwrap();
     cell.publish_unit(CHILD, CHILD, &page, Bytes::from_static(b"file")).await;
     let records = CollectionRecords::new(store.as_ref());
-    records.write_root_register(CHILD, 1, [], None).await.unwrap();
+    records.write_root_register(CHILD, 2, [], None).await.unwrap();
     let register = records.read_root_register(CHILD).await.unwrap().unwrap();
     let inventory = super::RootInventory::read(&store, CHILD, &register).await.unwrap();
     assert!(inventory.objects.iter().all(|(key, _)| key != &damaged) && inventory.missing.contains(&damaged));
     for key in [&page, &damaged] {
-        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 5 }, None, key.clone()).await.unwrap();
+        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, key.clone()).await.unwrap();
     }
     let collected = cell.reclamation(CHILD).collect_after_head(CHILD, false, None, None).await.unwrap();
     assert_eq!((collected.deleted, collected.pending), (2, 0));
@@ -1305,18 +1305,18 @@ async fn a_damaged_object_of_a_released_root_stops_no_pass() {
     let held = rtdb_fold_persisted::durable_roots::root_key(CHILD, logkeeper_contract::Lsn(9), 2, [7; 32], b"whole").unwrap();
     store.admit_object(&held).await.unwrap();
     store.put(&held, Bytes::from_static(b"damaged")).await.unwrap();
-    records.write_root_register(CHILD, 1, [], Some((9, [7; 32]))).await.unwrap();
+    records.write_root_register(CHILD, 2, [], Some((9, [7; 32]))).await.unwrap();
     let register = records.read_root_register(CHILD).await.unwrap().unwrap();
     let inventory = super::RootInventory::read(&store, CHILD, &register).await.unwrap();
     assert!(inventory.damaged.iter().any(|(key, _)| key == &held) && !inventory.missing.contains(&held));
     assert!(inventory.selected().is_none() && inventory.objects.iter().all(|(key, _)| key != &held));
     assert!(inventory.unopened(CHILD, Some((9, [7; 32]))).is_some());
 
-    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 5 }, None, held.clone()).await.unwrap();
+    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, held.clone()).await.unwrap();
     let pass = cell.reclamation(CHILD);
     pass.collect_after_head(CHILD, false, None, None).await.unwrap();
     assert!(cell.raw.holds(&held).await, "the register still holds the root");
-    records.write_root_register(CHILD, 1, [], None).await.unwrap();
+    records.write_root_register(CHILD, 2, [], None).await.unwrap();
     pass.collect_after_head(CHILD, false, None, None).await.unwrap();
     assert!(!cell.raw.holds(&held).await, "it goes by its name once the register released the root");
 }
@@ -1331,9 +1331,9 @@ async fn one_pass_deletes_a_released_root_and_then_its_files() {
     let page = ObjectKey::new(format!("~objects/{}/page", CHILD.simple())).unwrap();
     cell.publish_unit(CHILD, CHILD, &page, Bytes::from_static(b"file")).await;
     let records = CollectionRecords::new(store.as_ref());
-    records.write_root_register(CHILD, 1, [], None).await.unwrap();
+    records.write_root_register(CHILD, 2, [], None).await.unwrap();
     for key in [&page, &root] {
-        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 5 }, None, key.clone()).await.unwrap();
+        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, key.clone()).await.unwrap();
     }
     let collected = cell.reclamation(CHILD).collect_after_head(CHILD, false, None, None).await.unwrap();
     assert_eq!((collected.deleted, collected.pending), (2, 0));
@@ -1817,12 +1817,12 @@ async fn a_damaged_upload_whose_claim_ended_does_not_keep_the_others() {
     let (cell, store) = fixture();
     cell.create(CHILD).await;
     let records = CollectionRecords::new(store.as_ref());
-    records.write_root_register(CHILD, 1, [], None).await.unwrap();
+    records.write_root_register(CHILD, 2, [], None).await.unwrap();
     let object = |name: &str| ObjectKey::new(format!("~objects/{}/{name}", CHILD.simple())).unwrap();
     let (damaged, whole) = (object("damaged"), object("whole"));
     for key in [&damaged, &whole] {
         cell.publish_unit(CHILD, CHILD, key, Bytes::from_static(b"file")).await;
-        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 5 }, None, key.clone()).await.unwrap();
+        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, key.clone()).await.unwrap();
     }
     cell.raw.overwrite(&damaged, Bytes::from_static(b"damaged")).await;
 
@@ -2588,33 +2588,38 @@ async fn an_unlisted_erase_still_needs_post_expiry_registration_and_target_closu
     assert!(store.erase(seal.ring(), generation, &[edit]).await.is_err());
 }
 
+/// The database has published no root, so a lapsed upload can be the only copy of commits, whatever version it names. An
+/// ended writer epoch changes nothing. A pass tells of it after a day.
 #[tokio::test]
-async fn lapsed_live_epoch_writer_upload_is_reclaimed_while_active_lease_is_kept() {
+async fn an_ended_upload_that_no_root_covers_stays_and_is_told_after_a_day() {
     use rtdb_unit_store::publication::claims::Claimant;
+    use rtdb_value::coord::{Version, WriterEpoch};
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
     cell.world.lock().unwrap().set_time(1_000_000);
     let collection = CollectionRecords::new(store.as_ref());
     collection.write_root_register(CHILD, 4, [], None).await.unwrap();
+    let [lapsed, unnamed, earlier, bare] = ["lapsed", "unnamed", "earlier", "bare"]
+        .map(|name| ObjectKey::new(format!("~objects/{}/{name}", CHILD.simple())).unwrap());
+    // Only `bare` has no lease. Such an upload holds no row, and the end of its epoch frees it.
+    for (key, epoch, projected, expires) in [(&lapsed, 4, 1, 5), (&unnamed, 4, 0, 5), (&earlier, 3, 1, 5), (&bare, 3, 0, 0)] {
+        cell.publish_unit(CHILD, CHILD, key, Bytes::from_static(b"file")).await;
+        let upload = Claimant::WriterEpoch { epoch: WriterEpoch(epoch), projected: Version(projected), expires };
+        collection.claim(CHILD, upload, None, key.clone()).await.unwrap();
+    }
+    let alerts = || cell.incidents.count(crate::incidents::UPLOAD_UNROOTED_TOTAL);
+    let pass = async || cell.reclamation(CHILD).collect_after_head(CHILD, false, None, None).await.unwrap();
 
-    let active = ObjectKey::new(format!("~objects/{}/active-upload", CHILD.simple())).unwrap();
-    let abandoned = ObjectKey::new(format!("~objects/{}/abandoned-upload", CHILD.simple())).unwrap();
-    cell.publish_unit(CHILD, CHILD, &active, Bytes::from_static(b"active")).await;
-    cell.publish_unit(CHILD, CHILD, &abandoned, Bytes::from_static(b"abandoned")).await;
-
-    // World clock is at 1_000_000 us; active lease expires at 10_000_000, abandoned lease expired at 5.
-    collection.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(4), projected: rtdb_value::coord::Version(1), expires: 10_000_000 }, None, active.clone()).await.unwrap();
-    collection.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(4), projected: rtdb_value::coord::Version(1), expires: 5 }, None, abandoned.clone()).await.unwrap();
-
-    let reclamation = cell.reclamation(CHILD);
-    let collected = reclamation.collect_after_head(CHILD, false, None, None).await.unwrap();
-    assert_eq!(collected.deleted, 1);
-    assert!(cell.raw.holds(&active).await, "live-epoch upload with active lease must stay");
-    assert!(!cell.raw.holds(&abandoned).await, "live-epoch upload whose lease lapsed must be reclaimed");
-    assert!(!collection.claims(CHILD).await.unwrap().contains_key(&abandoned));
-    assert!(collection.claims(CHILD).await.unwrap().contains_key(&active));
-    assert!(!collection.retired_key_leases(CHILD).await.unwrap().entries.is_empty(), "F13-Q13: L_KEY lease recorded");
+    let first = pass().await;
+    assert_eq!((first.deleted, alerts()), (1, 0));
+    assert!(!cell.raw.holds(&bare).await);
+    assert!(first.revisit.is_some(), "a pass looks again when the day is over");
+    cell.world.lock().unwrap().set_time(90_000_000_000);
+    assert_eq!((pass().await.deleted, alerts()), (0, 1), "one incident for each pass");
+    for key in [&lapsed, &unnamed, &earlier] {
+        assert!(cell.raw.holds(key).await && collection.claims(CHILD).await.unwrap().contains_key(key), "{key}");
+    }
 }
 
 #[tokio::test]

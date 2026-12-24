@@ -579,6 +579,25 @@ The segments of an ended database are retired without a puncture of any record. 
 The pack stays until that drop is settled, however far the restorable floor has moved: `Archive::evidence_bound` stops at the first pack of a segment in `CollectionRecords::segments_owed_a_drop`. Those are the segments that a head installed or names, and the unsettled rows of the drop journal.
 A segment that still keeps its pack a day after no retry can need it raises `rtdb_erasure_segment_undropped_total`, and each pass names it again until the drop is settled. The segment that a writer appends to is left out.
 
+The log can lose its tail while its head still names a writer, long before somebody declares the loss. Until then an upload whose lease or writer epoch ended can be the only copy of commits that a legal hold covers. So orphan collection frees it only under a published root that covers everything it can hold (`unrooted_uploads`, `upload_covered_step`). A quorum of keepers that still answers is no such evidence, because it can be lost before the deletion. Any one of these is enough:
+
+- the claim names a version, and the root covers that version on the version line that the database was born with;
+- the object is a root, and the position in its name is not above the newest root;
+- the claim names no version, and the root's image carries a keeper time at or past the end of the lease, so a record at or below the root was made after the content was taken;
+- the writer epoch is below the one that the head records, and the root reaches the end of the predecessor of the segment that the head names. A parked head covers its own epoch too. A later epoch alone proves nothing: a successor first publishes the cut that the former writer left, which can lie below that writer's last records.
+
+An upload without a lease holds no row and keeps the former rule. Where the root or the head cannot be read, the upload stays and the rest of the pass goes on.
+
+| The database | What ends the wait |
+| --- | --- |
+| is written to | the next flush, which publishes a root |
+| is parked or suspended | the root that it parked on, which covers its log, or the first root after it opens again |
+| lost its writer | the next opening, which replays the log and publishes a root |
+| is dropped, or its loss is declared | its end, which releases every claim. After a loss the decision about legal holds comes first |
+| is never opened again | nothing. The file stays |
+
+A day after the lease ended, each pass that still meets such an upload counts in `rtdb_erasure_upload_unrooted_total` and names the database and one file. It asks for another pass a day later.
+
 An object that a pass has to delete can be damaged, or gone without a removal. Its header names the keyring entry to puncture, and that keyring names its replacements, so neither can be done for it. The pass sets the object aside with everything that leads to it, does its other work, keeps the record or the claim open, and raises `rtdb_erasure_object_unsettled_total`. A damaged file that a live root reaches still stops every deletion that depends on the walk, because its replacements are live and nothing else names them.
 
 A pending leaf retry keeps the original ordinary and final records while it settles independent work.
