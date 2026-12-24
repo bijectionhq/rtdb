@@ -821,7 +821,7 @@ class ReadShellTests(ShellCase):
              "through: Some(window.through.basis.position()),",
              "through: Some(target),"),
             ("a registry terminal immediately follows its affirmed prefix and requires a distinct new pin and Exact seal",
-             "previous_cut.position.checked_add(1) != Some(cut.position)",
+             "!follows(cut.position, previous_cut.position)",
              "previous_cut.position > cut.position"),
             ("embedded indexed sealed changes share the window and project only its affirmative prefix",
              "Some(window.through.basis.position()),",

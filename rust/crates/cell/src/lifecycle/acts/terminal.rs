@@ -4,6 +4,7 @@ use std::time::Duration;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_store::register::CasOutcome;
+use rtdb_value::counter::next_u64;
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
@@ -166,7 +167,7 @@ impl LifecycleActs {
             } else {
                 SealOp::Drop { expected_version: version, standing: current, evidence }
             },
-            version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
+            next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
         );
         match self.execute_seal_plan_locked(db, &tenancy, plan, Vec::new()).await? {
             SealOutcome::Sealed { version, lsn, .. } => Self::drop_outcome(db, name, &self.heads.selected_drop(db, version).await?, lsn),
@@ -515,7 +516,7 @@ impl LifecycleActs {
         let next_standing = installed.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
         let suspended = next_standing.is_suspended();
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
-        let clearance = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+        let clearance = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
         let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: version, next_standing }, exact, clearance);
         if let SealOutcome::Equivocated(_) = self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
             return Err(quarantined_during("quarantine clearance"));

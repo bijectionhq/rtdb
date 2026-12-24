@@ -1,5 +1,5 @@
 use rtdb_lang::{ComputeDispatch, FunctionCatalog, Resolved, ScalarId, Selected, TemporalArithOp};
-use rtdb_value::{error::{Anomaly, Result}, errors::OVERFLOW_ERROR, order::PredicateOrder, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, errors::OVERFLOW_ERROR, order::PredicateOrder, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, truth::Relation, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -14,6 +14,34 @@ pub enum BinaryOp {
     Add, Subtract, Multiply, Divide, Modulo,
     Eq, NotEq, Lt, LtEq, Gt, GtEq, IsDistinctFrom, IsNotDistinctFrom,
     And, Or, Concat, BitAnd, BitOr, BitXor, ShiftLeft, ShiftRight,
+}
+
+impl BinaryOp {
+    /// The comparison that the operator is, or `None` for any other operator.
+    pub fn relation(self) -> Option<Relation> {
+        Some(match self {
+            Self::Eq => Relation::Eq,
+            Self::NotEq => Relation::NotEq,
+            Self::Lt => Relation::Lt,
+            Self::LtEq => Relation::LtEq,
+            Self::Gt => Relation::Gt,
+            Self::GtEq => Relation::GtEq,
+            _ => return None,
+        })
+    }
+}
+
+impl From<Relation> for BinaryOp {
+    fn from(relation: Relation) -> Self {
+        match relation {
+            Relation::Eq => Self::Eq,
+            Relation::NotEq => Self::NotEq,
+            Relation::Lt => Self::Lt,
+            Relation::LtEq => Self::LtEq,
+            Relation::Gt => Self::Gt,
+            Relation::GtEq => Self::GtEq,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

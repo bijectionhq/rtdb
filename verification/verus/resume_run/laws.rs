@@ -124,6 +124,33 @@ fn a_repeat_ends_in_the_same_successor<R, F, C>(cut_version: u64, seated_before:
     }
 }
 
+/// **A repeat after the completion gives the same end.** The caller read the selection before another one completed the order.
+/// Its seat is refused at the head, and the head shows it the completion.
+fn a_repeat_beside_a_completion_is_told_of_it<R, F, C>(cut_version: u64, unknown: bool, refused: F, record: C) -> (out: Option<C>)
+    requires cut_version < u64::MAX - 2,
+    ensures out == Some(record),
+{
+    let epoch = cut_version + 2;
+    let ghost order = Order { selected_at: (cut_version + 1) as u64, epoch, looks: true };
+    let first: Turn<R, F, C> = begin(
+        cut_version, epoch, Found::Selected { version: cut_version + 1, writer_epoch: cut_version }, true);
+    let run = match first {
+        Next::Ask(_, run) => run,
+        Next::Done(_) => return None,
+    };
+    let second: Turn<R, F, C> = run.on(if unknown { Told::Failed(refused) } else { Told::NotDone(refused) });
+    assert(second == failed::<R, F, C>(order, if unknown { Unfinished::Failed(refused) } else { Unfinished::NotDone(refused) }));
+    let run = match second {
+        Next::Ask(_, run) => run,
+        Next::Done(_) => return None,
+    };
+    let last: Turn<R, F, C> = run.on(Told::Seen(Some(record)));
+    match last {
+        Next::Done(Ok(record)) => Some(record),
+        _ => None,
+    }
+}
+
 /// **An unknown answer is never taken as "not done".** After a failed act the run sends no write and tells no success. It ends
 /// with the failure, or it reads the head once.
 fn a_failed_act_is_followed_by_no_write<R, F, C>(run: ResumeRun<F>, why: F) -> (out: Turn<R, F, C>)

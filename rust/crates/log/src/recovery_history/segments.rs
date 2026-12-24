@@ -9,6 +9,7 @@ use logkeeper_contract::{
 use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
 use rtdb_blob::ObjectKey;
 use rtdb_value::error::Result;
+use rtdb_value::stretch::Stretch;
 
 use super::RecoveryHistory;
 
@@ -203,11 +204,13 @@ impl SegmentKeys {
 }
 
 fn chunks(base: Lsn, end: Lsn) -> Result<impl Iterator<Item = (Lsn, Lsn)>> {
-    if base.0 == 0 || end.0 < base.0 - 1 || end.0 - (base.0 - 1) > crate::seal_pack::MAX_RECORDS {
-        return Err(crate::log_error(Refusal::InvalidBasis));
-    }
-    Ok((base.0..=end.0).step_by(CHUNK_RECORDS as usize)
-        .map(move |first| (Lsn(first), Lsn(first.saturating_add(CHUNK_RECORDS - 1).min(end.0)))))
+    let mut rest = Stretch::new(base.0, end.0).filter(|all| all.len() <= crate::seal_pack::MAX_RECORDS)
+        .ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
+    Ok(std::iter::from_fn(move || {
+        let (chunk, after) = rest.cut(CHUNK_RECORDS);
+        rest = after;
+        chunk.ends().map(|(first, last)| (Lsn(first), Lsn(last)))
+    }))
 }
 
 #[cfg(test)]

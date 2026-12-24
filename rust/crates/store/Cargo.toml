@@ -20,6 +20,7 @@ bytes.workspace = true
 
 [dev-dependencies]
 parking_lot.workspace = true
+rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]
 workspace = true

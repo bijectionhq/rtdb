@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_log::seat::Stand;
+use rtdb_value::counter::previous_or_first;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::RegisteredRoot;
@@ -26,9 +27,9 @@ impl<'a> WriterRoots<'a> {
     pub fn opened(
         history: &'a RootHistory, newest: Option<RegisteredRoot>, head: u64, log_floor: u64, stand: Option<&Stand>,
     ) -> Self {
-        let mut required = BTreeSet::from([log_floor.saturating_sub(1)]);
+        let mut required = BTreeSet::from([previous_or_first(log_floor)]);
         if let Some(stand) = stand {
-            required.insert(stand.floor().0.saturating_sub(1));
+            required.insert(previous_or_first(stand.floor().0));
             required.extend(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))
                 .map(|segment| segment.genesis.predecessor_end().0));
         }

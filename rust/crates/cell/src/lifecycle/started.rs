@@ -12,7 +12,7 @@ use tokio::sync::{Semaphore, oneshot};
 use tokio_util::task::TaskTracker;
 use tracing::Instrument as _;
 
-use super::dispatch_unavailable;
+use super::{dispatch_unavailable, started_step::goes_on};
 
 /// How many acts of callers run on a node at once. An act that runs on after its caller left keeps its place, so callers that
 /// ask and leave cannot pile up more. Of the acts on one database, its turn lets one at a time change anything.
@@ -118,7 +118,9 @@ async fn unless_left<T>(act: impl Future<Output = Result<T>>, left: impl Future<
     let (mut act, mut left) = (pin!(act), pin!(left));
     std::future::poll_fn(|cx| {
         // First, so that a turn which comes free after the right has ended is not taken.
-        if !BEGUN.with(Cell::get) && left.as_mut().poll(cx).is_ready() {
+        let begun = BEGUN.with(Cell::get);
+        let asked = begun || left.as_mut().poll(cx).is_pending();
+        if !goes_on(begun, asked) {
             return Poll::Ready(Err(dispatch_unavailable()));
         }
         act.as_mut().poll(cx)

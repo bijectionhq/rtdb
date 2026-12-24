@@ -619,7 +619,7 @@ impl ProgramRun<'_> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
-        let predicate = is_comparison(op);
+        let predicate = op.relation().is_some();
         if self.binary_is_literal_null(op, left, right) {
             return Ok(BatchValue::Scalar(Value::Null));
         }
@@ -887,18 +887,6 @@ fn bitmap_scratch(len: usize, ctx: &EvalContext<'_>) -> Result<Arc<MemoryReserva
     )?)
 }
 
-pub(super) fn is_comparison(op: BinaryOp) -> bool {
-    matches!(
-        op,
-        BinaryOp::Eq
-            | BinaryOp::NotEq
-            | BinaryOp::Lt
-            | BinaryOp::LtEq
-            | BinaryOp::Gt
-            | BinaryOp::GtEq
-    )
-}
-
 fn arrow_comparable(left: &BatchValue, right: &BatchValue) -> Result<bool> {
     let lhs = left.monomorphic_scalar();
     Ok(lhs == right.monomorphic_scalar()
@@ -949,14 +937,14 @@ fn compare_arrow(
     let left = left.datum(ctx)?;
     let right = right.datum(ctx)?;
     use arrow_ord::cmp;
-    let compare = match op {
-        BinaryOp::Eq => cmp::eq,
-        BinaryOp::NotEq => cmp::neq,
-        BinaryOp::Lt => cmp::lt,
-        BinaryOp::LtEq => cmp::lt_eq,
-        BinaryOp::Gt => cmp::gt,
-        BinaryOp::GtEq => cmp::gt_eq,
-        _ => return Ok(None),
+    let Some(relation) = op.relation() else { return Ok(None) };
+    let compare = match relation {
+        Relation::Eq => cmp::eq,
+        Relation::NotEq => cmp::neq,
+        Relation::Lt => cmp::lt,
+        Relation::LtEq => cmp::lt_eq,
+        Relation::Gt => cmp::gt,
+        Relation::GtEq => cmp::gt_eq,
     };
     let _scratch = bitmap_scratch(len, ctx)?;
     boolean_result(

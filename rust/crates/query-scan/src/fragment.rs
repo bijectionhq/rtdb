@@ -14,7 +14,6 @@ use rtdb_value::{
     id::{Iid, TableRef},
     position::TransactionKey,
     time::{Interval, TemporalBounds},
-    timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -126,7 +125,7 @@ impl ScanFragment {
         scan.access = rtdb_plan::ScanAccess::default();
         // The wire bounds are limited by the coordinator's admitted transaction head.
         let t_cut = basis.system_time;
-        let upper = Timestamp(t_cut.0.saturating_add(1));
+        let upper = t_cut.following_or_last();
         if bounds.system_time.upper() > upper {
             bounds.system_time = Interval::new(bounds.system_time.lower().min(t_cut), upper).expect("a nonempty interval up to the basis");
         }
@@ -214,7 +213,7 @@ pub type FragmentReply = BoxFuture<'static, Result<FragmentBytes>>;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::value::Value;
+    use rtdb_value::{timestamp::Timestamp, value::Value};
 
     #[test]
     fn the_prefixes_of_a_depth_cover_every_iid_once_in_order() {

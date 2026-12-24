@@ -4,6 +4,7 @@ use bytes::Bytes;
 use logkeeper_contract::{Head, Refusal};
 use rtdb_log::{DatabaseLog, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Db, Pool};
+use rtdb_value::counter::follows;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -81,7 +82,7 @@ impl MoveFence {
         let fence: Self = serde_json::from_slice(&bytes).map_err(codec)?;
         let head = &observed.head;
         if fence.id()? != id || fence.database.0 != log.database() || fence.source == fence.destination
-            || fence.predecessor_head_version.checked_add(1) != Some(fence.cut.head_version)
+            || !follows(fence.cut.head_version, fence.predecessor_head_version)
             || fence.cut.head_position != head.value.recorded().0
             || fence.cut.time_micros != observed.cut.time_micros
             || fence.cut.frame_digest != observed.cut.frame_digest

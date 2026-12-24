@@ -23,14 +23,16 @@ use logkeeper_contract::{
 };
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_erasure::{drop_fence_step, drop_writer_step};
+use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, no_head};
 use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_value::counter::{follows, next_u64};
 use rtdb_value::coord::{DatabaseId, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 
-use super::acts::{DropEvidence, SealOutcome};
+use super::acts::{DropEvidence, SealOutcome, Unsealed};
 use super::incident::excludes_dispute;
 use super::ledger_loss::LedgerReads;
 use super::desk::DropScope;
@@ -210,7 +212,7 @@ pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, byte
     let prepared = serde_json::from_slice(bytes).map_err(|_| terminal_unsettled())?;
     match (prepared, root, last) {
         (PreparedTerminal::Drop { predecessor, database, cut, evidence, .. }, Some(_), None)
-            if selected.is_none() && database == db && predecessor.checked_add(1) == Some(head.version.0) && cut == end.0
+            if selected.is_none() && database == db && follows(head.version.0, predecessor) && cut == end.0
                 && !matches!(&evidence, DropEvidence::Named { scope: DropScope::Quarantined { version, .. }, .. }
                     if *version != predecessor) => Ok((evidence, None)),
         (PreparedTerminal::HeldDrop { predecessor, held, sent, evidence }, None, Some(last)) => {
@@ -222,7 +224,7 @@ pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, byte
             let incident = rtdb_cell_records::records::QuarantineEvidenceRecord {
                 database: db, genesis: last.bytes(), held: Some(held), sent,
             };
-            if *version != predecessor || predecessor.checked_add(1) != Some(head.version.0)
+            if *version != predecessor || !follows(head.version.0, predecessor)
                 || incident.digest() != *evidence_digest || !head.value.matches_held_terminal(address, &batch)
             {
                 return Err(terminal_unsettled());
@@ -230,7 +232,7 @@ pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, byte
             Ok((evidence, Some(batch)))
         }
         (PreparedTerminal::HotDrop { predecessor, database, cut, held, incident, evidence }, None, Some(last))
-            if database == db && predecessor.checked_add(1) == Some(head.version.0) && cut == end.0 =>
+            if database == db && follows(head.version.0, predecessor) && cut == end.0 =>
         {
             let selected_incident = match (&evidence, incident) {
                 (DropEvidence::Named { scope: DropScope::Quarantined { version, evidence_digest }, .. }, Some(incident)) => {
@@ -291,7 +293,7 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
         .await.map_err(|_| terminal_unsettled())?;
     let prepared: PreparedTerminal = serde_json::from_slice(&envelope).map_err(|_| terminal_unsettled())?;
     let PreparedTerminal::Successor { predecessor, evidence } = prepared else { return Err(terminal_unsettled()); };
-    if predecessor.checked_add(1) != Some(head.version.0) { return Err(terminal_unsettled()); }
+    if !follows(head.version.0, predecessor) { return Err(terminal_unsettled()); }
     let cause = if evidence.is_split() {
         TerminalCause::Split { children: evidence.split_children.clone(), source: evidence.split_source }
     } else {
@@ -452,7 +454,7 @@ pub(in crate::lifecycle) async fn seal_end(
         let observed = log.observe_head().await.map_err(|_| end_unsettled(db, &next, Some(&unsettled)))?;
         rtdb_log::checked_head(log, &observed.head.value)?;
         let ended_next = matches!(&observed.head.value, Head::End { .. })
-            && expected.0.checked_add(1) == Some(observed.head.version.0);
+            && follows(observed.head.version.0, expected.0);
         match next.settle_unknown(expected, &observed.head, observed.last_seal) {
             SealSettlement::Resend | SealSettlement::Stale => {
                 tracing::debug!(target: "rtdb_multi::cell", %db, sent = ?unsettled,
@@ -589,7 +591,7 @@ impl PoolHeads {
         else {
             return Err(terminal_unsettled());
         };
-        if database != db || predecessor.checked_add(1) != Some(head.version.0)
+        if database != db || !follows(head.version.0, predecessor)
             || predecessor != cut.head_version || order.successor.0.as_u128() != successor.0 || pool != &head.pool
             || !order.evidence.is_complete()
         {
@@ -627,7 +629,7 @@ impl PoolHeads {
         let unparkable = unparkable(db, &committed, ledgers).await?;
         self.judge_drop(db, version, &committed, unparkable, evidence)?;
         if committed.standing.is_quarantined() || only_ends(&committed.head) { return Ok((version, committed.standing)); }
-        let next_version = version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        let next_version = next_u64(version, || log_error(Refusal::Exhausted))?;
         let Some(next) = committed.standing.relied_on_by(rtdb_cell_records::records::SuspensionOrder::Drop, next_version)? else {
             return Ok((version, committed.standing));
         };
@@ -1004,38 +1006,50 @@ impl PoolHeads {
 
     pub(super) async fn resume_control(
         &self, db: Db, expected_version: u64, next: &Standing, write: ResumeWrite,
-    ) -> Result<SealOutcome> {
+    ) -> std::result::Result<SealOutcome, Unsealed> {
         let log = self.log(db);
+        let observed = Self::resume_predecessor(&log, db, expected_version, &write).await.map_err(Unsealed::NotWritten)?;
+        let next = next.encode().map_err(Unsealed::NotWritten)?;
+        let changed = match write {
+            ResumeWrite::Select => log.begin_resume(&observed, next).await,
+            ResumeWrite::Complete => log.complete_resume(&observed, next).await,
+            // It releases the selected Resume under the compare of this head and writes `next`, which holds no quarantine here.
+            ResumeWrite::Withdraw => log.quarantine_resume(&observed, next).await,
+        }.map_err(Unsealed::of)?;
+        Ok(SealOutcome::Sealed {
+            version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
+        })
+    }
+
+    /// The head at `expected_version` that `write` replaces. It only reads.
+    async fn resume_predecessor(
+        log: &DatabaseLog, db: Db, expected_version: u64, write: &ResumeWrite,
+    ) -> Result<HeadObservation> {
         let observed = log.observe_head().await.map_err(log_error)?;
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
-        rtdb_log::checked_head(&log, &observed.head.value)?;
+        rtdb_log::checked_head(log, &observed.head.value)?;
         if observed.head.version.0 != expected_version { return Err(head_moved(db, "the Resume predecessor changed")); }
-        let current = Standing::read_live(&log, &observed.head).await?;
+        let current = Standing::read_live(log, &observed.head).await?;
         current.require_unquarantined(db)?;
         let selected = match &current {
             Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { selected, .. }, .. } => Some(selected),
             _ => None,
         };
-        let changed = match write {
-            ResumeWrite::Select => log.begin_resume(&observed, next.encode()?).await,
+        match write {
+            ResumeWrite::Select => {}
             ResumeWrite::Complete => {
                 let selected = selected.ok_or_else(terminal_unsettled)?;
                 if observed.writer_epoch.0 != selected.successor_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
                     return Err(head_moved(db, "the selected Resume successor is not installed"));
                 }
-                log.complete_resume(&observed, next.encode()?).await
             }
             ResumeWrite::Withdraw => {
                 if selected.is_none() || !matches!(&observed.head.value, Head::Cold(_)) {
                     return Err(head_moved(db, "no Resume without a writer is selected"));
                 }
-                // It releases the selected Resume under the compare of this head and writes `next`, which holds no quarantine here.
-                log.quarantine_resume(&observed, next.encode()?).await
             }
-        }.map_err(rtdb_log::write_error)?;
-        Ok(SealOutcome::Sealed {
-            version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
-        })
+        }
+        Ok(observed)
     }
 
     /// Quarantines `db` over the incident `mark` names, unless its head proves that its history left the disputed batch
@@ -1108,7 +1122,7 @@ impl PoolHeads {
         let current = Standing::read_live(&local, &observed.head).await?;
         let resuming = matches!(&current, Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { .. }, .. });
         let event = if resuming && matches!(&observed.head.value, Head::Cold(_)) {
-            let next_head_version = observed.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+            let next_head_version = next_u64(observed.head.version.0, || log_error(Refusal::Exhausted))?;
             StandingEvent::QuarantineUnseatedResume { mark, next_head_version }
         } else {
             StandingEvent::RecordQuarantine(mark)
@@ -2572,7 +2586,7 @@ mod tests {
             let next = resuming.step(StandingEvent::WithdrawResume { next_head_version: version + 1, taken_over_by: None }).unwrap();
             let withdrawn = heads.resume_control(db, version, &next, ResumeWrite::Withdraw).await;
             if seated {
-                assert_eq!(withdrawn.unwrap_err().code, rtdb_log::errors::HEAD_MOVED);
+                assert!(matches!(withdrawn, Err(Unsealed::NotWritten(error)) if error.code == rtdb_log::errors::HEAD_MOVED));
                 assert_eq!(heads.read(db).await.unwrap().unwrap().standing, resuming);
                 continue;
             }

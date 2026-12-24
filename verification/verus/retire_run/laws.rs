@@ -17,15 +17,16 @@ fn a_repeat_after_the_release_removes_nothing<H, N, F>() -> (out: Turn<H, N, F>)
     }
 }
 
-/// **An unknown answer is never taken as "not done", nor as done.** After a release that failed the head decides: the source is
-/// marked if the Move is off it, and otherwise the caller gets the failure.
-fn a_release_without_an_answer_is_read_for<H, N, F>(why: F, gone: bool) -> (out: Turn<H, N, F>)
+/// **An unknown answer is never taken as "not done", nor as done.** After a release that failed or was refused the head decides:
+/// the source is marked if the Move is off it, and otherwise the caller is told which of the two it was.
+fn a_release_without_an_answer_is_read_for<H, N, F>(why: F, refused: bool, gone: bool) -> (out: Turn<H, N, F>)
     ensures
         gone ==> out == done::<H, N, F>(),
-        !gone ==> out == Next::<Act<H, N>, RetireRun<F>, Result<(), Unfinished<F>>>::Done(Err(Unfinished::Failed(why))),
+        !gone ==> out == Next::<Act<H, N>, RetireRun<F>, Result<(), Unfinished<F>>>::Done(Err(
+            if refused { Unfinished::NotDone(why) } else { Unfinished::Failed(why) })),
 {
     let run = RetireRun { stage: Stage::Releasing };
-    let asked: Turn<H, N, F> = run.on(Told::Failed(why));
+    let asked: Turn<H, N, F> = run.on(if refused { Told::NotDone(why) } else { Told::Failed(why) });
     match asked {
         Next::Ask(_, run) => run.on(Told::Seen { gone }),
         other => other,

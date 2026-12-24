@@ -8,6 +8,7 @@ use super::*;
 use rtdb_effects::plan::drive;
 use rtdb_cell_due::due_runner::row_deadlines::OwedAtMove;
 use rtdb_cell_due::selected_move::{AdoptedHead, SelectedMove};
+use rtdb_value::counter::next_u64;
 
 /// The Move that the destination adopts: its two logs, the source head as it was checked and the fence that the head selects.
 struct MoveAdoption<'a> {
@@ -95,7 +96,7 @@ impl Seats {
         if fence.cut.head_version != expected_version {
             return Err(head_moved(db, "the move's source head changed"));
         }
-        expected_version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        next_u64(expected_version, || log_error(Refusal::Exhausted))?;
         let old = Arc::new(old);
         let adoption = &MoveAdoption { from_log: &from_log, log: &log, old: &old, fence: &fence, guard: &guard };
         let port = |act| async move { Ok::<_, Infallible>(self.adopt_act(adoption, act).await.unwrap_or_else(Told::Failed)) };
@@ -315,7 +316,7 @@ impl Seats {
                     database: db, source: self.pool.clone(), destination: to.clone(), authority,
                     predecessor_head_version: version,
                     cut: ParkedCut {
-                        head_version: version.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?,
+                        head_version: next_u64(version, || log_error(Refusal::Exhausted))?,
                         head_position: observed.head.value.recorded().0, time_micros: observed.cut.time_micros,
                         frame_digest: observed.cut.frame_digest,
                     },
@@ -340,7 +341,7 @@ impl Seats {
         end.map_err(|unfinished| match unfinished {
             retire_run::Unfinished::Early => log_error(Refusal::Busy),
             retire_run::Unfinished::Unsettled => crate::lifecycle::pool_heads::seal_unsettled(db),
-            retire_run::Unfinished::Failed(error) => error,
+            retire_run::Unfinished::NotDone(error) | retire_run::Unfinished::Failed(error) => error,
         })
     }
 
@@ -372,15 +373,18 @@ impl Seats {
                 rtdb_cell_due::due_runner::row_deadlines::retire_move(
                     &self.registers, &self.cell, &selected,
                 ).await?;
-                let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+                let version = next_u64(adopted.head.version.0, || log_error(Refusal::Exhausted))?;
                 let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
                     .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
                 selected.check().await?;
                 Told::Cleared(ReleasedHead { standing: standing.encode()?, adopted, id })
             }
             Act::Release(ReleasedHead { adopted, id, standing }) => {
-                destination.finish_move(&adopted, id, standing).await.map_err(write_error)?;
-                Told::Released
+                match destination.finish_move(&adopted, id, standing).await {
+                    Ok(_) => Told::Released,
+                    Err(refused @ WriteError::Definite(_)) => Told::NotDone(write_error(refused)),
+                    Err(unknown @ WriteError::Unknown(_)) => return Err(write_error(unknown)),
+                }
             }
             // Another control can end the same move between the read and the release.
             Act::Look => {

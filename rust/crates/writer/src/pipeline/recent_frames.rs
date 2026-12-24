@@ -79,7 +79,7 @@ impl RecentFrames {
     pub(super) fn frame(
         &self, genesis: &SegmentGenesis, seal: BatchSeal, at: Lsn, replication: Replication,
     ) -> Result<Option<SealedFrame>> {
-        let first = Lsn(seal.previous_last.0 + 1);
+        let Some(first) = seal.previous_last.next() else { return Ok(None) };
         let Some(rows) = self.groups.iter().rev().find_map(|group| group.rows(first, seal.last)) else { return Ok(None) };
         let mut proved = self.proved.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if proved.as_ref().is_none_or(|batch| batch.seal() != seal) {

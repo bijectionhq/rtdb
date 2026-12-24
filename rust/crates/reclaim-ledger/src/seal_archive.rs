@@ -286,7 +286,7 @@ impl<'a> Archive<'a> {
             passed = pack.range.last;
         }
         // An upload that no manifest entry names yet lies past the last pack before a gap. It may hold a live retry's evidence.
-        Ok(EvidenceBound { before: floor.min(Lsn(passed.0.saturating_add(1))), until: None, owed: None })
+        Ok(EvidenceBound { before: floor.min(Lsn(rtdb_value::counter::next_or_last(passed.0))), until: None, owed: None })
     }
 
     /// The commit time of the last timed frame in the pack of `range`. A decision is always timed, and times never fall
@@ -393,9 +393,9 @@ impl<'a> Archive<'a> {
         if after >= through || max == 0 { return Ok(Vec::new()); }
         let (manifest, _) = self.manifest().await?;
         let mut result = Vec::new();
-        for pack in manifest.packs.iter().skip(manifest.seek(Lsn(after.0 + 1))) {
+        for pack in manifest.packs.iter().skip(manifest.seek(after.next().ok_or_else(seal_pack::malformed)?)) {
             let range = pack.range;
-            let next = Lsn(after.0 + 1);
+            let next = after.next().ok_or_else(seal_pack::malformed)?;
             if range.first > next || result.len() >= max { break; }
             let Some(seals) = self.page(range, &self.key(range)?, next, max - result.len(), SealedFrames::open).await? else { break; };
             for seal in seals {
@@ -430,8 +430,8 @@ impl<'a> Archive<'a> {
         let (genesis, index) = base.split_at_checked(genesis_len).ok_or_else(seal_pack::malformed)?;
         let bytes = reader.read(header.seals_at(index, at, max)?).await?;
         let seals = seal_pack::evidence(&header, genesis, &bytes, self.database, range.segment, at, max, self.replication)?;
-        let bounds = |seal: &WriterSeal| seal.seal.as_ref().map(|batch| (Lsn(batch.previous_last.0 + 1), batch.last))
-            .ok_or_else(seal_pack::malformed);
+        let bounds = |seal: &WriterSeal| seal.seal.as_ref()
+            .and_then(|batch| Some((batch.previous_last.next()?, batch.last))).ok_or_else(seal_pack::malformed);
         let Some(first) = seals.first().map(bounds).transpose()?.map(|(first, _)| first) else { return Ok(Vec::new()); };
         let (_, last) = bounds(seals.last().ok_or_else(seal_pack::malformed)?)?;
         let offsets = reader.read(header.opening_offsets(first, last)?).await?;
@@ -442,7 +442,7 @@ impl<'a> Archive<'a> {
         let mut ranges = ranges.into_iter();
         seals.into_iter().map(|seal| {
             let (first, last) = bounds(&seal)?;
-            let frames = ranges.by_ref().take((last.0 - first.0 + 1) as usize).map(|slot| {
+            let frames = ranges.by_ref().take(rtdb_value::stretch::Stretch::new(first.0, last.0).ok_or_else(seal_pack::malformed)?.len() as usize).map(|slot| {
                 let range = slot.range();
                 let bytes = openings.get((range.start - start) as usize..(range.end - start) as usize)
                     .ok_or_else(seal_pack::malformed)?;

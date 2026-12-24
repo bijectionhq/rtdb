@@ -12,11 +12,12 @@ use std::time::Duration;
 use async_trait::async_trait;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use rtdb_store::register::{Db, Pool};
+use rtdb_value::counter::next_u64;
 use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_format::census::CensusRegister;
 
-use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, RestoreFrontier, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat};
+use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, RestoreFrontier, SealOp, SealOutcome, Unsealed, VerifiedDiscardBirth, WriterSeat};
 use super::desk::{HeadView, LostErases};
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_value::coord::{TerminalCut, Version};
@@ -121,14 +122,16 @@ impl HeadAuthority for NodeHeads {
     }
 
     async fn apply_seal_again(&self, db: Db, op: SealOp, kept: &mut KeptLook) -> Result<SealOutcome> {
-        let SealOp::Seat { expected_version, permit, writer_epoch, next_standing } = op else { return self.apply_seal(db, op).await };
+        let SealOp::Seat { expected_version, permit, writer_epoch, next_standing } = op else {
+            return Ok(self.apply_seal(db, op).await?);
+        };
         let seated = self.seats.seat(db, expected_version, permit, writer_epoch, &next_standing, kept).await;
         seated.inspect_err(|refused| self.woken(db, Some(refused)))
     }
 
-    async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
+    async fn apply_seal(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, Unsealed> {
         match op {
-            SealOp::RecordQuarantine { mark } => self.heads.record_quarantine(db, mark).await,
+            SealOp::RecordQuarantine { mark } => Ok(self.heads.record_quarantine(db, mark).await?),
             SealOp::BeginResume { expected_version, next_standing } => {
                 self.heads.resume_control(db, expected_version, &next_standing, ResumeWrite::Select).await
             }
@@ -139,9 +142,9 @@ impl HeadAuthority for NodeHeads {
                 self.heads.resume_control(db, expected_version, &next_standing, ResumeWrite::Withdraw).await
             }
             SealOp::CommitStanding { expected_version, next_standing } => {
-                self.heads.commit_standing(db, expected_version, &next_standing).await
+                Ok(self.heads.commit_standing(db, expected_version, &next_standing).await?)
             }
-            seat @ SealOp::Seat { .. } => self.apply_seal_again(db, seat, &mut KeptLook::default()).await,
+            seat @ SealOp::Seat { .. } => Ok(self.apply_seal_again(db, seat, &mut KeptLook::default()).await?),
             SealOp::Park { expected_version, standing } => {
                 let parked = self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?;
                 Ok(parked.sealed())
@@ -192,7 +195,7 @@ impl HeadAuthority for NodeHeads {
                                         .ok_or_else(|| written_elsewhere(db))?
                                 }
                                 (AfterFailedPark::EndFromHot, _) => Permit::Own,
-                                (AfterFailedPark::Refuse | AfterFailedPark::ProveWriterGone, _) => return Err(error),
+                                (AfterFailedPark::Refuse | AfterFailedPark::ProveWriterGone, _) => return Err(error.into()),
                             };
                             // No roll, wake or takeover can give this head a segment to park from.
                             self.seats.release(db).await;
@@ -200,49 +203,49 @@ impl HeadAuthority for NodeHeads {
                             // the answer: a retry finds the epoch empty, seals nothing and is told the same epoch.
                             if self.heads.needs_empty_epoch(db, expected_version, &evidence, ledgers).await? {
                                 let epoch = self.seats.seal_unopened(db, expected_version, permit, &standing).await?;
-                                return Err(self.heads.order_precedes_commits(db, epoch));
+                                return Err(self.heads.order_precedes_commits(db, epoch).into());
                             }
                             expected_version
                         }
                     }
                 };
                 let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-                let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+                let successor = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
                 self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
-                self.heads.drop_selected(db, version, evidence, ledgers).await
+                Ok(self.heads.drop_selected(db, version, evidence, ledgers).await?)
             }
             SealOp::DropUnderRestore { expected_version, evidence, lost } => {
                 self.seats.require_hold_drained(db).await?;
-                self.heads.drop_under_restore(db, expected_version, evidence, LedgerReads::of(self.seats.opener()), lost.as_ref()).await
+                Ok(self.heads.drop_under_restore(db, expected_version, evidence, LedgerReads::of(self.seats.opener()), lost.as_ref()).await?)
             }
             SealOp::End { expected_version, decision } => {
                 self.seats.require_hold_drained(db).await?;
                 self.seats.require_parked_home_history(db, expected_version).await?;
-                self.heads.end_parked(db, expected_version, &decision).await
+                Ok(self.heads.end_parked(db, expected_version, &decision).await?)
             }
             SealOp::Restore { expected_version, target_position, target_time, admitted, retry_digest, kept, custody_edep, source } => {
                 require_source(source, db)?;
                 let version = if matches!(self.seats.locate(db).await?, Some((_, Place::Here))) {
                     let (found, _, standing) = self.heads.read_standing(db).await?;
                     if found != expected_version {
-                        return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved before its restore parked it")));
+                        return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved before its restore parked it")).into());
                     }
                     self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?.head.version.0
                 } else {
                     self.parked_version(db, expected_version).await?
                 };
                 let target = rtdb_value::coord::TerminalCut { position: target_position.0, time_micros: target_time };
-                self.seats.restore(db, version, target, admitted, retry_digest, kept, custody_edep).await
+                Ok(self.seats.restore(db, version, target, admitted, retry_digest, kept, custody_edep).await?)
             }
             SealOp::PrepareMove { to_pool, authority } => {
-                self.seats.prepare_pool_move(db, &to_pool, authority, Arc::clone(&self.pools)).await
+                Ok(self.seats.prepare_pool_move(db, &to_pool, authority, Arc::clone(&self.pools)).await?)
             }
             SealOp::Adopt { expected_version, from_pool, authority } => {
-                self.seats.adopt(db, expected_version, &from_pool, &authority, Arc::clone(&self.pools)).await
+                Ok(self.seats.adopt(db, expected_version, &from_pool, &authority, Arc::clone(&self.pools)).await?)
             }
             SealOp::DeclareLost { expected_version, order, .. } => {
-                self.seats.declare_lost(db, expected_version, order).await
-                    .inspect_err(|refused| self.seats.report_refused_loss(db, refused))
+                Ok(self.seats.declare_lost(db, expected_version, order).await
+                    .inspect_err(|refused| self.seats.report_refused_loss(db, refused))?)
             }
         }
     }

@@ -45,6 +45,8 @@ pub enum Told<R, F, C> {
     Equivocated(R),
     Quarantined,
     Seen(Option<C>),
+    /// A write was refused or never sent. It did nothing and never will.
+    NotDone(F),
     /// The act failed. Nothing says that it did not land.
     Failed(F),
 }
@@ -55,6 +57,9 @@ pub enum Unfinished<F> {
     Quarantined,
     /// The head has no version left.
     Exhausted,
+    /// The last write did nothing, and every write before it was answered.
+    NotDone(F),
+    /// Nothing says whether the last act landed.
     Failed(F),
 }
 
@@ -106,22 +111,26 @@ pub uninterp spec fn completed<C>(record: C) -> bool;
 /// The incident that `report` tells is on record.
 pub uninterp spec fn marked<R>(report: R) -> bool;
 
-/// A run ends with a quarantine only over an incident that is on record.
+/// No write of this run can still land.
+pub uninterp spec fn settled() -> bool;
+
+/// A run ends with a quarantine only over an incident that is on record, and says "not done" only when nothing can still land.
 pub open spec fn owed<R, F>(why: Unfinished<F>) -> bool {
-    why is Quarantined ==> exists|report: R| #[trigger] marked(report)
+    &&& why is Quarantined ==> exists|report: R| #[trigger] marked(report)
+    &&& why is NotDone ==> settled()
 }
 
 pub open spec fn answered<R, F, C>(act: Act<R>, told: Told<R, F, C>) -> bool {
     match (act, told) {
         (_, Told::Failed(_)) => true,
+        (Act::Select { .. } | Act::Seat { .. } | Act::Complete { .. }, Told::NotDone(_)) => settled(),
         (Act::Select { .. }, Told::Landed { version, .. }) => selected(version),
         (Act::Place { version, writer_epoch }, Told::Placed { hot }) => hot ==> seated(version, writer_epoch),
         (Act::Seat { .. }, Told::Landed { version, writer_epoch }) => seated(version, writer_epoch),
         (Act::Complete { epoch, at, .. }, Told::Completed { version, writer_epoch, record }) =>
             version == at && writer_epoch == epoch ==> completed(record),
-        (Act::Select { .. }, Told::Equivocated(_)) => true,
+        // Only a seat opens a writer, so only a seat finds that one equivocated.
         (Act::Seat { .. }, Told::Equivocated(_)) => true,
-        (Act::Complete { .. }, Told::Equivocated(_)) => true,
         (Act::Quarantine(report), Told::Quarantined) => marked(report),
         (Act::Look, Told::Seen(found)) => found matches Some(record) ==> completed(record),
         _ => false,
@@ -284,12 +293,16 @@ impl<F> ResumeRun<F> {
                 ==> leads::<Act<R>, Told<R, F, C>, Result<C, Unfinished<F>>, ResumeRun<F>>(out, self.order.goal()),
             out matches Next::Ask(_, run) ==> fewer(run.rest(), self.rest()),
             // A failure completes nothing and lets no write follow.
-            told is Failed ==> match out { Next::Ask(act, _) => act is Look, Next::Done(end) => end is Err },
+            told is Failed || told is NotDone ==> match out { Next::Ask(act, _) => act is Look, Next::Done(end) => end is Err },
             // Whoever finds the successor seated goes on to its completion.
             seat_shown(self, told) && self.order.epoch < u64::MAX ==> out == completion::<R, F, C>(self.order),
             match (self.stage, told) {
                 (Stage::Completing { at }, Told::Completed { version, writer_epoch, record }) =>
                     version == at && writer_epoch == self.order.epoch ==> out == finished::<R, F, C>(record),
+                // The next caller of an order that is complete is refused at the head, and reads the completion.
+                (Stage::Seating, Told::Failed(why)) => out == failed::<R, F, C>(self.order, Unfinished::Failed(why)),
+                (Stage::Seating, Told::NotDone(why)) => out == failed::<R, F, C>(self.order, Unfinished::NotDone(why)),
+                (Stage::Looking(_), Told::Seen(Some(record))) => out == finished::<R, F, C>(record),
                 _ => true,
             },
     ))]
@@ -298,6 +311,7 @@ impl<F> ResumeRun<F> {
         match (self.stage, told) {
             // Nothing was selected for certain, so no other node can have completed it.
             (Stage::Selecting, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),
+            (Stage::Selecting, Told::NotDone(why)) => Next::Done(Err(Unfinished::NotDone(why))),
             (Stage::Selecting, Told::Landed { version, .. }) => if version == order.selected_at {
                 Next::Ask(Act::Seat { over: version, epoch: order.epoch }, ResumeRun { order, stage: Stage::Seating })
             } else {
@@ -327,6 +341,7 @@ impl<F> ResumeRun<F> {
             (Stage::Looking(_), Told::Seen(Some(record))) => Next::Done(Ok(record)),
             (Stage::Looking(why), _) => Next::Done(Err(why)),
             (_, Told::Failed(why)) => fail(order, Unfinished::Failed(why)),
+            (_, Told::NotDone(why)) => fail(order, Unfinished::NotDone(why)),
             (_, _) => fail(order, Unfinished::Unsettled),
         }
     }

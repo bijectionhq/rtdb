@@ -854,4 +854,21 @@ mod tests {
         now.store(5_000_000, Ordering::Relaxed);
         assert!(view.grant().await.is_err());
     }
+
+    /// A connection whose write is dropped keeps no grant of that write, so the next answer cannot be sent under it.
+    #[tokio::test]
+    async fn a_write_dropped_at_any_await_takes_its_grant_with_it() {
+        let window = DeliveryDeadline::answer_window(rtdb_effects::system::monotonic(), rtdb_effects::system::wall());
+        let awaits = rtdb_effects::cancel::at_every_await(
+            async || AnswerHandoff::new(),
+            async |handoff| window.writing(handoff, async {
+                assert!(handoff.current_deadline().is_some());
+                tokio::task::yield_now().await;
+                tokio::task::yield_now().await;
+                Ok(())
+            }).await,
+            async |handoff, _| assert!(handoff.current_deadline().is_none()),
+        ).await;
+        assert_eq!(awaits, 2);
+    }
 }

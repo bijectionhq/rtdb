@@ -4,6 +4,7 @@ use std::convert::Infallible;
 
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_effects::plan::drive;
+use rtdb_value::counter::next_u64;
 use rtdb_value::error::{ConflictKind, HeldSuspension, Kind, MovedHead};
 
 use super::*;
@@ -46,7 +47,7 @@ impl LifecycleActs {
                     db, identity.writer_epoch, held.writer_epoch, self.pool.as_str(), self.cell.as_str(),
                 ));
             }
-            let next_version = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+            let next_version = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
             if let Some(next_standing) = current.relied_on_by(identity.began_by.freeze(), next_version)? {
                 self.heads.apply_seal(db, SealOp::CommitStanding { expected_version: version, next_standing }).await?;
             }
@@ -61,7 +62,7 @@ impl LifecycleActs {
     }
 
     async fn seal_suspension(&self, db: Db, tenancy: &Tenancy, version: u64, identity: SuspensionId) -> Result<LifecycleOutcome> {
-        let successor = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
+        let successor = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
         let plan = SealPlan::for_park(
             self.heads.derive(db, Disposition::Parked).await?,
             SealOp::Suspend { expected_version: version, identity: identity.clone() },
@@ -153,8 +154,8 @@ impl LifecycleActs {
                 }
                 let due = self.heads.derive(db, Disposition::Serving).await?;
                 let ResumeCut { cut, sealed } = self.heads.resume_cut(db, view.version, *fence, fence_sealed.as_ref()).await?;
-                let began = view.version.checked_add(1).ok_or_else(exhausted)?;
-                let successor_epoch = began.checked_add(1).ok_or_else(exhausted)?;
+                let began = next_u64(view.version, exhausted)?;
+                let successor_epoch = next_u64(began, exhausted)?;
                 let selected = Box::new(ResumeSelection {
                     order: order.clone(), pool: self.pool.clone(), fence: *fence, cut, verified_through: *verified_through, successor_epoch,
                     fence_sealed: fence_sealed.clone(), sealed, due,
@@ -212,7 +213,7 @@ impl LifecycleActs {
         let exhausted = || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted);
         let Some(HeadView { version, writer_epoch, standing, .. }) = self.heads.head_view(db).await? else { return Ok(false) };
         let Standing::Live { service: Service::Resuming { identity: held, selected, .. }, .. } = &standing else { return Ok(false) };
-        let selected_at = selected.cut.head_version.checked_add(1).ok_or_else(exhausted)?;
+        let selected_at = next_u64(selected.cut.head_version, exhausted)?;
         if !matches!(left(selected_at, selected.successor_epoch, version, writer_epoch, false), Left::Seat) { return Ok(false); }
         let left_by = suspend.map_or(Withdrawal::GivenBack, |order| withdrawal(
             order == held, order.began_by.freeze() == SuspensionOrder::Rebuild, order.retry_key == held.retry_key,
@@ -224,7 +225,7 @@ impl LifecycleActs {
             Withdrawal::TakenOver => suspend.cloned(),
         };
         let next_standing = standing.step(StandingEvent::WithdrawResume {
-            next_head_version: version.checked_add(1).ok_or_else(exhausted)?, taken_over_by,
+            next_head_version: next_u64(version, exhausted)?, taken_over_by,
         }).map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
         match self.heads.apply_seal(db, SealOp::WithdrawResume { expected_version: version, next_standing }).await? {
             SealOutcome::Sealed { version, .. } => {
@@ -274,18 +275,19 @@ impl LifecycleActs {
             Unfinished::Unsettled => resume_unsettled(),
             Unfinished::Quarantined => quarantined(db),
             Unfinished::Exhausted => rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted),
-            Unfinished::Failed(error) => error,
+            Unfinished::NotDone(error) | Unfinished::Failed(error) => error,
         })
     }
 
-    /// Carries out one act of the Resume that `resuming` selected. An error says nothing of whether a write landed.
+    /// Carries out one act of the Resume that `resuming` selected. An error says nothing of whether a write landed. A write that
+    /// is known to have done nothing answers so.
     async fn resume_act(
         &self, db: Db, tenancy: &Tenancy, resuming: &Standing, order: &ResumeOrder, act: Act<EquivocationReport>,
     ) -> Result<Told<EquivocationReport, Anomaly, Box<CompletedResume>>> {
         let sealed = match act {
             Act::Select { over } => self.heads.apply_seal(db, SealOp::BeginResume {
                 expected_version: over, next_standing: resuming.clone(),
-            }).await?,
+            }).await,
             Act::Place { version, .. } => {
                 let placed = self.heads.locate(db).await?;
                 return Ok(Told::Placed {
@@ -294,7 +296,7 @@ impl LifecycleActs {
             }
             Act::Seat { over, epoch } => self.heads.apply_seal(db, SealOp::Seat {
                 expected_version: over, permit: Permit::Own, writer_epoch: epoch, next_standing: resuming.clone(),
-            }).await?,
+            }).await,
             Act::Complete { over, epoch, at } => {
                 let next_standing = resuming.step(StandingEvent::CompleteResume { successor_epoch: epoch, completion_version: at })
                     .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
@@ -302,11 +304,11 @@ impl LifecycleActs {
                     return Err(resume_unsettled());
                 };
                 let record = completed.clone();
-                match self.heads.apply_seal(db, SealOp::FinishResume { expected_version: over, next_standing }).await? {
-                    SealOutcome::Sealed { version, writer_epoch, .. } => {
+                match self.heads.apply_seal(db, SealOp::FinishResume { expected_version: over, next_standing }).await {
+                    Ok(SealOutcome::Sealed { version, writer_epoch, .. }) => {
                         return Ok(Told::Completed { version, writer_epoch, record });
                     }
-                    equivocated @ SealOutcome::Equivocated(_) => equivocated,
+                    unsealed => unsealed,
                 }
             }
             Act::Quarantine(report) => {
@@ -316,8 +318,10 @@ impl LifecycleActs {
             Act::Look => return Ok(Told::Seen(self.completed_order(db, order).await)),
         };
         Ok(match sealed {
-            SealOutcome::Sealed { version, writer_epoch, .. } => Told::Landed { version, writer_epoch },
-            SealOutcome::Equivocated(report) => Told::Equivocated(report),
+            Ok(SealOutcome::Sealed { version, writer_epoch, .. }) => Told::Landed { version, writer_epoch },
+            Ok(SealOutcome::Equivocated(report)) => Told::Equivocated(report),
+            Err(Unsealed::NotWritten(error)) => Told::NotDone(error),
+            Err(Unsealed::Unknown(error)) => Told::Failed(error),
         })
     }
 

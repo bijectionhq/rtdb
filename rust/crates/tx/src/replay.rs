@@ -1055,7 +1055,7 @@ impl Committed {
         }.counting_present_tables()?;
         let delta_base = root.as_ref().map(|_| Arc::clone(head.catalog()));
         // Both cold and retained replay start on the selected line, even with no suffix.
-        let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| invalid("Replay starts after a physical cut"))?);
+        let predecessor = floor.previous().ok_or_else(|| invalid("Replay starts after a physical cut"))?;
         let image = root.as_ref().map_or(predecessor.0, |root| root.root_publish.through.0);
         let opened = head.cut().basis;
         let standing = standing::Standing::opened(opened.database, predecessor.0, image, opened.position())
@@ -1365,7 +1365,7 @@ impl Committed {
             db_log.decode_charged(lsn, bytes).map_err(|error| refused_at(error, lsn))
         }).await
             .map_err(|error| ReplayError::failed(error, None))?;
-        let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?);
+        let predecessor = floor.previous().ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?;
         let extension = match &retained_end {
             RetainedEnd::Complete => None,
             RetainedEnd::Extension { at, .. } => Some(at.0),
@@ -1398,7 +1398,7 @@ impl Committed {
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
         // after that root's position.
         let forked = decoded.first().filter(|first| first.at == floor).and_then(|first| first.entry.entry.fork)
-            .filter(|fork| fork.catalog().through.0.checked_add(1) == Some(floor.0))
+            .filter(|fork| rtdb_value::counter::follows(floor.0, fork.catalog().through.0))
             .map(|fork| (Uuid::from(fork.parent()), ForkPin {
                 root_lsn: fork.catalog().through, root: fork.catalog().root, cap: fork.catalog().cap_time.map(Timestamp), exact: None,
             }));
@@ -1616,7 +1616,7 @@ impl Committed {
         let known = self.rooted_through().map_or(cut.basis.version(), |rooted| rooted.max(cut.basis.version()));
         if known > version { return Ok(None); }
         if known < version {
-            let first = self.stream.own_lsn(Version(known.0.saturating_add(1)))?;
+            let first = self.stream.own_lsn(known.next_or_last())?;
             let Some(records) = self.retained_entries(first, self.head) else { return Ok(None) };
             for (record, sections) in records {
                 if !decides_nothing(record, sections)? { return Ok(None); }
@@ -2323,7 +2323,7 @@ impl Committed {
                     self.opened_before_publish = matches!(action, CutReplay::Opening);
                     if matches!(action, CutReplay::Pending) {
                         // An own tip and a sealed boundary are both the record before the cut.
-                        let consumed = self.consumed_at(Lsn(physical.0.saturating_sub(1)));
+                        let consumed = self.consumed_at(Lsn(rtdb_value::counter::previous_or_first(physical.0)));
                         let (head, tip, hi) = match cut {
                             rtdb_fold_persisted::sections::FlushCut::Own { through_tx, seal } => {
                                 let (hi, seal) = segment.restore_own(

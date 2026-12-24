@@ -186,7 +186,7 @@ impl RecordLog for SegmentLog {
         if !matches!(entry.record, Record::Beacon) || birth.database().0 != self.database.into_bytes()
             || (birth.created().is_some() && (lsn != Lsn(1) || self.database.is_nil() || entry.epoch.0 == 0))
             || (is_empty_loss && lsn != Lsn(1))
-            || (fork.is_some_and(|fork| fork.catalog().through.0.checked_add(1) != Some(lsn.0)))
+            || (fork.is_some_and(|fork| !rtdb_value::counter::follows(lsn.0, fork.catalog().through.0)))
             || !at_birth
         {
             return Err(invalid_genesis());

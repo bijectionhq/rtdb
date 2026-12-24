@@ -94,11 +94,11 @@ impl Header {
 
 pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOpening], replication: Replication) -> Result<Bytes> {
     let first_batch = seals.first().ok_or_else(malformed)?;
-    let first = Lsn(first_batch.previous_last.0.checked_add(1).ok_or_else(malformed)?);
+    let first = first_batch.previous_last.next().ok_or_else(malformed)?;
     let last = seals.last().ok_or_else(malformed)?.last;
     let count = u32::try_from(seals.len()).map_err(|_| malformed())?;
-    let frames = last.0.checked_sub(first.0).and_then(|span| span.checked_add(1)).ok_or_else(malformed)?;
-    if first < genesis.base || frames > MAX_RECORDS || frames != openings.len() as u64 || !genesis.well_formed_with_replication(replication) {
+    let frames = rtdb_value::stretch::Stretch::new(first.0, last.0).ok_or_else(malformed)?.len();
+    if frames == 0 || first < genesis.base || frames > MAX_RECORDS || frames != openings.len() as u64 || !genesis.well_formed_with_replication(replication) {
         return Err(malformed());
     }
 

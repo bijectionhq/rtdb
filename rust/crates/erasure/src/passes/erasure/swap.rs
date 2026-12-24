@@ -832,8 +832,8 @@ impl<'a> EraseSwap<'a> {
         let witness = sample.map(|now| Witness { lower: now.lower(), upper: now.upper() });
         let verdict = match sample {
             Some(now) => {
-                let wait = i64::try_from(now.key_lease_wait().as_micros()).unwrap_or(i64::MAX);
-                judge_deadline(Timestamp(erase_by.0.saturating_sub(wait)), witness)
+                let wait = u64::try_from(now.key_lease_wait().as_micros()).unwrap_or(u64::MAX);
+                judge_deadline(erase_by.before_at_the_earliest(wait), witness)
             }
             None => DeadlineVerdict::Unjudged,
         };

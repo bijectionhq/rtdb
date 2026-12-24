@@ -245,14 +245,14 @@ impl HeadAuthority for Trace {
         crate::decide::check_loss_evidence(evidence)
     }
 
-    async fn apply_seal(&self, _db: Db, op: SealOp) -> Result<SealOutcome> {
+    async fn apply_seal(&self, _db: Db, op: SealOp) -> std::result::Result<SealOutcome, Unsealed> {
         if let SealOp::PrepareMove { authority, .. } = &op {
             self.require_visible_head()?;
             let standing = &self.standing.lock().2;
-            if standing.is_ended() { return Err(Anomaly::ended()); }
+            if standing.is_ended() { return Err(Anomaly::ended().into()); }
             standing.require_unquarantined(_db)?;
             if standing.retired_move(crate::lifecycle::move_fence::move_id(_db, authority)?) {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "the move was refused"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "the move was refused").into());
             }
         }
         let gates = match &op {
@@ -309,20 +309,20 @@ impl HeadAuthority for Trace {
             SealOp::Seat { expected_version, permit, writer_epoch, next_standing } => {
                 let hot = match self.place.lock().as_ref() { Some(Place::Writer(writer)) => Some(*writer), _ => None };
                 if crate::lifecycle::tenure::SealOver::admit(&[0xff; 32], state.0, hot, permit).is_none() {
-                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "the permit covers another head"));
+                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "the permit covers another head").into());
                 }
                 let not_silent = { let mut refusals = self.not_silent_seats.lock(); (!refusals.is_empty()).then(|| refusals.remove(0)) };
                 if let Some(remaining_ms) = not_silent {
                     self.events.lock().push(format!("not-silent:{remaining_ms}"));
-                    return Err(crate::lifecycle::seats::seat_refused(_db, logkeeper_contract::Refusal::NotSilent { remaining_ms }));
+                    return Err(crate::lifecycle::seats::seat_refused(_db, logkeeper_contract::Refusal::NotSilent { remaining_ms }).into());
                 }
                 if *self.lost_erase_entry.lock() {
-                    return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "an entry is lost"));
+                    return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "an entry is lost").into());
                 }
                 if *self.fail_next_seat.lock() {
                     *self.fail_next_seat.lock() = false;
                     self.events.lock().push(format!("seat-failed:e{writer_epoch}"));
-                    return Err(Anomaly::from_code(UNAVAILABLE, "injected seat failure"));
+                    return Err(Anomaly::from_code(UNAVAILABLE, "injected seat failure").into());
                 }
                 assert_eq!(state.0, expected_version, "seat expected_version mismatch");
                 state.0 += 1;
@@ -333,7 +333,7 @@ impl HeadAuthority for Trace {
                 if *self.lose_seat_reply.lock() {
                     *self.lose_seat_reply.lock() = false;
                     *self.place.lock() = Some(Place::Here);
-                    return Err(resume_unsettled());
+                    return Err(resume_unsettled().into());
                 }
             }
             SealOp::Drop { expected_version, evidence, .. } | SealOp::DropUnderRestore { expected_version, evidence, .. } => {
@@ -346,14 +346,14 @@ impl HeadAuthority for Trace {
             }
             SealOp::End { expected_version, decision } => {
                 if state.0 != expected_version {
-                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The head moved before End"));
+                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The head moved before End").into());
                 }
                 state.0 += 1;
                 state.2 = Standing::Ended(decision);
                 self.events.lock().push(format!("end:v{}", state.0));
             }
             SealOp::Restore { expected_version, target_position, admitted, .. } => {
-                if let Some(refused) = self.refuse_restore.lock().take() { return Err(refused); }
+                if let Some(refused) = self.refuse_restore.lock().take() { return Err(refused.into()); }
                 assert_eq!(state.0, expected_version, "restore expected_version mismatch");
                 let restored = state.2.after_restore(*self.epoch.lock())?;
                 assert_eq!(restored.is_some(), admitted.ends_suspension());
@@ -1094,6 +1094,46 @@ async fn a_suspension_of_an_unopened_database_ends_without_its_caller() {
     let refused = acts.act(suspend).await.unwrap_err();
     assert_eq!(refused.code, crate::lifecycle::dispatch_unavailable().code, "a draining node says neither done nor gone");
     assert!(!refused.is_gone());
+}
+
+/// Whoever orders the end of a database that no writer opened leaves at each await in turn. The database then stands as it
+/// did, or the order is carried out, and the writer that signed the birth is parked in both cases.
+#[tokio::test]
+async fn an_order_dropped_at_any_await_is_carried_out_or_never_began() {
+    let db = Db(Uuid::from_u128(96));
+    let sealed = TerminalSealEvidenceRecord { cut_version: Version(10), ..terminal_evidence(db) };
+    for suspends in [true, false] {
+        let awaits = rtdb_effects::cancel::at_every_await(
+            async || {
+                // A terminal seal of an unopened database is refused after its birth is signed, so this one is open.
+                let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+                *trace.unopened.lock() = suspends;
+                (trace, acts)
+            },
+            async |(_, acts)| match suspends {
+                true => acts.act(LifecycleAct::Suspend { db, identity: owners_suspension(db) }).await.map(drop),
+                false => acts.seal_terminal_for_caller(TerminalSeal { db, evidence: sealed.clone() }, None).await.map(drop),
+            },
+            async |(trace, acts), cut| {
+                acts.started().finish().await;
+                let events = trace.events.lock().clone();
+                let (version, _, standing) = trace.standing.lock().clone();
+                let done = match &standing {
+                    Standing::Ended(_) => true,
+                    Standing::Live { service, .. } => matches!(service, Service::Suspended { .. }),
+                };
+                assert!(done || version == 4, "the head moved and the order is not carried out: {standing:?} {events:?}");
+                if let Some(answer) = cut.ended() {
+                    answer.unwrap();
+                    assert!(done);
+                }
+                if let Some(seated) = events.iter().rposition(|event| event.starts_with("seat:")) {
+                    assert!(events[seated..].iter().any(|event| event.starts_with("seal:")), "{events:?}");
+                }
+            },
+        ).await;
+        assert!(awaits >= 1);
+    }
 }
 
 /// The turn comes free after the certificate of the caller has ended.

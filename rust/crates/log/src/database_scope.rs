@@ -11,6 +11,8 @@ use logkeeper_contract::{
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::{Version, WriterEpoch};
 use rtdb_value::page::{Page, PageSize};
+use rtdb_value::counter::next_u64;
+use rtdb_value::stretch::Stretch;
 use rtdb_value::tighter_limit::tighter_limit;
 use uuid::Uuid;
 
@@ -1461,15 +1463,14 @@ impl DatabaseLog {
         };
         // Recovery can stop on a tombstone even during a keeper outage. A
         // destructive pass additionally needs evidence the walk really ended.
-        if barrier.end.0.checked_add(1) != Some(barrier_parent.genesis.base.0)
+        if barrier.end.next() != Some(barrier_parent.genesis.base)
             || !self.segment_key_state(&self.db, barrier.segment).await.is_tombstoned()
             || !matches!(self.segments.genesis(&self.db, barrier.segment, members).await,
                 Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed))
         {
             return Ok(None);
         }
-        if barrier.base.0 == 0
-            || barrier.end.0.saturating_add(1) < barrier.base.0
+        if Stretch::new(barrier.base.0, barrier.end.0).is_none()
             || barrier.end > drop_limit
             || !basis.covers(&self.db, drop_limit)
             || !accounted.covers(self.database(), barrier.end)
@@ -2038,7 +2039,7 @@ impl DatabaseLog {
         }
         let next = Next::Hot { checkpoint: None, last_allowed: None };
         let envelope = self.seal_envelope(predecessor.version, next.clone()).with_annex(predecessor.annex.clone());
-        let installed = HeadVersion(predecessor.version.0.checked_add(1).ok_or(Refusal::Exhausted)?);
+        let installed = HeadVersion(next_u64(predecessor.version.0, || Refusal::Exhausted)?);
         match self.heads.replace(Route::Resume, envelope.clone()).await {
             Ok(Sealed::Hot { head, writer }) => Ok(ResumeSeat::Installed { head, writer }),
             Ok(Sealed::Settled(_)) => Err(Refusal::Corrupted.into()),
@@ -3001,7 +3002,7 @@ fn trimmed_release(at: Lsn, base: Lsn) -> ReadResult<HistoryRelease> {
 fn tombstoned_extent(
     refusal: &Refusal, segment: SegmentId, base: Lsn, end: Lsn, at: Lsn,
 ) -> ReadResult<TombstonedExtent> {
-    if end.0.saturating_add(1) < base.0 || base.0 == 0 {
+    if Stretch::new(base.0, end.0).is_none() {
         return Err(Refusal::Corrupted);
     }
     match refusal {

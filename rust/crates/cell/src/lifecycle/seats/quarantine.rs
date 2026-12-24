@@ -6,6 +6,7 @@ use logkeeper_contract::{BatchSeal, WriteError, Lsn, Refusal, SegmentGenesis, Se
 use rtdb_log::{log_error, no_head, write_error};
 use rtdb_cell_records::standing::quarantined;
 use rtdb_store::register::Db;
+use rtdb_value::counter::follows;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::Seats;
@@ -60,7 +61,7 @@ impl Seats {
                 WriteError::Definite(Refusal::InvalidFence) => outside_bound(db, through),
                 other => write_error(other),
             })?;
-            if expected_version.checked_add(1) != Some(sealed.head().version.0) {
+            if !follows(sealed.head().version.0, expected_version) {
                 return Err(outside_bound(db, through));
             }
             sealed.head().clone()

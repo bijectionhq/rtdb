@@ -122,13 +122,13 @@ impl HeadAuthority for QuietHeads {
             false => Ok(()),
         }
     }
-    async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome> {
+    async fn apply_seal(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, rtdb_cell::lifecycle::acts::Unsealed> {
         let mut map = self.standings.lock();
         let entry = map.entry(db).or_insert((1, 0, Standing::default()));
         match op {
             SealOp::DeclareLost { expected_version, order, end_position } => {
                 if entry.0 != expected_version {
-                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "the head moved"));
+                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "the head moved").into());
                 }
                 entry.0 += 1;
                 entry.2 = Standing::Ended(TerminalDecision::Lost { successor: order.successor.0, end_position });

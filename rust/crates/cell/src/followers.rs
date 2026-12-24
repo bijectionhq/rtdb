@@ -618,4 +618,28 @@ mod tests {
         assert_eq!(hub.subscriber_count(db_id), 0);
         assert_eq!(hub.prune_idle(), 1);
     }
+
+    /// The reader that opens a replica goes away. The next reader opens it, and no permit is lost.
+    #[tokio::test]
+    async fn an_open_dropped_at_any_await_leaves_the_database_to_the_next_reader() {
+        let id = Uuid::from_u128(8);
+        let awaits = rtdb_effects::cancel::at_every_await(
+            async || {
+                let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+                cell.create(id).await;
+                (cell, Followers::new(1))
+            },
+            async |(cell, followers)| followers.follow(DatabaseId::from(id), || async {
+                tokio::task::yield_now().await;
+                DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await
+            }).await.map(drop),
+            async |(cell, followers), _| {
+                assert_eq!(followers.permits.available_permits(), 1);
+                followers.follow(DatabaseId::from(id), || async {
+                    DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await
+                }).await.unwrap();
+            },
+        ).await;
+        assert!(awaits >= 1);
+    }
 }

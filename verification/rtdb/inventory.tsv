@@ -8898,3 +8898,47 @@ verification/verus/keyset_order/area.json	-	verus	keep	r-w1-core	The order of po
 verification/verus/keyset_order/area.json	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
 verification/verus/keyset_order/proof.rs	-	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
 verification/verus/keyset_order/proof.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
+rust/crates/cell/src/lifecycle/started_step.rs	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+rust/crates/cell/src/residency/left_step.rs	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+rust/crates/keys/src/keyrings/slot_users.rs	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+verification/verus/given_back/area.json	-	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+verification/verus/given_back/area.json	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+verification/verus/given_back/laws.rs	-	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+verification/verus/given_back/laws.rs	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+verification/verus/given_back/proof.rs	-	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+verification/verus/given_back/proof.rs	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
+rust/crates/value/src/flat_truth.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/query-operators/src/flat_scan.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/query-operators/src/vectorized_filter.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/query-operators/src/theta.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/query-scan/src/page_metadata.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/sql/src/subquery.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/format/src/key_bound.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/value/src/truth.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/value/src/float_bits.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/value/src/scalar_order.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/value/src/key_order.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/value/src/lex.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/value/src/lex_native.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/value/src/word_bits.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/query-operators/src/truth_rows.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+verification/verus/flat_truth/area.json	-	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+verification/verus/flat_truth/area.json	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+verification/verus/flat_truth/laws.rs	-	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+verification/verus/flat_truth/laws.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+verification/verus/flat_truth/proof.rs	-	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+verification/verus/flat_truth/proof.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
+rust/crates/value/src/truth.rs	primary_walk	verus	keep	r-w4-query	Shared input of primary_walk: the comparison that the bounds of a page are asked about	design	active
+rust/crates/value/src/float_bits.rs	primary_walk	verus	keep	r-w4-query	Shared input of primary_walk: the comparison that the bounds of a page are asked about	design	active
+rust/crates/value/src/scalar_order.rs	primary_walk	verus	keep	r-w4-query	Shared input of primary_walk: the comparison that the bounds of a page are asked about	design	active
+rust/crates/value/src/flat_truth.rs	primary_walk	verus	keep	r-w4-query	Shared input of primary_walk: the comparison that the bounds of a page are asked about	design	active
+rust/crates/value/src/counter.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
+rust/crates/value/src/coord/line.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
+rust/crates/value/src/timestamp.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
+rust/crates/value/src/stretch.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
+verification/verus/numbers/area.json	-	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
+verification/verus/numbers/area.json	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
+verification/verus/numbers/laws.rs	-	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
+verification/verus/numbers/laws.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
+verification/verus/numbers/proof.rs	-	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
+verification/verus/numbers/proof.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active

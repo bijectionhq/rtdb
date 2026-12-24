@@ -1,6 +1,7 @@
 //! Lifecycle authority for handing a database between pools.
 
 use rtdb_store::register::{Db, Pool};
+use rtdb_value::counter::next_u64;
 use rtdb_value::error::{Anomaly, Result};
 use super::*;
 use rtdb_cell_due::due::Disposition;
@@ -20,7 +21,7 @@ impl LifecycleActs {
             &self.records, &self.cell, db, &self.pool, &to_pool, authority, MovePhase::Adopt,
         ).check().await?;
         self.heads.settle_standing_restore(db).await?;
-        match self.heads.apply_seal(db, SealOp::PrepareMove { to_pool: to_pool.clone(), authority: authority.clone() }).await {
+        match self.heads.apply_seal(db, SealOp::PrepareMove { to_pool: to_pool.clone(), authority: authority.clone() }).await.map_err(Anomaly::from) {
             Ok(SealOutcome::Sealed { lsn, .. }) => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("pool move")),
             Err(refused) => {
@@ -42,7 +43,7 @@ impl LifecycleActs {
             &self.records, &self.cell, db, &from_pool, &self.pool, authority, MovePhase::Adopt,
         );
         guard.check().await?;
-        let version = source_version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
+        let version = next_u64(source_version, || rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
         let after = self.heads.derive(db, Disposition::Parked).await?;
         // No cover: the route still names the source, so a report before the seal would arm in its queue. The selected move
         // in the head stands for the dues until the adoption armed them here.

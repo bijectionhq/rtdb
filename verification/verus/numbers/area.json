@@ -1,0 +1,360 @@
+{
+  "summary": "Positions, versions and instants have one arithmetic. The number after another is told once, and at the end of the type it is refused or stays as the caller chose. The positions from a base through an end keep an empty segment apart from a faulty one, count their last position, and join only where none lies between. A time after or before an instant answers at the ends of the range by the operation that the caller names.",
+  "caller_sources": [],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::counter::follows": "rust/crates/value/src/counter.rs",
+    "proof::counter::next_or_last": "rust/crates/value/src/counter.rs",
+    "proof::counter::previous_or_first": "rust/crates/value/src/counter.rs",
+    "proof::line::Version::next": "rust/crates/value/src/coord/line.rs",
+    "proof::line::Version::next_or_last": "rust/crates/value/src/coord/line.rs",
+    "proof::line::Version::previous_or_first": "rust/crates/value/src/coord/line.rs",
+    "proof::timestamp::Timestamp::preceding_or_first": "rust/crates/value/src/timestamp.rs",
+    "proof::timestamp::Timestamp::after_or_never": "rust/crates/value/src/timestamp.rs",
+    "proof::timestamp::Timestamp::after_at_the_latest": "rust/crates/value/src/timestamp.rs",
+    "proof::timestamp::Timestamp::before_or_never": "rust/crates/value/src/timestamp.rs",
+    "proof::timestamp::Timestamp::before_at_the_earliest": "rust/crates/value/src/timestamp.rs",
+    "proof::stretch::Stretch::new": "rust/crates/value/src/stretch.rs",
+    "proof::stretch::Stretch::len": "rust/crates/value/src/stretch.rs",
+    "proof::stretch::Stretch::is_empty": "rust/crates/value/src/stretch.rs",
+    "proof::stretch::Stretch::contains": "rust/crates/value/src/stretch.rs",
+    "proof::stretch::Stretch::ends": "rust/crates/value/src/stretch.rs",
+    "proof::stretch::Stretch::touches": "rust/crates/value/src/stretch.rs",
+    "proof::stretch::Stretch::join": "rust/crates/value/src/stretch.rs",
+    "proof::stretch::Stretch::cut": "rust/crates/value/src/stretch.rs",
+    "proof::laws::one_number_follows": "verification/verus/numbers/laws.rs",
+    "proof::laws::a_bound_above_admits_no_later_version": "verification/verus/numbers/laws.rs",
+    "proof::laws::the_end_below_leaves_the_position": "verification/verus/numbers/laws.rs",
+    "proof::laws::joined_packs_have_no_gap": "verification/verus/numbers/laws.rs",
+    "proof::laws::chunks_lose_nothing": "verification/verus/numbers/laws.rs",
+    "proof::laws::a_deadline_never_comes_early": "verification/verus/numbers/laws.rs",
+    "proof::laws::a_window_keeps_what_it_covers": "verification/verus/numbers/laws.rs"
+  },
+  "controls": {
+    "a_number_follows_itself": {
+      "defect": "A number counts as the one right after itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "find": "before < n && n - before == 1",
+          "replace": "before <= n && n - before <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_wraps_short": {
+      "defect": "The bound above the last number but one is that number itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "find": "if n == u64::MAX { n } else { n + 1 }",
+          "replace": "if n >= u64::MAX - 1 { n } else { n + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "function": "next_or_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_below_is_two_below": {
+      "defect": "The end below a position leaves out the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "find": "n.saturating_sub(1)",
+          "replace": "n.saturating_sub(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/counter.rs",
+          "function": "previous_or_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_line_ends_early": {
+      "defect": "No version comes after the last but one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/line.rs",
+          "find": "/// The version after this one, none past the last.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return None; }",
+          "replace": "/// The version after this one, none past the last.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 >= u64::MAX - 1 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/line.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bound_above_a_version_is_the_version": {
+      "defect": "The bound above a version is the version, so what stands at the version is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/line.rs",
+          "find": "if self.0 == u64::MAX { self } else { Self(self.0 + 1) }",
+          "replace": "self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/line.rs",
+          "function": "next_or_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_lies_below_a_version_holds_it": {
+      "defect": "What lies below a version ends at the version itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/coord/line.rs",
+          "find": "Self(self.0.saturating_sub(1))",
+          "replace": "self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/coord/line.rs",
+          "function": "previous_or_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_instant_before_is_the_instant": {
+      "defect": "The microsecond before an instant is the instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if self.0 == i64::MIN { self } else { Self(self.0 - 1) }",
+          "replace": "self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "function": "preceding_or_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deadline_past_the_range_comes_at_its_end": {
+      "defect": "A deadline that the range does not hold is given as the last instant, so it passes there.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if at > i64::MAX as i128 { None } else { Some(Self(at as i64)) }",
+          "replace": "if at > i64::MAX as i128 { Some(Self(i64::MAX)) } else { Some(Self(at as i64)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "function": "after_or_never",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_look_past_the_range_comes_at_once": {
+      "defect": "The time to look again is the present one where the range does not hold it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if at > i64::MAX as i128 { Self(i64::MAX) } else { Self(at as i64) }",
+          "replace": "if at > i64::MAX as i128 { self } else { Self(at as i64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "function": "after_at_the_latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reserve_below_the_range_starts_at_its_start": {
+      "defect": "An instant before the first one is given as the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if at < i64::MIN as i128 { None } else { Some(Self(at as i64)) }",
+          "replace": "if at < i64::MIN as i128 { Some(Self(i64::MIN)) } else { Some(Self(at as i64)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "function": "before_or_never",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_past_the_range_keeps_nothing": {
+      "defect": "A window longer than the past starts now, so all that it covers is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if at < i64::MIN as i128 { Self(i64::MIN) } else { Self(at as i64) }",
+          "replace": "if at < i64::MIN as i128 { self } else { Self(at as i64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/timestamp.rs",
+          "function": "before_at_the_earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_segment_is_refused": {
+      "defect": "A segment that holds no record yet has no stretch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "find": "if base == 0 || end < base - 1 { return None; }",
+          "replace": "if base == 0 || end < base { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_position_is_not_counted": {
+      "defect": "The count leaves out the last position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "find": "self.end.saturating_sub(self.before)",
+          "replace": "self.end.saturating_sub(self.before).saturating_sub(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_position_is_empty": {
+      "defect": "A stretch of one position counts as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "find": "self.end <= self.before\n",
+          "replace": "self.end <= self.before || self.end - self.before == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_position_is_outside": {
+      "defect": "The end is treated as the first position outside.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "find": "self.before < at && at <= self.end",
+          "replace": "self.before < at && at < self.end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_position_is_the_one_before": {
+      "defect": "The first position is given as the one before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "find": "Some((self.before + 1, self.end))",
+          "replace": "Some((self.before, self.end))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_is_joined": {
+      "defect": "A stretch that starts later than right after the first one touches it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "find": "self.end == next.before",
+          "replace": "self.end <= next.before"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "function": "touches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_ends_where_the_first_did": {
+      "defect": "Two joined stretches end where the first one ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "find": "Some(Self { before: self.before, end: next.end })",
+          "replace": "Some(Self { before: self.before, end: self.end })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_leaves_out_a_position": {
+      "defect": "The rest after a cut leaves out its first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "find": "Self { before: at, end: self.end })",
+          "replace": "Self { before: if at < self.end { at + 1 } else { at }, end: self.end })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stretch.rs",
+          "function": "cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

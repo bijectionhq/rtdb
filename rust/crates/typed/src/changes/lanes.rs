@@ -233,7 +233,7 @@ impl<C: LaneCursor> LaneProgress<C> {
     /// version is known: the edit commits after `predecessor`, so its cursor and the lane's last revision lie at or before
     /// it, and the cursor consumes new history.
     pub fn require_unconsumed(lane: &Lane<C>, through: C, predecessor: Version) -> Result<()> {
-        Self::require_consumed_prefix(lane, through, Version(predecessor.0.saturating_add(1)))
+        Self::require_consumed_prefix(lane, through, predecessor.next_or_last())
     }
 
     pub fn advance(&self, layout: Layout, lane: &Lane<C>, through: C, at: Version) -> Result<Self> {
@@ -516,11 +516,11 @@ pub struct MemberProgress {
 
 impl MemberProgress {
     /// A slot created by its first matching commit at `changed_at`: every earlier matching commit was consumed.
-    pub fn fresh(changed_at: Version) -> Self { Self { after: Version(changed_at.0.saturating_sub(1)) } }
+    pub fn fresh(changed_at: Version) -> Self { Self { after: changed_at.previous_or_first() } }
 
     /// The conservative start of a slot that existed before member progress: a superset of the owed prefix.
     pub fn existing(enrolled_at: Version, retained_floor: Version) -> Self {
-        Self { after: Version(enrolled_at.0.saturating_sub(1).max(retained_floor.0.saturating_sub(1))) }
+        Self { after: enrolled_at.max(retained_floor).previous_or_first() }
     }
 
     pub fn after(self) -> Version { self.after }

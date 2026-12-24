@@ -16,7 +16,8 @@
     "proof::succession::adoption": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::what_follows_the_cut_stands_for_good": "verification/verus/adopt_run/laws.rs",
     "proof::laws::a_repeat_hands_over_the_adopted_head": "verification/verus/adopt_run/laws.rs",
-    "proof::laws::a_seal_without_an_answer_is_read_for": "verification/verus/adopt_run/laws.rs"
+    "proof::laws::a_seal_without_an_answer_is_read_for": "verification/verus/adopt_run/laws.rs",
+    "proof::adopt_run::AdoptRun::step": "rust/crates/cell/src/lifecycle/seats/adopt_run.rs"
   },
   "controls": {
     "a_seal_is_sent_over_an_unchecked_cut": {

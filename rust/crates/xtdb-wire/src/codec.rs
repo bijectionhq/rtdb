@@ -472,7 +472,7 @@ fn decode_tag(tag: String, representation: T) -> Result<Value, TransitRefusal> {
                 return Err(malformed("Transit set requires an array"));
             };
             let decoded = values.into_iter().map(wire_to_native).collect::<Result<Vec<_>, _>>()?;
-            Value::Set(unique(decoded))
+            Value::Set(rtdb_pg_codec::unique(decoded)?)
         }
         "list" => {
             let T::Array(values) = representation else {
@@ -578,16 +578,6 @@ fn transit_timestamp_micros(value: &Value) -> Result<Timestamp, TransitRefusal> 
 fn normalize_keyword(name: &str) -> String {
     let name = name.strip_prefix("xt/").map_or_else(|| name.to_owned(), |name| format!("_{name}"));
     name.replace('-', "_").replace(['.', '/', '$'], "$").to_lowercase()
-}
-
-fn unique(values: Vec<Value>) -> Vec<Value> {
-    let mut result = Vec::new();
-    for value in values {
-        if !result.contains(&value) {
-            result.push(value);
-        }
-    }
-    result
 }
 
 #[derive(Clone)]
@@ -812,7 +802,7 @@ impl Input {
                         return Err(malformed("Transit set requires an array"));
                     };
                     let values = elements(items).map(Self::into_value).collect::<Result<Vec<_>, _>>()?;
-                    Value::Set(unique(values))
+                    Value::Set(rtdb_pg_codec::unique(values)?)
                 }
                 "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => {
                     cast_transit_number(&tag, representation.into_value()?)?
@@ -1028,6 +1018,12 @@ mod tests {
 
         let msgpack = TransitCodec::encode_msgpack(&doc).unwrap();
         assert_eq!(TransitCodec::decode_msgpack(&msgpack).unwrap(), doc);
+    }
+
+    #[test]
+    fn a_set_keeps_the_first_of_equal_members_in_their_order() {
+        let json = br#"["~#set",[3,1,"a",3,1,2.5,"a",2.5]]"#;
+        assert_eq!(decoded(json).unwrap(), Value::Set(vec![Value::I64(3), Value::I64(1), Value::Utf8("a".into()), Value::F64(2.5)]));
     }
 
     #[test]

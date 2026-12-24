@@ -82,6 +82,8 @@ pub mod extremum;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod field;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod flat_truth;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod float_bits;
 pub mod float_order;
 pub mod float_text;
@@ -172,6 +174,8 @@ pub mod settle;
 pub mod slice_bound;
 pub mod spatial_geometry;
 pub mod sql_time;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod stretch;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod submessage;

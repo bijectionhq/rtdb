@@ -204,7 +204,7 @@ impl SealHistory {
     async fn check_genesis(
         archive: &Archive<'_>, log: &DatabaseLog, segment: SegmentId, chain: Digest32, position: Lsn,
     ) -> Result<SegmentGenesis, HistoryError> {
-        let first = Lsn(position.0.checked_add(1).ok_or(HistoryError::Discontinuous)?);
+        let first = position.next().ok_or(HistoryError::Discontinuous)?;
         let matches = |genesis: &SegmentGenesis| genesis.db.same_database(&log.db) && genesis.well_formed()
             && genesis.base == first && genesis.id() == segment && chain_base(genesis.id()) == chain;
         let archived = || async {
@@ -241,7 +241,7 @@ impl SealHistory {
     }
 
     async fn live_seals(log: &DatabaseLog, after: Lsn, max: usize) -> Result<Vec<SealedFrames>, HistoryError> {
-        let next = Lsn(after.0.checked_add(1).ok_or(HistoryError::Unsealable)?);
+        let next = after.next().ok_or(HistoryError::Unsealable)?;
         let Some((segment, segment_end)) = log.segment_holding(next).await.map_err(log_error)?.into_segment_or_loss()? else {
             return Ok(Vec::new());
         };
@@ -258,7 +258,7 @@ impl SealHistory {
         };
         let mut result = Vec::with_capacity(seals.len());
         for seal in seals {
-            let at = Lsn(seal.previous_last.0.checked_add(1).ok_or(HistoryError::Discontinuous)?);
+            let at = seal.previous_last.next().ok_or(HistoryError::Discontinuous)?;
             let Some(frames) = log.retained_frame_batch(&segment, at, segment_end).await?.into_option_or_loss()? else {
                 break;
             };

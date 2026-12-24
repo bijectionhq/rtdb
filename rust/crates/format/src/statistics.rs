@@ -74,7 +74,7 @@ struct Statistics {
     byte_bounds: Option<ByteBounds>,
 }
 
-pub use crate::key_bound::{BYTE_BOUND_PREFIX, ByteBounds, ByteOrder, byte_bound_prefix, byte_bounds_admit, byte_bounds_contain, byte_bounds_meet};
+pub use crate::key_bound::{BYTE_BOUND_PREFIX, ByteBounds, byte_bound_prefix, byte_bounds_admit, byte_bounds_contain, byte_bounds_meet};
 
 fn byte_cell(array: &dyn Array, row: usize) -> Option<&[u8]> {
     if array.is_null(row) { return None; }
@@ -635,6 +635,7 @@ mod tests {
     use super::*;
     use arrow_array::{Int16Array, cast::AsArray};
     use arrow_schema::UnionFields;
+    use rtdb_value::truth::Relation;
 
     #[test]
     fn a_reader_finds_bounds_that_enclose_the_times_at_both_ends_of_time() {
@@ -933,14 +934,16 @@ mod float_list_tests {
             for second in &values {
                 let bounds = ByteBounds::with(Some(ByteBounds::with(None, first)), second);
                 for named in &values {
-                    for (order, accepts) in [
-                        (ByteOrder::Below, <[u8]>::lt as fn(&[u8], &[u8]) -> bool), (ByteOrder::AtMost, <[u8]>::le),
-                        (ByteOrder::Above, <[u8]>::gt), (ByteOrder::AtLeast, <[u8]>::ge),
+                    for (relation, accepts) in [
+                        (Relation::Lt, <[u8]>::lt as fn(&[u8], &[u8]) -> bool), (Relation::LtEq, <[u8]>::le),
+                        (Relation::Gt, <[u8]>::gt), (Relation::GtEq, <[u8]>::ge), (Relation::Eq, <[u8]>::eq), (Relation::NotEq, <[u8]>::ne),
                     ] {
                         let accepted = [first, second].iter().any(|value| accepts(value, named));
-                        let admitted = byte_bounds_admit(bounds.parts(), order, named);
-                        assert!(admitted || !accepted, "{order:?} {named:?} over {first:?} and {second:?}");
-                        if [first, second, named].iter().all(|value| value.len() < BYTE_BOUND_PREFIX) { assert_eq!(admitted, accepted); }
+                        let admitted = byte_bounds_admit(bounds.parts(), relation, named);
+                        assert!(admitted || !accepted, "{relation:?} {named:?} over {first:?} and {second:?}");
+                        // Two bounds cannot say that the value between them, or any other one, is missing.
+                        if !matches!(relation, Relation::Eq | Relation::NotEq)
+                            && [first, second, named].iter().all(|value| value.len() < BYTE_BOUND_PREFIX) { assert_eq!(admitted, accepted); }
                     }
                 }
             }

@@ -242,14 +242,14 @@ where
     while low <= high {
         let at = Lsn(low + (high - low) / 2);
         let Some(frame) = read(at).await? else {
-            low = at.0.checked_add(1).ok_or_else(malformed)?;
+            low = at.next().ok_or_else(malformed)?.0;
             continue;
         };
         let found = frame.checked_home_version(database, at, facts)?;
         match found.cmp(&version) {
             std::cmp::Ordering::Equal => return Ok(Some(SignedHomeBoundary { cut: Cut { database, version }, at, frame })),
             std::cmp::Ordering::Less => {
-                low = at.0.checked_add(1).ok_or_else(malformed)?;
+                low = at.next().ok_or_else(malformed)?.0;
             }
             std::cmp::Ordering::Greater => {
                 high = at.0 - 1;

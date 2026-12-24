@@ -4,6 +4,7 @@ use super::*;
 
 use rtdb_erasure::{SuspendWriter, suspend_writer_step};
 use rtdb_log::sealed_frame::SealedFrame;
+use rtdb_value::counter::next_u64;
 use rtdb_value::error::{BusyKind, Kind, Retry};
 
 use crate::lifecycle::pool_heads::only_ends;
@@ -89,7 +90,7 @@ impl Seats {
         &self, db: Db, log: &DatabaseLog, before: &HeadObservation, identity: SuspensionId, standing: Standing,
     ) -> Result<Versioned<Head>> {
         let at = before.head.value.recorded().0;
-        let successor = before.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+        let successor = next_u64(before.head.version.0, || log_error(Refusal::Exhausted))?;
         let recorded = if at == 0 { Default::default() } else { before.cut };
         let parked = ParkedCut {
             head_position: at, head_version: successor,
@@ -306,7 +307,7 @@ impl Seats {
                 return Err(head_moved(db, "the held writer's tenure changed before Park"));
             }
             if parked.owes_maintenance { self.arm_maintenance(db).await?; }
-            let successor = current.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+            let successor = next_u64(current.head.version.0, || log_error(Refusal::Exhausted))?;
             self.report_due(db, ReportPosition::cover(successor), &parked.due).await?;
             let recorded = if parked.root.through.0 == 0 { Default::default() } else { parked.recorded_cut() };
             let cut = ParkedCut {

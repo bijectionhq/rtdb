@@ -26,7 +26,7 @@ pub fn expiry_instant(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) 
 }
 
 /// The last instant of the system window of a scan, whose table definition and lifetimes the scan reads.
-fn last_instant(bounds: TemporalBounds) -> Timestamp { Timestamp(bounds.system_time.upper().0.saturating_sub(1)) }
+fn last_instant(bounds: TemporalBounds) -> Timestamp { bounds.system_time.upper().preceding_or_first() }
 
 /// Refuses a scan whose system time shows the rows of an earlier table of the name, where it reads a column that this table
 /// stored with another type than the definition of the statement gives. A read at the cut takes the definition of its own

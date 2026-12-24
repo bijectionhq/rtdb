@@ -1358,7 +1358,7 @@ class HistoryShellTests(ShellCase):
              "self.opened_roots()?.checkpoint(through.0)",
              "self.opened_roots()?.checkpoint(u64::MAX)"),
             ("one opening derives its required positions from both floors and every live segment",
-             "required.insert(stand.floor().0.saturating_sub(1));", ""),
+             "required.insert(previous_or_first(stand.floor().0));", ""),
             ("one opening derives its required positions from both floors and every live segment",
              ".map(|segment| segment.genesis.predecessor_end().0));", ".map(|segment| segment.genesis.base.0));"),
             ("writer checkpoint and register share the requested floors and segment predecessors",
@@ -2910,7 +2910,7 @@ class HistoryShellTests(ShellCase):
     def test_a_feed_page_reads_archived_runs_by_position(self):
         for law, original, replacement in (
             ("the archived runs of a feed page are chosen by position and never by time",
-             "let written = Version(after.0.saturating_add(1));", "let written = upper;"),
+             "let written = after.next_or_last();", "let written = upper;"),
             ("the archived runs of a feed page are chosen by position and never by time",
              "tries.retain(|trie| trie.covers(after, upper));", "tries.clear();"),
             ("the selected position window bounds both stored events and the files opened for them",

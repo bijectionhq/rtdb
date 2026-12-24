@@ -562,7 +562,7 @@ impl super::WriterCore {
     /// cut can end it. A control record has no time of its own and ends none.
     pub(super) async fn end_lapsed_answers(&self) -> Result<()> {
         let now = self.keeper_time_source().ok_or_else(rtdb_log::no_writer)?.witness().await?.lower();
-        let lapsed = Timestamp(now.0.saturating_sub(ANSWER_LIFETIME.as_micros() as i64));
+        let lapsed = now.before_at_the_earliest(ANSWER_LIFETIME.as_micros() as u64);
         let head = self.require_prefix()?.transactions.head().clone();
         let current = retention_version_at(&head, &self.buffers, lapsed).await?;
         let time = surviving_data_time(&head, &self.buffers, current).await?.filter(|time| *time <= lapsed);
@@ -2165,7 +2165,7 @@ fn require_kept_basis(floor: u64, position: u64) -> Result<()> {
 }
 
 fn successor_epoch(version: HeadVersion) -> Result<u64> {
-    version.0.checked_add(1).ok_or_else(invalid_restore)
+    rtdb_value::counter::next_u64(version.0, invalid_restore)
 }
 
 fn assign_restore_commit(previous: Option<Timestamp>, observed: Timestamp) -> Result<Timestamp> {

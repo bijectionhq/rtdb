@@ -175,9 +175,9 @@ impl EraseInflight {
 
 const _: () = assert!(EraseInflight::DELIVERY_MARGIN.as_micros() < EraseInflight::MIN.as_micros());
 
-fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
+fn micros(duration: Duration) -> u64 { u64::try_from(duration.as_micros()).unwrap_or(u64::MAX) }
 
-fn sub(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.saturating_sub(micros(duration))) }
+fn sub(time: Timestamp, duration: Duration) -> Timestamp { time.before_at_the_earliest(micros(duration)) }
 
 /// Serves work in flight only while `witnessed_upper`, the upper bound of a fresh keeper witness, lies strictly before
 /// `deadline` less [`EraseInflight::DELIVERY_MARGIN`], where `deadline` is the earliest in-flight deadline of an erase
@@ -196,7 +196,7 @@ fn sub(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.satu
 /// `RTDB.System.Assumptions.inflightServed`). It is true only at its witness (`before_forget_false`), so every serve
 /// judges a fresh one.
 pub fn require_within(deadline: Timestamp, witnessed_upper: Timestamp) -> Result<()> {
-    let cutoff = deadline.0.checked_sub(micros(EraseInflight::DELIVERY_MARGIN)).map(Timestamp);
+    let cutoff = deadline.before_or_never(micros(EraseInflight::DELIVERY_MARGIN));
     if cutoff.is_some_and(|cutoff| lapse::before(cutoff, witnessed_upper)) { return Ok(()); }
     Err(Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS, format!(
         "This work's basis predates an acknowledged erase whose in-flight deadline {} less the delivery margin {:?} \

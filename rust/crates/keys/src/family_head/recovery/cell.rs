@@ -18,6 +18,7 @@ use rtdb_blob::ObjectKey;
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
 use rtdb_value::{
     coord::Version,
+    counter::follows,
     error::{Anomaly, BusyKind, ConflictKind, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
@@ -427,7 +428,7 @@ impl WriterFence {
         self.loss.check(cut)?;
         view.grant()
             .filter(|grant| view.cell == self.loss.source_cell && grant.fence == *self
-                && self.loss.expected_writer_generation.checked_add(1) == Some(self.generation))
+                && follows(self.generation.get(), self.loss.expected_writer_generation.get()))
             .ok_or_else(|| Anomaly::from_code(
                 Kind::Conflict(ConflictKind::Fenced).code(),
                 "The declared loss has no matching settled writer fence",

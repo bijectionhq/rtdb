@@ -425,8 +425,8 @@ impl DbHead {
     /// A place that stopped counting less than a window ago stays, so that filling it again does not count its rows each time.
     pub fn retire_resting_text(&mut self) {
         if self.index.text_epochs.resting.is_empty() { return; }
-        let window = i64::try_from(self.readable_window().as_micros()).unwrap_or(i64::MAX);
-        let horizon = Timestamp(self.head().system_time.0.saturating_sub(window));
+        let window = u64::try_from(self.readable_window().as_micros()).unwrap_or(u64::MAX);
+        let horizon = self.head().system_time.before_at_the_earliest(window);
         let floor = self.floor_version();
         self.index_mut().text_epochs.retire_resting(horizon, floor);
     }

@@ -5,7 +5,7 @@
         "rust/crates/fold-core/src/erasure/policy.rs"
       ],
       "require": {
-        "the fresh upper bound must precede the cutoff less the margin": "let cutoff = deadline\\.0\\.checked_sub\\(micros\\(EraseInflight::DELIVERY_MARGIN\\)\\)\\.map\\(Timestamp\\);\\s*if cutoff\\.is_some_and\\(\\|cutoff\\| lapse::before\\(cutoff, witnessed_upper\\)\\) \\{ return Ok\\(\\(\\)\\); \\}"
+        "the fresh upper bound must precede the cutoff less the margin": "let cutoff = deadline\\.before_or_never\\(micros\\(EraseInflight::DELIVERY_MARGIN\\)\\);\\s*if cutoff\\.is_some_and\\(\\|cutoff\\| lapse::before\\(cutoff, witnessed_upper\\)\\) \\{ return Ok\\(\\(\\)\\); \\}"
       }
     },
     {

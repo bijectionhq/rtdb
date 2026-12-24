@@ -10,6 +10,18 @@ pub mod byte_order_keys;
 #[path = "../../../rust/crates/value/src/lex_native.rs"]
 pub mod lex_native;
 
+#[path = "../../../rust/crates/value/src/truth.rs"]
+pub mod truth;
+
+#[path = "../../../rust/crates/value/src/float_bits.rs"]
+pub mod float_bits;
+
+#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+pub mod scalar_order;
+
+#[path = "../../../rust/crates/value/src/flat_truth.rs"]
+pub mod flat_truth;
+
 #[path = "../../../rust/crates/value/src/index_key/bound.rs"]
 pub mod bound;
 

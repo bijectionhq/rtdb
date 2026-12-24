@@ -2,6 +2,7 @@
 
 pub(crate) mod admission_step;
 mod entry_step;
+mod left_step;
 pub(crate) mod held_step;
 pub(crate) mod visit_step;
 
@@ -189,9 +190,12 @@ impl Entry {
         self.wakes != 0 || !matches!(self.state, TenancyState::Released)
     }
 
-    /// Whether a writer is held that nothing serves and no [`Tenancy`] beyond `handles` works on.
+    /// Whether a writer is held that nothing serves and no [`Tenancy`] beyond `handles` works on. The entry holds its turn
+    /// once itself.
     fn is_left(&self, handles: usize) -> bool {
-        matches!(self.state, TenancyState::Held(_)) && self.attachment.is_none() && Arc::strong_count(&self.turn) == 1 + handles
+        left_step::is_left(
+            matches!(self.state, TenancyState::Held(_)), self.attachment.is_some(), Arc::strong_count(&self.turn), 1 + handles,
+        )
     }
 }
 

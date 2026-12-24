@@ -811,7 +811,7 @@ class LogShellTests(ShellCase):
             ("a pack below the floor stays until every retry in it has expired",
              "lapse::answering(time, RECEIPT_RETENTION, lower)", "lapse::answering(time, std::time::Duration::ZERO, lower)"),
             ("a pack below the floor stays until every retry in it has expired",
-             "before: floor.min(Lsn(passed.0.saturating_add(1)))", "before: floor"),
+             "before: floor.min(Lsn(rtdb_value::counter::next_or_last(passed.0)))", "before: floor"),
             ("a pack below the floor stays until every retry in it has expired",
              "whole_prefix(&manifest.packs, passed, manifest.seek(floor))", "manifest.seek(floor)"),
             ("a pack below the floor stays until every retry in it has expired",

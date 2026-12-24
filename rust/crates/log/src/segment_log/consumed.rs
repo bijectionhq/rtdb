@@ -56,7 +56,7 @@ fn below(stand: &Stand) -> Option<(SegmentId, Digest32)> {
     for _ in 0..=stand.tail.len() {
         match &segment.genesis.predecessor {
             Predecessor::Segment { id, base, end, chain, .. } => {
-                let empty = end.0.checked_add(1) == Some(base.0);
+                let empty = end.next() == Some(*base);
                 match stand.tail.iter().find(|before| empty && before.id == *id) {
                     Some(before) => segment = before,
                     None => return Some((*id, *chain)),
