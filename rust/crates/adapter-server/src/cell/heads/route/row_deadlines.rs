@@ -9,6 +9,7 @@ use rtdb_value::{coord::WriterEpoch, id::TableRef, labels::ReaderScope, page::Cu
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use rtdb_adapter_api::carried::{self, RestoredForm};
 use crate::protocol::pages::{OpenedEnd, cursor_expired};
 use crate::cell::row_due::RowDueStatement;
 use crate::protocol::{PendingRowDuesResponse, decode::cell::{DecodedFiredSelection, FiredDeadlineTable}};
@@ -165,9 +166,9 @@ impl BoundHeads {
             ),
             None => proto::pending_row_dues_page::Remainder::Complete(Empty {}),
         };
-        let last_restore = page.last_restore.map(|mark| proto::ChangesRestored {
-            cap: Some(mark.cap.0), at: Some(mark.at.0), cap_time_micros: mark.cap_time_micros,
-        });
+        let last_restore = page.last_restore.map(|mark| carried::restored_message(RestoredForm {
+            cap: mark.cap.0, at: mark.at.0, cap_time: mark.cap_time_micros,
+        }));
         let watermark = page.watermark.map(|watermark| seal(PENDING_WATERMARK, encode_watermark(watermark, binding))).transpose()?;
         if let Some(issuer) = &issuer {
             issuer.check_readable().await.map_err(|error| refusal(&error))?;

@@ -21,7 +21,7 @@ mod unit;
 pub mod issued;
 
 pub mod messages;
-pub use messages::{admission, cell, data, submit};
+pub use messages::{admission, cell, data, operator, submit};
 /// The paths by which the readers below name the tables above.
 pub mod told { pub use crate::{holds, reach}; }
 pub mod fence { pub use crate::issued; }

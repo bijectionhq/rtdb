@@ -32,6 +32,7 @@ use rtdb_value::coord::{TerminalCut, Version};
 use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, NotFoundKind, OutcomeEffect, Result};
 use sha2::{Digest, Sha256};
 
+use rtdb_adapter_api::carried::{self, RestoredForm};
 use super::{Done, ForkedChild, Ordered, Request, custody_seal, reads::{LifecycleReads, reaches_born}};
 use super::reach_step::{BirthTold, Wants, birth_told, split_goes_on};
 use super::verb_step::{Gate, Verb};
@@ -778,11 +779,11 @@ impl LifecycleApi {
                         exact.frame = Some(crate::protocol::seal_evidence::frame_evidence(&signed.frame)?);
                         let opening = crate::protocol::seal_evidence::restored_record_opening(&wire(*database), &signed.opening)?;
                         (
-                            Some(proto::ChangesRestored {
-                                cap: Some(cut.mark.cap.0),
-                                at: Some(cut.mark.at.0),
-                                cap_time_micros: cut.mark.cap_time_micros,
-                            }),
+                            Some(carried::restored_message(RestoredForm {
+                                cap: cut.mark.cap.0,
+                                at: cut.mark.at.0,
+                                cap_time: cut.mark.cap_time_micros,
+                            })),
                             Some(proto::RestoreCutEvidence {
                                 surviving_cut: Some(proto::Cut {
                                     database_id: wire(*database),

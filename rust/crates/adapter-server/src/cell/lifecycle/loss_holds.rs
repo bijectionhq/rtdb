@@ -1,6 +1,6 @@
 //! The decision about legal holds on what is left of a lost database: who may ask or take it, and its wire form.
 
-use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_adapter_api::{carried::{self, LossForm}, status::invalid_request_status};
 use rtdb_cell::lifecycle::desk::{
     AboveEnd, LossDecisionRefusal, LossHoldDecision,
     LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, NoneStandsBasis,
@@ -20,9 +20,10 @@ fn database(bytes: &[u8]) -> Decoded<Uuid> {
 }
 
 fn named(loss: &proto::LossNamed) -> Decoded<LossNamed> {
+    let LossForm { cell: _, lost, successor, end_version } = carried::loss(loss);
     Ok(LossNamed {
-        database: database(&loss.lost_database_id)?, successor: database(&loss.successor_database_id)?,
-        end_version: loss.end_version.map(Version)
+        database: database(lost)?, successor: database(successor)?,
+        end_version: end_version.map(Version)
             .ok_or_else(|| invalid_request_status("A loss names the version up to which the successor continues the lost history"))?,
     })
 }

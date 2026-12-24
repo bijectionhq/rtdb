@@ -1,6 +1,9 @@
 // What a message says after it has crossed the wire, where a slip destroys something. The code that holds the generated
 // structs carries the fields by name, and the tables of rtdb-wire and rtdb-typed alone say what they mean.
-use crate::carried::{bound_message, bound_says, entry_ids, erase_hold, fork, id_range, retract, series_span, span_message, total, window, window_message};
+use crate::carried::{
+    bound_message, bound_says, entry_ids, erase_hold, fork, id_range, restored, restored_message, retract, series_span, span_message, total, window, window_message,
+    RestoredForm,
+};
 use crate::cut::{named_form, named_of, one_cut, Named, NamedForm};
 use crate::holds::{
     one_region_ruling, one_statement, placed, region_form, region_of, statement_form, statement_of, Placement, RegionForm, RegionRuling,
@@ -160,6 +163,13 @@ fn a_window_crosses(not_before: Option<i64>, before: Option<i64>) {
         one_limit(told.to, to->Ok_0, before);
     }
     assert(from->Ok_0 == not_before && to->Ok_0 == before);
+}
+
+/// The restore that a marker was made for is the one that is read from it.
+fn a_restore_marker_crosses(mark: RestoredForm) {
+    let sent = restored_message(mark);
+    let read = restored(&sent);
+    assert(read matches Some(told) && told == mark);
 }
 
 /// The samples that a removal of a series names are the ones that are read, and an erase that says no hold is read so.

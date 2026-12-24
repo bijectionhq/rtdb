@@ -4,6 +4,7 @@ use bytes::Bytes;
 
 use super::*;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
+use rtdb_adapter_api::carried::{self, RestoredForm};
 use crate::protocol::{PendingRowDuesResponse, Outcome, decode::data::{
     CensusBatch, DecodedCensusRequest, DecodedFloorRequest, DecodedPendingRowDues, DecodedReactionDebt,
 }};
@@ -88,7 +89,7 @@ fn pending_row_dues_reply(database_id: Bytes, answer: Outcome<PendingRowDuesResp
     let outcome = match answer {
         Ok(PendingRowDuesResponse::Page(page)) => Outcome::Page(page),
         Ok(PendingRowDuesResponse::Restored(Some((cap, at, cap_time_micros)))) => {
-            Outcome::Restored(proto::ChangesRestored { cap: Some(cap.0), at: Some(at.0), cap_time_micros })
+            Outcome::Restored(carried::restored_message(RestoredForm { cap: cap.0, at: at.0, cap_time: cap_time_micros }))
         }
         Ok(PendingRowDuesResponse::Restored(None)) => Outcome::Restored(proto::ChangesRestored { cap: None, at: None, cap_time_micros: None }),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PendingRowDues, reason, true)),

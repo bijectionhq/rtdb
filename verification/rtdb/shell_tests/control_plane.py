@@ -5144,7 +5144,7 @@ class ControlPlaneShellTests(ShellCase):
             ("cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line",
              "batch.previous_last != source_through", ("batch.previous_last.0 != marker_cut.position - 1",)),
             ("cold rewind checks the source root and first batch in physical coordinates and the cap and marker on the version line",
-             "marker.at.map(Version) != Some(signed.marker_version)", ("marker.at != Some(marker_lsn.0)",)),
+             "Version(restored.at) != signed.marker_version", ("Lsn(restored.at) != marker_lsn",)),
         ):
             self.check_rejected_replacements("r79-restore-certificate", law, original, mutants)
 

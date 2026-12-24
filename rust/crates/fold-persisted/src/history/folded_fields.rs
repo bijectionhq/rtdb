@@ -14,6 +14,7 @@ use crate::proto::{
     erasure_snapshot::{HeldCopies, SettledEvent},
     fence_floors::Issuer,
     instant_series_edit::{span, Span},
+    BasisEntry, ForkCapEntry, ForkEdgeEntry, HistoryPin, PublicationAddressEntry, RestoreEntry, RestoreMarkEntry, ScopedHoldEntry,
 };
 
 #[derive(Clone, Copy)]
@@ -102,5 +103,154 @@ pub(crate) fn span_message(from: i64, to: Option<i64>) -> Span {
     Span {
         from_micros: Some(from),
         end: Some(match to { None => span::End::Unbounded(span::Unbounded {}), Some(to) => span::End::ToMicros(to) }),
+    }
+}
+
+/// A cut that a fork or a restore made in the lineage, every field as it was stored.
+pub(super) struct CapFields {
+    pub(super) at: Option<u64>,
+    pub(super) position: Option<u64>,
+    pub(super) system_time: Option<i64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.at == wire.at, out.position == wire.position, out.system_time == wire.system_time,
+))]
+pub(super) fn cap(wire: ForkCapEntry) -> CapFields {
+    let ForkCapEntry {
+        at, position, system_time,
+    } = wire;
+    CapFields {
+        at, position, system_time,
+    }
+}
+
+/// The edge from a fork to its parent.
+pub(super) struct EdgeFields {
+    pub(super) predecessor: Option<Vec<u8>>,
+    pub(super) through: Option<u64>,
+    pub(super) evidence: Option<Vec<u8>>,
+    pub(super) frontier: Option<u64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.predecessor == wire.predecessor, out.through == wire.through, out.evidence == wire.evidence,
+    out.frontier == wire.frontier,
+))]
+pub(super) fn edge(wire: ForkEdgeEntry) -> EdgeFields {
+    let ForkEdgeEntry {
+        predecessor, through, evidence, frontier,
+    } = wire;
+    EdgeFields {
+        predecessor, through, evidence, frontier,
+    }
+}
+
+/// A restore that stands. `position` is the cut that it went back to, `at` is its marker, and `through` is how far its
+/// root covers.
+pub(super) struct RestoreFields {
+    pub(super) position: Option<u64>,
+    pub(super) cap: Option<i64>,
+    pub(super) at: Option<u64>,
+    pub(super) through: Option<u64>,
+    pub(super) root: Option<Vec<u8>>,
+    pub(super) kept: Option<Vec<u8>>,
+    pub(super) scope_change: Option<Vec<u8>>,
+    pub(super) previous_marker: Option<u64>,
+    pub(super) marker_commit_micros: Option<i64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.position == wire.position, out.cap == wire.cap, out.at == wire.at, out.through == wire.through,
+    out.root == wire.root, out.kept == wire.kept, out.scope_change == wire.scope_change,
+    out.previous_marker == wire.previous_marker, out.marker_commit_micros == wire.marker_commit_micros,
+))]
+pub(super) fn restore(wire: RestoreEntry) -> RestoreFields {
+    let RestoreEntry {
+        position, cap, at, through, root, kept, scope_change, previous_marker, marker_commit_micros,
+    } = wire;
+    RestoreFields {
+        position, cap, at, through, root, kept, scope_change, previous_marker, marker_commit_micros,
+    }
+}
+
+/// The mark of a restore that left the list.
+pub(super) struct MarkFields {
+    pub(super) position: Option<u64>,
+    pub(super) cap: Option<i64>,
+    pub(super) at: Option<u64>,
+    pub(super) marker_commit_micros: Option<i64>,
+    pub(super) previous_marker: Option<u64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.position == wire.position, out.cap == wire.cap, out.at == wire.at,
+    out.marker_commit_micros == wire.marker_commit_micros, out.previous_marker == wire.previous_marker,
+))]
+pub(super) fn restore_mark(wire: RestoreMarkEntry) -> MarkFields {
+    let RestoreMarkEntry {
+        position, cap, at, marker_commit_micros, previous_marker,
+    } = wire;
+    MarkFields {
+        position, cap, at, marker_commit_micros, previous_marker,
+    }
+}
+
+/// A hold on one basis.
+pub(super) struct HoldFields {
+    pub(super) id: Option<Vec<u8>>,
+    pub(super) owner: Option<Vec<u8>>,
+    pub(super) basis: Option<BasisEntry>,
+    pub(super) valid_at: Option<i64>,
+    pub(super) expires_at: Option<i64>,
+    pub(super) publication: Option<PublicationAddressEntry>,
+    pub(super) publication_written: Option<BasisEntry>,
+    pub(super) floor: Option<i64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.id == wire.id, out.owner == wire.owner, out.basis == wire.basis, out.valid_at == wire.valid_at,
+    out.expires_at == wire.expires_at, out.publication == wire.publication,
+    out.publication_written == wire.publication_written, out.floor == wire.floor,
+))]
+pub(super) fn scoped_hold(wire: ScopedHoldEntry) -> HoldFields {
+    let ScopedHoldEntry {
+        id, owner, basis, valid_at, expires_at, publication, publication_written, floor,
+    } = wire;
+    HoldFields {
+        id, owner, basis, valid_at, expires_at, publication, publication_written, floor,
+    }
+}
+
+/// A pin on the history.
+pub(crate) struct PinFields {
+    pub(crate) name: Option<String>,
+    pub(crate) time: Option<i64>,
+    pub(crate) expires: Option<i64>,
+    pub(crate) after: Option<u64>,
+    pub(crate) original_at: Option<u64>,
+    pub(crate) cursor_started_at_micros: Option<i64>,
+    pub(crate) pin_class: Option<i32>,
+    pub(crate) settling_request: Option<Vec<u8>>,
+    pub(crate) settles_on: Option<i32>,
+    pub(crate) settling_fence: Option<i64>,
+    pub(crate) account: Option<Vec<u8>>,
+    pub(crate) account_quota: Option<u32>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.name == wire.name, out.time == wire.time, out.expires == wire.expires, out.after == wire.after,
+    out.original_at == wire.original_at, out.cursor_started_at_micros == wire.cursor_started_at_micros,
+    out.pin_class == wire.pin_class, out.settling_request == wire.settling_request, out.settles_on == wire.settles_on,
+    out.settling_fence == wire.settling_fence, out.account == wire.account, out.account_quota == wire.account_quota,
+))]
+pub(crate) fn pin(wire: HistoryPin) -> PinFields {
+    let HistoryPin {
+        name, time, expires, after, original_at, cursor_started_at_micros, pin_class, settling_request, settles_on,
+        settling_fence, account, account_quota,
+    } = wire;
+    PinFields {
+        name, time, expires, after, original_at, cursor_started_at_micros, pin_class, settling_request, settles_on,
+        settling_fence, account, account_quota,
     }
 }

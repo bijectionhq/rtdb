@@ -10,6 +10,7 @@
 //! interest index, keeps those whose own scope the touch was read under, matches their filters, and pages the events by
 //! batch, or returns the marker of the restore the cursor sits in once every read table passes it.
 
+use rtdb_adapter_api::carried::{self, RestoredForm};
 use rtdb_adapter_api::evidence::edep;
 use rtdb_adapter_api::typed::{self as typed_wire, FootprintWitness, changes::{EncodedChanges, HostedChange, InterestChange}};
 use std::{collections::BTreeMap, sync::Arc};
@@ -549,11 +550,11 @@ pub fn live_hold(
 }
 
 pub(crate) fn restore_marker(restore: rtdb_database::feeds::ExpiredRestore) -> proto::ChangesRestored {
-    proto::ChangesRestored {
-        cap: Some(restore.cap),
-        at: Some(restore.at),
-        cap_time_micros: restore.cap_time.map(|time| time.0),
-    }
+    carried::restored_message(RestoredForm {
+        cap: restore.cap,
+        at: restore.at,
+        cap_time: restore.cap_time.map(|time| time.0),
+    })
 }
 
 /// The refusal of a cursor that no page follows. `time` is that of the commit that `end` names. It confirms that no restore was

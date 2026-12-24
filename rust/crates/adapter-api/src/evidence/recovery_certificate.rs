@@ -23,7 +23,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use crate::cell::v1 as wire;
+use crate::{carried::{self, RegionLossForm}, cell::v1 as wire};
 use super::observation::{Asked, Stale};
 
 /// The head is signed as it must be, and it answers another request or is too old. The caller asks again.
@@ -208,13 +208,16 @@ pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wi
 }
 
 pub fn decode_loss(wire: &wire::RegionLoss) -> Result<RegionLoss> {
+    let RegionLossForm {
+        operation, source_cell, replacement_cell, partner_region, manifest_digest, expected_writer_generation,
+    } = carried::region_loss(wire);
     Ok(RegionLoss {
-        operation: uuid(&wire.operation_id)?,
-        source_cell: wire.source_cell.clone(),
-        replacement_cell: wire.replacement_cell.clone(),
-        partner_region: wire.partner_region.clone(),
-        manifest_digest: digest(&wire.manifest_digest)?,
-        expected_writer_generation: nonzero(wire.expected_writer_generation)?,
+        operation: uuid(operation)?,
+        source_cell: source_cell.to_owned(),
+        replacement_cell: replacement_cell.to_owned(),
+        partner_region: partner_region.to_owned(),
+        manifest_digest: digest(manifest_digest)?,
+        expected_writer_generation: nonzero(expected_writer_generation)?,
     })
 }
 

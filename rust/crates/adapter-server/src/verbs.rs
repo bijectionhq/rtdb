@@ -11,6 +11,7 @@ use submitted::{Ordered, submit_reply};
 use watch_step::{WatchAsk, WatchBounds, WatchVerdict, watch_command};
 use rtdb_typed::interest::PlaceFamilyRows;
 use rtdb_typed::read::ReadReport;
+use rtdb_adapter_api::carried::{self, RestoredForm};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
@@ -639,7 +640,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                                 if !restore_meets(cap, at, position) {
                                     Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied))?;
                                 }
-                                let restored = reply(Reply::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }));
+                                let restored = reply(Reply::Restored(carried::restored_message(RestoredForm { cap, at, cap_time: cap_time_micros })));
                                 yield FeedFrame::Released(closure.over(vec![restored]), release);
                                 break;
                             }
@@ -1359,7 +1360,7 @@ pub(crate) fn sealed_changes_reply(
             if !restore_meets(cap, at, request.after) {
                 return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
             }
-            (Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }), Some(release))
+            (Outcome::Restored(carried::restored_message(RestoredForm { cap, at, cap_time: cap_time_micros })), Some(release))
         }
         Err(reason) => (Outcome::Refusal(read_refusal_with_work(Verb::SealedChanges, reason, report)), None),
     };

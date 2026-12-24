@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_adapter_api::{operator::v1 as proto, cell::v1 as cell, data::v1 as data, status::{field_refused, invalid_request_status}};
+use rtdb_adapter_api::{carried::{self, ImportForm}, operator::v1 as proto, cell::v1 as cell, data::v1 as data, status::{field_refused, invalid_request_status}};
 use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read};
 use rtdb_cell::control::ControlPlane;
 use rtdb_keys::family_head::recovery::replaced::RegionHoldDecision;
@@ -66,9 +66,10 @@ impl CellOperatorService {
         let port = self.recovery.service().map_err(not_applied)?;
         let fence = recovery_certificate::decode_fence(required(body.fence.as_ref())?).map_err(invalid_evidence)?;
         let certificate = recovery_certificate::decode(required(body.certificate.as_ref())?).map_err(invalid_evidence)?;
-        let source = uuid::Uuid::from_slice(&body.source_database_id)
+        let ImportForm { source, replacement } = carried::import(&body);
+        let source = uuid::Uuid::from_slice(source)
             .map_err(|_| invalid_request_status("A source database ID is required"))?;
-        let replacement = uuid::Uuid::from_slice(&body.replacement_database_id)
+        let replacement = uuid::Uuid::from_slice(replacement)
             .map_err(|_| invalid_request_status("A replacement database ID is required"))?;
         let receipt = port.import(ImportRequest { certificate, fence, source, replacement }).await.map_err(edit_refusal)?;
         Ok(recovery_certificate::encode_birth(&receipt))

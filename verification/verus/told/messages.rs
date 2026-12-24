@@ -101,6 +101,15 @@ pub mod data {
             pub table: u8, pub place: u8, pub id: u8, pub column: u8, pub delta: i64, pub min_bound: Option<i64>,
             pub max_bound: Option<i64>,
         }
+        pub struct ChangesRestored { pub cap: Option<u64>, pub at: Option<u64>, pub cap_time_micros: Option<i64> }
+    }
+}
+
+pub mod operator {
+    pub mod v1 {
+        pub struct RegionRecoveryImportRequest {
+            pub fence: u8, pub certificate: u8, pub source_database_id: Vec<u8>, pub replacement_database_id: Vec<u8>,
+        }
     }
 }
 
@@ -139,6 +148,13 @@ pub mod cell {
         }
         pub mod seal_terminal_request {
             pub enum Cause { SuccessorDatabaseId(Vec<u8>), Split(u8) }
+        }
+        pub struct LossNamed {
+            pub cell: String, pub lost_database_id: Vec<u8>, pub successor_database_id: Vec<u8>, pub end_version: Option<u64>,
+        }
+        pub struct RegionLoss {
+            pub operation_id: Vec<u8>, pub source_cell: String, pub replacement_cell: String, pub partner_region: String,
+            pub manifest_digest: Vec<u8>, pub expected_writer_generation: u64,
         }
     }
 }
@@ -239,6 +255,36 @@ pub mod kept {
 
 /// `rtdb.fold`.
 pub mod folded {
+    /// These two are carried whole.
+    pub struct BasisEntry { pub database_id: Option<Vec<u8>>, pub version: Option<u64> }
+    pub struct PublicationAddressEntry { pub table: Option<u32>, pub iid: Option<Vec<u8>> }
+    pub struct ForkCapEntry {
+        pub at: Option<u64>, pub position: Option<u64>, pub system_time: Option<i64>,
+    }
+    pub struct ForkEdgeEntry {
+        pub predecessor: Option<Vec<u8>>, pub through: Option<u64>, pub evidence: Option<Vec<u8>>, pub frontier:
+        Option<u64>,
+    }
+    pub struct RestoreEntry {
+        pub position: Option<u64>, pub cap: Option<i64>, pub at: Option<u64>, pub through: Option<u64>, pub root:
+        Option<Vec<u8>>, pub kept: Option<Vec<u8>>, pub scope_change: Option<Vec<u8>>, pub previous_marker:
+        Option<u64>, pub marker_commit_micros: Option<i64>,
+    }
+    pub struct RestoreMarkEntry {
+        pub position: Option<u64>, pub cap: Option<i64>, pub at: Option<u64>, pub marker_commit_micros: Option<i64>,
+        pub previous_marker: Option<u64>,
+    }
+    pub struct ScopedHoldEntry {
+        pub id: Option<Vec<u8>>, pub owner: Option<Vec<u8>>, pub basis: Option<BasisEntry>, pub valid_at: Option<i64>,
+        pub expires_at: Option<i64>, pub publication: Option<PublicationAddressEntry>, pub publication_written:
+        Option<BasisEntry>, pub floor: Option<i64>,
+    }
+    pub struct HistoryPin {
+        pub name: Option<String>, pub time: Option<i64>, pub expires: Option<i64>, pub after: Option<u64>, pub
+        original_at: Option<u64>, pub cursor_started_at_micros: Option<i64>, pub pin_class: Option<i32>, pub
+        settling_request: Option<Vec<u8>>, pub settles_on: Option<i32>, pub settling_fence: Option<i64>, pub account:
+        Option<Vec<u8>>, pub account_quota: Option<u32>,
+    }
     pub mod fence_floors {
         pub struct Issuer { pub generation: Option<u64>, pub lineage: u8, pub store_epoch: Option<u64> }
     }

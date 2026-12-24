@@ -90,6 +90,11 @@
     "proof::carried::binding_flags": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::add": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::delta": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::loss": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::region_loss": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::import": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::restored": "rust/crates/adapter-api/src/carried.rs",
+    "proof::carried::restored_message": "rust/crates/adapter-api/src/carried.rs",
     "proof::kept_fields::bound": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::bound_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::retract": "rust/crates/tx/src/family/kept_fields.rs",
@@ -107,6 +112,12 @@
     "proof::folded_fields::settled": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::series_span": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::span_message": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::cap": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::edge": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::restore": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::restore_mark": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::scoped_hold": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::folded_fields::pin": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::laws::a_hold_decision_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_decision_without_its_reading_drops_nothing": "verification/verus/told/laws.rs",
     "proof::laws::silence_drops_nothing": "verification/verus/told/laws.rs",
@@ -122,6 +133,7 @@
     "proof::laws::a_limit_crosses": "verification/verus/told/laws.rs",
     "proof::laws::silence_reaches_nothing": "verification/verus/told/laws.rs",
     "proof::laws::a_window_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_restore_marker_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_series_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_series_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_valid_time_crosses": "verification/verus/told/laws.rs",
@@ -1739,6 +1751,244 @@
           "file": "verification/verus/told/laws.rs",
           "function": "a_total_without_its_bound_is_refused",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_fork_cap_swaps_its_cuts": {
+      "defect": "The position where a fork cap stands is read from the cut that it caps.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "    CapFields {\n        at, position, system_time,",
+          "replace": "    CapFields {\n        at: position, position: at, system_time,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_edge_swaps_position_and_version": {
+      "defect": "The version of a fork edge is read from its log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "    EdgeFields {\n        predecessor, through, evidence, frontier,",
+          "replace": "    EdgeFields {\n        predecessor, through: frontier, evidence, frontier: through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_swaps_cut_and_marker": {
+      "defect": "A stored restore takes its own marker for the cut that it went back to.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "    RestoreFields {\n        position, cap, at, through,",
+          "replace": "    RestoreFields {\n        position: at, cap, at: position, through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_covers_up_to_its_marker": {
+      "defect": "The root of a restore is taken to cover the log up to its marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "    RestoreFields {\n        position, cap, at, through,",
+          "replace": "    RestoreFields {\n        position, cap, at, through: at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_evicted_restore_swaps_its_times": {
+      "defect": "The commit time of an evicted restore is read from its cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "    MarkFields {\n        position, cap, at, marker_commit_micros,",
+          "replace": "    MarkFields {\n        position, cap: marker_commit_micros, at, marker_commit_micros: cap,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "restore_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_expires_at_its_valid_time": {
+      "defect": "A hold expires at the time that it reads, so it is gone too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "    HoldFields {\n        id, owner, basis, valid_at, expires_at,",
+          "replace": "    HoldFields {\n        id, owner, basis, valid_at: expires_at, expires_at: valid_at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "scoped_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pin_expires_at_its_time": {
+      "defect": "A pin expires at the time that it holds, so the history under it can go.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "    PinFields {\n        name, time, expires,",
+          "replace": "    PinFields {\n        name, time: expires, expires: time,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "pin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pin_swaps_its_positions": {
+      "defect": "The first position of a pin is read from the position that it moved to.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "find": "expires, after, original_at, cursor_started_at_micros, pin_class, settling_request, settles_on,\n        settling_fence, account, account_quota,\n    }\n}",
+          "replace": "expires, after: original_at, original_at: after, cursor_started_at_micros, pin_class, settling_request, settles_on,\n        settling_fence, account, account_quota,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+          "function": "pin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_swaps_lost_and_successor": {
+      "defect": "A decision about a lost database names its successor as the lost one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "lost: lost_database_id, successor: successor_database_id,",
+          "replace": "lost: successor_database_id, successor: lost_database_id,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_region_loss_swaps_its_cells": {
+      "defect": "The Cell that is lost is taken for the one that replaces it, so the living Cell is fenced.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "source_cell: source_cell.as_str(), replacement_cell: replacement_cell.as_str(),",
+          "replace": "source_cell: replacement_cell.as_str(), replacement_cell: source_cell.as_str(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "region_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_import_swaps_its_databases": {
+      "defect": "The database of an import is read from its replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "ImportForm { source: source_database_id, replacement: replacement_database_id }",
+          "replace": "ImportForm { source: replacement_database_id, replacement: source_database_id }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "import",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_marker_is_read_backwards": {
+      "defect": "The version that a restore went back to is read from the commit of the restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "Some(RestoredForm { cap: *cap, at: *at,",
+          "replace": "Some(RestoredForm { cap: *at, at: *cap,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_marker_is_written_backwards": {
+      "defect": "A feed is told that the restore went back to its own commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "ChangesRestored { cap: Some(cap), at: Some(at),",
+          "replace": "ChangesRestored { cap: Some(at), at: Some(cap),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "restored_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_marker_without_its_cap_goes_to_zero": {
+      "defect": "A marker that lost its cap says that the restore went back to nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "find": "        _ => None,\n    }\n}\n\n/// Every marker",
+          "replace": "        (None, Some(at)) => Some(RestoredForm { cap: 0, at: *at, cap_time: *cap_time_micros }),\n        _ => None,\n    }\n}\n\n/// Every marker"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/carried.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -35,7 +35,7 @@ use rtdb_value::labels::Visibility;
 
 use rtdb_history::history_pin::HistoryPinState;
 
-use super::folded_fields::{self, SettledFields};
+use super::folded_fields::{self, CapFields, EdgeFields, HoldFields, MarkFields, PinFields, RestoreFields, SettledFields};
 use super::erasure::open::{Entry as OpenEntry, Observation, OpenErases};
 use super::lineage::{Caps, EvictedRestore};
 use super::{DeclaredSchema, Definitions, Erasure, HeadWitness, HeldScope, Lineage, Restore, Retention, TableSchema};
@@ -217,12 +217,15 @@ impl Schema for Lineage {
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::LineageSnapshot::decode(bytes).map_err(malformed)?;
         let ext = LineageSnapshotBitemporalExt::decode(bytes).map_err(malformed)?;
-        let mut caps = snapshot.caps.into_iter().map(|cap| Ok(ForkCap {
-            at: SNAPSHOT.required(cap.at, "a fork cap's position")?,
-            position: SNAPSHOT.required(cap.position, "a fork cap's cut")?,
-            system_time: Timestamp(SNAPSHOT.required(cap.system_time, "a fork cap's time")?),
-            valid_time: None,
-        })).collect::<Result<Vec<_>>>()?;
+        let mut caps = snapshot.caps.into_iter().map(|cap| {
+            let CapFields { at, position, system_time } = folded_fields::cap(cap);
+            Ok(ForkCap {
+                at: SNAPSHOT.required(at, "a fork cap's position")?,
+                position: SNAPSHOT.required(position, "a fork cap's cut")?,
+                system_time: Timestamp(SNAPSHOT.required(system_time, "a fork cap's time")?),
+                valid_time: None,
+            })
+        }).collect::<Result<Vec<_>>>()?;
         for entry in ext.cap_valid_times {
             let index = SNAPSHOT.required(entry.cap_index, "a valid-time entry's fork cap index")?;
             let time = Timestamp(SNAPSHOT.required(entry.valid_time, "a fork cap's valid time")?);
@@ -262,12 +265,15 @@ impl Schema for Lineage {
         let inherited_restore = snapshot.inherited_restore.map(undone_span).transpose()?;
         let lineage = Self {
             id: LineageId(SNAPSHOT.fixed::<16>(snapshot.id, "the lineage id")?),
-            edge: snapshot.edge.map(|edge| Ok::<_, Anomaly>(ForkEdge {
-                predecessor: SpaceId(SNAPSHOT.fixed::<32>(edge.predecessor, "a fork edge's predecessor")?),
-                through: Lsn(SNAPSHOT.required(edge.through, "a fork edge's position")?),
-                frontier: Version(SNAPSHOT.required(edge.frontier, "a fork edge's version")?),
-                evidence: SNAPSHOT.fixed::<32>(edge.evidence, "a fork edge's evidence")?,
-            })).transpose()?,
+            edge: snapshot.edge.map(|edge| {
+                let EdgeFields { predecessor, through, evidence, frontier } = folded_fields::edge(edge);
+                Ok::<_, Anomaly>(ForkEdge {
+                    predecessor: SpaceId(SNAPSHOT.fixed::<32>(predecessor, "a fork edge's predecessor")?),
+                    through: Lsn(SNAPSHOT.required(through, "a fork edge's position")?),
+                    frontier: Version(SNAPSHOT.required(frontier, "a fork edge's version")?),
+                    evidence: SNAPSHOT.fixed::<32>(evidence, "a fork edge's evidence")?,
+                })
+            }).transpose()?,
             depth: SNAPSHOT.required(snapshot.depth, "the fork depth")?,
             succeeds_loss: snapshot.succeeds_loss.map(|lost| SNAPSHOT.fixed::<16>(Some(lost), "the lost predecessor")).transpose()?,
             ancestors: snapshot.ancestors.into_iter().map(|ancestor| Ok(Ancestor {
@@ -277,15 +283,18 @@ impl Schema for Lineage {
             caps,
             fork_pins,
             restores: snapshot.restores.into_iter().map(decode_restore).collect::<Result<_>>()?,
-            evicted_restore: snapshot.evicted_restore.into_iter().map(|mark| Ok(EvictedRestore {
-                previous_marker: mark.previous_marker,
-                link: rtdb_history::basis::RestoreLink {
-                    cap: Version(SNAPSHOT.required(mark.position, "an evicted restore's position")?),
-                    cap_time: mark.cap.map(Timestamp),
-                    marker: Version(SNAPSHOT.required(mark.at, "an evicted restore's marker")?),
-                    marker_commit: mark.marker_commit_micros.map(Timestamp),
-                },
-            })).collect::<Result<_>>()?,
+            evicted_restore: snapshot.evicted_restore.into_iter().map(|mark| {
+                let MarkFields { position, cap, at, marker_commit_micros, previous_marker } = folded_fields::restore_mark(mark);
+                Ok(EvictedRestore {
+                    previous_marker,
+                    link: rtdb_history::basis::RestoreLink {
+                        cap: Version(SNAPSHOT.required(position, "an evicted restore's position")?),
+                        cap_time: cap.map(Timestamp),
+                        marker: Version(SNAPSHOT.required(at, "an evicted restore's marker")?),
+                        marker_commit: marker_commit_micros.map(Timestamp),
+                    },
+                })
+            }).collect::<Result<_>>()?,
             kept_names,
             inherited_undone,
             inherited_restore,
@@ -310,16 +319,19 @@ fn encode_restore(restore: &Restore) -> Result<proto::RestoreEntry> {
 }
 
 fn decode_restore(restore: proto::RestoreEntry) -> Result<Restore> {
+    let RestoreFields {
+        position, cap, at, through, root, kept, scope_change, previous_marker, marker_commit_micros,
+    } = folded_fields::restore(restore);
     Ok(Restore {
-        position: SNAPSHOT.required(restore.position, "a restore's position")?,
-        cap: Timestamp(SNAPSHOT.required(restore.cap, "a restore's cap")?),
-        marker_commit: restore.marker_commit_micros.map(Timestamp),
-        at: SNAPSHOT.required(restore.at, "a restore's marker")?,
-        through: SNAPSHOT.required(restore.through, "a restore's root coverage")?,
-        root: SNAPSHOT.fixed::<32>(restore.root, "a restore's root")?,
-        kept: restore.kept.map(|child| SNAPSHOT.fixed::<16>(Some(child), "a restore's kept fork")).transpose()?,
-        scope_change: restore.scope_change.map(|scope| RestoreScopeChange::decode_message(&scope)).transpose()?,
-        previous_marker: restore.previous_marker,
+        position: SNAPSHOT.required(position, "a restore's position")?,
+        cap: Timestamp(SNAPSHOT.required(cap, "a restore's cap")?),
+        marker_commit: marker_commit_micros.map(Timestamp),
+        at: SNAPSHOT.required(at, "a restore's marker")?,
+        through: SNAPSHOT.required(through, "a restore's root coverage")?,
+        root: SNAPSHOT.fixed::<32>(root, "a restore's root")?,
+        kept: kept.map(|child| SNAPSHOT.fixed::<16>(Some(child), "a restore's kept fork")).transpose()?,
+        scope_change: scope_change.map(|scope| RestoreScopeChange::decode_message(&scope)).transpose()?,
+        previous_marker,
     })
 }
 
@@ -372,34 +384,41 @@ impl Schema for Retention {
         let snapshot = proto::RetentionSnapshot::decode(bytes).map_err(malformed)?;
         let mut scoped = Map::new();
         for entry in snapshot.scoped {
-            let publication = SNAPSHOT.required(entry.publication, "a scoped hold's publication")?;
+            let HoldFields {
+                id, owner, basis: held_basis, valid_at, expires_at, publication, publication_written, floor,
+            } = folded_fields::scoped_hold(entry);
+            let publication = SNAPSHOT.required(publication, "a scoped hold's publication")?;
             let hold = ScopedHold {
-                id: SNAPSHOT.fixed::<16>(entry.id, "a scoped hold")?,
-                owner: SNAPSHOT.fixed::<32>(entry.owner, "a scoped hold's owner")?,
-                basis: basis(entry.basis)?,
-                valid_at: Timestamp(SNAPSHOT.required(entry.valid_at, "a scoped hold's valid time")?),
-                expires_at: Timestamp(SNAPSHOT.required(entry.expires_at, "a scoped hold's expiry")?),
+                id: SNAPSHOT.fixed::<16>(id, "a scoped hold")?,
+                owner: SNAPSHOT.fixed::<32>(owner, "a scoped hold's owner")?,
+                basis: basis(held_basis)?,
+                valid_at: Timestamp(SNAPSHOT.required(valid_at, "a scoped hold's valid time")?),
+                expires_at: Timestamp(SNAPSHOT.required(expires_at, "a scoped hold's expiry")?),
                 publication: PublicationAddress {
                     table: SNAPSHOT.required(publication.table, "a scoped hold's publication table")?,
                     iid: Iid(SNAPSHOT.fixed::<16>(publication.iid, "a scoped hold's publication row")?),
                 },
-                publication_written: basis(entry.publication_written)?,
+                publication_written: basis(publication_written)?,
             };
-            let floor = Timestamp(SNAPSHOT.required(entry.floor, "a scoped hold's floor")?);
+            let floor = Timestamp(SNAPSHOT.required(floor, "a scoped hold's floor")?);
             SNAPSHOT.once(scoped.insert((hold.owner, hold.id), HeldScope { hold, floor }).is_none(), "a scoped hold")?;
         }
         let mut pins = Map::new();
         for pin in snapshot.pins {
-            let name = SNAPSHOT.required(pin.name, "a pin's name")?;
+            let PinFields {
+                name, time, expires, after, original_at, cursor_started_at_micros, pin_class, settling_request, settles_on,
+                settling_fence, account, account_quota,
+            } = folded_fields::pin(pin);
+            let name = SNAPSHOT.required(name, "a pin's name")?;
             let held = HistoryPinState {
-                time: Timestamp(SNAPSHOT.required(pin.time, "a pin's time")?),
-                expires: Timestamp(SNAPSHOT.required(pin.expires, "a pin's expiry")?),
-                at: pin.original_at,
-                after: pin.after,
-                cursor_started: pin.cursor_started_at_micros.map(Timestamp),
-                class: rtdb_history::history_pin::PinClass::from_number(pin.pin_class.unwrap_or_default())?,
-                settling: crate::sections::settling_of(pin.settling_request, pin.settles_on, pin.settling_fence)?,
-                account: crate::sections::account_of(pin.account, pin.account_quota)?,
+                time: Timestamp(SNAPSHOT.required(time, "a pin's time")?),
+                expires: Timestamp(SNAPSHOT.required(expires, "a pin's expiry")?),
+                at: original_at,
+                after,
+                cursor_started: cursor_started_at_micros.map(Timestamp),
+                class: rtdb_history::history_pin::PinClass::from_number(SNAPSHOT.required(pin_class, "a pin's class")?)?,
+                settling: crate::sections::settling_of(settling_request, settles_on, settling_fence)?,
+                account: crate::sections::account_of(account, account_quota)?,
             };
             SNAPSHOT.once(pins.insert(name, held).is_none(), "a pin")?;
         }

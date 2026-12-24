@@ -86,19 +86,25 @@ impl TryFrom<proto::HistoryPin> for HistoryPin {
     type Error = Anomaly;
 
     fn try_from(pin: proto::HistoryPin) -> Result<Self> {
-        let name = pin.name.ok_or_else(|| invalid("A history pin requires its name"))?;
-        let time = pin.time.ok_or_else(|| invalid("A history pin requires its time"))?;
-        let expires = pin.expires.ok_or_else(|| invalid("A history pin requires its expiry"))?;
-        let class = rtdb_history::history_pin::PinClass::from_number(pin.pin_class.unwrap_or_default())?;
-        let settling = settling_of(pin.settling_request, pin.settles_on, pin.settling_fence)?;
-        let account = account_of(pin.account, pin.account_quota)?;
+        use crate::history::folded_fields::PinFields;
+        let PinFields {
+            name, time, expires, after, original_at, cursor_started_at_micros, pin_class, settling_request, settles_on,
+            settling_fence, account, account_quota,
+        } = crate::history::folded_fields::pin(pin);
+        let name = name.ok_or_else(|| invalid("A history pin requires its name"))?;
+        let time = time.ok_or_else(|| invalid("A history pin requires its time"))?;
+        let expires = expires.ok_or_else(|| invalid("A history pin requires its expiry"))?;
+        let class = pin_class.ok_or_else(|| invalid("A history pin names its register class"))?;
+        let class = rtdb_history::history_pin::PinClass::from_number(class)?;
+        let settling = settling_of(settling_request, settles_on, settling_fence)?;
+        let account = account_of(account, account_quota)?;
         Ok(Self {
             name,
             time,
             expires,
-            after: pin.after.map(Version),
-            original_at: pin.original_at.map(Version),
-            cursor_started: pin.cursor_started_at_micros,
+            after: after.map(Version),
+            original_at: original_at.map(Version),
+            cursor_started: cursor_started_at_micros,
             class,
             settling,
             account,

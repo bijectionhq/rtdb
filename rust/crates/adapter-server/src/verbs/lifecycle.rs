@@ -1,6 +1,7 @@
 //! The checks of the lifecycle verbs: create, drop, fork, attach, restore, the terminal seal, bound sources and
 //! suspension, and the receipts they answer with.
 
+use rtdb_adapter_api::carried;
 use rtdb_adapter_api::status::invalid_request_status;
 use std::collections::BTreeSet;
 
@@ -271,6 +272,7 @@ fn cold_restore_marker(
         }
         _ => return Err(invalid()),
     }
+    let restored = carried::restored(marker).ok_or_else(invalid)?;
     let marker_cut = marker_evidence.cut.as_ref().ok_or_else(invalid)?;
     outcome_cut(Some(marker_cut), database)?;
     let exact = marker_evidence.exact.as_ref().ok_or_else(invalid)?;
@@ -288,8 +290,8 @@ fn cold_restore_marker(
         || successor.pool != writer.genesis.db.pool.name.as_str() || successor.cell != writer.genesis.db.cell.as_str()
         || record.frame_digest.as_ref() != opened.opening().header.digest().as_slice() || evidence.source_root.len() != 32
         || signed.cap_position != version || signed.cap_time_micros != cut.time_micros
-        || marker.cap.map(Version) != Some(signed.cap_position) || marker.cap_time_micros != signed.cap_time_micros
-        || Version(marker_cut.position) != signed.marker_version || marker.at.map(Version) != Some(signed.marker_version)
+        || Version(restored.cap) != signed.cap_position || restored.cap_time != signed.cap_time_micros
+        || Version(marker_cut.position) != signed.marker_version || Version(restored.at) != signed.marker_version
         || marker_cut.time_micros != signed.cap_time_micros
     {
         return Err(invalid());

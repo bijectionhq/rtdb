@@ -102,7 +102,7 @@
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
-        "the ordinary page and the cursor refusal render one marker": "pub\\(crate\\)\\s+fn\\s+restore_marker\\(restore:\\s+rtdb_database::feeds::ExpiredRestore\\)\\s+\\->\\s+proto::ChangesRestored\\s+\\{\\s+proto::ChangesRestored\\s+\\{\\s+cap:\\s+Some\\(restore\\.cap\\),\\s+at:\\s+Some\\(restore\\.at\\),\\s+cap_time_micros:\\s+restore\\.cap_time\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+\\}\\s+\\}[\\s\\S]*?MissedRestores::Last\\(restore\\)\\s+=>\\s+Some\\(Restores::LastRestore\\(restore_marker\\(restore\\)\\)\\),\\s+MissedRestores::Never\\s+=>\\s+Some\\(Restores::NoRestore\\(proto::Empty\\s+\\{\\}\\)\\),\\s+MissedRestores::Unread\\s+=>\\s+None,"
+        "the ordinary page and the cursor refusal render one marker": "pub\\(crate\\)\\s+fn\\s+restore_marker\\(restore:\\s+rtdb_database::feeds::ExpiredRestore\\)\\s+\\->\\s+proto::ChangesRestored\\s+\\{\\s+carried::restored_message\\(RestoredForm\\s+\\{\\s+cap:\\s+restore\\.cap,\\s+at:\\s+restore\\.at,\\s+cap_time:\\s+restore\\.cap_time\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+\\}\\)\\s+\\}[\\s\\S]*?MissedRestores::Last\\(restore\\)\\s+=>\\s+Some\\(Restores::LastRestore\\(restore_marker\\(restore\\)\\)\\),\\s+MissedRestores::Never\\s+=>\\s+Some\\(Restores::NoRestore\\(proto::Empty\\s+\\{\\}\\)\\),\\s+MissedRestores::Unread\\s+=>\\s+None,"
       }
     },
     {

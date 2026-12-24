@@ -19,12 +19,13 @@ use rtdb_wire::{
 use crate::{
     cell::v1::{
         fork_filter_entry::Ids, fork_request::{BoundTo, Inherits}, id_range, seal_terminal_request::Cause, ForkFilter, ForkFilterEntry, ForkRequest, IdRange,
-        RestoreRequest, SealTerminalRequest},
+        LossNamed, RegionLoss, RestoreRequest, SealTerminalRequest},
     data::v1::{
         changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, seal_fence_range::Upper, sealed_changes_request, valid_time_bound::Bound,
-        BoundedAdd, ChangesOpen, Cut, Empty, EraseUnits, FenceId, FieldDelta, HistoryWindow, Hold, Lineage, NamedCut, PinFeedRequest,
+        BoundedAdd, ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, FenceId, FieldDelta, HistoryWindow, Hold, Lineage, NamedCut, PinFeedRequest,
         RaiseFloorRequest, Retract, SealFenceRange, SealedChangesRequest, UnitBindingRef, ValidTimeBound,
     },
+    operator::v1::RegionRecoveryImportRequest,
 };
 
 /// The two ends of a stretch of time. An end that was left out is `None`, and one without a limit says so.
@@ -143,6 +144,42 @@ pub struct DeltaForm {
     pub delta: i64,
     pub min_bound: Option<i64>,
     pub max_bound: Option<i64>,
+}
+
+/// A lost database and the one that goes on from it.
+#[derive(Clone, Copy)]
+pub struct LossForm<'a> {
+    pub cell: &'a str,
+    pub lost: &'a [u8],
+    pub successor: &'a [u8],
+    pub end_version: Option<u64>,
+}
+
+/// A lost region: the Cell that is fenced, and the one that takes its place.
+#[derive(Clone, Copy)]
+pub struct RegionLossForm<'a> {
+    pub operation: &'a [u8],
+    pub source_cell: &'a str,
+    pub replacement_cell: &'a str,
+    pub partner_region: &'a str,
+    pub manifest_digest: &'a [u8],
+    pub expected_writer_generation: u64,
+}
+
+/// The lost database of an import, and the database that its certified history goes into.
+#[derive(Clone, Copy)]
+pub struct ImportForm<'a> {
+    pub source: &'a [u8],
+    pub replacement: &'a [u8],
+}
+
+/// A restore that a feed crosses: back to the version `cap`, by the commit at `at`. `cap_time` is the time of `cap`, where it
+/// can still be read.
+#[derive(Clone, Copy)]
+pub struct RestoredForm {
+    pub cap: u64,
+    pub at: u64,
+    pub cap_time: Option<i64>,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -555,4 +592,60 @@ pub fn add(wire: &BoundedAdd) -> AddForm {
 pub fn delta(wire: &FieldDelta) -> DeltaForm {
     let FieldDelta { table: _, place: _, id: _, column: _, delta, min_bound, max_bound } = wire;
     DeltaForm { delta: *delta, min_bound: *min_bound, max_bound: *max_bound }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.cell@ == wire.cell@, out.lost@ == wire.lost_database_id@, out.successor@ == wire.successor_database_id@,
+    out.end_version == wire.end_version,
+))]
+pub fn loss(wire: &LossNamed) -> LossForm<'_> {
+    let LossNamed { cell, lost_database_id, successor_database_id, end_version } = wire;
+    LossForm {
+        cell: cell.as_str(), lost: lost_database_id, successor: successor_database_id, end_version: *end_version,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.operation@ == wire.operation_id@, out.source_cell@ == wire.source_cell@,
+    out.replacement_cell@ == wire.replacement_cell@, out.partner_region@ == wire.partner_region@,
+    out.manifest_digest@ == wire.manifest_digest@, out.expected_writer_generation == wire.expected_writer_generation,
+))]
+pub fn region_loss(wire: &RegionLoss) -> RegionLossForm<'_> {
+    let RegionLoss {
+        operation_id, source_cell, replacement_cell, partner_region, manifest_digest, expected_writer_generation,
+    } = wire;
+    RegionLossForm {
+        operation: operation_id, source_cell: source_cell.as_str(), replacement_cell: replacement_cell.as_str(),
+        partner_region: partner_region.as_str(), manifest_digest, expected_writer_generation: *expected_writer_generation,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.source@ == wire.source_database_id@, out.replacement@ == wire.replacement_database_id@,
+))]
+pub fn import(wire: &RegionRecoveryImportRequest) -> ImportForm<'_> {
+    let RegionRecoveryImportRequest { fence: _, certificate: _, source_database_id, replacement_database_id } = wire;
+    ImportForm { source: source_database_id, replacement: replacement_database_id }
+}
+
+/// The restore that a marker names. A marker without its cap or its own position names none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> wire.cap is None || wire.at is None,
+    out matches Some(mark) ==> wire.cap == Some(mark.cap) && wire.at == Some(mark.at) && mark.cap_time == wire.cap_time_micros,
+))]
+pub fn restored(wire: &ChangesRestored) -> Option<RestoredForm> {
+    let ChangesRestored { cap, at, cap_time_micros } = wire;
+    match (cap, at) {
+        (Some(cap), Some(at)) => Some(RestoredForm { cap: *cap, at: *at, cap_time: *cap_time_micros }),
+        _ => None,
+    }
+}
+
+/// Every marker that names its restore is made here.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.cap == Some(mark.cap), out.at == Some(mark.at), out.cap_time_micros == mark.cap_time,
+))]
+pub fn restored_message(mark: RestoredForm) -> ChangesRestored {
+    let RestoredForm { cap, at, cap_time } = mark;
+    ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros: cap_time }
 }
