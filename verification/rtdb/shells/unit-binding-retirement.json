@@ -16,7 +16,7 @@
         "AD1 the bound-unit parser recognizes the dated tag": "const V2: [^\\n]*b\"RTDBIND2\";[\\s\\S]*?read_image\\(bytes\\)\\.ok\\(\\)\\?;\\s*\\(form == Self::V2\\)\\.then_some\\(Self",
         "AD1 the proposal horizon is computed from commit time and both policy extrema": "i128::from\\(commit\\.0\\) - w_floor\\.as_micros\\(\\) as i128 \\+ MINT_SKEW\\.as_micros\\(\\) as i128 \\+ skew_ceil\\.as_micros\\(\\) as i128[\\s\\S]*?self\\.horizon_micros\\.is_none_or\\(\\|horizon\\| unit\\.mint_micros\\(\\) >= horizon\\)",
         "AD1 mint admission reads the keeper lower bound independently of the horizon": "pub fn admits_create\\(self, unit: BoundUnit\\) -> bool \\{\\s*self\\.witnessed_lower\\.is_some_and\\(\\|lower\\| \\{\\s*unit\\.mint_micros\\(\\) <= i128::from\\(lower\\.0\\) \\+ MINT_SKEW\\.as_micros\\(\\) as i128\\s*\\}\\)",
-        "AD1 binary and human-readable bindings require a mint": "(?s)pub struct BoundUnit \\{\\s*cell: u64,\\s*mint_ms: \\[u8; 6\\],\\s*random10: \\[u8; 10\\],\\s*\\}.*?#\\[serde\\(deny_unknown_fields\\)\\]\\s*struct UnitFields \\{\\s*cell: u64,\\s*mint_ms: \\[u8; 6\\],\\s*random10: \\[u8; 10\\],\\s*\\}.*?if deserializer\\.is_human_readable\\(\\) \\{\\s*let UnitFields \\{ cell, mint_ms, random10 \\} = <UnitFields as serde::Deserialize>::deserialize\\(deserializer\\)\\?;\\s*Ok\\(Self \\{ cell, mint_ms, random10 \\}\\)\\s*\\} else \\{\\s*let bytes = <\\[u8; 32\\] as serde::Deserialize>::deserialize\\(deserializer\\)\\?;\\s*Self::from_bytes\\(&bytes\\)"
+        "AD1 binary and human-readable bindings require a mint": "(?s)#\\[serde\\(deny_unknown_fields\\)\\]\\s*struct UnitFields \\{\\s*cell: u64,\\s*mint_ms: \\[u8; 6\\],\\s*random10: \\[u8; 10\\],\\s*\\}.*?if deserializer\\.is_human_readable\\(\\) \\{\\s*let UnitFields \\{ cell, mint_ms, random10 \\} = <UnitFields as serde::Deserialize>::deserialize\\(deserializer\\)\\?;\\s*Ok\\(Self \\{ cell, mint_ms, random10 \\}\\)\\s*\\} else \\{\\s*let bytes = <\\[u8; 32\\] as serde::Deserialize>::deserialize\\(deserializer\\)\\?;\\s*Self::from_bytes\\(&bytes\\)"
       },
       "forbid": {
         "AD1 no undated binding encoder or decoder": "(?s)\\A(?:(?!#\\[cfg\\(test\\)\\]).)*(?:RTDBIND1|enum UnitEncoding|rest\\.strip_prefix\\(Self::V1\\))"
@@ -95,7 +95,7 @@
       ],
       "require": {
         "AD1 the birth route requires the witnessed date and all projected frontiers": "birth\\.t_birth_hi\\.is_some_and\\(\\|upper\\| unit\\.minted_after\\(upper\\)\\) && covers_frontiers\\(&birth\\.basis\\)",
-        "AD1 the fallback requires the exact unit, a new issuance, and a current probe basis": "DescendantBindingProbe::Live \\{ unit: live, issued, basis \\} if \\*live == unit && \\*issued > birth\\.through => \\{\\s*if covers_frontiers\\(basis\\) \\{ Ok\\(AdoptionWitness::Probe\\(basis\\.clone\\(\\)\\)\\) \\} else \\{ Err\\(AdoptionRefusal::Retired\\) \\}"
+        "AD1 the fallback judges the recorded answer to this very binding by the proved rule": "probe::adopted\\(unit, born, birth\\.through, self\\.probes\\.get\\(binding\\), covers_frontiers\\)\\?"
       }
     },
     {
@@ -161,14 +161,6 @@
       ],
       "require": {
         "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(unsent\\) => \\{\\s*let receipt = unsent\\.answer\\(self\\)\\.await\\?;\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Unrecorded\\(\\s*rtdb_typed::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && !self\\.is_suspended\\(\\)\\s*&& let Some\\(ticket\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed/src/erase/binding.rs"
-      ],
-      "require": {
-        "AD2 a complete batch proves the ordered exact Live or NotLive outcomes": "pub fn check_probe_batch\\([^\\n]*\\{\\s*if bindings\\.len\\(\\) != results\\.len\\(\\) \\{ return Err\\(ProbeBatchError::Incomplete\\); \\}\\s*for \\(binding, result\\) in bindings\\.iter\\(\\)\\.zip\\(results\\) \\{\\s*match result \\{\\s*DescendantBindingProbe::Live \\{ unit, \\.\\. \\} if \\*unit == binding\\.intent\\.unit\\(\\) => \\{\\}\\s*DescendantBindingProbe::NotLive => \\{\\}\\s*DescendantBindingProbe::Live \\{ \\.\\. \\} => return Err\\(ProbeBatchError::Incomplete\\),\\s*DescendantBindingProbe::Freezing => return Err\\(ProbeBatchError::Freezing\\),"
       }
     },
     {

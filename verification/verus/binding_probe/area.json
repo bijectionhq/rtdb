@@ -1,0 +1,325 @@
+{
+  "summary": "What a descendant is asked about a binding before a unit is adopted from it, what it answers, and what an answer carries (BINDING-PROBE-1). A batch is taken only if it holds one answer for each question, in order, each about the very unit asked and none in the middle of an erase. A live row that cannot be read is an error and never an answer. A unit is adopted by the birth of the descendant or by an answer whose basis covers every frontier, and a descendant without an answer still has to be asked. So one taken batch ends the questions.",
+  "caller_sources": [
+    "rust/crates/typed/src/erase/binding.rs",
+    "rust/crates/typed/src/judge.rs",
+    "rust/crates/writer/src/pipeline/erasure/adoption.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::unit::BoundUnit::same": "rust/crates/typed/src/erase/binding/unit.rs",
+    "proof::probe::BindingIntent::unit": "rust/crates/typed/src/erase/binding/probe.rs",
+    "proof::probe::BindingIntent::from_unit": "rust/crates/typed/src/erase/binding/probe.rs",
+    "proof::probe::BindingIntent::attach_only": "rust/crates/typed/src/erase/binding/probe.rs",
+    "proof::probe::BindingIntent::descendant": "rust/crates/typed/src/erase/binding/probe.rs",
+    "proof::probe::check_probe_batch": "rust/crates/typed/src/erase/binding/probe.rs",
+    "proof::probe::probe_answer": "rust/crates/typed/src/erase/binding/probe.rs",
+    "proof::probe::adopted": "rust/crates/typed/src/erase/binding/probe.rs",
+    "proof::laws::a_taken_batch_answers_every_question": "verification/verus/binding_probe/laws.rs",
+    "proof::laws::a_descendant_is_asked_once": "verification/verus/binding_probe/laws.rs",
+    "proof::laws::an_unasked_descendant_admits_nothing": "verification/verus/binding_probe/laws.rs"
+  },
+  "controls": {
+    "two_draws_are_one_unit": {
+      "defect": "Two units of one cell and one instant count as one although their random parts differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/unit.rs",
+          "find": "self.cell == other.cell && minted && drawn",
+          "replace": "self.cell == other.cell && minted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/unit.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_batch_is_taken": {
+      "defect": "A reply with fewer answers than questions is read as far as it goes and taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "if bindings.len() != results.len() { return Err(ProbeBatchError::Incomplete); }",
+          "replace": "if bindings.len() < results.len() { return Err(ProbeBatchError::Incomplete); }\n    if bindings.len() > results.len() { return Ok(()); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "check_probe_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answer_about_another_unit": {
+      "defect": "An answer about another incarnation than the one asked is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "if !unit.same(asked) { return Err(ProbeBatchError::Incomplete); }",
+          "replace": "if unit.same(asked) {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "check_probe_batch",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_freezing_answer_is_taken": {
+      "defect": "A descendant that is erasing the unit counts as having answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "            DescendantBindingProbe::Freezing => return Err(ProbeBatchError::Freezing),",
+          "replace": "            DescendantBindingProbe::Freezing => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "check_probe_batch",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_short_reply_is_called_freezing": {
+      "defect": "A reply of the wrong length is reported as an erase under way, so the writer waits for nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "if bindings.len() != results.len() { return Err(ProbeBatchError::Incomplete); }",
+          "replace": "if bindings.len() != results.len() { return Err(ProbeBatchError::Freezing); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "check_probe_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_intent_names_no_adoption": {
+      "defect": "An adoption on the wire is read as a proposal that names no descendant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "(false, Some(descendant), false) => Some(Self::Adopt { unit, descendant }),",
+          "replace": "(false, Some(_), false) => Some(Self::Propose(unit)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "from_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attachment_is_an_adoption": {
+      "defect": "An adoption counts as an attachment alone and creates no binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "matches!(self, Self::Attach { .. })",
+          "replace": "matches!(self, Self::Attach { .. } | Self::Adopt { .. })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "attach_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attachment_names_no_descendant": {
+      "defect": "An attachment names no descendant, so none is asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "            Self::Adopt { descendant, .. } | Self::Attach { descendant, .. } => Some(descendant),\n            Self::Propose(_) | Self::Existing(_) => None,",
+          "replace": "            Self::Adopt { descendant, .. } => Some(descendant),\n            Self::Propose(_) | Self::Existing(_) | Self::Attach { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "descendant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_row_is_not_live": {
+      "defect": "A live row that does not tell when it was issued is answered as not live.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "Err(unread) => Err(unread),",
+          "replace": "Err(_) => Ok(DescendantBindingProbe::NotLive),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "probe_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_inherited_row_is_its_own": {
+      "defect": "A row issued at the birth of the descendant counts as issued by it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "if at.0 <= birth.0 {",
+          "replace": "if at.0 < birth.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "probe_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_freezing_point_is_not_live": {
+      "defect": "A binding whose unit is being erased is answered as not live.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "BindingState::Freezing => Ok(DescendantBindingProbe::Freezing),",
+          "replace": "BindingState::Freezing => Ok(DescendantBindingProbe::NotLive),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "probe_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unasked_descendant_is_closed": {
+      "defect": "A descendant without an answer refuses the adoption instead of being asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "let Some(answer) = answer else { return Err(AdoptionRefusal::ProbeRequired); };",
+          "replace": "let Some(answer) = answer else { return Err(AdoptionRefusal::Closed); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "adopted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stale_basis_admits": {
+      "defect": "An answer admits a unit although an erase behind its basis may have closed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "if covers(basis) { Ok(Carried::Probe(basis)) } else { Err(AdoptionRefusal::Retired) }",
+          "replace": "Ok(Carried::Probe(basis))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "adopted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_inherited_answer_admits": {
+      "defect": "An answer about a row that the descendant inherited admits the unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "issued.0 <= through.0 { return",
+          "replace": "issued.0 < through.0 { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "adopted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_batch_may_hold_a_freezing_answer": {
+      "defect": "The promise calls a batch complete although an answer in it is of a unit in the middle of an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "        DescendantBindingProbe::Freezing => false,\n    }\n}",
+          "replace": "        DescendantBindingProbe::Freezing => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "check_probe_batch",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/binding_probe/laws.rs",
+          "function": "a_taken_batch_answers_every_question",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/binding_probe/laws.rs",
+          "function": "a_descendant_is_asked_once",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unasked_descendant_may_be_closed": {
+      "defect": "The promise lets a descendant without an answer refuse for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "            Some(DescendantBindingProbe::NotLive) => true,\n            _ => false,",
+          "replace": "            Some(DescendantBindingProbe::NotLive) => true,\n            _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/binding_probe/laws.rs",
+          "function": "an_unasked_descendant_admits_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_intent_loses_its_unit": {
+      "defect": "A proposal names its unit under another cell than the one it was sealed in.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "find": "            Self::Propose(unit) | Self::Existing(unit) => unit,",
+          "replace": "            Self::Propose(unit) | Self::Existing(unit) => BoundUnit { cell: 0, mint_ms: unit.mint_ms, random10: unit.random10 },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/binding/probe.rs",
+          "function": "unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

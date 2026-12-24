@@ -14,15 +14,14 @@ use crate::{
     query::{Projection, Query, Shape},
 };
 
+mod probe;
 mod stored;
+mod unit;
 
-/// A point in the placed live-unit relation, optionally requiring an issued incarnation.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize)]
-pub struct BindingRef {
-    pub place: Vec<u8>,
-    pub subject: Digest,
-    pub intent: BindingIntent,
-}
+pub use probe::{
+    AdoptionBasis, AdoptionRefusal, BindingIntent, BindingRef, BindingState, DescendantBindingProbe, ProbeBatchError, check_probe_batch,
+};
+pub use unit::BoundUnit;
 
 impl BindingRef {
     pub fn key(&self) -> Vec<u8> { rtdb_value::place::row_key(&self.place, &self.subject) }
@@ -320,40 +319,6 @@ pub struct BindingPoint {
     pub subject: Digest,
 }
 
-/// The exact unit the writer sealed under, with or without permission to create it.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize)]
-pub enum BindingIntent {
-    Propose(BoundUnit),
-    Existing(BoundUnit),
-    Adopt { unit: BoundUnit, descendant: DatabaseId },
-    Attach { unit: BoundUnit, descendant: DatabaseId },
-}
-
-impl BindingIntent {
-    pub fn unit(self) -> BoundUnit {
-        match self { Self::Propose(unit) | Self::Existing(unit) | Self::Adopt { unit, .. } | Self::Attach { unit, .. } => unit }
-    }
-
-    pub fn from_unit(unit: BoundUnit, must_exist: bool, descendant: Option<DatabaseId>, attach_only: bool) -> Option<Self> {
-        match (must_exist, descendant, attach_only) {
-            (true, None, false) => Some(Self::Existing(unit)),
-            (false, None, false) => Some(Self::Propose(unit)),
-            (false, Some(descendant), false) => Some(Self::Adopt { unit, descendant }),
-            (false, Some(descendant), true) => Some(Self::Attach { unit, descendant }),
-            _ => None,
-        }
-    }
-
-    pub fn attach_only(self) -> bool { matches!(self, Self::Attach { .. }) }
-
-    pub fn descendant(self) -> Option<DatabaseId> {
-        match self {
-            Self::Adopt { descendant, .. } | Self::Attach { descendant, .. } => Some(descendant),
-            Self::Propose(_) | Self::Existing(_) => None,
-        }
-    }
-}
-
 /// Retirement positions on the deciding database's lineage chain and the evidence for the named descendant.
 #[derive(Clone, Debug, Default)]
 pub struct AdoptionEvidence {
@@ -370,50 +335,11 @@ pub struct AdoptionBirth {
     pub basis: BTreeMap<DatabaseId, Version>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DescendantBindingProbe {
-    Live { unit: BoundUnit, issued: Version, basis: BTreeMap<DatabaseId, Version> },
-    Freezing,
-    NotLive,
-}
-
 /// One submitted request's authenticated member-read scope.
 #[async_trait::async_trait]
 pub trait DescendantBindingReader: Send + Sync {
     async fn probe(&self, descendant: DatabaseId, bindings: &[BindingRef]) -> rtdb_value::error::Result<Vec<DescendantBindingProbe>>;
 }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ProbeBatchError {
-    Incomplete,
-    Freezing,
-}
-
-/// Accept a complete, ordered member reply before making any of it available to the judge.
-pub fn check_probe_batch(bindings: &[BindingRef], results: &[DescendantBindingProbe]) -> Result<(), ProbeBatchError> {
-    if bindings.len() != results.len() { return Err(ProbeBatchError::Incomplete); }
-    for (binding, result) in bindings.iter().zip(results) {
-        match result {
-            DescendantBindingProbe::Live { unit, .. } if *unit == binding.intent.unit() => {}
-            DescendantBindingProbe::NotLive => {}
-            DescendantBindingProbe::Live { .. } => return Err(ProbeBatchError::Incomplete),
-            DescendantBindingProbe::Freezing => return Err(ProbeBatchError::Freezing),
-        }
-    }
-    Ok(())
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AdoptionRefusal {
-    InvalidDescendant,
-    Unavailable,
-    ProbeRequired,
-    Retired,
-    Closed,
-    Freezing,
-}
-
-pub type AdoptionBasis = BTreeMap<DatabaseId, Version>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AdoptionWitness {
@@ -433,45 +359,26 @@ pub fn descendant_probe(
     rows: &[Row], state: BindingState, binding: &BindingRef, time: Timestamp,
     birth: Version, basis: &AdoptionBasis,
 ) -> Result<DescendantBindingProbe, BindingRowError> {
-    match state {
-        BindingState::Freezing => Ok(DescendantBindingProbe::Freezing),
-        BindingState::Live(unit) if unit == binding.intent.unit() => {
-            let row = rows.iter().find(|row| row.valid.contains(time.0)).ok_or(BindingRowError)?;
-            let Some(Value::Int64(issued)) = row.columns.get(ISSUED) else { return Err(BindingRowError); };
-            let issued = Version(u64::try_from(*issued).map_err(|_| BindingRowError)?);
-            if issued <= birth { return Ok(DescendantBindingProbe::NotLive); }
-            Ok(DescendantBindingProbe::Live { unit, issued, basis: basis.clone() })
-        }
-        BindingState::Live(_) | BindingState::Vacant | BindingState::Closed => Ok(DescendantBindingProbe::NotLive),
-    }
+    probe::probe_answer(state, binding.intent.unit(), birth, basis.clone(), || {
+        let row = rows.iter().find(|row| row.valid.contains(time.0)).ok_or(BindingRowError)?;
+        let Some(Value::Int64(issued)) = row.columns.get(ISSUED) else { return Err(BindingRowError); };
+        u64::try_from(*issued).map(Version).map_err(|_| BindingRowError)
+    })
 }
 
 impl AdoptionEvidence {
     pub fn witness(&self, binding: &BindingRef, unit: BoundUnit, descendant: DatabaseId) -> Result<AdoptionWitness, AdoptionRefusal> {
         if self.unavailable_births.contains(&descendant) { return Err(AdoptionRefusal::Unavailable); }
         let birth = self.births.get(&descendant).ok_or(AdoptionRefusal::InvalidDescendant)?;
-        let covers_frontiers = |basis: &BTreeMap<DatabaseId, Version>| {
+        let covers_frontiers = |basis: &AdoptionBasis| {
             self.frontiers.iter().all(|(issuer, frontier)| basis.get(issuer).is_some_and(|mark| frontier <= mark))
         };
-        if birth.t_birth_hi.is_some_and(|upper| unit.minted_after(upper)) && covers_frontiers(&birth.basis) {
-            return Ok(AdoptionWitness::Birth(birth.basis.clone()));
-        }
-        match self.probes.get(binding).ok_or(AdoptionRefusal::ProbeRequired)? {
-            DescendantBindingProbe::Live { unit: live, issued, basis } if *live == unit && *issued > birth.through => {
-                if covers_frontiers(basis) { Ok(AdoptionWitness::Probe(basis.clone())) } else { Err(AdoptionRefusal::Retired) }
-            }
-            DescendantBindingProbe::Live { .. } | DescendantBindingProbe::NotLive => Err(AdoptionRefusal::Closed),
-            DescendantBindingProbe::Freezing => Err(AdoptionRefusal::Freezing),
-        }
+        let born = birth.t_birth_hi.is_some_and(|upper| unit.minted_after(upper)) && covers_frontiers(&birth.basis);
+        Ok(match probe::adopted(unit, born, birth.through, self.probes.get(binding), covers_frontiers)? {
+            probe::Carried::Birth => AdoptionWitness::Birth(birth.basis.clone()),
+            probe::Carried::Probe(basis) => AdoptionWitness::Probe(basis.clone()),
+        })
     }
-}
-
-/// A dated unit for one binding incarnation.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct BoundUnit {
-    cell: u64,
-    mint_ms: [u8; 6],
-    random10: [u8; 10],
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -570,16 +477,6 @@ impl BoundUnit {
     pub fn anchor(self) -> UnitAnchorKey {
         UnitAnchorKey::from_parts(self.cell, UnitDigest::of(&self.bytes()))
     }
-}
-
-/// The owner reads the live binding and checks closure at one ordered predecessor.
-/// A point with no current incarnation is vacant even after its old closure evidence has retired.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BindingState {
-    Vacant,
-    Live(BoundUnit),
-    Freezing,
-    Closed,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
