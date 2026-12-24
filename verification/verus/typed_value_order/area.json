@@ -24,6 +24,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::alike::compare_decimals": "rust/crates/typed/src/query/tuple_expr/alike.rs",
     "proof::model::Value::ordered_scalar": "rust/crates/typed/src/model/index_value.rs",
     "proof::model::Value::field": "rust/crates/typed/src/model/index_value.rs",
     "proof::alike::one_key_comes_first": "rust/crates/typed/src/query/tuple_expr/alike.rs",
@@ -42,6 +43,23 @@
     "proof::laws::the_odd_floats_have_one_place": "verification/verus/typed_value_order/laws.rs"
   },
   "controls": {
+    "two_decimals_change_places": {
+      "defect": "Two exact numbers compare the other way round.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+          "find": "decimal_order::exact(left, left_scale, right, right_scale)",
+          "replace": "decimal_order::exact(right, right_scale, left, left_scale)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+          "function": "compare_decimals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_float_loses_its_word": {
       "defect": "Every float of an index has one key.",
       "mutate": [

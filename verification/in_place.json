@@ -23,6 +23,9 @@
         "rust/crates/value/src/lib.rs": 1
       },
       "required": {
+        "rtdb_value::decimal_order::exact": "rust/crates/value/src/decimal_order.rs",
+        "rtdb_value::decimal_order::beside_places": "rust/crates/value/src/decimal_order.rs",
+        "rtdb_value::decimal_order::magnitude": "rust/crates/value/src/decimal_order.rs",
         "rtdb_value::algebra::cut::a_cut_descends": "rust/crates/value/src/algebra/cut.rs",
         "rtdb_value::algebra::cut::boundary_cuts": "rust/crates/value/src/algebra/cut.rs",
         "rtdb_value::algebra::cut::cuts_rise": "rust/crates/value/src/algebra/cut.rs",
@@ -915,6 +918,24 @@
         "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs"
       },
       "controls": {
+        "a_negative_number_keeps_its_distance": {
+          "function": "rtdb_value::decimal_order::magnitude",
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "find": "(-(value + 1)) as u128 + 1",
+          "replace": "(-(value + 1)) as u128"
+        },
+        "a_far_place_ends_the_comparison_early": {
+          "function": "rtdb_value::decimal_order::beside_places",
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "find": "if held > whole / 10 {",
+          "replace": "if held >= whole / 10 {"
+        },
+        "a_scale_is_left_out": {
+          "function": "rtdb_value::decimal_order::exact",
+          "file": "rust/crates/value/src/decimal_order.rs",
+          "find": "beside_places(whole, part, left_scale - right_scale)",
+          "replace": "beside_places(whole, part, 0)"
+        },
         "calendar_from_epoch_day_refuses_as_overflow": {
           "function": "rtdb_value::calendar::civil_date::CivilDate::from_epoch_day",
           "file": "rust/crates/value/src/calendar.rs",

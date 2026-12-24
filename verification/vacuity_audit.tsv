@@ -161,6 +161,7 @@ control	rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	owed	Owne
 control	rust/crates/writer/src/speculation/order.rs	owed	Pending::contents Queue::entries Queue::new		No negative control breaks the promise yet.
 control	verification/rtdb/dependencies/append_groups/positioned.rs	owed	received sent		No negative control breaks the promise yet.
 control	verification/rtdb/dependencies/own_cut/proof.rs	owed	installed_head reopened		No negative control breaks the promise yet.
+control	verification/rtdb/dependencies/packet_cover/natives.rs	accepted	Checkpoint::genesis		A copy of the function of Logkeeper, with its contract and its body. Logkeeper controls the original.
 control	verification/rtdb/dependencies/receipt_lifetime/opening.rs	owed	reopen round_trip		No negative control breaks the promise yet.
 control	verification/rtdb/dependencies/receipt_lifetime/proof.rs	owed	Restores::checked additional_restore exact_mask_observation		No negative control breaks the promise yet.
 control	verification/rtdb/dependencies/restore_pages/served.rs	owed	lookup		No negative control breaks the promise yet.
@@ -332,6 +333,8 @@ control	verification/verus/timeline_overwrite/laws.rs	owed	a_write_counts_exactl
 control	verification/verus/told_erases/laws.rs	owed	a_reader_learns_every_recorded_erase_above no_retired_erase_takes_effect_later		No negative control breaks the promise yet.
 control	verification/verus/top_rows/laws.rs	owed	first_rows		No negative control breaks the promise yet.
 control	verification/verus/truth_rows/laws.rs	owed	a_page_compares_as_its_rows a_page_leaves_out_as_its_rows a_stage_keeps_the_rows_that_are_true		No negative control breaks the promise yet.
+control	verification/verus/typed_value_order/outside.rs	accepted	unkeyed		The body never answers, so no wrong body can break the promise. It says only that the derived order of `Value` is a function of the two values.
+control	verification/verus/typed_value_order/proof.rs	accepted	F64::get F64::order_key		They stand for the two readers of a float in `typed/src/model.rs`. `get` never answers here and names the float it holds. `order_key` calls `float_bits::key`, which the area `float_bits` proves and controls.
 control	verification/verus/undone_versions/laws.rs	owed	every_span_counts		No negative control breaks the promise yet.
 control	verification/verus/unseen_entry/laws.rs	owed	an_entry_past_the_valid_time_of_a_fork_goes an_entry_stays_where_no_root_was_asked an_entry_that_a_root_shows_stays an_entry_that_no_root_shows_goes every_section_with_such_an_entry_is_opened		No negative control breaks the promise yet.
 control	verification/verus/valid_selection/laws.rs	owed	a_retract_ends_the_slices_within_its_interval a_write_changes_only_the_instants_it_covers an_instant_has_what_the_last_write_over_it_left		No negative control breaks the promise yet.
@@ -354,6 +357,7 @@ ensures	rust/crates/query-operators/src/slot_table.rs	accepted	bytes_hash joined
 ensures	rust/crates/value/src/error.rs	owed	Kind::name Overload::code RouteRefusal::code		Read by the whole-crate run because `Kind::code` calls them. That two kinds never have one name is not stated yet.
 ensures	verification/rtdb/dependencies/packet_cover/natives.rs	accepted	SegmentGenesis::id SegmentHeader::id chain_base verify_signature		Stands for the hash or the signature check of Logkeeper with that name. It promises nothing, so no proof takes anything from it.
 ensures	verification/verus/session_values/proof.rs	accepted	OpenWrite::is_confirmed		Stands for the function of `session/src/connection/open_write.rs`, which the area does not mount. It promises nothing, so no proof takes anything from it.
+ensures	verification/verus/typed_value_order/proof.rs	accepted	plain_components		It promises nothing and never answers here, so no proof takes anything from the numbers of a vector.
 trust	rust/crates/cell-due/src/due_runner/director.rs	accepted	review	verification/rtdb/TRACE.md#`review` returns, and it changes nothing but the pending shards and the hints	It has no contract, so the proof takes nothing from its result.
 trust	rust/crates/format/src/iid_native.rs	accepted	<u128>::from_be_bytes	verification/rtdb/TRACE.md#`u128::from_be_bytes` gives the number that the bytes spell	Documented by the standard library.
 trust	rust/crates/value/src/byte_order_keys.rs	accepted	byte_strings_compare_lexicographically	verification/rtdb/TRACE.md#The library compares two byte strings	Documented by the standard library.

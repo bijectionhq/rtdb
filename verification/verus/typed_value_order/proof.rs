@@ -113,7 +113,7 @@ pub mod leaf { pub use crate::alike::settled; }
 pub mod value_order;
 
 mod outside;
-use outside::{compare_decimals, unkeyed, unkeyed_order};
+use outside::{unkeyed, unkeyed_order};
 
 /// `decimal_order/laws.rs` names the file that it is about so.
 pub mod production { pub use crate::decimal_order::*; }

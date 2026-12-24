@@ -384,19 +384,6 @@ fn fits_decimal(unscaled: i128, precision: u8) -> bool {
     unscaled.unsigned_abs() < 10u128.pow(u32::from(precision))
 }
 
-/// The order of two decimals by value: verified `decimal_order::decimals`, and `decimal_order::numerals` where a rescaled
-/// coefficient leaves `i128`. Both decide one order, which is mirrored and transitive across scales (Verus
-/// `decimal_order`).
-#[allow(clippy::expect_used, reason = "The text of an `i128` is a sign and digits, and any default order would be a wrong answer.")]
-fn compare_decimals(left: i128, left_scale: u8, right: i128, right_scale: u8) -> Ordering {
-    decimal_order::decimals(left, i32::from(left_scale), right, i32::from(right_scale))
-        .or_else(|| decimal_order::numerals(
-            left.to_string().as_bytes(), i64::from(left_scale), right.to_string().as_bytes(), i64::from(right_scale),
-        ))
-        .expect("the text of an integer is a numeral")
-        .into()
-}
-
 /// Whether `value` belongs to an ordered scalar domain admissible in relation-IR
 /// comparisons and membership tests. `Null` is admissible and leaves them unknown; vector, spatial, list, and struct values are not.
 pub fn is_comparable_scalar(value: &Value) -> bool {

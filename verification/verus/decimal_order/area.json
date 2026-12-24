@@ -12,6 +12,9 @@
     "laws"
   ],
   "required_functions": {
+    "proof::production::exact": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::beside_places": "rust/crates/value/src/decimal_order.rs",
+    "proof::production::magnitude": "rust/crates/value/src/decimal_order.rs",
     "proof::production::ten_to_positive": "rust/crates/value/src/decimal_order.rs",
     "proof::production::sign_kept": "rust/crates/value/src/decimal_order.rs",
     "proof::production::decimals": "rust/crates/value/src/decimal_order.rs",

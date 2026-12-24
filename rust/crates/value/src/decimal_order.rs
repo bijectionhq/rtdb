@@ -3,12 +3,13 @@
 //! A decimal is `coefficient * 10^-scale`. Two decimals order as their coefficients do once both are written at the
 //! larger scale (`decimal_order`), so `1.0` and `1.00` are the same value. [`decimals`] decides it within `i128`: the
 //! signs first (a positive power of ten keeps a sign), then the coefficients, multiplying the one at the smaller scale
-//! by ten once per scale step and answering `None` when that leaves `i128`. [`numerals`] decides the same order for
+//! by ten once per scale step and answering `None` when that leaves `i128`. [`exact`] always answers, for the scales of
+//! a stored decimal: a coefficient above a tenth of the other one passes it with the next place. [`numerals`] decides the same order for
 //! coefficients of any size written as numerals (`order.rs` passes a big integer's radix-10 text): the signs, then the
 //! places of the leading digits (`digits - scale`), then the digits padded with zeros to one length, read
 //! lexicographically. Rescaling a coefficient is padding its digits (`padded_value`), and digit strings of one length
 //! order by value as they order lexicographically (`digit_order_value`), so no power of ten is built. Verus area
-//! `decimal_order` proves both against `decimal_order`, and link area `decimal_order` proves the spec equal to Lean
+//! `decimal_order` proves the three against `decimal_order`, and link area `decimal_order` proves the spec equal to Lean
 //! `RTDB.Query.Relational.decimalOrder` (and `text_value` equal to `numeralText`), where `decimalOrder_rescale` shows
 //! trailing zeros never move a decimal, `decimalOrder_value` that the order is the value order, and
 //! `coefficients_misorder` that the unscaled coefficients would misorder. The one trusted fact is that `num-bigint`'s
@@ -451,6 +452,84 @@ pub fn decimals(left: i128, left_scale: i32, right: i128, right_scale: i32) -> O
     Some(if wider { scalar_order::integers(left, scaled) } else { scalar_order::integers(scaled, right) })
 }
 
+/// The distance of an integer from zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if value < 0 { -(value as int) } else { value as int },
+))]
+fn magnitude(value: i128) -> u128 {
+    if value < 0 { (-(value + 1)) as u128 + 1 } else { value as u128 }
+}
+
+/// The order of `whole` and `part * 10^places`. A part above a tenth of `whole` passes it with the next place, so
+/// nothing leaves `u128`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires part >= 1,
+    ensures out == by_value(whole as int, part as int * ten_to(places as nat)),
+))]
+fn beside_places(whole: u128, part: u128, places: u8) -> Order {
+    let mut held = part;
+    let mut rest = places;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            held >= 1,
+            held as int * ten_to(rest as nat) == part as int * ten_to(places as nat),
+        decreases rest,
+    ))]
+    while rest > 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let next = ten_to((rest - 1) as nat);
+            ten_to_positive((rest - 1) as nat);
+            assert(ten_to(rest as nat) == 10 * next);
+            assert(held as int * (10 * next) == (held as int * 10) * next) by (nonlinear_arith);
+            assert((held as int * 10) * next >= held as int * 10) by (nonlinear_arith) requires next >= 1, held as int >= 1;
+        }
+        if held > whole / 10 {
+            return Order::Less;
+        }
+        held = held * 10;
+        rest = rest - 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(ten_to(0) == 1); }
+    if whole < held {
+        Order::Less
+    } else if held < whole {
+        Order::Greater
+    } else {
+        Order::Equal
+    }
+}
+
+/// The order of two decimals whose coefficients fit `i128`, at any two scales of a stored decimal. It always answers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == decimal_order(left as int, left_scale as int, right as int, right_scale as int),
+))]
+pub fn exact(left: i128, left_scale: u8, right: i128, right_scale: u8) -> Order {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let up = ten_to((left_scale - right_scale) as nat);
+        let down = ten_to((right_scale - left_scale) as nat);
+        ten_to_positive((left_scale - right_scale) as nat);
+        ten_to_positive((right_scale - left_scale) as nat);
+        sign_kept(right as int, up);
+        sign_kept(left as int, down);
+    }
+    // A power of ten keeps a sign, and two numbers of different signs order as their coefficients do.
+    if left == 0 || right == 0 || (left < 0) != (right < 0) {
+        return scalar_order::integers(left, right);
+    }
+    let (whole, part) = (magnitude(left), magnitude(right));
+    let order = if right_scale <= left_scale {
+        beside_places(whole, part, left_scale - right_scale)
+    } else {
+        scalar_order::reversed(beside_places(part, whole, right_scale - left_scale))
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! { decimal_order_negated(whole as int, left_scale as int, part as int, right_scale as int); }
+    if left < 0 { scalar_order::reversed(order) } else { order }
+}
+
 /// The coefficient and scale that write a decimal with no trailing zero. Decimals of one value have one such form.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -756,7 +835,7 @@ pub fn numerals(left: &[u8], left_scale: i64, right: &[u8], right_scale: i64) ->
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::{decimals, numerals, reduced};
+    use super::{decimals, exact, numerals, reduced};
     use crate::truth::Order;
 
     #[test]
@@ -768,6 +847,17 @@ mod tests {
         assert!(matches!(decimals(1, 40, 1, 0), None));
         assert!(matches!(decimals(1, 0, 15, 1), Some(Order::Less)));
         assert!(matches!(decimals(i128::MAX, 0, 1, 1), None));
+    }
+
+    #[test]
+    fn stored_decimals_always_order() {
+        assert!(matches!(exact(100, 2, 1, 0), Order::Equal));
+        assert!(matches!(exact(-5, 0, -4, 7), Order::Less));
+        assert!(matches!(exact(1, 255, 1, 0), Order::Less));
+        assert!(matches!(exact(i128::MAX, 0, 1, 1), Order::Greater));
+        assert!(matches!(exact(i128::MIN, 0, i128::MIN, 1), Order::Less));
+        assert!(matches!(exact(i128::MIN, 38, i128::MAX, 0), Order::Less));
+        assert!(matches!(exact(17, 1, 1, 0), Order::Greater));
     }
 
     #[test]

@@ -30,7 +30,6 @@
         "rust/crates/typed/src/query/tuple_expr.rs"
       ],
       "require": {
-        "two exact numbers compare by the verified decimal order, in 128 bits or as numerals": "fn compare_decimals\\(left: i128, left_scale: u8, right: i128, right_scale: u8\\) -> Ordering \\{\\s*decimal_order::decimals\\(left, i32::from\\(left_scale\\), right, i32::from\\(right_scale\\)\\)\\s*\\.or_else\\(\\|\\| decimal_order::numerals\\(\\s*left\\.to_string\\(\\)\\.as_bytes\\(\\), i64::from\\(left_scale\\), right\\.to_string\\(\\)\\.as_bytes\\(\\), i64::from\\(right_scale\\),\\s*\\)\\)",
         "a value without a key has its own order": "fn unkeyed\\(left: &Value, right: &Value\\) -> Ordering \\{ left\\.cmp\\(right\\) \\}"
       }
     },

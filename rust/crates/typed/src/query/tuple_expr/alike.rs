@@ -13,7 +13,7 @@ use rtdb_value::{decimal_order::{decimal_order, ten_to}, index_key::field::{Key,
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-use super::{compare_decimals, unkeyed};
+use super::unkeyed;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::unkeyed_order;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -75,6 +75,18 @@ pub proof fn integers_are_decimals(a: i64, b: i64)
     assert(b * ten_to(0) == b) by (nonlinear_arith) requires ten_to(0) == 1;
 }
 
+}
+
+/// The order of two exact numbers by value.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    out == told(decimal_order(left as int, left_scale as int, right as int, right_scale as int)),
+))]
+fn compare_decimals(left: i128, left_scale: u8, right: i128, right_scale: u8) -> Ordering {
+    match rtdb_value::decimal_order::exact(left, left_scale, right, right_scale) {
+        rtdb_value::truth::Order::Less => Ordering::Less,
+        rtdb_value::truth::Order::Equal => Ordering::Equal,
+        rtdb_value::truth::Order::Greater => Ordering::Greater,
+    }
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == settled(*left, *right)))]
