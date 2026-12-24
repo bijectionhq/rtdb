@@ -56,8 +56,8 @@ impl ControlRecords {
     /// Returns the winning applied transition (or `Ignored`), or `Contended` if the CAS budget
     /// exhausted.
     ///
-    /// The disposal of `db` records its end and then deletes the row. So a report that finds no row asks for that end after
-    /// its write, and takes the row back if there is one.
+    /// The disposal of `db` records its end and then deletes the row. So every report asks for that end after its
+    /// write, and takes the row back if there is one.
     pub async fn apply_due_report(
         &self,
         cell: &Cell,
@@ -69,10 +69,8 @@ impl ControlRecords {
         let key = self.due_report_key(pool, db)?;
         let reg = self.due_reports();
         let mut last_superseded = Vec::new();
-        let mut created = false;
         let outcome = reg
             .update(&key, DEFAULT_CAS_BUDGET, |current| {
-                created = current.is_none();
                 let stored = current.map(|rec| (rec.position, &rec.set));
                 match DueSet::apply_report(stored, position, set.clone()) {
                     ReportApplied::Ignored => Ok(UpdateAction::Noop),
@@ -82,12 +80,14 @@ impl ControlRecords {
                     }
                 }
             })
-            .await?;
-        if created && matches!(outcome, UpdateOutcome::Applied(_)) && self.ended(cell, db).await?.is_some() {
+            .await;
+        // Asked whatever the answer says. The row that an earlier call created may have landed without an answer, and a
+        // disposal that forgot the row before that would leave it for good.
+        if self.ended(cell, db).await?.is_some() {
             self.forget_due_report(pool, db).await?;
-            return Ok(ApplyReportOutcome::Ignored);
+            return outcome.map(|_| ApplyReportOutcome::Ignored);
         }
-        match outcome {
+        match outcome? {
             UpdateOutcome::Applied(tagged) => Ok(ApplyReportOutcome::Applied {
                 record: tagged.value,
                 superseded: last_superseded,
