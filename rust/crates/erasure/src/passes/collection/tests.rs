@@ -3587,17 +3587,23 @@ mod erase_retirement {
     }
 
     /// The issuer ended before a pass covered it, so its erase can never be proved. The ledger goes only once a record says which
-    /// line has no proof, and a relative reads that record afterwards. While the loss waits for a decision about legal holds,
-    /// the erase stays pending, however late it is.
+    /// line has no proof, and a relative reads that record afterwards. While the loss waits for a decision about legal holds, or
+    /// the lost region that the family came from is not stated destroyed, the erase stays pending, however late it is.
     #[tokio::test]
     async fn the_ledger_of_an_ended_issuer_goes_only_after_the_last_word_on_its_erase() {
         use crate::settlement::{ErasureRecords, KeptErase};
         use rtdb_typed::purge::{ErasureState, MissingLine};
 
-        for held in [false, true] {
+        for (held, imported) in [(false, false), (true, false), (false, true)] {
             let (cell, ledger, writer) = retirement_fixture();
             let store = cell.store.as_ref();
-            lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+            if imported {
+                let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17), Timestamp(17)).unwrap();
+                let region = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
+                lineage_secrets::inherit_birth(store, DATABASE, Uuid::from_u128(0xf0), &region).await.unwrap();
+            } else {
+                lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+            }
             ledger.write(&writer, OwedEntry {
                 held_losses: Default::default(), requested_at: None, after: None, erase_ordinals: [0].into(), position: 4, t_e: ERASED, erase_by: ERASE_BY,
                 erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![DATABASE],
@@ -3613,8 +3619,8 @@ mod erase_retirement {
             for _ in 0..3 { reclamation.sweep_disposed(&mut family, DATABASE, None).await.unwrap(); }
             let left = erase_ledger::stored_positions(store, DOMAIN, DATABASE).await.unwrap();
             let kept = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks()).kept(4).await.unwrap().unwrap();
-            if held {
-                assert_eq!(left, [4], "no deadline ends a hold");
+            if held || imported {
+                assert_eq!(left, [4], "no deadline ends a hold, or the wait for a region that nobody stated destroyed");
                 assert!(matches!(kept, KeptErase::Entry(_)));
                 continue;
             }

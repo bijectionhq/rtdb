@@ -13,8 +13,8 @@ pub(super) struct Asked {
     pub(super) proved: bool,
     /// A legal hold applies to what the issuer left, or nobody ruled on it yet.
     pub(super) held: bool,
-    /// Nothing that the issuer stored is left but the records of its erases, its log can not be read, and every other database
-    /// that an open line names has gone too.
+    /// Nothing that the issuer stored is left but the records of its erases, its log can not be read, every other database
+    /// that an open line names has gone too, and the storage of every lost region that the family came from is stated destroyed.
     pub(super) destroyed: bool,
     /// A relative can still read the ledger, so the family goes on.
     pub(super) read: bool,

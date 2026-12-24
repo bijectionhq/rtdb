@@ -131,8 +131,9 @@ impl<'a> ErasureRecords<'a> {
         let Some(marks) = self.marks else { return Ok(None) };
         Ok(marks.unproven().read(self.issuer, position).await?.map(|record| {
             let UnprovenErase { erased, requested_at, target, erase_by, erase_ordinals, held_losses, missing } = record;
+            let held = rtdb_typed::held_losses::copies_of(&held_losses);
             KeptErase::Unproven(RetiredErase {
-                state: ErasureState::Unproven { erased, requested_at, target, erase_by, missing }, erase_ordinals, held_losses,
+                state: ErasureState::Unproven { erased, requested_at, target, erase_by, held, missing }, erase_ordinals, held_losses,
             })
         }))
     }
@@ -233,7 +234,7 @@ impl<'a> ErasureRecords<'a> {
         let routers_at = record_at(routers.iter().map(|retirement| evidence.router_retired_at.get(retirement).copied().map(Timestamp)));
         let mut evidence = PurgeFacts {
             erased, databases,
-            held: entry.held_losses.values().map(rtdb_typed::held_losses::HeldLosses::copies).fold(0, u64::saturating_add), backups: backups(erased.system_time), pages: evidence.patched,
+            held: rtdb_typed::held_losses::copies_of(&entry.held_losses), backups: backups(erased.system_time), pages: evidence.patched,
             derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.audits.passed_at().map(Timestamp),
             audited: &evidence.audited, routers: &routers, routers_at, kept_totals,
             family_mask_digest: Some(family_mask_digest),

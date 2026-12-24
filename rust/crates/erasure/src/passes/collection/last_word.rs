@@ -115,7 +115,9 @@ impl Reclamation<'_> {
         let missing = records.missing_lines(committed).await?;
         let ledger = CollectionRecords::new(self.storage.store().as_ref());
         let others: BTreeSet<_> = missing.iter().filter_map(named).filter(|database| *database != issuer).collect();
-        let mut destroyed = gone;
+        // A lost region that the family was imported from keeps its own copies until an operator states that its storage is
+        // destroyed. The recovery line is no such doubt: it is about copies of keys, and what they opened is gone.
+        let mut destroyed = gone && !missing.iter().any(|line| matches!(line, MissingLine::LostRegion { .. }));
         for database in others { destroyed &= ledger.disposal_settled(database).await?.is_some(); }
         let open = |of: Needs| missing.iter().any(|line| needs(line, DatabaseId::from_uuid(issuer)) == of);
         let erase_by = committed.entry().erase_by;

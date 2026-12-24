@@ -283,6 +283,8 @@ mod tests {
 
         let fewer = proto::EraseUnproven { missing: vec![line(Missing::Audit)], ..answer.clone() };
         assert!(verify_unproven(&fewer, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "nobody takes a missing line away");
+        let copies = proto::EraseUnproven { held: 1, ..answer.clone() };
+        assert!(verify_unproven(&copies, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "nobody hides or adds copies under a hold");
         assert!(verify_unproven(&answer, &[6; 16], &[2; 16], ORIGIN, &slot).is_err(), "another erase");
         let pending = proto::ErasePending {
             erased: answer.erased.clone(), erase_by_micros: 9, target_micros: 8, evidence: answer.evidence.clone(), ..Default::default()

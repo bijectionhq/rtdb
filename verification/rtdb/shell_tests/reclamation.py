@@ -213,6 +213,9 @@ class ReclamationShellTests(ShellCase):
              "        if held || !gone { return Ok(Word::Wait); }\n", ""),
             ("nothing is concluded before the content is gone, and the record names what was missing then",
              "        if said == Word::Unproven { records.record_unproven(committed, missing).await?; }\n", ""),
+            # A lost region keeps its copies until its storage is stated destroyed.
+            ("nothing is concluded before the content is gone, and the record names what was missing then",
+             "let mut destroyed = gone && !missing.iter().any(|line| matches!(line, MissingLine::LostRegion { .. }));", "let mut destroyed = gone;"),
             ("content is gone once no object is stored and the last lease on a key of the log is past",
              "Ok(leased_until.judge(self.time.witness_scope().await?) == DeadlineVerdict::Past)", "Ok(true)"),
             ("a patch with a reader counts as read, and so does one that cannot be judged",

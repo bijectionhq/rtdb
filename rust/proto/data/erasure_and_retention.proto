@@ -357,8 +357,9 @@ message ErasePending {
 }
 
 // The erase was carried out and its proof can not be made. The database that issued it ended, everything that RTDB kept of it
-// is destroyed, and the records that a receipt is made from went without the evidence of the lines in missing. The answer is
-// final. It is no purge receipt, and a client must not count the erase as proved.
+// is destroyed but for the copies under legal holds that held counts, and the records that a receipt is made from went without
+// the evidence of the lines in missing. It is no purge receipt, and a client must not count the erase as proved. Nothing more
+// comes, unless a receipt was published while this was decided: the receipt is answered from then on.
 message EraseUnproven {
   // One line of a receipt whose evidence did not come.
   message Line {
@@ -386,7 +387,7 @@ message EraseUnproven {
       RECOVERY = 10;
       // An erase that names rows in place of this one did not settle.
       RESOLUTIONS = 11;
-      // Nobody stated that the storage of the lost region is destroyed.
+      // Nobody stated that the storage of the lost region is destroyed. Never sent: such an erase stays pending.
       LOST_REGION = 12;
       // Every line has its evidence, and one has no recorded time.
       UNDATED = 13;
@@ -405,6 +406,8 @@ message EraseUnproven {
   // The committed cut this status was read at, and who read it.
   AnswerEvidence evidence = 5;
   optional sint64 requested_micros = 6;
+  // The copies that the erase made in sys.held, as in PurgeReceipt.held. Their custodian can still read those that stand.
+  uint64 held = 7;
 }
 
 message EraseStatusReply {

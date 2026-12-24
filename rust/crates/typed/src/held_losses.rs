@@ -70,6 +70,11 @@ pub struct HeldLosses {
     unfound_omitted: u64,
 }
 
+/// How many copies all operations of one erase made for the holds.
+pub fn copies_of(losses: &BTreeMap<u32, HeldLosses>) -> u64 {
+    losses.values().map(HeldLosses::copies).fold(0, u64::saturating_add)
+}
+
 /// The stored fields of [`HeldLosses`]: a line is its hold, its kind and its versions.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

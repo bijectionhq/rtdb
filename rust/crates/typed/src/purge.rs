@@ -29,10 +29,12 @@ pub enum ErasureState {
         erased: Cut, requested_at: Option<Timestamp>, observed: Timestamp, target: Timestamp, erase_by: Timestamp,
         evidence: PurgeEvidence,
     },
-    /// The issuer ended, everything that RTDB kept of it is destroyed, and the receipt can not be made: `missing` names each
-    /// line whose evidence did not come, and it never will. It is no purge receipt, and it is final.
+    /// The issuer ended, everything that RTDB kept of it is destroyed but for the `held` copies that the erase made for legal
+    /// holds, and the receipt can not be made: `missing` names each line whose evidence did not come, and it never will. It
+    /// is no purge receipt. Only a receipt that was published while this was decided goes before it.
     Unproven {
-        erased: Cut, requested_at: Option<Timestamp>, target: Timestamp, erase_by: Timestamp, missing: BTreeSet<MissingLine>,
+        erased: Cut, requested_at: Option<Timestamp>, target: Timestamp, erase_by: Timestamp, held: u64,
+        missing: BTreeSet<MissingLine>,
     },
 }
 

@@ -1526,10 +1526,10 @@ impl WriteCall {
                 })?;
                 EraseStatus::Pending(pending)
             }
-            rtdb_typed::purge::ErasureState::Unproven { erased, requested_at, target, erase_by, missing } => {
+            rtdb_typed::purge::ErasureState::Unproven { erased, requested_at, target, erase_by, held, missing } => {
                 let mut unproven = proto::EraseUnproven {
                     erased: Some(cut(erased)), target_micros: target.0, erase_by_micros: erase_by.0,
-                    missing: missing.into_iter().map(missing_line_to_wire).collect(),
+                    missing: missing.into_iter().map(missing_line_to_wire).collect(), held,
                     requested_micros: requested_at.map(|at| at.0),
                     evidence: Some(self.answer_evidence(read_at).await?),
                 };
