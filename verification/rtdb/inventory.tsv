@@ -9844,19 +9844,14 @@ verification/verus/bloom_container/area.json	-	verus	keep	r-w1-core	Containers o
 verification/verus/bloom_container/proof.rs	-	verus	keep	r-w1-core	Containers of a serialized bitmap: each answers for exactly the values in its bytes (bloom_container)	design	active
 rust/crates/budget/src/memory/levels.rs	budget_level	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
 rust/crates/budget/src/memory.rs	budget_level	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
-verification/verus/budget_level/area.json	-	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
 verification/verus/budget_level/area.json	budget_level	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
-verification/verus/budget_level/laws.rs	-	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
 verification/verus/budget_level/laws.rs	budget_level	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
-verification/verus/budget_level/proof.rs	-	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
 verification/verus/budget_level/proof.rs	budget_level	verus	keep	r-w1-core	One claim of memory at one budget (no Lean rule): a refusal changes no level, and what goes back goes to each level once (budget_level)	design	active
 rust/crates/value/src/budget.rs	budget_level	verus	keep	r-w1-core	Shared input of budget_level	design	active
 rust/crates/budget/src/memory/held.rs	budget_level	verus	keep	r-w1-core	Shared input of budget_level	design	active
 rust/crates/format/src/trie/node.rs	trie_node	verus	keep	r-w1-core	RTDB.Repr.Layout.MemoryTrie: a node of the shared IID trie opens to the rows or the children that it was made with (trie_node)	design	active
 rust/crates/format/src/trie/memory.rs	trie_node	verus	keep	r-w1-core	RTDB.Repr.Layout.MemoryTrie: a node of the shared IID trie opens to the rows or the children that it was made with (trie_node)	design	active
-verification/verus/trie_node/area.json	-	verus	keep	r-w1-core	RTDB.Repr.Layout.MemoryTrie: a node of the shared IID trie opens to the rows or the children that it was made with (trie_node)	design	active
 verification/verus/trie_node/area.json	trie_node	verus	keep	r-w1-core	RTDB.Repr.Layout.MemoryTrie: a node of the shared IID trie opens to the rows or the children that it was made with (trie_node)	design	active
-verification/verus/trie_node/proof.rs	-	verus	keep	r-w1-core	RTDB.Repr.Layout.MemoryTrie: a node of the shared IID trie opens to the rows or the children that it was made with (trie_node)	design	active
 verification/verus/trie_node/proof.rs	trie_node	verus	keep	r-w1-core	RTDB.Repr.Layout.MemoryTrie: a node of the shared IID trie opens to the rows or the children that it was made with (trie_node)	design	active
 rust/crates/value/src/lex.rs	trie_node	verus	keep	r-w1-core	Shared input of trie_node	design	active
 rust/crates/value/src/byte_order_keys.rs	trie_node	verus	keep	r-w1-core	Shared input of trie_node	design	active
@@ -9867,9 +9862,7 @@ rust/crates/format/src/trie/leaf_split_step.rs	trie_node	verus	keep	r-w1-core	Sh
 rust/crates/format/src/trie/partition_step.rs	trie_node	verus	keep	r-w1-core	Shared input of trie_node	design	active
 rust/crates/format/src/bloom/container.rs	bloom_container	verus	keep	r-w1-core	Containers of a serialized bitmap: each answers for exactly the values in its bytes (bloom_container)	design	active
 rust/crates/format/src/bloom.rs	bloom_container	verus	keep	r-w1-core	Containers of a serialized bitmap: each answers for exactly the values in its bytes (bloom_container)	design	active
-verification/verus/bloom_container/area.json	-	verus	keep	r-w1-core	Containers of a serialized bitmap: each answers for exactly the values in its bytes (bloom_container)	design	active
 verification/verus/bloom_container/area.json	bloom_container	verus	keep	r-w1-core	Containers of a serialized bitmap: each answers for exactly the values in its bytes (bloom_container)	design	active
-verification/verus/bloom_container/proof.rs	-	verus	keep	r-w1-core	Containers of a serialized bitmap: each answers for exactly the values in its bytes (bloom_container)	design	active
 verification/verus/bloom_container/proof.rs	bloom_container	verus	keep	r-w1-core	Containers of a serialized bitmap: each answers for exactly the values in its bytes (bloom_container)	design	active
 rust/crates/format/src/bloom/run_step.rs	bloom_container	verus	keep	r-w1-core	Shared input of bloom_container	design	active
 rust/crates/format/src/bloom/low_values.rs	bloom_container	verus	keep	r-w1-core	Shared input of bloom_container	design	active
