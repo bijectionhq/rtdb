@@ -1,0 +1,347 @@
+{
+  "summary": "The timer that ends a database nobody was told of. It asks for the fence of an unborn id or for the End of a born one only after it heard that no name, attach, discard, other pool or loss of another database has the id, and that the caller for whom the id is kept had its time by the keepers' clocks. A birth that wins against the fence keeps its slot and is judged from the start. An id under which nothing was written stays free.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/terminal.rs"
+  ],
+  "required_functions": {
+    "proof::unbound_run::begin": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+    "proof::unbound_run::UnboundRun::on": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+    "proof::unbound_run::UnboundRun::step": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+    "proof::laws::a_timer_ends_only_what_nothing_stands_on": "verification/verus/unbound_run/laws.rs",
+    "proof::laws::an_id_is_kept_until_a_verified_time": "verification/verus/unbound_run/laws.rs",
+    "proof::laws::a_pending_loss_ends_nothing": "verification/verus/unbound_run/laws.rs",
+    "proof::laws::an_id_without_a_record_stays_free": "verification/verus/unbound_run/laws.rs",
+    "proof::laws::a_birth_that_wins_is_judged_again": "verification/verus/unbound_run/laws.rs",
+    "proof::laws::a_failure_is_told_as_it_came": "verification/verus/unbound_run/laws.rs"
+  },
+  "controls": {
+    "the_head_is_read_before_the_record": {
+      "defect": "The timer reads the head before it knows who has the id.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "Next::Ask(Act::Record, UnboundRun { again: JUDGES_AGAIN, stage: Stage::Recording })",
+          "replace": "Next::Ask(Act::Head, UnboundRun { again: JUDGES_AGAIN, stage: Stage::Recording })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_that_can_land_counts_as_over": {
+      "defect": "The contract and the step end a database that a loss can still name as its successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "Some(record) => next(Act::Caller(record), again, Stage::Calling { pending: loss is Pending }),",
+          "replace": "Some(record) => next(Act::Caller(record), again, Stage::Calling { pending: false }),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "Some(record) => Next::Ask(Act::Caller(record), UnboundRun { again, stage: Stage::Calling { pending } }),",
+          "replace": "Some(record) => Next::Ask(Act::Caller(record), UnboundRun { again, stage: Stage::Calling { pending: false } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "a_timer_ends_only_what_nothing_stands_on",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_birth_of_another_pool_is_ended": {
+      "defect": "The contract and the step go on with an id whose birth another pool reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "            Caller::Elsewhere => ends(Ok(End::Settled)),\n            Caller::Nobody => next(",
+          "replace": "            Caller::Elsewhere | Caller::Nobody => next("
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "                Caller::Elsewhere => Next::Done(Ok(End::Settled)),\n                Caller::Nobody =>",
+          "replace": "                Caller::Elsewhere | Caller::Nobody =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "a_timer_ends_only_what_nothing_stands_on",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_fork_that_an_attach_has_is_ended": {
+      "defect": "The step goes on with a fork that an attach has.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "                Owner::Fork | Owner::Elsewhere => Next::Done(Ok(End::Settled)),",
+          "replace": "                Owner::Elsewhere => Next::Done(Ok(End::Settled)),\n                Owner::Fork => Next::Ask(Act::Loss(None), UnboundRun { again, stage: Stage::Losing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_discard_is_dropped_as_unbound": {
+      "defect": "The step does not finish the discard that took the fork, so its retry never finds its own end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "Next::Ask(Act::Discard(discard), UnboundRun { again, stage: Stage::Discarding }),",
+          "replace": "{\n                    let _ = discard;\n                    Next::Ask(Act::Loss(None), UnboundRun { again, stage: Stage::Losing })\n                }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_id_is_fenced_early": {
+      "defect": "The contract and the step fence an id at the end of its wait less one, by the verified time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "    if lo matches Some(lo) && lo < until {",
+          "replace": "    if lo matches Some(lo) && lo < until - 1 {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "if lo < until { return Next::Done(Ok(End::Kept(name))); }",
+          "replace": "if until > i64::MIN && lo < until - 1 { return Next::Done(Ok(End::Kept(name))); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "a_timer_ends_only_what_nothing_stands_on",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "an_id_is_kept_until_a_verified_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pending_loss_lets_an_unborn_id_go": {
+      "defect": "The contract and the step fence the id of a successor whose loss can still be sealed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "            None => if pending {\n                ends(Err(Unfinished::LossPending))\n            } else if recorded {",
+          "replace": "            None => if recorded {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "                    None => if pending {\n                        // A retry under the same key still births this id.\n                        Next::Done(Err(Unfinished::LossPending))\n                    } else if recorded {",
+          "replace": "                    None => if recorded {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "a_timer_ends_only_what_nothing_stands_on",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "a_pending_loss_ends_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_published_database_is_ended": {
+      "defect": "The step ends a database that somebody was told of.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "                Found::Published => Next::Done(Ok(End::Settled)),",
+          "replace": "                Found::Published => Next::Ask(Act::Fence, UnboundRun { again, stage: Stage::Fencing { gone: None } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_waiting_caller_loses_its_born_database": {
+      "defect": "The contract and the step drop a born database without giving it the name that its caller asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "                Some((name, _)) => next(Act::Name(name, head), again, Stage::Naming),\n                None => next(Act::End(head), again, Stage::Ending),",
+          "replace": "                _ => next(Act::End(head), again, Stage::Ending),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "                        Some((name, _)) => Next::Ask(Act::Name(name, head), UnboundRun { again, stage: Stage::Naming }),\n                        None => Next::Ask(",
+          "replace": "                        _ => Next::Ask("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "a_timer_ends_only_what_nothing_stands_on",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_id_without_a_record_is_spent": {
+      "defect": "The contract and the step fence an id under which nothing was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "            if began { next(Act::Fence, again, Stage::Fencing { gone: None }) } else { ends(Ok(End::Settled)) },",
+          "replace": "            next(Act::Fence, again, Stage::Fencing { gone: None }),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "(Stage::Beginning, Told::Began(began)) => if began {",
+          "replace": "(Stage::Beginning, Told::Began(began)) => if began || !began {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "a_timer_ends_only_what_nothing_stands_on",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "an_id_without_a_record_stays_free",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_that_won_is_judged_by_the_old_record": {
+      "defect": "The contract and the step read only the head again after a birth won against the fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "                next(Act::Record, (again - 1) as u8, Stage::Recording)",
+          "replace": "                next(Act::Head, (again - 1) as u8, Stage::Heading { pending: false, recorded: true, waits: None })"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "Next::Ask(Act::Record, UnboundRun { again: again - 1, stage: Stage::Recording })",
+          "replace": "Next::Ask(\n                        Act::Head,\n                        UnboundRun { again: again - 1, stage: Stage::Heading { pending: false, recorded: true, waits: None } },\n                    )"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "a_timer_ends_only_what_nothing_stands_on",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "a_birth_that_wins_is_judged_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "births_are_judged_for_ever": {
+      "defect": "The step judges a birth that wins against the fence without counting.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "UnboundRun { again: again - 1, stage: Stage::Recording }",
+          "replace": "UnboundRun { again, stage: Stage::Recording }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_end_is_told_as_an_end": {
+      "defect": "The contract and the step say that this run ended the database, where the act got no answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "        (_, Told::Failed(why)) => ends(Err(Unfinished::Failed(why))),",
+          "replace": "        (_, Told::Failed(_)) => ends(Ok(End::Ended)),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "find": "(_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "(_, Told::Failed(_)) => Next::Done(Ok(End::Ended)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/unbound_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/unbound_run/laws.rs",
+          "function": "a_failure_is_told_as_it_came",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
