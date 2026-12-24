@@ -3548,6 +3548,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn custody_without_a_manifest_cannot_supply_a_shared_cut() {
         let (cell, ledger, writer) = retirement_fixture();
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = cell.erasure.purge_archive().unwrap();
@@ -3574,6 +3575,7 @@ mod erase_retirement {
         use rtdb_erase_ledger::settled::{Settled, frontier};
 
         let (cell, ledger, writer) = retirement_fixture();
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let plain = cell.erasure.clone().with_retirement_windows(None);
@@ -3604,6 +3606,7 @@ mod erase_retirement {
         use rtdb_store::{fork_upload::{ForkUpload, ForkUploadFence}, register::Db};
 
         let (cell, ledger, writer) = retirement_fixture();
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = cell.erasure.purge_archive().unwrap();
@@ -3665,6 +3668,7 @@ mod erase_retirement {
         use rtdb_value::coord::WriterEpoch;
 
         let (cell, ledger, writer) = retirement_fixture();
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = cell.erasure.purge_archive().unwrap();
@@ -4306,6 +4310,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn settled_erase_retires_at_keeper_time_with_a_cold_fork_and_keeps_generation_floors() {
         let (cell, ledger, writer) = retirement_fixture();
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None).await.unwrap();
         cell.create(CHILD).await;
         assert!(matches!(cell.observer(CHILD).head().await.unwrap().value, Head::Cold(_)));
@@ -4377,6 +4382,7 @@ mod erase_retirement {
         use rtdb_value::id::{Iid, TableRef};
 
         let (mut cell, ledger, writer) = retirement_fixture();
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         let holder = Arc::new(Mutex::new(Some(CHILD)));
         cell.erasure = cell.erasure.with_deadline_copies(Some(Arc::new(DeadlineIn(Arc::clone(&holder)))));
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None).await.unwrap();

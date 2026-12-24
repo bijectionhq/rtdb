@@ -690,10 +690,10 @@ mod tests {
         let catalog = ScopedObjectPath::catalog("catalog", db).unwrap().to_string();
         assert_eq!(swept(SweptWith::Objects), BTreeSet::from([catalog, format!("~rtdb-v1/{id}"), format!("db/{db}"),
             format!("data/test/adapter-seals/{id}"), format!("held-answers/{id}"), format!("collection/roots/{id}"),
-            format!("collection/retired/{id}"), format!("collection/final-retirement/{id}"), format!("collection/claims/{id}"),
-            format!("collection/erases-settled/{id}")]));
+            format!("collection/retired/{id}"), format!("collection/final-retirement/{id}"), format!("collection/claims/{id}")]));
         assert_eq!(swept(SweptWith::Progress), BTreeSet::from([format!("data/test/erase-ledger/{id}"),
             format!("data/test/erase-ledger/pages/{id}"), format!("data/test/erase-ledger/punctured/{id}"),
+            format!("data/test/erase-ledger/settled/{id}"),
             format!("data/test/erase-progress/{id}")]));
         assert_eq!(swept(SweptWith::Ledger), BTreeSet::from([format!("data/test/patches/{id}")]));
     }

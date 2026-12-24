@@ -429,7 +429,7 @@ class HistoryShellTests(ShellCase):
             ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
              "!collector.settle_archived(receipt, 0).await?", "false"),
             ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
-             "settled::raise(store, domain, issuer, review).await?.is_none_or(|standing| standing.through < position)", "false"),
+             "settled::raise(store, marking.as_ref(), domain, issuer, review).await?.is_none_or(|standing| standing.through < position)", "false"),
             ("archived retries resume closure and review without another rebuild",
              "if !self.settle_archived(&receipt, 0).await? {", "if false {"),
             ("archived retries resume closure and review without another rebuild",

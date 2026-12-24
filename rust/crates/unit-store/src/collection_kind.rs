@@ -52,8 +52,6 @@ collection_kinds! {
     FinalRetirement = "final-retirement" => Swept;
     /// The claim of an upload.
     Claim = "claims" => Swept;
-    /// Through which erase the ledger of the database is settled.
-    ErasesSettled = "erases-settled" => Swept;
     /// The mark after which nothing is stored for the database by its own writers.
     ClaimsClosed = "claims-closed" => Kept { because: "a writer that wakes after the disposal has to find it" };
     /// The mark after which nothing is stored for an erase that the database issued.

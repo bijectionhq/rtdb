@@ -275,9 +275,10 @@ fn pages(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
     Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/pages"), issuer)?)
 }
 
-/// Every prefix `issuer`'s ledger lives under in `domain`: its entries, their pages, and its puncture records.
-pub fn prefixes(domain: &str, issuer: Uuid) -> Result<[ScopedObjectPath; 3]> {
-    Ok([entries(domain, issuer)?, pages(domain, issuer)?, punctured_prefix(domain, issuer)?])
+/// Every prefix `issuer`'s ledger lives under in `domain`: its entries, their pages, its puncture records, and the
+/// markers of its settled entries.
+pub fn prefixes(domain: &str, issuer: Uuid) -> Result<[ScopedObjectPath; 4]> {
+    Ok([entries(domain, issuer)?, pages(domain, issuer)?, punctured_prefix(domain, issuer)?, crate::settled::directory(domain, issuer)?])
 }
 
 /// How a refresh reads an ancestor's masking mark.
