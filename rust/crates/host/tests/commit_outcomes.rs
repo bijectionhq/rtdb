@@ -243,7 +243,7 @@ fn submit(database_id: [u8; 16], key: u8) -> rtdb_typed::submit::Submit {
         retry_key: RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         guards: vec![],
         ops: vec![rtdb_typed::submit::Mutation::Define(TableDef {
-            table: TableName::new("app", format!("notes{key}")).unwrap(),
+            table: TableName::new("app", &format!("notes{key}")).unwrap(),
             columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
             indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
         })],

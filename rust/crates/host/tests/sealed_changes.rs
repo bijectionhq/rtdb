@@ -166,6 +166,7 @@ fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
             Some(Event::ErasedAddress(_)) => "erased_address",
             Some(Event::Touched(_)) => "touched",
             Some(Event::Schema(_)) => "schema",
+            Some(Event::InstantSeries(_)) => "instant_series",
             None => "none",
         };
         (group.at, event.id.to_vec(), kind)
@@ -871,7 +872,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
         attachment.placed().adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation, false)
     };
-    let (rows, delivery) = bounded(Some(post_erased_pos), None).await.unwrap();
+    let rtdb_database::serving::CommittedRead { rows, delivery, .. } = bounded(Some(post_erased_pos), None).await.unwrap();
     assert_eq!(rows.answers[0].answer, Answer::Count(1));
 
     clock.store(300, Ordering::SeqCst);
@@ -888,8 +889,8 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     ).await.unwrap();
     assert!(matches!(advanced, FeedAdvance::FamilyMaskAdvanced));
     assert!(attachment.placed().adapter_clear_feed(Some(&feed), ()).await.unwrap().is_none(), "a page read before the ancestor's erase never clears");
-    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
-    assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));
+    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().rows.answers[0].answer, Answer::Count(0));
+    assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().rows.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
 
     let child = Arc::new(cell.writer(child_db.0, 3).await);
@@ -898,8 +899,8 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation, false).await.unwrap();
     assert_eq!(fresh.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
-    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
-    assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));
+    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().rows.answers[0].answer, Answer::Count(0));
+    assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().rows.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.check_erased_since(&held).await.unwrap_err().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     assert!(delivery.grant(&cancellation).await.is_err());
     drop(live);

@@ -3,4 +3,4 @@
 //! `rtdb-pgwire`, `arrow-flight`).
 //!
 //! No production binary (`rtdb-cli`, `rtdb-ffi`) may link this crate.
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]

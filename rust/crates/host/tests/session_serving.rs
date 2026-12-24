@@ -589,7 +589,7 @@ async fn an_erase_ends_the_feed_of_a_reader_who_may_hold_the_row_and_no_other() 
     let other = page(scope(2), 1).await.unwrap();
     assert_eq!((ids(&other), other.through.position(), other.coverage.reach()), (vec![(2, EntityId::Integer(4))], 2, Reach::Whole));
 
-    let unscoped = |after: u64| writer.feed().changes(request(Basis::new(declared.database_id(), after)), cancel);
+    let unscoped = |after: u64| async move { writer.feed().changes(request(Basis::new(declared.database_id(), after)), cancel).await };
     assert_eq!(unscoped(erased.position() - 1).await.err().unwrap().code.name, "rtdb/cursor-expired");
     assert!(unscoped(erased.position()).await.is_ok());
     assert!(unscoped(0).await.is_ok(), "a reader from genesis holds no row");
@@ -3445,7 +3445,7 @@ async fn sql_and_typed_reads_of_one_cut_agree_on_expired_rows() {
     clock.advance_to(90_000_000);
     let ended = submit_typed!(&writer, epoch, 3, vec![note_write(b"plain", Some("kept"))]).basis;
 
-    let handle = DatabaseHandle::open(Arc::new(writer));
+    let handle = Arc::new(DatabaseHandle::open(Arc::new(writer)));
     let typed = HostedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory));
     let served = Attachment::new(HostedDatabase::new(handle, Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
@@ -6092,7 +6092,7 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
         requested_at: None,
     })]).basis.position();
     let pinned = page(&AdapterChangesRequest { after: private, ..pinning(b"a") }).await;
-    let (erasure, through, through_event) = page(&AdapterChangesRequest { after: private, ..site }).await;
+    let (erasure, through, through_event) = page(&AdapterChangesRequest { after: private, ..site.clone() }).await;
     assert_eq!(pinned, (erasure.clone(), through, through_event), "pinned rows never change an erase's receipts");
     let selected = page(&AdapterChangesRequest { after: private, ..selecting(b"a") }).await;
     assert_eq!(selected, pinned, "nor do filters");

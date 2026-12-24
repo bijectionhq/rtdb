@@ -1664,7 +1664,7 @@ async fn a_restore_hides_the_writes_after_its_time_at_once_and_later_writes_read
 async fn a_claim_after_a_restore_fails_on_a_kept_write_and_holds_over_an_undone_one() {
     use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
     use rtdb_tx::{transact::Guard, transaction_api::settlement::Outcome};
-    use rtdb_value::{claim::{ClaimFootprint, ClaimRegion}, coord::Basis};
+    use rtdb_value::{claim::{ClaimFootprint, ClaimRegion}, coord::Cut as Basis};
 
     struct Read(Basis, ClaimRegion);
     impl ClaimVerifier for Read {

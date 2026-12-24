@@ -1262,7 +1262,7 @@ impl Node {
 
     async fn read_head_evidence(&self, db: Db, epoch: Option<u64>) -> Result<rtdb_cell::head_evidence::ConfirmedHead> {
         let history = rtdb_cell_records::seal_history::SealHistory::new(Arc::clone(self.databases.opener.store()), self.databases.opener.domain_name().into());
-        self.heads.read(&self.pool, db.0, epoch, Some(&history)).await
+        self.heads.read(&self.pool, rtdb_cell::head_access::AdmittedDatabase::unasked(db.0), epoch, Some(&history)).await
     }
 
     /// The pool this node serves.

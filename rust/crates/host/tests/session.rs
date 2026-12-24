@@ -1241,8 +1241,8 @@ async fn handoff_retains_the_floors_of_unattached_databases() {
     let acknowledged = image.read_floor.basis_for(&local).unwrap();
     let floor = rtdb_value::coord::Cut::new(unattached, 42);
     image.read_floor = Default::default();
-    image.read_floor.advance(local, rtdb_value::coord::Cut::new(local, 0));
-    image.read_floor.advance(unattached, floor);
+    image.read_floor.advance(rtdb_value::coord::Cut::new(local, 0));
+    image.read_floor.advance(floor);
 
     state.restore(image).unwrap();
 

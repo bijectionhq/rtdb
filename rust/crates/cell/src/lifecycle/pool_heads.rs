@@ -1820,7 +1820,7 @@ mod tests {
                 let mut record = Disputed::drop_record(77);
                 record.origin.scope_epoch = Some(epoch);
                 record.holds = DropHolds::ordered(HoldStatement {
-                    dropped: db, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(9)), position: 7, fence },
+                    dropped: db, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(9)), position: 7, fence_version: fence },
                 }, db).unwrap();
                 DropEvidence::Named {
                     name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
@@ -1838,7 +1838,7 @@ mod tests {
 
             crate::test_support::hosted_cell::lose_erase_entry(&registers, "test", db.0, 5).await;
             assert!(heads.ends_from_hot(db, hot.version(), ledgers).await.unwrap());
-            for (epoch, fence) in [(hot.writer_epoch + 1, None), (hot.writer_epoch, Some(0))] {
+            for (epoch, fence) in [(hot.writer_epoch + 1, None), (hot.writer_epoch, Some(rtdb_value::coord::Version(0)))] {
                 let stale = heads.drop_selected(db, hot.version(), order(epoch, fence), ledgers).await.unwrap_err();
                 assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
                 assert_eq!(stale.context["writer-epoch"], hot.writer_epoch);

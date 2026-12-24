@@ -260,7 +260,7 @@ impl CellLogs {
         }
         tokio::time::sleep(QUIET).await;
         let next = Next::End(Ending::Lost {
-            evidence: LossEvidence { keepers, statement: bytes::Bytes::from_static(b"lost quorum") },
+            evidence: LossEvidence { keepers: keepers.clone(), statement: bytes::Bytes::from_static(b"lost quorum") },
             durable,
             successor: Some(rtdb_log::log_address::successor_ref(Self::scope().pool, successor)),
         });

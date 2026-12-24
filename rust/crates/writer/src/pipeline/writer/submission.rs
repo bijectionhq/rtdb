@@ -2196,9 +2196,9 @@ mod tests {
         let mut intake = Turn::Foreground(None).intake(8, 3);
         assert_eq!(intake.limit(0), 8);
         assert_eq!(intake.limit(8), 0);
-        intake.published = 2;
+        intake.publish(2);
         assert_eq!(intake.limit(8), 2);
-        intake.published = 18;
+        intake.publish(16);
         assert_eq!(intake.limit(23), 1);
         assert_eq!(intake.limit(24), 0);
     }
@@ -2207,7 +2207,7 @@ mod tests {
     fn maintenance_turn_never_recycles_and_one_slot_cannot_split() {
         let mut intake = Turn::BeforePublication.intake(5, 2);
         assert_eq!(intake.limit(0), 5);
-        intake.published = 3;
+        intake.publish(3);
         assert_eq!(intake.limit(3), 2);
         assert_eq!(intake.limit(5), 0);
         assert_eq!(Turn::Foreground(None).intake(1, 16).limit(0), 1);
@@ -3627,7 +3627,7 @@ mod tests {
         assert_eq!(fg.limit(128), 128);
         // Once all 256 resident slots are occupied, intake pauses until publication frees slots.
         assert_eq!(fg.limit(capacity), 0);
-        fg.published = 128;
+        fg.publish(128);
         assert_eq!(fg.limit(capacity), 128);
 
         let before_pub = Turn::BeforePublication.intake(capacity, 2);

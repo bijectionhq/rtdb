@@ -594,7 +594,7 @@ async fn a_declared_loss_of_two_segments_is_refused_by_a_keeper_that_comes_back_
     cell.return_at_fence(segment.id, replaced[1]);
     let refused = node.declare_lost(db, "orders", Db(uuid::Uuid::new_v4()), evidence()).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_REFUTED, "{refused:?}");
-    assert!(refused.message.contains("came back while the loss was sealed"), "the register refused it, not an earlier question: {refused:?}");
+    assert!(refused.message.as_deref().unwrap().contains("came back while the loss was sealed"), "the register refused it, not an earlier question: {refused:?}");
     assert_eq!(node.head_version(db).await.unwrap(), (hot.value.clone(), hot.version), "a refused loss writes no head");
 
     cell.keepers().stop(replaced[1]);

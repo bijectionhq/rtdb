@@ -421,20 +421,20 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     let info = client.info(&past("n, late"), None).await;
     assert_eq!(endpoint_refusal(&mut client, &info, 0).await, "rtdb.query/dropped-column-type");
 
-    let database: String = before.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
-    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", first.version().0).parse().unwrap());
+    let database: String = before.basis.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
+    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", first.basis.version().0).parse().unwrap());
     let info = client.info(all, None).await;
     let announced = info.clone().try_decode_schema().unwrap();
     assert_eq!(announced.fields().iter().map(|field| field.is_nullable()).collect::<Vec<_>>(), [false, false, true]);
     assert_eq!(rows(&client.redeem(&info).await), filled, "a cut before the drop has the cells and backfills of the first table");
-    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", before.version().0).parse().unwrap());
+    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", before.basis.version().0).parse().unwrap());
     let info = client.info(every, None).await;
     assert_eq!(info.clone().try_decode_schema().unwrap(), old_columns, "a definition later than the cut adds no column at it");
     assert_eq!(client.redeem(&info).await, old);
     let descriptor = FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT late FROM app.notes".into(), transaction_id: None }.as_any().encode_to_vec());
     let request = client.request(descriptor);
     assert!(client.client.get_flight_info(request).await.is_err());
-    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", undefined.version().0).parse().unwrap());
+    client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", undefined.basis.version().0).parse().unwrap());
     let listed = client.query("SELECT table_name FROM information_schema.tables WHERE table_name IN ('notes', 'other')").await;
     assert_eq!(listed.iter().map(RecordBatch::num_rows).sum::<usize>(), 1, "a cut before the first definition has no such table");
     let descriptor = FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT * FROM app.notes".into(), transaction_id: None }.as_any().encode_to_vec());
@@ -523,9 +523,9 @@ async fn the_endpoints_of_a_query_keep_its_cut_over_writes_flushes_and_compactio
         client.update(&format!("INSERT INTO docs RECORDS {}", rows.join(", ")), None).await;
         if named {
             let cut = running.seat(DEFAULT_DATABASE).maintenance().applied_head().await.unwrap().cut();
-            let database: String = cut.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
+            let database: String = cut.basis.database_id().iter().map(|byte| format!("{byte:02x}")).collect();
             client.update("UPDATE docs SET n = 1 WHERE _id > 30", None).await;
-            client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", cut.version().0).parse().unwrap());
+            client.headers.insert(rtdb_flight_sql::CUT_HEADER, format!("{database}:{}", cut.basis.version().0).parse().unwrap());
         }
         let parallel = client.info("SELECT _id, n FROM docs", None).await;
         let single = client.info("SELECT _id, n FROM docs ORDER BY _id", None).await;
@@ -1861,7 +1861,7 @@ async fn run_tickets_redeem_on_a_restarted_server_at_their_basis_while_inspectio
     let auth = Authenticator::open(AuthConfig::InsecureLocalRoot, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
     let config = FlightTransport::default();
     let (restarted, driver, listener) = support::bind_flight(config, FlightPorts::default(), pool_sessions(&running.node), auth, Arc::new(ManualClock(AtomicI64::new(0))), None).await.unwrap();
-    let restarted_task = tokio::spawn(support::run_flight(restarted.clone(), driver, listener, Default::default()));
+    let restarted_task = tokio::spawn(support::run_flight(restarted.clone(), driver, listener, rtdb_grpc::router::GrpcPathRouter::new(rtdb_effects::system::monotonic())));
     let mut later = Client::connect(&restarted, None).await;
     assert_eq!(integer(&later.redeem(&run).await[0], 0, 0), 1, "the run ticket reads at the basis it was described at");
     let ticket = inspection.endpoint[0].ticket.clone().unwrap();
