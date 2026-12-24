@@ -1,5 +1,5 @@
 {
-  "summary": "The loop that runs any plan against a port. When every answer of the port is a true one, the end that the caller gets is one that the goal of the run allows. The loop ends, because each step leaves less to ask. A run that is dropped after an act ends as if it had not been, for a flow whose act knows its own result.",
+  "summary": "The loop that runs any plan against a port. When every answer of the port is a true one, the end that the caller gets is one that the goal of the run allows. The loop ends, because each step leaves less to ask. A run that is dropped after an act ends as if it had not been, for a flow whose act knows its own result. A plan that lends an owner to its port keeps the law of the plan inside.",
   "flags": [
     "--edition",
     "2024",
@@ -9,13 +9,16 @@
   ],
   "caller_sources": [
     "rust/crates/log/src/ended.rs",
-    "rust/crates/log/src/unread.rs"
+    "rust/crates/log/src/unread.rs",
+    "rust/crates/writer/src/pipeline/writer/publication.rs"
   ],
   "required_functions": {
     "proof::driver::drive": "rust/crates/effects/src/plan/driver.rs",
     "proof::laws::a_true_answer_reaches_the_caller": "verification/verus/plan_driver/laws.rs",
     "proof::dropped::same_end": "verification/verus/plan_driver/dropped.rs",
-    "proof::dropped::a_change_stands_once": "verification/verus/plan_driver/dropped.rs"
+    "proof::dropped::a_change_stands_once": "verification/verus/plan_driver/dropped.rs",
+    "proof::lent::lent": "rust/crates/effects/src/plan/lent.rs",
+    "proof::lent::Lent::step": "rust/crates/effects/src/plan/lent.rs"
   },
   "controls": {
     "an_untrue_port_is_believed": {
@@ -87,6 +90,23 @@
         {
           "file": "verification/verus/plan_driver/dropped.rs",
           "function": "after_an_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lent_plan_hears_any_answer": {
+      "defect": "A plan that lends its owner takes an answer to whatever was asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plan/lent.rs",
+          "find": "{ <P as Law<Q, A, E>>::awaits(&self.0, request.0) }",
+          "replace": "{ true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plan/lent.rs",
+          "function": "step",
           "category": "postcondition not satisfied"
         }
       ]

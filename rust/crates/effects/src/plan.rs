@@ -11,6 +11,11 @@
 //! hears it and decides what follows. A fault of the port ends the run without the plan, so only requests that read may
 //! have one ([`MayStop`]). The port of a plan that acts can't fail: its error is [`Infallible`].
 //!
+//! A port that needs an owner to itself gets it with each request ([`lent`]).
+//!
+//! An answer of the wrong kind has to be refused by each plan. A request can't name the type of its own answer here: the
+//! port is one function with one answer type, and a plan's next request is chosen at run time.
+//!
 //! A run can be dropped after any act. What a new run then has to show for the same end is
 //! `verification/verus/plan_driver/dropped.rs`.
 //!
@@ -23,10 +28,12 @@ use core::convert::Infallible;
 
 pub mod contract;
 mod driver;
+mod lent;
 mod outcome;
 
 pub use contract::{Next, Plan};
 pub use driver::{MayStop, drive};
+pub use lent::{Lent, lent};
 pub use outcome::Outcome;
 
 /// A port that can't fail stops no run.
