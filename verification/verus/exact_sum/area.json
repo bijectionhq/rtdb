@@ -99,6 +99,23 @@
     "proof::laws::changes_stand_for_the_rows": "verification/verus/exact_sum/laws.rs"
   },
   "controls": {
+    "every_ratio_rounds_to_zero": {
+      "defect": "Every ratio is rounded to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/ratio.rs",
+          "find": "    nearest(kept, place as u32, rest)\n",
+          "replace": "    { let _ = nearest(kept, place as u32, rest); 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/ratio.rs",
+          "function": "rounded_ratio",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_merge_forgets_its_doubles": {
       "defect": "A merge into a state without doubles drops the other's.",
       "mutate": [

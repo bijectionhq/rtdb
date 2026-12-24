@@ -38,6 +38,40 @@
     "proof::walk_step::the_listed_leaves_cut_the_rows": "rust/crates/format/src/trie/walk_step.rs"
   },
   "controls": {
+    "a_leaf_does_not_take_its_rows": {
+      "defect": "Rows that go into a leaf are left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "insert_leaf(node, rows, insert)",
+          "replace": "{ let _ = rows; insert_leaf(node, Vec::new(), insert) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "function": "insert_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_does_not_take_its_row": {
+      "defect": "A row that goes into a leaf is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "insert_leaf(node, single(row), insert)",
+          "replace": "insert_leaf(node, Vec::new(), insert)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "function": "insert_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a-lone-row-is-dropped": {
       "defect": "A child whose bucket holds one row is left as it was.",
       "mutate": [

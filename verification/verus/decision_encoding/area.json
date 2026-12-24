@@ -58,6 +58,125 @@
     "proof::hashing::Hashing::finish": "verification/verus/reply_inputs/hashing.rs"
   },
   "controls": {
+    "the_values_are_followed_by_more": {
+      "defect": "Two bytes more follow the values of a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "items_bytes(*items, items@.len())));\n    }\n",
+          "replace": "items_bytes(*items, items@.len())));\n    }\n    to.half(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "put_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_single_answers_are_followed_by_more": {
+      "defect": "Two bytes more follow the single answers of a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "many_layout(all(items@, single_bytes()))); }\n",
+          "replace": "many_layout(all(items@, single_bytes()))); }\n    to.half(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "put_singles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_groups_are_followed_by_more": {
+      "defect": "Two bytes more follow the groups of a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "many_layout(all(items@, group_bytes()))); }\n",
+          "replace": "many_layout(all(items@, group_bytes()))); }\n    to.half(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "put_groups",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_erasures_are_followed_by_more": {
+      "defect": "Two bytes more follow the erasures of a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "many_layout(all(items@, erasure_bytes()))); }\n",
+          "replace": "many_layout(all(items@, erasure_bytes()))); }\n    to.half(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "put_erasures",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_deadlines_are_followed_by_more": {
+      "defect": "Two bytes more follow the deadlines of a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "many_layout(all(items@, edited_bytes()))); }\n",
+          "replace": "many_layout(all(items@, edited_bytes()))); }\n    to.half(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "put_deadlines",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_cancelled_deadlines_are_followed_by_more": {
+      "defect": "Two bytes more follow the cancelled deadlines of a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "many_layout(all(items@, cancelled_bytes()))); }\n",
+          "replace": "many_layout(all(items@, cancelled_bytes()))); }\n    to.half(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "put_cancelled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_adds_are_followed_by_more": {
+      "defect": "Two bytes more follow the adds of a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "find": "many_layout(all(items@, add_bytes()))); }\n",
+          "replace": "many_layout(all(items@, add_bytes()))); }\n    to.half(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "function": "put_adds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "parts_swapped": {
       "defect": "The add results of the condition are written before those of the arm.",
       "mutate": [

@@ -27,22 +27,11 @@ control	rust/crates/fold-persisted/src/history/value_line.rs	owed	ValueLine::new
 control	rust/crates/fold-persisted/src/live/install.rs	owed	ByTable::new		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/live/relation.rs	owed	add_group		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/sections/fields.rs	owed	take		No negative control breaks the promise yet.
-control	rust/crates/format/src/bloom/probe_step.rs	owed	hashes		No negative control breaks the promise yet.
-control	rust/crates/format/src/float_xor/bit_stream.rs	owed	BitWriter::new		No negative control breaks the promise yet.
-control	rust/crates/format/src/float_xor/window_step.rs	owed	Window::named		No negative control breaks the promise yet.
 control	rust/crates/format/src/iid_block.rs	owed	in_order intersects		No negative control breaks the promise yet.
 control	rust/crates/format/src/iid_bounds.rs	owed	IidPrefixRange::covering		No negative control breaks the promise yet.
 control	rust/crates/format/src/key_bound.rs	owed	joined		No negative control breaks the promise yet.
-control	rust/crates/format/src/label_slots.rs	owed	Stems::insert Stems::new		No negative control breaks the promise yet.
-control	rust/crates/format/src/packed_bits.rs	owed	PackedBits::exact		No negative control breaks the promise yet.
-control	rust/crates/format/src/packed_cells.rs	owed	PackedCells::with_capacity		No negative control breaks the promise yet.
 control	rust/crates/format/src/page_facts.rs	owed	PageFold::finish		No negative control breaks the promise yet.
 control	rust/crates/format/src/page_ids.rs	owed	joined		No negative control breaks the promise yet.
-control	rust/crates/format/src/segment_bitmap/chunks.rs	owed	Chunks::join Chunks::set_word Chunks::with_capacity		No negative control breaks the promise yet.
-control	rust/crates/format/src/series_pack/bit_lanes.rs	owed	Carry::new		No negative control breaks the promise yet.
-control	rust/crates/format/src/timeseries/retraction_cut.rs	owed	Deltas::all Deltas::is_empty Deltas::new Deltas::seen		No negative control breaks the promise yet.
-control	rust/crates/format/src/trie/insert_step.rs	owed	insert_row insert_rows		No negative control breaks the promise yet.
-control	rust/crates/format/src/trie/leaf_sort_step.rs	owed	merge_overflow_rows merge_pending_rows		No negative control breaks the promise yet.
 control	rust/crates/geometry/src/cells/id.rs	owed	CellId::faces		No negative control breaks the promise yet.
 control	rust/crates/geometry/src/spatial_key.rs	owed	append_cell_ranges append_cover_ranges		No negative control breaks the promise yet.
 control	rust/crates/history/src/basis/interval.rs	owed	RestoreLink::span RestoreMark::span		No negative control breaks the promise yet.
@@ -77,57 +66,9 @@ control	rust/crates/tx/src/replay/standing.rs	owed	Shown::standing		No negative 
 control	rust/crates/tx/src/transact/held.rs	owed	Held::get Held::opened Held::succeeding		No negative control breaks the promise yet.
 control	rust/crates/tx/src/transact/judged.rs	owed	Judged::held Judged::into_parts Judged::record Judged::rows		No negative control breaks the promise yet.
 control	rust/crates/tx/src/transact/publication.rs	owed	publish		No negative control breaks the promise yet.
-control	rust/crates/typed/src/algebra/evidence.rs	owed	AdmittedPlan::check_governed_maintained_structure AdmittedPlan::eligible AdmittedPlan::requested MaintainedAdmissionEvidence::epochs_digest MaintainedAdmissionEvidence::kind MaintainedAdmissionEvidence::scope MaintainedScopeBinding::authority_epoch_digest MaintainedScopeBinding::read_digest		No negative control breaks the promise yet.
-control	rust/crates/typed/src/algebra/properties.rs	owed	Dependency::snapshot		No negative control breaks the promise yet.
-control	rust/crates/typed/src/bound/timeline/span.rs	owed	Span::one		No negative control breaks the promise yet.
-control	rust/crates/typed/src/changes/coverage.rs	owed	Coverage::reach		No negative control breaks the promise yet.
-control	rust/crates/typed/src/changes/envelope.rs	owed	before_block		No negative control breaks the promise yet.
-control	rust/crates/typed/src/changes/prior_slices.rs	owed	PriorSlices::new		No negative control breaks the promise yet.
-control	rust/crates/typed/src/changes/window_step.rs	owed	earliest_start edges meeting		No negative control breaks the promise yet.
-control	rust/crates/typed/src/changes/writer_cursor.rs	owed	WriterChangeCursor::commit WriterChangeCursor::event WriterChangeCursor::version		No negative control breaks the promise yet.
-control	rust/crates/typed/src/filter/mask.rs	owed	joined		No negative control breaks the promise yet.
-control	rust/crates/typed/src/filter/meaning.rs	owed	any_null each each_may one		No negative control breaks the promise yet.
-control	rust/crates/typed/src/filter/valid.rs	owed	ValidSelect::span		No negative control breaks the promise yet.
-control	rust/crates/typed/src/judge/bounds/debits.rs	owed	Changes::new Histories::new		No negative control breaks the promise yet.
-control	rust/crates/typed/src/judge/bounds/prefix.rs	owed	Prefix::new Prefix::record		No negative control breaks the promise yet.
-control	rust/crates/typed/src/judge/bounds/rows.rs	owed	Groups::new		No negative control breaks the promise yet.
-control	rust/crates/typed/src/judge/judge_step.rs	owed	any_matches		No negative control breaks the promise yet.
-control	rust/crates/typed/src/judge/row_history.rs	owed	Masks::read		No negative control breaks the promise yet.
 control	rust/crates/typed/src/maintained/counts.rs	owed	RowsMoved::none		No negative control breaks the promise yet.
 control	rust/crates/typed/src/maintained/signed384.rs	owed	Signed384::size Signed384::zero divided negated raised ten_to term		No negative control breaks the promise yet.
 control	rust/crates/typed/src/maintained/window.rs	owed	Window::new		No negative control breaks the promise yet.
-control	rust/crates/typed/src/ordered_merge/selection.rs	owed	arrange		No negative control breaks the promise yet.
-control	rust/crates/typed/src/read/page_room.rs	owed	WalkCount::new		No negative control breaks the promise yet.
-control	rust/crates/typed/src/read/row_page.rs	owed	RowPage::into_parts RowPage::new		No negative control breaks the promise yet.
-control	rust/crates/typed/src/seek/posting.rs	owed	ChangedRow::into_parts RowBatch::entry RowBatch::new RowBatch::other		No negative control breaks the promise yet.
-control	rust/crates/typed/src/seek/term.rs	owed	expiry_window		No negative control breaks the promise yet.
-control	rust/crates/typed/src/submit/decision/layout.rs	owed	put_adds put_cancelled put_deadlines put_erasures put_groups put_singles put_values		No negative control breaks the promise yet.
-control	rust/crates/typed/src/submit/erasure.rs	owed	erasure_bytes		No negative control breaks the promise yet.
-control	rust/crates/value/src/algebra/cut.rs	owed	partition_point		No negative control breaks the promise yet.
-control	rust/crates/value/src/algebra/heap.rs	owed	arrange		No negative control breaks the promise yet.
-control	rust/crates/value/src/budget.rs	owed	count_admits_one		No negative control breaks the promise yet.
-control	rust/crates/value/src/calendar/civil_date.rs	owed	CivilDate::ymd date_of		No negative control breaks the promise yet.
-control	rust/crates/value/src/codec.rs	owed	tag_commit		No negative control breaks the promise yet.
-control	rust/crates/value/src/coord/cut.rs	owed	Cut::database_id Cut::new Cut::version		No negative control breaks the promise yet.
-control	rust/crates/value/src/exact_sum/digits.rs	owed	lowest odd_part		No negative control breaks the promise yet.
-control	rust/crates/value/src/exact_sum/magnitude.rs	owed	highest_of negated window		No negative control breaks the promise yet.
-control	rust/crates/value/src/exact_sum/nearest.rs	owed	nearest		No negative control breaks the promise yet.
-control	rust/crates/value/src/exact_sum/ratio.rs	owed	rounded_ratio		No negative control breaks the promise yet.
-control	rust/crates/value/src/exact_sum/state.rs	owed	ExactSum::add_units ExactSum::copied ExactSum::merge ExactSum::zero LinearSum::add_bits LinearSum::add_integer LinearSum::empty add_limbs widened		No negative control breaks the promise yet.
-control	rust/crates/value/src/index_key/field.rs	owed	ordered_instant		No negative control breaks the promise yet.
-control	rust/crates/value/src/index_key/span.rs	owed	KeySpan::new KeySpan::of		No negative control breaks the promise yet.
-control	rust/crates/value/src/lapse/deadline.rs	owed	before_reserve		No negative control breaks the promise yet.
-control	rust/crates/value/src/outcome.rs	owed	Outcome::of Outcome::retry_boundary		No negative control breaks the promise yet.
-control	rust/crates/value/src/percentile.rs	owed	discrete		No negative control breaks the promise yet.
-control	rust/crates/value/src/proto_field.rs	owed	take_fixed take_signed		No negative control breaks the promise yet.
-control	rust/crates/value/src/record_field.rs	owed	fixed		No negative control breaks the promise yet.
-control	rust/crates/value/src/retry_identity/ledger.rs	owed	BoundedIdentity::as_bytes BoundedIdentity::horizon BoundedIdentity::into_bytes PerpetualIdentity::as_bytes PerpetualIdentity::into_bytes		No negative control breaks the promise yet.
-control	rust/crates/value/src/schema/frame.rs	owed	Framed::family Framed::from_parts Framed::schema		No negative control breaks the promise yet.
-control	rust/crates/value/src/time/interval.rs	owed	Interval::lower Interval::upper		No negative control breaks the promise yet.
-control	rust/crates/value/src/time/log_cutoff.rs	owed	TimedLogCutoff::before TimedLogCutoff::certificate_sha256		No negative control breaks the promise yet.
-control	rust/crates/value/src/time/origin_bytes.rs	owed	encode		No negative control breaks the promise yet.
-control	rust/crates/value/src/time/position_bytes.rs	owed	encode		No negative control breaks the promise yet.
-control	rust/crates/value/src/varint.rs	owed	split split_u128		No negative control breaks the promise yet.
 control	rust/crates/wire/src/error_codec/table.rs	owed	limit_of move_cause_of overload_of refused_limit_of remedy_told row_of stock_of		No negative control breaks the promise yet.
 control	rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	accepted	Serving::replayed		It lends the only replay that the token holds. A replay is formed by a finished replay alone, so no body here has another one to lend.
 control	rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	accepted	OwnedNow::installed		The stage holds one settled group, and only the log's acknowledgement forms another. So no body here has another group to pass on.

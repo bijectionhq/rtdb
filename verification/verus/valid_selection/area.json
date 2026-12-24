@@ -38,6 +38,23 @@
     "proof::valid_time::ValidTime::stored": "rust/crates/typed/src/model/valid_time.rs"
   },
   "controls": {
+    "a_present_select_stays_a_point": {
+      "defect": "A selection of what is present is not widened to a span.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/valid.rs",
+          "find": "Self::Overlaps(ValidTime { from: *from, to: None })",
+          "replace": "Self::Present(*from)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/valid.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_overwrite_drops_what_follows_it": {
       "defect": "An overwrite inside a slice drops the part after it.",
       "mutate": [

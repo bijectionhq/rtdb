@@ -39,6 +39,40 @@
     "proof::label_slots::leads_the_rest": "rust/crates/format/src/label_slots.rs"
   },
   "controls": {
+    "a_new_list_of_tags_is_not_empty": {
+      "defect": "A new list of tags is promised to hold one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "out.list() == Seq::<Tag>::empty()",
+          "replace": "out.list() != Seq::<Tag>::empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "Stems::new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tag_that_is_added_drops_the_last": {
+      "defect": "Adding a tag drops the last one of the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "find": "assert(held[at as int]@ == other); }\n            }\n        }\n",
+          "replace": "assert(held[at as int]@ == other); }\n            }\n        }\n        self.held.pop();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/label_slots.rs",
+          "function": "insert",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_slot_without_a_label": {
       "defect": "A stored slot past the last label is taken.",
       "mutate": [

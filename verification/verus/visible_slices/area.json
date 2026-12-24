@@ -64,6 +64,23 @@
     "proof::laws::the_newest_event_covers_each_that_was_shown": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "prior_slices_forget_their_span": {
+      "defect": "The slices before a change start with an empty span.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "find": "timeline: Timeline::new(), replaced }",
+          "replace": "timeline: Timeline::new(), replaced: { let _ = replaced; (0, 0) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "two_versions_without_an_order_share_an_instant": {
       "defect": "Two versions without an order define one instant, so the source that offers its version first decides what the row shows.",
       "mutate": [

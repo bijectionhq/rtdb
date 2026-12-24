@@ -30,6 +30,23 @@
     "proof::reach_step::ends_one": "rust/crates/format/src/trie/reach_step.rs"
   },
   "controls": {
+    "a_probe_lies_outside_its_block": {
+      "defect": "The last probe of a block lies outside the block.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "find": "place(hash1, hash2, 4)]",
+          "replace": "u32::MAX]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/probe_step.rs",
+          "function": "hashes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_undated_file_is_skipped": {
       "defect": "A file without a date is skipped.",
       "mutate": [

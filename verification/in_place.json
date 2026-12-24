@@ -926,6 +926,300 @@
         "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs"
       },
       "controls": {
+        "a_wide_number_ends_at_seven_bits": {
+          "function": "rtdb_value::varint::split_u128",
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "take_u128(input, u128::MAX)",
+          "replace": "take_u128(input, 0x7f)"
+        },
+        "a_number_ends_at_seven_bits": {
+          "function": "rtdb_value::varint::split",
+          "file": "rust/crates/value/src/varint.rs",
+          "find": "take(input, u64::MAX)",
+          "replace": "take(input, 0x7f)"
+        },
+        "a_position_is_written_as_zeros": {
+          "function": "rtdb_value::time::position_bytes::encode",
+          "file": "rust/crates/value/src/time/position_bytes.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; [0; 16] }\n}"
+        },
+        "an_origin_is_written_as_zeros": {
+          "function": "rtdb_value::time::origin_bytes::encode",
+          "file": "rust/crates/value/src/time/origin_bytes.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; [0; 32] }\n}"
+        },
+        "a_cutoff_names_no_certificate": {
+          "function": "rtdb_value::time::log_cutoff::TimedLogCutoff::certificate_sha256",
+          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "find": "{ self.certificate_sha256 }",
+          "replace": "{ [0; 32] }"
+        },
+        "a_cutoff_lies_at_zero": {
+          "function": "rtdb_value::time::log_cutoff::TimedLogCutoff::before",
+          "file": "rust/crates/value/src/time/log_cutoff.rs",
+          "find": "{ self.before }",
+          "replace": "{ Timestamp(0) }"
+        },
+        "an_interval_ends_at_its_start": {
+          "function": "rtdb_value::time::interval::Interval::upper",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "{ self.upper }",
+          "replace": "{ self.lower }"
+        },
+        "an_interval_starts_at_its_end": {
+          "function": "rtdb_value::time::interval::Interval::lower",
+          "file": "rust/crates/value/src/time/interval.rs",
+          "find": "{ self.lower }",
+          "replace": "{ self.upper }"
+        },
+        "a_frame_tells_no_schema": {
+          "function": "rtdb_value::schema::frame::Framed::schema",
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "find": "{ self.schema }",
+          "replace": "{ SchemaId([0; 32]) }"
+        },
+        "a_frame_is_made_without_its_bytes": {
+          "function": "rtdb_value::schema::frame::Framed::from_parts",
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "find": "Self { family, schema, bytes }",
+          "replace": "{ let _ = bytes; Self { family, schema, bytes: Vec::new() } }"
+        },
+        "a_frame_names_no_family": {
+          "function": "rtdb_value::schema::frame::Framed::family",
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "find": "{ self.family.as_str() }",
+          "replace": "{ \"\" }"
+        },
+        "a_perpetual_identity_gives_no_bytes": {
+          "function": "rtdb_value::retry_identity::ledger::PerpetualIdentity::into_bytes",
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        self.bytes\n",
+          "replace": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        Vec::new()\n"
+        },
+        "a_perpetual_identity_is_shown_empty": {
+          "function": "rtdb_value::retry_identity::ledger::PerpetualIdentity::as_bytes",
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes",
+          "replace": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &[]"
+        },
+        "a_bounded_identity_gives_no_bytes": {
+          "function": "rtdb_value::retry_identity::ledger::BoundedIdentity::into_bytes",
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        self.bytes\n",
+          "replace": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        Vec::new()\n"
+        },
+        "a_bounded_identity_opens_at_zero": {
+          "function": "rtdb_value::retry_identity::ledger::BoundedIdentity::horizon",
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "open_horizon(&self.bytes)",
+          "replace": "{ let _ = open_horizon(&self.bytes); Timestamp(0) }"
+        },
+        "a_bounded_identity_is_shown_empty": {
+          "function": "rtdb_value::retry_identity::ledger::BoundedIdentity::as_bytes",
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes",
+          "replace": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &[]"
+        },
+        "a_fixed_field_is_read_as_zeros": {
+          "function": "rtdb_value::record_field::fixed",
+          "file": "rust/crates/value/src/record_field.rs",
+          "find": "    Some(field)\n",
+          "replace": "    { let _ = field; Some([0u8; N]) }\n"
+        },
+        "a_signed_field_is_read_as_its_code": {
+          "function": "rtdb_value::proto_field::take_signed",
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "varint::unzigzag(code)",
+          "replace": "code as i64"
+        },
+        "a_field_of_the_right_length_is_refused": {
+          "function": "rtdb_value::proto_field::take_fixed",
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "    Ok((array, rest))\n",
+          "replace": "    { let _ = (array, rest); Err(FieldError::Malformed(key)) }\n"
+        },
+        "every_percentile_is_the_first_row": {
+          "function": "rtdb_value::percentile::discrete",
+          "file": "rust/crates/value/src/percentile.rs",
+          "find": "    rank as u64\n}",
+          "replace": "    { let _ = rank; 0 }\n}"
+        },
+        "a_passing_error_ends_the_retries": {
+          "function": "rtdb_value::outcome::Outcome::retry_boundary",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Err((Fate::Transient.turn(), cause))",
+          "replace": "Err((Fate::Refused.turn(), cause))"
+        },
+        "every_error_counts_as_refused": {
+          "function": "rtdb_value::outcome::Outcome::of",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Self::undecided(read, cause)",
+          "replace": "{ let _ = read; Self::Refused(cause) }"
+        },
+        "a_reserve_that_never_starts_is_open": {
+          "function": "rtdb_value::lapse::deadline::before_reserve",
+          "file": "rust/crates/value/src/lapse/deadline.rs",
+          "find": "        None => false",
+          "replace": "        None => true"
+        },
+        "a_range_becomes_a_span_backwards": {
+          "function": "rtdb_value::index_key::span::KeySpan::of",
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "find": "lo: range.0.as_slice(), hi: range.1.as_slice()",
+          "replace": "lo: range.1.as_slice(), hi: range.0.as_slice()"
+        },
+        "a_span_is_made_backwards": {
+          "function": "rtdb_value::index_key::span::KeySpan::new",
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "find": "Self { lo, hi }",
+          "replace": "Self { lo: hi, hi: lo }"
+        },
+        "a_negative_instant_sorts_last": {
+          "function": "rtdb_value::index_key::field::ordered_instant",
+          "file": "rust/crates/value/src/index_key/field.rs",
+          "find": "pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(signed_order(micros)",
+          "replace": "pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(micros as u64"
+        },
+        "a_widened_word_swaps_its_limbs": {
+          "function": "rtdb_value::exact_sum::state::widened",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "    words\n}",
+          "replace": "    [words[1], words[0], words[2]]\n}"
+        },
+        "a_sum_of_limbs_loses_its_lowest": {
+          "function": "rtdb_value::exact_sum::state::add_limbs",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "place(all), turns));\n    }\n",
+          "replace": "place(all), turns));\n    }\n    if N > 0 { limbs[0] = 0; }\n"
+        },
+        "an_empty_state_counts_a_float": {
+          "function": "rtdb_value::exact_sum::state::LinearSum::empty",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "        Self { contributors: 0, floats: 0,",
+          "replace": "        Self { contributors: 0, floats: 1,"
+        },
+        "an_integer_counts_as_a_float": {
+          "function": "rtdb_value::exact_sum::state::LinearSum::add_integer",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "                assert(added.floats == 0 && added.sum == 0 && added.nan == 0 && added.up == 0 && added.down == 0);\n                if let Some(fraction) = self.fraction { assert(fraction.stands(tally)); }\n            }\n        }\n",
+          "replace": "                assert(added.floats == 0 && added.sum == 0 && added.nan == 0 && added.up == 0 && added.down == 0);\n                if let Some(fraction) = self.fraction { assert(fraction.stands(tally)); }\n            }\n        }\n        self.floats = wrapped(self.floats, 1);\n"
+        },
+        "a_float_counts_twice": {
+          "function": "rtdb_value::exact_sum::state::LinearSum::add_bits",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "tally.floats + weight, size);\n            }\n        }\n",
+          "replace": "tally.floats + weight, size);\n            }\n        }\n        self.floats = wrapped(self.floats, more);\n"
+        },
+        "an_empty_sum_holds_a_nan": {
+          "function": "rtdb_value::exact_sum::state::ExactSum::zero",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "        let out = Self { limbs: [0; LIMBS], nan: 0,",
+          "replace": "        let out = Self { limbs: [0; LIMBS], nan: 1,"
+        },
+        "a_merge_counts_one_more_nan": {
+          "function": "rtdb_value::exact_sum::state::ExactSum::merge",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "tally.down + more.down, size);\n            }\n        }\n",
+          "replace": "tally.down + more.down, size);\n            }\n        }\n        self.nan = wrapped(self.nan, 1);\n"
+        },
+        "a_copy_forgets_what_is_not_a_number": {
+          "function": "rtdb_value::exact_sum::state::ExactSum::copied",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "nan: self.nan,",
+          "replace": "nan: self.positive_infinity,"
+        },
+        "adding_nothing_counts_a_nan": {
+          "function": "rtdb_value::exact_sum::state::ExactSum::add_units",
+          "file": "rust/crates/value/src/exact_sum/state.rs",
+          "find": "                }) by {}\n            }\n            return;\n",
+          "replace": "                }) by {}\n            }\n            self.nan = wrapped(self.nan, 1);\n            return;\n"
+        },
+        "every_nearest_value_is_zero": {
+          "function": "rtdb_value::exact_sum::nearest::nearest",
+          "file": "rust/crates/value/src/exact_sum/nearest.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; 0 }\n}"
+        },
+        "a_window_shows_nothing": {
+          "function": "rtdb_value::exact_sum::magnitude::window",
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "    moved as u64\n}",
+          "replace": "    { let _ = moved; 0 }\n}"
+        },
+        "a_negated_sum_keeps_its_sign": {
+          "function": "rtdb_value::exact_sum::magnitude::negated",
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "        low_is_below_its_place(out@, N as nat);\n    }\n    out\n}",
+          "replace": "        low_is_below_its_place(out@, N as nat);\n    }\n    { let _ = out; limbs }\n}"
+        },
+        "the_highest_bit_is_the_first": {
+          "function": "rtdb_value::exact_sum::magnitude::highest_of",
+          "file": "rust/crates/value/src/exact_sum/magnitude.rs",
+          "find": "            requires word as int / pow2(out as nat) as int == 1;\n    }\n    out\n}",
+          "replace": "            requires word as int / pow2(out as nat) as int == 1;\n    }\n    { let _ = out; 0 }\n}"
+        },
+        "an_odd_part_is_told_as_none": {
+          "function": "rtdb_value::exact_sum::digits::odd_part",
+          "file": "rust/crates/value/src/exact_sum/digits.rs",
+          "find": "    Some((digits, at))\n",
+          "replace": "    { let _ = (digits, at); None }\n"
+        },
+        "a_sum_with_a_bit_counts_as_zero": {
+          "function": "rtdb_value::exact_sum::digits::lowest",
+          "file": "rust/crates/value/src/exact_sum/digits.rs",
+          "find": "return Some(i as u32 * 64 + at);",
+          "replace": "return None;"
+        },
+        "a_cut_tells_the_first_version": {
+          "function": "rtdb_value::coord::cut::Cut::version",
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "        self.version\n",
+          "replace": "        Version(0)\n"
+        },
+        "a_cut_is_made_at_the_first_version": {
+          "function": "rtdb_value::coord::cut::Cut::new",
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "version: Version(version)",
+          "replace": "version: Version(0)"
+        },
+        "a_cut_names_no_database": {
+          "function": "rtdb_value::coord::cut::Cut::database_id",
+          "file": "rust/crates/value/src/coord/cut.rs",
+          "find": "        self.database.0\n",
+          "replace": "        [0; 16]\n"
+        },
+        "a_tagged_value_has_its_tag_twice": {
+          "function": "rtdb_value::codec::tag_commit",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "            assert(out@ + rest == named + value.ahead(rest));\n        }\n    }\n",
+          "replace": "            assert(out@ + rest == named + value.ahead(rest));\n        }\n    }\n    out.tag(tag);\n"
+        },
+        "a_day_number_swaps_month_and_day": {
+          "function": "rtdb_value::calendar::civil_date::date_of",
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "(year as i32, month as u32, of_month as u32)",
+          "replace": "(year as i32, of_month as u32, month as u32)"
+        },
+        "a_date_swaps_month_and_day": {
+          "function": "rtdb_value::calendar::civil_date::CivilDate::ymd",
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "find": "{ date_of(self.epoch_day) }",
+          "replace": "{ let (year, month, day) = date_of(self.epoch_day); (year, day, month) }"
+        },
+        "a_heap_leaves_its_first_place": {
+          "function": "rtdb_value::algebra::heap::arrange",
+          "file": "rust/crates/value/src/algebra/heap.rs",
+          "find": "while start > 0 {",
+          "replace": "while start > 1 {"
+        },
+        "a_cut_is_told_at_the_start": {
+          "function": "rtdb_value::algebra::cut::partition_point",
+          "file": "rust/crates/value/src/algebra/cut.rs",
+          "find": "    at\n}",
+          "replace": "    { let _ = at; 0 }\n}"
+        },
         "a_page_shows_no_items": {
           "function": "rtdb_value::page::Page::as_slice",
           "file": "rust/crates/value/src/page.rs",
@@ -3104,6 +3398,186 @@
         "rust/crates/typed/src/submit/erase_only.rs"
       ],
       "controls": {
+        "an_erasure_id_is_read_as_zeros": {
+          "function": "rtdb_typed::submit::erasure::erasure_bytes",
+          "file": "rust/crates/typed/src/submit/erasure.rs",
+          "find": "    Some(id)\n",
+          "replace": "    { let _ = id; Some([0; 16]) }\n"
+        },
+        "an_expiry_window_starts_at_its_end": {
+          "function": "rtdb_typed::seek::term::expiry_window",
+          "file": "rust/crates/typed/src/seek/term.rs",
+          "find": "Some((from, to)),",
+          "replace": "{ let _ = from; Some((Some(to), to)) }"
+        },
+        "a_new_page_has_no_room": {
+          "function": "rtdb_typed::read::row_page::RowPage::new",
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "find": "last: None, limit }",
+          "replace": "last: None, limit: 0 }"
+        },
+        "a_page_forgets_where_to_resume": {
+          "function": "rtdb_typed::read::row_page::RowPage::into_parts",
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "find": "(self.rows, self.last)",
+          "replace": "(self.rows, None)"
+        },
+        "a_new_walk_holds_a_candidate": {
+          "function": "rtdb_typed::read::page_room::WalkCount::new",
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "find": "candidates: 0 }",
+          "replace": "candidates: 1 }"
+        },
+        "heads_are_arranged_backwards": {
+          "function": "rtdb_typed::ordered_merge::selection::arrange",
+          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "find": "        ordered_from(reverse, final(heads)@, 0)",
+          "replace": "        ordered_from(!reverse, final(heads)@, 0)"
+        },
+        "a_match_is_told_as_none": {
+          "function": "rtdb_typed::judge::judge_step::any_matches",
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "    Ok(found)\n",
+          "replace": "    Ok(!found)\n"
+        },
+        "new_groups_reach_past_the_rows": {
+          "function": "rtdb_typed::judge::bounds::rows::Groups::new",
+          "file": "rust/crates/typed/src/judge/bounds/rows.rs",
+          "find": "out.within(0)",
+          "replace": "!out.within(0)"
+        },
+        "a_prefix_forgets_what_it_summed": {
+          "function": "rtdb_typed::judge::bounds::prefix::Prefix::record",
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "        Some(())\n",
+          "replace": "        self.delta = 0;\n        Some(())\n"
+        },
+        "a_new_prefix_holds_a_delta": {
+          "function": "rtdb_typed::judge::bounds::prefix::Prefix::new",
+          "file": "rust/crates/typed/src/judge/bounds/prefix.rs",
+          "find": "        }\n        out\n",
+          "replace": "        }\n        { let _ = out; Self { delta: 1, low: 0, high: 1, candidates: Vec::new() } }\n"
+        },
+        "new_histories_count_one": {
+          "function": "rtdb_typed::judge::bounds::debits::Histories::new",
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "out.count() == 0",
+          "replace": "out.count() == 1"
+        },
+        "new_changes_hold_a_step": {
+          "function": "rtdb_typed::judge::bounds::debits::Changes::new",
+          "file": "rust/crates/typed/src/judge/bounds/debits.rs",
+          "find": "out.sums(Seq::empty())",
+          "replace": "!out.sums(Seq::empty())"
+        },
+        "a_cursor_tells_the_first_version": {
+          "function": "rtdb_typed::changes::writer_cursor::WriterChangeCursor::version",
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "    pub fn version(self) -> Version { self.version }",
+          "replace": "    pub fn version(self) -> Version { Version(0) }"
+        },
+        "an_event_cursor_forgets_its_receipt": {
+          "function": "rtdb_typed::changes::writer_cursor::WriterChangeCursor::event",
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "end: WriterCommitEnd::Receipt(receipt)",
+          "replace": "end: { let _ = receipt; WriterCommitEnd::Complete }"
+        },
+        "a_commit_cursor_stands_at_the_start": {
+          "function": "rtdb_typed::changes::writer_cursor::WriterChangeCursor::commit",
+          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "find": "    pub fn commit(version: Version) -> Self { Self { version, end",
+          "replace": "    pub fn commit(version: Version) -> Self { Self { version: { let _ = version; Version(0) }, end"
+        },
+        "no_line_meets_a_window": {
+          "function": "rtdb_typed::changes::window_step::meeting",
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "        i += 1;\n    }\n    out\n}",
+          "replace": "        i += 1;\n    }\n    { let _ = out; Vec::new() }\n}"
+        },
+        "the_edge_before_a_window_is_lost": {
+          "function": "rtdb_typed::changes::window_step::edges",
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "    (before, after)\n",
+          "replace": "    { let _ = before; (None, after) }\n"
+        },
+        "no_line_starts_first": {
+          "function": "rtdb_typed::changes::window_step::earliest_start",
+          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "find": "            if earlier { best = Some(i); }\n        }\n        i += 1;\n    }\n    best\n}",
+          "replace": "            if earlier { best = Some(i); }\n        }\n        i += 1;\n    }\n    { let _ = best; None }\n}"
+        },
+        "every_block_starts_at_zero": {
+          "function": "rtdb_typed::changes::envelope::before_block",
+          "file": "rust/crates/typed/src/changes/envelope.rs",
+          "find": "    (bits & (bits - 1)) as usize\n",
+          "replace": "    { let _ = bits; 0 }\n"
+        },
+        "a_coverage_reaches_elsewhere": {
+          "function": "rtdb_typed::changes::coverage::Coverage::reach",
+          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "find": "out == self.reach_spec()",
+          "replace": "out != self.reach_spec()"
+        },
+        "one_change_nets_to_nothing": {
+          "function": "rtdb_typed::bound::timeline::span::Span::one",
+          "file": "rust/crates/typed/src/bound/timeline/span.rs",
+          "find": "net: change,",
+          "replace": "net: 0,"
+        },
+        "a_snapshot_forgets_its_erasure_bound": {
+          "function": "rtdb_typed::algebra::properties::Dependency::snapshot",
+          "file": "rust/crates/typed/src/algebra/properties.rs",
+          "find": "        Self { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound }",
+          "replace": "        Self { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound: clock_bound }"
+        },
+        "a_scope_tells_its_authority_for_its_read": {
+          "function": "rtdb_typed::algebra::evidence::MaintainedScopeBinding::read_digest",
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "        self.read_digest\n",
+          "replace": "        self.authority_epoch_digest\n"
+        },
+        "a_scope_tells_its_read_for_its_authority": {
+          "function": "rtdb_typed::algebra::evidence::MaintainedScopeBinding::authority_epoch_digest",
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "        self.authority_epoch_digest\n",
+          "replace": "        self.read_digest\n"
+        },
+        "evidence_is_bound_to_another_scope": {
+          "function": "rtdb_typed::algebra::evidence::MaintainedAdmissionEvidence::scope",
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "out == self.bound_to()",
+          "replace": "out != self.bound_to()"
+        },
+        "evidence_licenses_another_kind": {
+          "function": "rtdb_typed::algebra::evidence::MaintainedAdmissionEvidence::kind",
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "out == self.licenses()",
+          "replace": "out != self.licenses()"
+        },
+        "evidence_names_no_epochs": {
+          "function": "rtdb_typed::algebra::evidence::MaintainedAdmissionEvidence::epochs_digest",
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "        self.epochs_digest\n",
+          "replace": "        [0; 32]\n"
+        },
+        "an_admitted_plan_shows_another_request": {
+          "function": "rtdb_typed::algebra::evidence::AdmittedPlan::requested",
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "*out == self.wants()",
+          "replace": "*out != self.wants()"
+        },
+        "an_admitted_plan_shows_other_properties": {
+          "function": "rtdb_typed::algebra::evidence::AdmittedPlan::eligible",
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "*out == self.holds()",
+          "replace": "*out != self.holds()"
+        },
+        "a_plan_that_may_be_kept_is_refused": {
+          "function": "rtdb_typed::algebra::evidence::AdmittedPlan::check_governed_maintained_structure",
+          "file": "rust/crates/typed/src/algebra/evidence.rs",
+          "find": "out is Ok == governable(self.holds())",
+          "replace": "out is Err == governable(self.holds())"
+        },
         "a_new_version_reaches_over_the_last_one": {
           "function": "rtdb_typed::model::valid_time::gap_at",
           "file": "rust/crates/typed/src/model/valid_time.rs",

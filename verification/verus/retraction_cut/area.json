@@ -18,6 +18,8 @@
     "standing_slot"
   ],
   "required_functions": {
+    "proof::retraction_cut::Deltas::is_empty": "rust/crates/format/src/timeseries/retraction_cut.rs",
+    "proof::retraction_cut::Deltas::all": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::retraction_cut::seen_at": "rust/crates/format/src/timeseries/retraction_cut.rs",
     "proof::laws::a_delta_is_seen_iff_committed_by_the_cut": "verification/verus/retraction_cut/laws.rs",
     "proof::laws::a_later_cut_sees_more": "verification/verus/retraction_cut/laws.rs",
@@ -54,6 +56,74 @@
     "proof::laws::a_refused_input_stores_no_retractions": "verification/verus/retraction_cut/laws.rs"
   },
   "controls": {
+    "deltas_count_as_none": {
+      "defect": "A segment with deltas counts as one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "    pub fn is_empty(&self) -> bool { self.held.len() == 0",
+          "replace": "    pub fn is_empty(&self) -> bool { self.held.len() != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_deltas_are_shown_as_none": {
+      "defect": "The deltas of a segment are shown as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "{ self.held.as_slice() }",
+          "replace": "{ &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_sees_no_delta": {
+      "defect": "No delta counts as seen at a cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "        seen\n    }",
+          "replace": "        { let _ = seen; &[] }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "new_deltas_are_not_empty": {
+      "defect": "New deltas are promised to hold one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "out.list() == Seq::<(Version, T)>::empty()",
+          "replace": "out.list() != Seq::<(Version, T)>::empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_delta_at_the_cut_is_unseen": {
       "defect": "A read at a delta's own version misses it, so a retraction committed at the cut is not applied.",
       "mutate": [

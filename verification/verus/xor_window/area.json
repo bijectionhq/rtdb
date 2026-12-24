@@ -39,6 +39,23 @@
     "proof::laws::values_have_one_stored_form": "verification/verus/xor_window/laws.rs"
   },
   "controls": {
+    "a_window_is_named_one_bit_low": {
+      "defect": "A window of bits is named one bit too far left.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "find": "trailing: 64 - leading - len }",
+          "replace": "trailing: 64 - leading - len + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/window_step.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_trailing_bit_is_lost": {
       "defect": "A value with a bit below the open window keeps that window.",
       "mutate": [

@@ -49,6 +49,57 @@
     "proof::laws::a_set_has_one_encoding": "verification/verus/segment_chunks/laws.rs"
   },
   "controls": {
+    "new_chunks_hold_a_full_word": {
+      "defect": "A new list of chunks holds a full word.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "{ Chunks { held: Vec::with_capacity(chunks) } }",
+          "replace": "{\n        let mut held = Vec::with_capacity(chunks);\n        held.push(Chunk::Fill { word: 0, words: 1 });\n        Chunks { held }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "with_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_word_that_is_set_drops_the_others": {
+      "defect": "Setting a word drops all chunks.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "        self.join(rest);\n",
+          "replace": "        self.join(rest);\n        self.held = Vec::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "set_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "joined_chunks_are_lost": {
+      "defect": "The chunks are gone after two lists were joined.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "joined_bits(left, right, at);\n            }\n        }\n",
+          "replace": "joined_bits(left, right, at);\n            }\n        }\n        self.held = Vec::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_full_literal_is_kept": {
       "defect": "A literal word that is full is accepted.",
       "mutate": [

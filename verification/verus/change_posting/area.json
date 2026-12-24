@@ -25,6 +25,74 @@
     "proof::a_batch_without_posts_changes_no_row": "verification/verus/change_posting/proof.rs"
   },
   "controls": {
+    "another_step_moves_its_batch_to_the_start": {
+      "defect": "A batch stands at position 0 after a step of another kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "        steps.push(Step::Other(op));\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! { still_posted(before, steps@, position); }\n        Self { position, steps }\n",
+          "replace": "        steps.push(Step::Other(op));\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! { still_posted(before, steps@, position); }\n        { let _ = position; Self { position: 0, steps } }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_batch_stands_at_the_start": {
+      "defect": "Every new batch stands at position 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "Self { position, steps: Vec::new() }",
+          "replace": "{ let _ = position; Self { position: 0, steps: Vec::new() } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_moves_its_batch_to_the_start": {
+      "defect": "A batch stands at position 0 after an entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "        steps.push(Step::Entry(entry, note));\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! { still_posted(before, steps@, position); }\n        Self { position, steps }\n",
+          "replace": "        steps.push(Step::Entry(entry, note));\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! { still_posted(before, steps@, position); }\n        { let _ = position; Self { position: 0, steps } }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_changed_row_loses_its_key": {
+      "defect": "A changed row is given up without its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "(self.table, self.key)",
+          "replace": "(self.table, Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "into_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "wrong_stamp": {
       "defect": "A position byte repeats the low byte.",
       "mutate": [

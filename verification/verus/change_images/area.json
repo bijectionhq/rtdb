@@ -46,6 +46,23 @@
     "proof::row_history::sought_rows": "rust/crates/typed/src/judge/row_history.rs"
   },
   "controls": {
+    "a_mask_that_is_read_hides_nothing": {
+      "defect": "A mask is read as if the whole row were visible now.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "find": "    pub fn read(now: Left) -> Self { Self { basis: Left::Whole, later: None, now }",
+          "replace": "    pub fn read(now: Left) -> Self { Self { basis: Left::Whole, later: None, now: { let _ = now; Left::Whole } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/row_history.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_removed_slice_is_forgotten": {
       "defect": "A slice of the basis that an edit removes leaves no image, so a guard on it passes.",
       "mutate": [

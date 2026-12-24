@@ -13,6 +13,40 @@
     "proof::laws::rank_is_unsigned_iid_then_descending_index": "verification/verus/trie_leaf_merge/laws.rs"
   },
   "controls": {
+    "a_leaf_that_is_read_is_empty": {
+      "defect": "The rows of a leaf and its log are merged into none.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "        merge_uses_original_rows(stored@, sorted@, stored@, source, &read_iid, &result);\n    }\n    result\n}",
+          "replace": "        merge_uses_original_rows(stored@, sorted@, stored@, source, &read_iid, &result);\n    }\n    { let _ = result; Ok(Vec::new()) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "merge_pending_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_that_overflows_is_empty": {
+      "defect": "The rows of a leaf that overflows are merged into none.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "find": "        merge_uses_original_rows(stored@, combined@, stored@, all_pending, &read_iid, &result);\n    }\n    result\n}",
+          "replace": "        merge_uses_original_rows(stored@, combined@, stored@, all_pending, &read_iid, &result);\n    }\n    { let _ = result; Ok(Vec::new()) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
+          "function": "merge_overflow_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_log_is_not_searched": {"defect": "A read of one IID ignores the rows added since the leaf was last merged.", "mutate": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "find": "        if ours { logged.push(row); }\n", "replace": ""}], "expect": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "function": "rows_of_iid", "category": "assertion failed"}]},
     "the_search_leaves_an_earlier_iid": {"defect": "The search turns the wrong way at an IID other than its own.", "mutate": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "find": "iid, u32::MAX), Ordering::Less)", "replace": "iid, u32::MAX), Ordering::Greater)"}], "expect": [{"file": "rust/crates/format/src/trie/leaf_find_step.rs", "function": "first_candidate", "category": "unable to prove post-condition of closure"}]},
     "take_larger_head": {

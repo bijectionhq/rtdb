@@ -29,6 +29,23 @@
     "proof::laws::the_kept_place_is_for_the_others": "verification/verus/traffic_lanes/laws.rs"
   },
   "controls": {
+    "a_full_lane_admits_one": {
+      "defect": "A lane that holds its limit admits one more.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/budget.rs",
+          "find": "held < limit",
+          "replace": "held <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/budget.rs",
+          "function": "count_admits_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "bulk_work_takes_the_reserve": {
       "defect": "Bulk work is judged by its own limit alone and takes places that are reserved for interactive work.",
       "mutate": [

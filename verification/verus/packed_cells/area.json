@@ -20,6 +20,23 @@
     "proof::laws::a_moved_cut_moves_a_byte": "verification/verus/packed_cells/laws.rs"
   },
   "controls": {
+    "new_cells_have_no_first_offset": {
+      "defect": "A new list of cells has no first offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "        out\n",
+          "replace": "        { let _ = out; PackedCells { offsets: Vec::new(), data: Vec::new() } }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "function": "with_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "bytes_past_the_cells_are_accepted": {
       "defect": "Bytes after the last cell are kept, though no cell holds them.",
       "mutate": [

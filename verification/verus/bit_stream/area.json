@@ -25,6 +25,23 @@
     "proof::laws::what_is_written_reads_back": "verification/verus/bit_stream/laws.rs"
   },
   "controls": {
+    "a_new_writer_has_used_a_bit": {
+      "defect": "A new writer of bits has used one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "find": "        out\n",
+          "replace": "        { let _ = out; Self { bytes: Vec::new(), used: 1 } }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/float_xor/bit_stream.rs",
+          "function": "BitWriter::new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_piece_is_put_too_low": {
       "defect": "A value that does not fill its byte is put at the low end.",
       "mutate": [

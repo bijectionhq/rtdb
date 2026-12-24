@@ -72,6 +72,91 @@
     "proof::kind::fielded": "rust/crates/typed/src/filter/kind.rs"
   },
   "controls": {
+    "terms_of_which_none_holds_are_met": {
+      "defect": "Terms of which none holds count as met.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "            proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) == Some(want)); }\n            return true;\n        }\n        at += 1;\n    }\n    false\n}",
+          "replace": "            proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) == Some(want)); }\n            return true;\n        }\n        at += 1;\n    }\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "terms_that_may_all_hold_are_ruled_out": {
+      "defect": "Terms that may all select an id are said to reject it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "            proof! { assert(rejects_id(terms@[at as int], *held)); }\n            return false;\n        }\n        at += 1;\n    }\n    true\n}",
+          "replace": "            proof! { assert(rejects_id(terms@[at as int], *held)); }\n            return false;\n        }\n        at += 1;\n    }\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "each_may",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "terms_that_all_hold_are_refused": {
+      "defect": "Terms that all hold count as not holding.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "            proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) != Some(want)); }\n            return false;\n        }\n        at += 1;\n    }\n    true\n}",
+          "replace": "            proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) != Some(want)); }\n            return false;\n        }\n        at += 1;\n    }\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_without_nulls_holds_one": {
+      "defect": "A list without a null counts as one that holds a null.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "            proof! { assert(null(values@[at as int])); }\n            return true;\n        }\n        at += 1;\n    }\n    false\n}",
+          "replace": "            proof! { assert(null(values@[at as int])); }\n            return true;\n        }\n        at += 1;\n    }\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "any_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "joined_terms_give_the_empty_answer": {
+      "defect": "The answer of joined terms is the one that no term gives.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/mask.rs",
+          "find": "        }\n    }\n    Ok(acc)\n}",
+          "replace": "        }\n    }\n    { let _ = acc; Ok(kernels::filled(page, !every)) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/mask.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "two_instants_tie": {
       "defect": "Two instants compare as equal, so a row that ends later passes no test of its expiry.",
       "mutate": [

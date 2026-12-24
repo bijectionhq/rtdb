@@ -21,6 +21,23 @@
     "proof::laws::what_is_packed_reads_back": "verification/verus/bit_lanes/laws.rs"
   },
   "controls": {
+    "a_new_carry_holds_a_bit": {
+      "defect": "A new carry holds one bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "find": "        }\n        out\n",
+          "replace": "        }\n        { let _ = out; Self { bits: 0, used: 1 } }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/bit_lanes.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_value_overwrites_the_one_before_it": {
       "defect": "A value starts at the low end of the open byte.",
       "mutate": [

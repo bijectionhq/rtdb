@@ -40,6 +40,23 @@
     "proof::filter_frame::bits_for": "rust/crates/format/src/trie/filter_frame.rs"
   },
   "controls": {
+    "packed_bits_in_their_one_form_are_refused": {
+      "defect": "Packed bits in their only form are refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "        Some(PackedBits { len, words })\n",
+          "replace": "        { let _ = (len, words); None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_tail_is_kept": {
       "defect": "Bits past the last one are kept, so equal sets have different words.",
       "mutate": [
