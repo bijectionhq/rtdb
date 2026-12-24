@@ -112,6 +112,7 @@
         "rust/crates/cell-records/src/records/keeper_release.rs",
         "rust/crates/cell-records/src/records/quarantine.rs",
         "rust/crates/cell-records/src/records/routes.rs",
+        "rust/crates/cell-records/src/records/served_logs.rs",
         "rust/crates/cell/src/disposal.rs",
         "rust/crates/erase-ledger/src/masking_mark.rs",
         "rust/crates/fold-persisted/src/persisted/page_reader.rs",

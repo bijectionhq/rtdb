@@ -37,11 +37,14 @@ use futures::{FutureExt, future::BoxFuture};
 use settling::{Settling, SettlingAct, SettlingNews, SettlingSource};
 
 mod advance_reads;
+mod ended_nodes;
 mod give_up;
 mod leaving;
 mod served_watch;
+mod settle_node;
 mod settling;
 
+pub(crate) use ended_nodes::EndedNodes;
 pub(crate) use leaving::Leaving;
 pub(crate) use served_watch::ServedLogWatch;
 
@@ -357,6 +360,15 @@ impl LogkeeperLogs {
         let revocations = self.own_claims()?;
         revocations.open().await?;
         self.settle_open_claims(revocations).await
+    }
+
+    /// The own logs of `node`, which was in this node's pool and has ended.
+    fn ended_node_logs(&self, node: &rtdb_store::register::NodeId) -> Result<rtdb_log::ended_node::EndedNodeLogs> {
+        self.writes.member()?;
+        rtdb_log::ended_node::EndedNodeLogs::of(
+            self.client()?, &self.tier.scoped_heads(), Arc::clone(&self.verifier), self.cell_id.clone(), self.own.clone(),
+            ended_nodes::log_node(node)?,
+        )
     }
 
     /// Who tells an operator of a served log that does not come back.

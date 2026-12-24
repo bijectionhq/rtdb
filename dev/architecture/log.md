@@ -203,8 +203,15 @@ Every follower of a pool may serve every database of that pool, so the pool is t
 The reader serves the position for 30 seconds from before it asked, and a replica asks again after 10.
 A lapsed replica withholds its head with `rtdb/follower-unavailable` until a node keeps its claim again.
 The claim itself does not lapse: the node that holds it settles it and raises its incident, and two nodes that each kept one raise one incident each.
-A served log belongs to one node ID, and a replaced ECS task has a new one, so no later process opens the served log of a task that ended.
-Claims that were not settled by then stay unsettled: if a loss is declared later that revokes one, no incident tells that a reader saw a write that is now lost.
+A served log belongs to one node ID, and a replaced ECS task has a new one, so another node of the pool settles the logs of a task that ended (`host/src/logkeeper_logs/ended_nodes.rs`).
+It does so once it has seen the node without a lease for ten minutes. The membership names one node of the pool for each ended one, and the name changes every four hours.
+The plan is in `host/src/logkeeper_logs/settle_node.rs`. It opens the served log, which tells the incidents in it, and settles each open claim by the head and the lineage of its database.
+While a claim is on a segment that is still written, the log stays open and the node looks again every minute.
+When no claim is open, it ends the log at the last position that it replayed, so an End never comes before the telling.
+A log that was never born is made impossible, because its birth can still be on its way. The register takes an end only for an ended node's log, and no birth for one.
+Then the node hands the keepers of the ended log to the collection ledger, deletes the segment keys, does the same with the probe log, and deletes the row `served-log/<node>` last.
+If the work gets nowhere for an hour, an incident names the node and the databases. An operator can then give up what the logs still held with `rtdb ended-node-logs` (row `served-log-given-up`), which says what may be missing. RTDB never gives it up by itself.
+Known limits: a pool without a running node settles nothing. A claim can't be judged once the segments of its lineage are gone, and needs the statement. A log that was given up without its End leaves its segments on the keepers.
 An open or an append of the served log that began and has not succeeded is a break (`Revocations::broken`).
 The settler opens the log again while a break stands, also when no settlement is owed.
 After a minute the node logs an incident with its node ID and the served segment, and `rtdb_served_log_failing_seconds` alerts.
@@ -218,7 +225,7 @@ An asked node answers only while its own served log works. It rolls its probe lo
 Then the node has to win the row `served-exit` of its pool, which one node gets in ten minutes, by its own clock. If nobody knows who won, it stays.
 If its log is still broken, it logs an incident, hands its databases over as in a normal stop, and ends. ECS starts a task with a new node ID, and so with a new served log.
 The only node of a pool never ends itself, and neither does one whose pool can't show that the keepers work.
-Before the first of a node's two own logs is born, the register row `served-log/<node>` is written (`log/src/node_heads.rs`). It stays when the node ends, so that what the node left on the keepers can be found.
+Before the first of a node's two own logs is born, the register row `served-log/<node>` is written (`log/src/node_heads.rs`). It stays when the node ends, until another node has settled and ended both logs.
 Both rows are in the grant class `pool-mutable`, which a pool's nodes may write already, so no AWS policy changes.
 Such a process starts only after a node of its pool opened its served log for it (`OpenServedClaims`), and refuses to start after 60 seconds without one.
 Such a process starts no retirement worker.

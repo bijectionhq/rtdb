@@ -703,3 +703,86 @@ fn a_node_leaves_only_with_the_word_of_another_one_and_the_pool_s_exit() {
     assert_eq!(run(GIVE_UP_AFTER_MILLIS, fresh, Told::NotWon, stands), Err(Stays::NotWon));
     assert_eq!(run(GIVE_UP_AFTER_MILLIS, fresh, Told::Won, [Told::Stands, Told::Back]), Err(Stays::Back));
 }
+
+/// A node of `logs`, as its pool names it.
+fn node_of(logs: &super::LogkeeperLogs) -> rtdb_store::register::NodeId {
+    rtdb_store::register::NodeId::new(uuid::Uuid::from_u128(logs.client().unwrap().node().0).to_string())
+}
+
+#[tokio::test]
+async fn the_own_logs_of_an_ended_node_end_only_without_an_open_claim() {
+    use rtdb_log::ended_node::{Claims, NodeLog, Standing};
+
+    let store = Arc::new(logkeeper::MemoryRegisters::new());
+    let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
+    let (gone, _) = logs_for_pool(&keepers, &store, "pool").await;
+    let (stays, _) = logs_for_pool(&keepers, &store, "pool").await;
+    let node = node_of(&gone);
+    let served = Arc::clone(gone.own_claims().unwrap());
+    served.open().await.unwrap();
+    // No database has this ID, so nobody can say what became of the claim.
+    let claim = logkeeper_contract::ServedClaim { position: Lsn(2) };
+    served.serve(uuid::Uuid::from_u128(7), logkeeper_contract::SegmentId(5), Lsn(1), claim).await.unwrap();
+    assert!(stays.ended_node_logs(&node_of(&stays)).is_err(), "a node never settles its own logs this way");
+
+    let logs = stays.ended_node_logs(&node).unwrap();
+    assert_eq!(logs.standing(NodeLog::Probe).await.unwrap(), Standing::Unborn);
+    for _ in 0..2 { assert!(logs.spend(NodeLog::Probe).await.unwrap(), "a repeat finds it spent"); }
+    assert_eq!(logs.standing(NodeLog::Probe).await.unwrap(), Standing::Spent);
+    assert!(gone.keeper_probe().unwrap().ask().await.is_err(), "a birth that comes late is refused");
+
+    assert_eq!(logs.standing(NodeLog::Served).await.unwrap(), Standing::Open);
+    let pool = rtdb_cell::PoolLogs::of(stays.as_ref(), &Pool::new("pool")).await.unwrap();
+    let claims = logs.claims();
+    assert_eq!(logs.settle(&claims, &pool).await.unwrap(), Claims::Undecided);
+    assert!(!logs.end_served(&claims, false).await.unwrap());
+    assert_eq!(logs.standing(NodeLog::Served).await.unwrap(), Standing::Open);
+    let log_node = super::ended_nodes::log_node(&node).unwrap();
+    let database = pool.database(uuid::Uuid::from_u128(logs.database(NodeLog::Served).db.0));
+    assert!(database.ended_own_log(log_node).await.is_err(), "an open log keeps its segments");
+
+    assert!(logs.end_served(&claims, true).await.unwrap(), "an operator gave the claim up");
+    assert_eq!(logs.standing(NodeLog::Served).await.unwrap(), Standing::Ended);
+    assert!(database.ended_own_log(log_node).await.is_ok());
+    assert!(served.open().await.is_err(), "the ended node keeps no claim any more");
+}
+
+#[test]
+fn a_node_s_row_goes_only_when_nothing_of_its_logs_is_left() {
+    use super::settle_node::{Act, Stays, Told, Which, begin};
+    use rtdb_effects::plan::Next;
+
+    let run = |given_up: bool, answer: &dyn Fn(Act) -> Told| {
+        let (mut next, mut asked) = (begin(given_up), Vec::new());
+        loop {
+            next = match next {
+                Next::Done(end) => return (end, asked),
+                Next::Ask(act, run) => {
+                    asked.push(act);
+                    run.on(answer(act))
+                }
+            };
+        }
+    };
+    let works = |act: Act| match act {
+        Act::Look { log: Which::Served } => Told::Open,
+        Act::Look { log: Which::Probe } => Told::Unborn,
+        Act::Spend { .. } => Told::Spent,
+        Act::Settle => Told::Settled,
+        Act::End { .. } => Told::Ended,
+        Act::Release { .. } => Told::Released,
+        Act::Forget => Told::Forgotten,
+    };
+    let (served, probe) = (Which::Served, Which::Probe);
+    assert_eq!(run(false, &works), (Ok(()), vec![
+        Act::Look { log: served }, Act::Settle, Act::End { log: served, given_up: false }, Act::Release { log: served },
+        Act::Look { log: probe }, Act::Spend { log: probe }, Act::Forget,
+    ]));
+    let waits = |act: Act| if act == Act::Settle { Told::Waiting } else { works(act) };
+    assert_eq!(run(false, &waits), (Err(Stays::Waiting), vec![Act::Look { log: served }, Act::Settle]));
+    let unknown = |act: Act| if matches!(act, Act::Settle | Act::End { .. }) { Told::Not } else { works(act) };
+    assert_eq!(run(false, &unknown).0, Err(Stays::NotDone));
+    let (end, asked) = run(true, &unknown);
+    assert_eq!(end, Ok(()), "an operator gave up what can't be read");
+    assert!(!asked.contains(&Act::Release { log: served }), "nobody knows that the log ended");
+}

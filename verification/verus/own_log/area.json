@@ -1,5 +1,5 @@
 {
-  "summary": "The heads that the register takes for a node's served log and for its probe log. No keeper takes a record of a probe log's segment, because its header ends the segment before its first position. A probe log can always be tried again. Neither log takes an annex, an input, an image, an end or a head over another database.",
+  "summary": "The heads that the register takes for a node's served log and for its probe log. No keeper takes a record of a probe log's segment, because its header ends the segment before its first position. A probe log can always be tried again. Neither log takes an annex, an input, an image or a head over another database. Only the log of an ended node ends, and none of its logs is born any more.",
   "flags": [
     "--edition",
     "2024",
@@ -14,7 +14,9 @@
     "proof::own_log::admits": "rust/crates/log/src/scoped_head/own_log.rs",
     "proof::laws::a_probe_log_takes_no_record": "verification/verus/own_log/laws.rs",
     "proof::laws::a_probe_log_can_always_roll": "verification/verus/own_log/laws.rs",
-    "proof::laws::an_own_log_imports_nothing": "verification/verus/own_log/laws.rs"
+    "proof::laws::an_own_log_imports_nothing": "verification/verus/own_log/laws.rs",
+    "proof::laws::only_an_ended_node_s_log_ends": "verification/verus/own_log/laws.rs",
+    "proof::laws::an_ended_node_bears_no_log": "verification/verus/own_log/laws.rs"
   },
   "controls": {
     "a_probe_segment_has_room_for_a_record": {
@@ -92,6 +94,40 @@
           "file": "rust/crates/log/src/scoped_head/own_log.rs",
           "find": "=> own && match log {",
           "replace": "=> match log {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_running_node_s_log_ends": {
+      "defect": "Another node ends the served log of a node that still serves, and that node keeps no claim any more.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "find": "            OwnLog::Probe => base == 1 && last_allowed == 0,\n        },\n        (Opens::End, Some(own)) => own && gone,",
+          "replace": "            OwnLog::Probe => base == 1 && last_allowed == 0,\n        },\n        (Opens::End, Some(own)) => own,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_log_is_born_after_its_node_ended": {
+      "defect": "A birth that is still on its way lands after the node's row is gone, and nobody finds its segments.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "find": "        (Opens::Empty, None) => !gone,\n        (Opens::Segment { base, last_allowed }, Some(own)) => own && match log {",
+          "replace": "        (Opens::Empty, None) => true,\n        (Opens::Segment { base, last_allowed }, Some(own)) => own && match log {"
         }
       ],
       "expect": [

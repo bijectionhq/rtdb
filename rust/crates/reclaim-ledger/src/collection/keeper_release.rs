@@ -15,7 +15,7 @@ use logkeeper_contract::{
     CellId, DbId, DbRef, DomainId, KeeperId, Member, PoolId, PoolName, Refusal, SegmentId, StoreIncarnation, Zone,
 };
 use rtdb_blob::{CreateOutcome, DeleteOutcome, ReplaceOutcome, key::ObjectKey};
-use rtdb_log::{DatabaseLog, database_scope::{RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers}};
+use rtdb_log::{DatabaseLog, database_scope::{EndedLog, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers}};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::collection_kind::CollectionKind;
 use rtdb_value::error::{Anomaly, Result};
@@ -194,6 +194,13 @@ impl CollectionRecords<'_> {
     /// that ever held a record.
     pub(super) async fn take_over_installed(&self, log: &DatabaseLog) -> Result<()> {
         log.hand_over_installed(None, |kept| self.owe_keeper_release(kept)).await
+    }
+
+    /// Hands the keepers of a log that an ended node kept for itself to the rows of this ledger, and deletes the keys of its
+    /// segments. `true` once no key is left in either region. Until then a repeat goes on.
+    pub async fn release_own_log(&self, log: &DatabaseLog, ended: &EndedLog) -> Result<bool> {
+        self.take_over_installed(log).await?;
+        log.retire_remaining_keys(ended).await
     }
 
     /// Does the same for the listed `segment` of a live log, whose key a sweep is about to delete.

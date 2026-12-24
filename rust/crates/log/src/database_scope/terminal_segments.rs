@@ -12,7 +12,8 @@ pub enum TerminalSegments {
 }
 
 /// Proof that the host gave up the database's history and that its public head was a checked final `End` at the recorded
-/// position. Only [`DatabaseLog::terminal_segments`] makes one.
+/// position, or that a log which an ended node kept for itself has ended. [`DatabaseLog::terminal_segments`] makes the first
+/// and [`DatabaseLog::ended_own_log`] the second.
 pub struct EndedLog {
     pub(super) keys: EndedKeys,
 }
@@ -149,10 +150,16 @@ impl DatabaseLog {
             (segment, through) = previous;
         }
         // A split without a root is refused above, so the admission asks for no successor's root.
+        Ok(TerminalSegments::Local { segments: local, ended: self.admit_ended().await? })
+    }
+
+    /// For a log whose segments nothing needs once its public head is a final `End` ([`Self::ended_own_log`]).
+    pub(crate) async fn admit_ended(&self) -> ReadResult<EndedLog> {
+        self.require_public_head()?;
         let keys = logkeeper_contract::admit_ended_keys(
             self.head_reads.as_ref(), self.segments.as_ref(), &self.db, self.verifier.as_ref(), &logkeeper_contract::NoRoots,
         ).await?;
-        Ok(TerminalSegments::Local { segments: local, ended: EndedLog { keys } })
+        Ok(EndedLog { keys })
     }
 
     async fn describe_terminal_segment(&self, header: &SegmentHeader) -> ReadResult<LocalLink> {

@@ -23,6 +23,7 @@ Usage: rtdb --build-info\n\
        rtdb store-admission set OPERATOR --control ADDR --expected-generation N --revisions COMMIT[,COMMIT...]\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
        rtdb destroyed-keeper-store --config FILE --cell CELL --keeper UUID --store UUID --statement TEXT\n\
+       rtdb ended-node-logs --config FILE --cell CELL --pool POOL --node UUID --statement TEXT\n\
        rtdb destroyed-region OPERATOR --control ADDR --db-id DATABASE --lost-cell CELL --loss UUID --statement TEXT\n\
        rtdb bind-pool-domain --config FILE --pool POOL\n\
        rtdb move-domain-media --from FILE --config FILE\n\
@@ -171,6 +172,10 @@ be destroyed although only that store could still have served part of its log. A
 segment of which no keeper stores anything, so later segments can go too. It never covers a store the keeper opens\n\
 later, and a store that answers is never taken for destroyed. A keeper that refused its disk keeps the old data under\n\
 refused-<number> in its data directory: delete that first, or the statement is false. Run it with the operator's register grants.\n\
+ended-node-logs gives up for good what the logs of the ended node NODE still held, with a statement of what may be\n\
+missing: the incidents of reads that a declared loss took back. A node of the pool then ends these logs as far as it can and\n\
+forgets them, also where a claim is open or the keepers are gone. It is refused while the node is a member. Run it only\n\
+after an incident names the node, with the operator's register grants.\n\
 destroyed-region records for good that everything the lost cell CELL stored is destroyed: its objects, its recovery\n\
 images in every region, its log on the keepers and the keys of each. DATABASE is a database of this cell whose family was\n\
 imported by the declared loss UUID. Every erase of a family imported by that loss waits for it, and RTDB cannot check it:\n\
@@ -232,6 +237,7 @@ impl Arguments {
             "store-admission set" => (&["control", "expected-generation", "revisions"], true),
             "due-signing-key" => (&["config", "cell", "pool", "version"], false),
             "destroyed-keeper-store" => (&["config", "cell", "keeper", "store", "statement"], false),
+            "ended-node-logs" => (&["config", "cell", "pool", "node", "statement"], false),
             "destroyed-region" => (&["control", "db-id", "lost-cell", "loss", "statement"], true),
             "bind-pool-domain" => (&["config", "pool"], false),
             "move-domain-media" => (&["config", "from"], false),

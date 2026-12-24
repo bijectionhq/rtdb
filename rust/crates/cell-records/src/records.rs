@@ -65,7 +65,7 @@ pub use keeper_release::{DestroyedKeeperStore, HeldPoolSegments, MAX_DESTROYED_S
 mod exit_limit;
 mod loss;
 mod served_logs;
-pub use served_logs::{ServedExit, ServedLogRow};
+pub use served_logs::{ServedExit, ServedLogGivenUp, ServedLogRow};
 mod names;
 mod principal_receipt_births;
 pub use principal_receipt_births::{
@@ -132,7 +132,7 @@ pub const MEMBER_READ_WITHIN: Duration = Duration::from_secs(5);
 const MEMBER_PAGE_LIMIT: NonZeroUsize = NonZeroUsize::new(128).unwrap();
 
 impl ControlFamily {
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 59] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -191,6 +191,7 @@ impl ControlFamily {
         Self::PoolClockStatement,
         Self::ServedLog,
         Self::ServedExit,
+        Self::ServedLogGivenUp,
     ];
 
     pub fn key(self, scope: &str, suffix: &[&str]) -> Result<RegisterKey> {

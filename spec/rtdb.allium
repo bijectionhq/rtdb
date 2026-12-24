@@ -159,8 +159,9 @@ entity LossDeclaration {
     -- The declared loss keeps the claim at or below the frontier, the End's durable point, and revokes it above, never retracting it; a revoked claim raises exactly one incident, when its Revoked record is in the served log, and none on a later settlement, a replay after a restart, or an append sent twice (Logkeeper Settlement.Frontier.served_settles, Served.served_run_once, revoked_stays, served_restart; Rust logkeeper_law::SettlementWriter with raises, Verus-bound to Writer.raises).
     -- A claim on the segment before the lost one was settled Kept when the head moved past its end. When a loss gives that segment up too, no incident is raised for it: the loss outcome, its warning in the log and the owed erases name the range instead.
     -- The incident is one record of the served log. Its line for an operator is logged after the record, so a new process logs the lines of the replayed incidents again: the one before it may have ended between the two.
-    -- What remains is physical: the served log's own records survive within its keepers' wipe budget (X-10), and a node's served log is replayed only by a start under the same node ID.
-    -- A node ID is the ID of the ECS task, so on AWS a replaced task starts an empty served log. A claim that its predecessor had not settled raises no incident when a later loss revokes it: nobody is told that a reader saw a write that is now lost.
+    -- What remains is physical: the served log's own records survive within its keepers' wipe budget (X-10), and a node's served log is replayed by a start under the same node ID or, after the node has ended, by another node of its pool.
+    -- A node ID is the ID of the ECS task, so on AWS a replaced task starts an empty served log. Another node of the pool settles the claims of the task that ended and tells each revoked one, and only then ends its log (host/src/logkeeper_logs/settle_node.rs). An open claim keeps the log open, unless an operator records that it is given up.
+    -- Until a pool has a node again, nobody settles the logs of its ended ones.
     segment: LogSegment
     attested_silent: Set<String>
     admitters_after_attestation: Set<String>
@@ -808,8 +809,8 @@ invariant EncoderIdentity {
 --   Store incarnations reduce it to processes that count answers without the certificate: no signed answer reveals a revocation to a process that never read the End, and a declared loss is needed exactly when the named members alone are a quorum.
 --   Which claims of such a process the loss revokes is a theorem (Phase 19 lane 03): exactly those above its frontier, never retracting what was read (Logkeeper Settlement.Frontier.loss_settles; LossDeclaration.UnendedTailClaimSettlesByFrontier).
 --   RTDB raises one incident for each (Phase 21 lane 03): every claim is a write-ahead record of the served log of the node that keeps it, and the incidents are that log's Fold, settled at every checked head read, at restart and by the settler (Logkeeper Logkeeper.Served).
---   Residual R-04a: the served log's records survive within its keepers' wipe budget (X-10), and a node restarts under its own name (deployment identity).
---   AWS does not give the second: the node ID is the ECS task ID, so the claims that a task left unsettled are settled by nobody.
+--   Residual R-04a: the served log's records survive within its keepers' wipe budget (X-10), and they are replayed by a node that starts under the same name or, once the node has ended, by another node of its pool.
+--   On AWS the node ID is the ECS task ID, so only the second happens there. It needs a running node in the pool.
 --   A served log that lost its keepers takes no declared loss either. The node serves no position of an open segment then, tells an operator after a minute (log/src/served.rs Break, host/src/logkeeper_logs/served_watch.rs), and ends when its task is stopped.
 --   It ends itself only once another node of its pool had the keepers take a new segment since the break began, and it won the pool's one exit in ten minutes (host/src/logkeeper_logs/give_up.rs, verification/verus/served_exit).
 --   Eventual settlement also needs the settler to run and make progress through the lineage (X-17 and responsive storage). Replay alone cannot force a new settlement record.
