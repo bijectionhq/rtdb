@@ -1,7 +1,7 @@
 // What a view key relies on: the bytes of its overlay say what was written, and there are no other bytes for it.
 
 use crate::byte_reader::{Misread, Reader};
-use crate::overlay::{Entry, distinct, entry_bytes, one_entry, proper, read, texts, used, write};
+use crate::overlay::{Entry, distinct, entry_bytes, names_one_more, one_entry, proper, read, texts, used, write};
 use vstd::prelude::*;
 
 verus! {
@@ -40,6 +40,7 @@ proof fn used_grows(entries: Seq<Entry>, n: int)
     ensures 0 <= used(entries.take(n)) <= used(entries),
     decreases entries.len(),
 {
+    reveal(used);
     if n == entries.len() {
         assert(entries.take(n) =~= entries);
         if n > 0 {
@@ -76,22 +77,8 @@ proof fn as_many_shown(a: (Seq<Seq<u8>>, Seq<Entry>), b: (Seq<Seq<u8>>, Seq<Entr
 proof fn nothing_used(entries: Seq<Entry>)
     ensures used(entries.take(0)) == 0,
 {
+    reveal(used);
     assert(entries.take(0).len() == 0);
-}
-
-/// How entry `n` changes the number of the patches that are named.
-proof fn one_more_use(entries: Seq<Entry>, n: int)
-    requires 0 <= n < entries.len(),
-    ensures
-        used(entries.take(n + 1)) == if entries[n].patch == used(entries.take(n)) {
-            used(entries.take(n)) + 1
-        } else {
-            used(entries.take(n))
-        },
-{
-    let next = entries.take(n + 1);
-    assert(next.drop_last() =~= entries.take(n));
-    assert(next.last() == entries[n]);
 }
 
 /// Entry `n` of a proper overlay names a patch that was named before, or the next one, and that patch is there.
@@ -106,7 +93,7 @@ proof fn in_turn(keys: Seq<Seq<u8>>, entries: Seq<Entry>, n: int)
     hide(used);
     used_grows(entries, n);
     used_grows(entries, n + 1);
-    one_more_use(entries, n);
+    names_one_more(entries, n);
 }
 
 /// Two patches with one key have one number, where the keys before are the same.
@@ -150,8 +137,8 @@ proof fn same_step(a: (Seq<Seq<u8>>, Seq<Entry>), b: (Seq<Seq<u8>>, Seq<Entry>),
     in_turn(b.0, b.1, n);
     one_number(a.0, b.0, x.patch as int, y.patch as int, named);
     assert(x == y);
-    one_more_use(a.1, n);
-    one_more_use(b.1, n);
+    names_one_more(a.1, n);
+    names_one_more(b.1, n);
     assert forall|j: int| 0 <= j < used(a.1.take(n + 1)) implies #[trigger] a.0[j] == b.0[j] by {
         if j >= named { assert(j == x.patch); }
     }

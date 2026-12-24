@@ -119,7 +119,7 @@
         {
           "file": "rust/crates/value/src/error/same_kind.rs",
           "function": "same_conflict",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

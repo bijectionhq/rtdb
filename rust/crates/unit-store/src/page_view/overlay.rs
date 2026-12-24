@@ -109,7 +109,9 @@ pub(super) open spec fn pages_ascend(entries: Seq<Entry>) -> bool {
     forall|i: int, j: int| 0 <= i < j < entries.len() ==> (#[trigger] entries[i]).page < (#[trigger] entries[j]).page
 }
 
-/// How many patches the entries name, where each new one has the next number.
+/// How many patches the entries name, where each new one has the next number. Only [`names_one_more`] and the laws of the
+/// area unfold it.
+#[verifier::opaque]
 pub(super) open spec fn used(entries: Seq<Entry>) -> int
     decreases entries.len(),
 {
@@ -119,6 +121,18 @@ pub(super) open spec fn used(entries: Seq<Entry>) -> int
         let before = used(entries.drop_last());
         if entries.last().patch == before { before + 1 } else { before }
     }
+}
+
+/// What one more entry does to the number of named patches.
+pub(super) proof fn names_one_more(entries: Seq<Entry>, at: int)
+    requires 0 <= at < entries.len(),
+    ensures
+        used(entries.take(at + 1)) == used(entries.take(at)) + if entries[at].patch == used(entries.take(at)) { 1int } else { 0 },
+{
+    reveal(used);
+    let next = entries.take(at + 1);
+    assert(next.drop_last() =~= entries.take(at));
+    assert(next.last() == entries[at]);
 }
 
 /// Each entry names a patch that one before it names, or the next one.
@@ -316,7 +330,7 @@ fn in_order(entries: &[Entry], count: usize) -> Result<(), Unsound> {
     let mut named = 0usize;
     let mut at = 0usize;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(used(entries@.take(0)) == 0); }
+    proof! { assert(used(entries@.take(0)) == 0) by { reveal(used); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= entries@.len(), named <= at, named == used(entries@.take(at as int)),
@@ -336,9 +350,7 @@ fn in_order(entries: &[Entry], count: usize) -> Result<(), Unsound> {
             assert forall|i: int| 0 <= i < at implies (#[trigger] entries@[i]).page < entry.page by {
                 if i < at - 1 { assert(entries@[i].page < entries@[at - 1].page); }
             }
-            let next = entries@.take(at + 1);
-            assert(next.drop_last() =~= entries@.take(at as int));
-            assert(next.last() == entry);
+            names_one_more(entries@, at as int);
         }
         let patch = entry.patch as usize;
         if patch >= count { return Err(Unsound::Unnamed); }
