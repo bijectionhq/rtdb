@@ -11,7 +11,7 @@ use rtdb_value::id::Iid;
 
 use crate::iid_bounds::path_bounds;
 #[cfg(verus_keep_ghost)]
-use crate::iid_bounds::{a_path_encloses, between, follows};
+use crate::iid_bounds::{a_path_encloses, alike, between, follows};
 #[cfg(verus_keep_ghost)]
 use crate::trie::partition_step::iid_digit;
 #[cfg(verus_keep_ghost)]
@@ -257,10 +257,14 @@ fn below(path: &[u8], digit: Option<u8>) -> Vec<u8> {
     out
 }
 
-/// Every leaf of the tree under `root` that may hold rows of an id that `read` wants.
+/// Every leaf of the tree under `root` that may hold rows of an id that `read` wants. An id with the first `depth` digits of
+/// a wanted one has no other leaf.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Ok(reached) ==> forall|id: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16
         && #[trigger] reaches(*index, root, id, leaf) ==> listed(reached.leaves@, leaf),
+    out matches Ok(reached) ==> forall|id: Seq<u8>, other: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16
+        && other.len() == 16 && #[trigger] alike(id, other, reached.depth as int) && #[trigger] reaches(*index, root, other, leaf)
+        ==> listed(reached.leaves@, leaf),
 ))]
 pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Result<Reached, E> {
     let mut leaves: Vec<(usize, (Iid, Iid))> = Vec::new();
@@ -270,18 +274,21 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
     pending.push((root, start));
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|id: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16 && #[trigger] reaches(*index, root, id, leaf)
-            implies waits(*index, pending@, id, leaf) by {
-            let steps = choose|steps: nat| #[trigger] leads(*index, root, id, 0, leaf, steps);
+        assert forall|other: Seq<u8>, leaf: usize| #[trigger] reaches(*index, root, other, leaf)
+            implies waits(*index, pending@, other, leaf) by {
+            let steps = choose|steps: nat| #[trigger] leads(*index, root, other, 0, leaf, steps);
             assert(pending@[0].0 == root && pending@[0].1@.len() == 0);
-            assert(follows(id, pending@[0].1@));
-            assert(leads(*index, pending@[0].0, id, pending@[0].1@.len() as int, leaf, steps));
+            assert(follows(other, pending@[0].1@));
+            assert(leads(*index, pending@[0].0, other, pending@[0].1@.len() as int, leaf, steps));
         }
+        assert(pending@[0].1@.len() == 0);
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            forall|id: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16 && #[trigger] reaches(*index, root, id, leaf)
-                ==> listed(leaves@, leaf) || waits(*index, pending@, id, leaf),
+            forall|p: int| 0 <= p < pending@.len() ==> (#[trigger] pending@[p]).1@.len() <= depth,
+            forall|id: Seq<u8>, other: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16 && other.len() == 16
+                && #[trigger] alike(id, other, depth as int) && #[trigger] reaches(*index, root, other, leaf)
+                ==> listed(leaves@, leaf) || waits(*index, pending@, other, leaf),
         ensures pending@.len() == 0,
         decreases visits_left(*index, pending@),
     ))]
@@ -290,11 +297,16 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
         proof_decl! {
             let ghost before = pending@;
             let ghost found = leaves@;
+            let ghost deep = depth;
         }
         let Some((node, path)) = pending.pop() else { break };
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(before.last() == (node, path));
+            assert(before[before.len() - 1].1@.len() <= depth);
+            assert forall|p: int| 0 <= p < pending@.len() implies (#[trigger] pending@[p]).1@.len() <= depth by {
+                assert(pending@[p] == before[p]);
+            }
             assert(pending@ =~= before.drop_last());
             assert(visits_left(*index, before) == visits_left(*index, before.drop_last()) + visits(*index, node));
         }
@@ -322,6 +334,8 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
                 #[cfg_attr(verus_keep_ghost, verus_spec(
                     invariant
                         slot <= fan, fan == index.fan_of(node), path@.len() <= 64,
+                        deep <= depth, path@.len() <= deep, digits ==> path@.len() < depth,
+                        forall|p: int| 0 <= p < pending@.len() ==> (#[trigger] pending@[p]).1@.len() <= depth,
                         0 < before.len(), before.len() - 1 <= pending@.len(),
                         forall|p: int| 0 <= p < before.len() - 1 ==> #[trigger] pending@[p] == before[p],
                         spread(*index, node, path@, digits, pending@, before.len() - 1, slot as int),
@@ -342,6 +356,9 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
                             assert(pending@[earlier.len() as int].0 == child && pending@[earlier.len() as int].1@ == at);
                             assert(added(pending@, before.len() - 1, child, at));
                             assert(pending@.drop_last() =~= earlier);
+                            assert forall|p: int| 0 <= p < pending@.len() implies (#[trigger] pending@[p]).1@.len() <= depth by {
+                                if p < earlier.len() { assert(pending@[p] == earlier[p]); }
+                            }
                             assert(pending@.last().0 == child);
                         }
                     }
@@ -370,17 +387,32 @@ pub fn walk<N: Nodes, R: Walker<E>, E>(index: &N, root: usize, read: &R) -> Resu
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|id: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16 && #[trigger] reaches(*index, root, id, leaf)
-                implies listed(leaves@, leaf) || waits(*index, pending@, id, leaf) by {
+            assert forall|id: Seq<u8>, other: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16 && other.len() == 16
+                && #[trigger] alike(id, other, depth as int) && #[trigger] reaches(*index, root, other, leaf)
+                implies listed(leaves@, leaf) || waits(*index, pending@, other, leaf) by {
+                assert(alike(id, other, deep as int));
                 if listed(found, leaf) {
                     let k = choose|k: int| 0 <= k < found.len() && (#[trigger] found[k]).0 == leaf;
                     assert(leaves@[k] == found[k]);
                 } else {
-                    if follows(id, path@) { a_path_encloses(path@, id, ends.0, ends.1); }
-                    a_visit_loses_no_leaf(*index, before, pending@, id, leaf);
-                    if !waits(*index, pending@, id, leaf) { assert(leaves@[found.len() as int].0 == leaf); }
+                    if follows(other, path@) {
+                        assert forall|i: int| 0 <= i < path@.len() implies #[trigger] iid_digit(id, i) == path@[i] as int by {
+                            assert(iid_digit(id, i) == iid_digit(other, i));
+                            assert(iid_digit(other, i) == path@[i] as int);
+                        }
+                        a_path_encloses(path@, id, ends.0, ends.1);
+                    }
+                    a_visit_loses_no_leaf(*index, before, pending@, other, leaf);
+                    if !waits(*index, pending@, other, leaf) { assert(leaves@[found.len() as int].0 == leaf); }
                 }
             }
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|id: Seq<u8>, leaf: usize| read.wants(id) && id.len() == 16 && #[trigger] reaches(*index, root, id, leaf)
+            implies listed(leaves@, leaf) by {
+            assert(alike(id, id, depth as int));
         }
     }
     Ok(Reached { leaves, depth })

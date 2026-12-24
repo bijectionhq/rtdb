@@ -61,11 +61,10 @@ impl PointRoutes {
     pub(super) fn learn(
         &self, pool: &Arc<MemoryBudget>, files: Files, iid: Iid, depth: usize, rows: usize,
     ) -> Option<Learning> {
-        // Every IID sharing the deepest branch decisions takes exactly these pages, even across recency branches.
-        let mask = u128::MAX.checked_shr(u32::try_from(depth.checked_mul(2)?).ok()?).unwrap_or(0);
-        let point = u128::from_be_bytes(iid.0);
-        let lower = Iid((point & !mask).to_be_bytes());
-        let upper = Iid((point | mask).to_be_bytes());
+        // Every IID sharing the deepest branch decisions takes exactly these pages, even across recency branches
+        // (`page_walk::walk`).
+        let (lower, upper) = rtdb_format::branch_ends(&iid.0, depth);
+        let (lower, upper) = (Iid(lower), Iid(upper));
         let key = (files, lower);
         // Include both key copies, tree and queue slack and reservation bookkeeping.
         let bytes = rtdb_value::byte_sum::ByteSum::of(size_of::<u32>()).times(rows).plus(1024).get()?;

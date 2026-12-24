@@ -9,8 +9,8 @@ use rtdb_format::{metadata::iid_path::path_contains, table_keys::TableSlug};
 
 use super::*;
 use crate::persisted::{
-    page_choice,
     cold_manifests::matching_cold_tries,
+    page_choice, page_fetch,
     page_reader::{point_cancelled, route_pages, visit_routed_pages},
     point_routes::Files,
     visible::{BelievedHistory, Window},
@@ -51,8 +51,7 @@ impl Rows<'_> {
 
     /// Whether a page of rows within `bounds` whose newest version has the system time `newest` may still add to one.
     fn takes_page(&self, bounds: Option<(Iid, Iid)>, newest: Option<Timestamp>) -> bool {
-        let (start, end) = page_ids::selected_on(self.iids, bounds);
-        self.histories.get(start..end).is_none_or(|histories| histories.iter().any(|history| history.takes_page(newest)))
+        page_fetch::any_takes(&self.histories, page_ids::selected_on(self.iids, bounds), |history| history.takes_page(newest))
     }
 
     /// The least position of the versions that settle the rows, or 0 while one of them is open.

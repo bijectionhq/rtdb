@@ -12,7 +12,7 @@ use rtdb_value::id::Iid;
 
 #[cfg(verus_keep_ghost)]
 use crate::trie::partition_step::{digit, iid_digit};
-use crate::{iid_native, trie::partition_step::compare_base4_path};
+use crate::{iid_native, trie::partition_step::{base4_bucket, compare_base4_path}};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -140,6 +140,95 @@ pub proof fn a_path_encloses(path: Seq<u8>, id: Seq<u8>, lower: Seq<u8>, upper: 
     }
     digits_order(lower, id);
     digits_order(id, upper);
+}
+
+/// The first `depth` digits of the two ids are the same.
+pub open spec fn alike(a: Seq<u8>, b: Seq<u8>, depth: int) -> bool {
+    forall|i: int| 0 <= i < depth && i < 64 ==> #[trigger] iid_digit(a, i) == iid_digit(b, i)
+}
+
+/// An id between two ids that begin with the same bytes begins with them too.
+proof fn between_equal_bytes(lower: Seq<u8>, id: Seq<u8>, upper: Seq<u8>, same: int, upto: int)
+    requires
+        lower.len() == 16, id.len() == 16, upper.len() == 16, between(lower, id, upper),
+        0 <= upto <= same <= 16, forall|k: int| 0 <= k < same ==> #[trigger] lower[k] == upper[k],
+    ensures forall|k: int| 0 <= k < upto ==> #[trigger] id[k] == lower[k],
+    decreases upto,
+{
+    if upto > 0 {
+        let k = upto - 1;
+        between_equal_bytes(lower, id, upper, same, k);
+        assert(lex::shared(id, lower, k));
+        assert(lex::shared(upper, id, k));
+        if id[k] != lower[k] {
+            assert(lower[k] == upper[k]);
+            lex::first_difference(id, lower, k);
+            lex::first_difference(upper, id, k);
+        }
+    }
+}
+
+/// The ends of a path enclose no id beside those that follow it.
+pub proof fn the_ends_enclose_their_path_alone(path: Seq<u8>, id: Seq<u8>, lower: Seq<u8>, upper: Seq<u8>)
+    requires
+        is_path(path), id.len() == 16, lower.len() == 16, upper.len() == 16,
+        path_ends(path, lower, upper), between(lower, id, upper),
+    ensures follows(id, path),
+{
+    let whole = path.len() as int / 4;
+    let rest = path.len() as int % 4;
+    assert forall|k: int| 0 <= k < whole implies #[trigger] lower[k] == upper[k] by {
+        digits_make(lower[k] as int);
+        digits_make(upper[k] as int);
+        assert forall|lane: int| 0 <= lane < 4 implies #[trigger] digit(lower[k] as int, lane) == digit(upper[k] as int, lane) by {
+            let i = 4 * k + lane;
+            assert(i / 4 == k && i % 4 == lane && i < path.len());
+            assert(iid_digit(lower, i) == path[i] as int);
+            assert(iid_digit(upper, i) == path[i] as int);
+        }
+        assert(digit(lower[k] as int, 0) == digit(upper[k] as int, 0));
+        assert(digit(lower[k] as int, 1) == digit(upper[k] as int, 1));
+        assert(digit(lower[k] as int, 2) == digit(upper[k] as int, 2));
+        assert(digit(lower[k] as int, 3) == digit(upper[k] as int, 3));
+    }
+    between_equal_bytes(lower, id, upper, whole, whole);
+    if rest > 0 {
+        assert(whole < 16);
+        assert(lex::shared(id, lower, whole));
+        assert(lex::shared(upper, id, whole));
+        if id[whole] != lower[whole] { lex::first_difference(id, lower, whole); }
+        if id[whole] != upper[whole] { lex::first_difference(upper, id, whole); }
+        assert(lower[whole] <= id[whole] <= upper[whole]);
+        digits_make(lower[whole] as int);
+        digits_make(id[whole] as int);
+        digits_make(upper[whole] as int);
+        assert forall|lane: int| 0 <= lane < 4 implies
+            #[trigger] digit(lower[whole] as int, lane) == (if lane < rest { path[4 * whole + lane] as int } else { 0 })
+            && digit(upper[whole] as int, lane) == (if lane < rest { path[4 * whole + lane] as int } else { 3 }) by {
+            let i = 4 * whole + lane;
+            assert(i / 4 == whole && i % 4 == lane);
+            assert(iid_digit(lower, i) == digit(lower[whole] as int, lane));
+            assert(iid_digit(upper, i) == digit(upper[whole] as int, lane));
+        }
+        assert(digit(lower[whole] as int, 0) == path[4 * whole] as int);
+        assert(digit(lower[whole] as int, 1) == digit(upper[whole] as int, 1) || rest <= 1);
+        assert(digit(lower[whole] as int, 2) == digit(upper[whole] as int, 2) || rest <= 2);
+        assert(digit(lower[whole] as int, 3) == 0 && digit(upper[whole] as int, 3) == 3);
+        assert(digit(id[whole] as int, 0) == digit(lower[whole] as int, 0));
+        assert(rest > 1 ==> digit(id[whole] as int, 1) == digit(lower[whole] as int, 1));
+        assert(rest > 2 ==> digit(id[whole] as int, 2) == digit(lower[whole] as int, 2));
+    }
+    assert forall|i: int| 0 <= i < path.len() implies #[trigger] iid_digit(id, i) == path[i] as int by {
+        assert(iid_digit(lower, i) == path[i] as int);
+        if i / 4 < whole {
+            assert(id[i / 4] == lower[i / 4]);
+        } else {
+            let lane = i % 4;
+            assert(i / 4 == whole && lane < rest);
+            assert(lane == 0 || lane == 1 || lane == 2);
+            assert(digit(id[whole] as int, lane) == digit(lower[whole] as int, lane));
+        }
+    }
 }
 
 /// The ends of a branch enclose the ends of every path below it.
@@ -298,6 +387,51 @@ pub(crate) fn path_bounds(path: &[u8]) -> Option<([u8; 16], [u8; 16])> {
         depth += 1;
     }
     Some((lower, upper))
+}
+
+/// The least and the greatest id with the first `depth` digits of `id`. From 64 on that is `id` alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        between(out.0@, id@, out.1@),
+        forall|other: Seq<u8>| other.len() == 16 && #[trigger] between(out.0@, other, out.1@) ==> alike(id@, other, depth as int),
+))]
+pub fn branch_ends(id: &[u8; 16], depth: usize) -> ([u8; 16], [u8; 16]) {
+    let mut path: Vec<u8> = Vec::new();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            path@.len() <= depth, path@.len() <= 64, is_path(path@), follows(id@, path@),
+        decreases 64 - path@.len(),
+    ))]
+    while path.len() < depth && path.len() < 64 {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = path@; }
+        let Some(bucket) = base4_bucket(id, path.len()) else { return (*id, *id); };
+        path.push(bucket);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < path@.len() implies #[trigger] iid_digit(id@, i) == path@[i] as int by {
+                if i < before.len() { assert(path@[i] == before[i]); }
+            }
+            assert forall|i: int| 0 <= i < path@.len() implies #[trigger] path@[i] < 4 by {
+                if i < before.len() { assert(path@[i] == before[i]); }
+            }
+        }
+    }
+    let ends = match path_bounds(path.as_slice()) { Some(ends) => ends, None => (*id, *id) };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(path_ends(path@, ends.0@, ends.1@));
+        a_path_encloses(path@, id@, ends.0@, ends.1@);
+        assert forall|other: Seq<u8>| other.len() == 16 && #[trigger] between(ends.0@, other, ends.1@)
+            implies alike(id@, other, depth as int) by {
+            the_ends_enclose_their_path_alone(path@, other, ends.0@, ends.1@);
+            assert forall|i: int| 0 <= i < depth && i < 64 implies #[trigger] iid_digit(id@, i) == iid_digit(other, i) by {
+                assert(iid_digit(id@, i) == path@[i] as int);
+                assert(iid_digit(other, i) == path@[i] as int);
+            }
+        }
+    }
+    ends
 }
 
 /// Whether the digits of `id` begin with `path`.
@@ -635,6 +769,17 @@ mod tests {
                 (id[0], id[1]) = (first, second);
                 assert_eq!(in_path(&id, &path), lower <= id && id <= upper);
             }
+        }
+    }
+
+    #[test]
+    fn the_ids_of_a_branch_share_its_digits() {
+        let id: [u8; 16] = std::array::from_fn(|at| (at as u8).wrapping_mul(37) ^ 0x5a);
+        let number = u128::from_be_bytes(id);
+        for depth in 0..=66 {
+            let below = u32::try_from(2 * depth).ok().and_then(|bits| u128::MAX.checked_shr(bits)).unwrap_or(0);
+            let ends = ((number & !below).to_be_bytes(), (number | below).to_be_bytes());
+            assert_eq!(branch_ends(&id, depth), ends, "depth {depth}");
         }
     }
 

@@ -1,11 +1,12 @@
 {
-  "summary": "The bounds of a file, a branch and a page enclose the ids of their rows. What a file records encloses every row of every page added to it. The ends of a path enclose every id whose digits begin with it, and those of a branch enclose the ends of every path below it. page_placed accepts a page only when each row stands under its file's partition and between the ends of the page's path. So a read that skips a file, a branch or a page by its bounds skips no row it wants. walk reaches every leaf to which the digits of a wanted id lead through the page index of a file, and it ends, since each child comes before its parent, which the decoders check, and leaves_out leaves out no file that holds a wanted row. kept keeps every file that holds a version a read needs, by its date, its partition, its last commit and the ids. A page to which two leaves route is asked for every selected id that has a row in either (page_ids). Whether the ids given are those of the page's rows is read off the builder. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
+  "summary": "The bounds of a file, a branch and a page enclose the ids of their rows. What a file records encloses every row of every page added to it. The ends of a path enclose every id whose digits begin with it, and those of a branch enclose the ends of every path below it. page_placed accepts a page only when each row stands under its file's partition and between the ends of the page's path. So a read that skips a file, a branch or a page by its bounds skips no row it wants. walk reaches every leaf to which the digits of a wanted id lead through the page index of a file, and it ends, since each child comes before its parent, which the decoders check, and leaves_out leaves out no file that holds a wanted row. An id between the ends of the branch of a wanted id, as deep as the walk went, has no leaf beside those that the walk reached (branch_ends), which is what a stored miss of one id says of the others. kept keeps every file that holds a version a read needs, by its date, its partition, its last commit and the ids. A page to which two leaves route is asked for every selected id that has a row in either (page_ids). Whether the ids given are those of the page's rows is read off the builder. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
   "caller_sources": [
     "rust/crates/format/src/metadata.rs",
     "rust/crates/format/src/metadata/iid_path.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
-    "rust/crates/fold-persisted/src/persisted/read_set/seek.rs"
+    "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
+    "rust/crates/fold-persisted/src/persisted/point_routes.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -64,7 +65,11 @@
     "proof::page_ids::joined": "rust/crates/format/src/page_ids.rs",
     "proof::page_ids::selected_on": "rust/crates/format/src/page_ids.rs",
     "proof::laws::a_page_of_two_leaves_hides_no_row": "verification/verus/iid_bounds/laws.rs",
-    "proof::iid_bounds::IidPrefixRange::from_prefixes": "rust/crates/format/src/iid_bounds.rs"
+    "proof::iid_bounds::IidPrefixRange::from_prefixes": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::branch_ends": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::between_equal_bytes": "rust/crates/format/src/iid_bounds.rs",
+    "proof::iid_bounds::the_ends_enclose_their_path_alone": "rust/crates/format/src/iid_bounds.rs",
+    "proof::laws::the_pages_of_an_id_are_those_of_its_branch": "verification/verus/iid_bounds/laws.rs"
   },
   "controls": {
     "a_highest_row_is_not_counted": {
@@ -506,6 +511,57 @@
           "file": "rust/crates/format/src/iid_bounds.rs",
           "function": "may_hold",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_is_one_digit_too_wide": {
+      "defect": "What a read found out about one id is taken for ids that branch off at the last digit, and hides their rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "while path.len() < depth && path.len() < 64 {",
+          "replace": "while path.len() + 1 < depth && path.len() < 64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "function": "branch_ends",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_walk_tells_too_small_a_depth": {
+      "defect": "The walk does not count its deepest branch, so evidence about one id speaks for ids on other pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_walk.rs",
+          "find": "if path.len() >= depth { depth = path.len() + 1; }",
+          "replace": "if path.len() >= depth { depth = path.len(); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_walk.rs",
+          "function": "walk",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "evidence_reaches_past_the_walk": {
+      "defect": "Evidence is taken for a wider branch than the walk decided.",
+      "mutate": [
+        {
+          "file": "verification/verus/iid_bounds/laws.rs",
+          "find": "branch_ends(id, reached.depth)",
+          "replace": "branch_ends(id, reached.depth / 2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/iid_bounds/laws.rs",
+          "function": "the_pages_of_an_id_are_those_of_its_branch",
+          "category": "assertion failed"
         }
       ]
     }
