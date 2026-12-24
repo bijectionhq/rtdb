@@ -1,0 +1,105 @@
+{
+  "summary": "Whether the audit of an erase passed, and whether it may read another object. An audit passes only where it found nothing and left nothing unread for lack of budget. What each object holds, and which objects it has to read, stay with the caller.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/audit.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::verdict::EraseAudit::passed": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+    "proof::verdict::EraseAudit::failed": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+    "proof::verdict::Budget::of": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+    "proof::verdict::Budget::admit": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+    "proof::verdict::Budget::spend": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+    "proof::laws::an_unread_object_fails_the_pass": "verification/verus/audit_verdict/laws.rs",
+    "proof::laws::a_finding_is_never_a_pass": "verification/verus/audit_verdict/laws.rs"
+  },
+  "controls": {
+    "an_unfinished_audit_passes": {
+      "defect": "An audit that ran out of budget passes because it found nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "{ !self.failed() && !self.unfinished }",
+          "replace": "{ !self.failed() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_sketch_page_is_no_finding": {
+      "defect": "A sketch page that still opens is not counted as a finding.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "    pub fn failed(&self) -> bool {\n        self.data_files > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0\n",
+          "replace": "    pub fn failed(&self) -> bool {\n        self.data_files > 0 || self.held_artefacts > 0 || self.replaced_objects > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "function": "failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pass_starts_unfinished": {
+      "defect": "A fresh budget already counts as unfinished.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "Self { remaining: pages, unfinished: false }",
+          "replace": "Self { remaining: pages, unfinished: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_object_is_not_noted": {
+      "defect": "The pass leaves an object unread without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "if self.remaining == 0 { self.unfinished = true; }",
+          "replace": "if self.remaining == 0 { self.unfinished = false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_object_costs_nothing": {
+      "defect": "An object without pages costs nothing, so a pass need not end.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "if pages > 0 { pages } else { 1 };",
+          "replace": "if pages > 0 { pages } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "function": "spend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

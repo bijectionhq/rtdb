@@ -29,48 +29,10 @@ use crate::progress::{EraseProgress, EraseProgressRecords};
 use super::plan::family;
 use rtdb_erase_ledger::erase_ledger;
 
-/// What the audit after an erase pass (IDEAL §6.2 "Audit") found still read by the issuer or a descendant. Each
-/// retained root is walked as its database reads it, through its successors, and every file of an erased table it
-/// reaches is read: the data pages its page index routes a subject to, and every document of each search run it
-/// carries. Each original file only the subtree reads is read as stored too, page by page, so a page holding an erased
-/// version that still opens fails the audit, and so does the metadata or a derived file of one the issuer's erases
-/// patched. No file summary or locator is trusted to find what a file holds; a derived file the erase's footprint
-/// reaches whose build was planned before the erase fails the audit while a database reads it, whatever it holds. The
-/// erase counts as complete only once the audit passes.
-///
-/// A punctured page opens for nobody, so the audit takes it for clean and cannot tell a page that a reader outside the
-/// subtree still needed. It proves nothing about databases that a version before 228de0ecb8 erased in.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EraseAudit {
-    /// Data files read whose pages hold a version at or below `t_e` of an erased iid.
-    pub data_files: usize,
-    /// Derived files planned before this erase that remain in a reader's view or still open after the view hides them.
-    pub held_artefacts: usize,
-    /// Objects of an original whose metadata an erase of the issuer's replaced, which still open where no root outside
-    /// the subtree reaches them: the file's metadata and derived files, built over the rows its patches erased.
-    pub replaced_objects: usize,
-    /// Sketch pages that still open and may hold an erased value, which no root outside the subtree names.
-    pub sketch_pages: usize,
-    /// Index sections a database of the subtree reads beside a file that still hold an entry or retraction naming an
-    /// erased version, a version whose row holds no image in the same view, or one that no retained root shows.
-    pub index_sections: usize,
-    /// Files of an erased table whose catalog record, which no puncture reaches, carries bytes a value derives outside
-    /// the file's sealed units: valid-time bounds finer than the catalog's grain, or a search record naming more than its
-    /// root's position or finer lifespan sections.
-    pub value_bearing_records: usize,
-    /// Whether the pass's page budget ran out before the audit read every object it had to.
-    pub unfinished: bool,
-}
+mod verdict;
 
-impl EraseAudit {
-    pub fn passed(&self) -> bool { *self == Self::default() }
-
-    /// Whether the audit found an erased version still reachable, rather than only running out of budget.
-    pub fn failed(&self) -> bool {
-        self.data_files > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0
-            || self.index_sections > 0 || self.value_bearing_records > 0
-    }
-}
+pub use verdict::EraseAudit;
+use verdict::Budget;
 
 /// The roots whose files a passed audit read, of each database. Only [`ErasureAudit::audit_erased_content`] makes one, and
 /// only where it passed, so a list of roots that was read before the audit cannot be recorded as judged.
@@ -124,19 +86,12 @@ pub(super) struct ContentAudit<'a> {
     /// Each object this pass found holding a subject, so that it is read once.
     held: BTreeSet<String>,
     record: Option<AuditRecord<'a>>,
-    remaining: usize,
-    unfinished: bool,
+    budget: Budget,
 }
 
 impl<'a> ContentAudit<'a> {
-    /// Whether budget is left to read another object; where none is, the pass is unfinished.
-    fn admit(&mut self) -> bool {
-        if self.remaining == 0 { self.unfinished = true; }
-        self.remaining > 0
-    }
-
     fn settle(&mut self, name: String, holds: bool, pages: usize) -> Read {
-        self.remaining = self.remaining.saturating_sub(pages.max(1));
+        self.budget.spend(pages);
         if holds {
             self.held.insert(name);
             return Read::Holds;
@@ -177,7 +132,7 @@ impl<'a> ContentAudit<'a> {
     async fn opens(&mut self, store: &UnitStore, object: &ObjectKey) -> Result<Read> {
         let name = format!("punctured:{}", rtdb_value::ordered_hex::hex_bytes(&rtdb_store::sha256(object.as_str().as_bytes())));
         if let Some(known) = self.known(&name) { return Ok(known) }
-        if !self.admit() { return Ok(Read::Unread) }
+        if !self.budget.admit() { return Ok(Read::Unread) }
         match store.read_object(object, ObjectRead::Range(0..1)).await {
             Ok(_) => Ok(self.settle(name, true, 1)),
             Err(rtdb_blob::error::Error::KeyPunctured { .. }) => Ok(self.settle(name, false, 1)),
@@ -206,7 +161,7 @@ impl<'a> ContentAudit<'a> {
             None => name,
         };
         if let Some(known) = self.known(&name) { return Ok(known) }
-        if !self.admit() { return Ok(Read::Unread) }
+        if !self.budget.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(file)?;
         let content = FileContent::new(&self.buffers, &self.memory, slug, &trie, table);
         let held_pages = if held {
@@ -237,7 +192,7 @@ impl<'a> ContentAudit<'a> {
             let name = format!("section:{}", source.audit_name(table, &key));
             let found = match self.known(&name) {
                 Some(known) => known,
-                None if !self.admit() => Read::Unread,
+                None if !self.budget.admit() => Read::Unread,
                 None => match store.read_object(&key, ObjectRead::Whole).await {
                     Ok(bytes) => {
                         let section = rtdb_index::section::Section::decode(&bytes)?;
@@ -279,9 +234,9 @@ impl<'a> ContentAudit<'a> {
             let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
             let name = format!("emptied:{}:{sections}", source.audit_name(table, &trie.metadata_key()));
             if self.known(&name) == Some(Read::Clean) { continue; }
-            if !self.admit() { break; }
+            if !self.budget.admit() { break; }
             let found = FileContent::new(&self.buffers, &self.memory, slug, &trie, table).emptied_versions().await?;
-            self.remaining = self.remaining.saturating_sub(found.pages.max(1));
+            self.budget.spend(found.pages);
             emptied.add(source, Arc::new(found));
             read.push(name);
         }
@@ -317,7 +272,7 @@ impl<'a> ContentAudit<'a> {
                 sections_digest(std::iter::once(file.descriptor.as_ref()))?, rtdb_value::ordered_hex::hex_bytes(&roots.finalize()));
             let read = match self.known(&name) {
                 Some(known) => known,
-                None if !self.admit() => break,
+                None if !self.budget.admit() => break,
                 None => {
                     let holds = none.beside(shown).named_beside(store, &file.descriptor, source).await?;
                     self.settle(name, holds, section_objects(&file.descriptor).count())
@@ -377,7 +332,7 @@ impl<'a> ErasureAudit<'a> {
         ContentAudit {
             subjects, closed_units, dependencies: super::plan::ReceiptDependencies::of(subjects), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
             clean, pending: BTreeSet::new(), held: BTreeSet::new(), record,
-            remaining: self.storage.options().erase_audit_pages, unfinished: false,
+            budget: Budget::of(self.storage.options().erase_audit_pages),
         }
     }
 
@@ -386,7 +341,7 @@ impl<'a> ErasureAudit<'a> {
     #[cfg(any(test, feature = "test-support"))]
     pub async fn content_holds(&self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects) -> Result<bool> {
         let mut content = self.content_audit(subjects, &[], BTreeSet::new(), None);
-        content.remaining = usize::MAX;
+        content.budget = Budget::of(usize::MAX);
         Ok(content.data_file(table, slug, file, SourceCut::same_line_fixture(subjects.version), None).await? == Read::Holds)
     }
 
@@ -397,7 +352,7 @@ impl<'a> ErasureAudit<'a> {
         &self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects, budget: usize,
     ) -> Result<bool> {
         let mut content = self.content_audit(subjects, &[], BTreeSet::new(), None);
-        content.remaining = budget;
+        content.budget = Budget::of(budget);
         content.file_clean(table, slug, file).await
     }
 
@@ -520,7 +475,7 @@ impl<'a> ErasureAudit<'a> {
         audit.index_sections = sectioned.len();
         audit.replaced_objects = leftover.len();
         audit.value_bearing_records = bearing.len();
-        audit.unfinished = content.unfinished;
+        audit.unfinished = content.budget.unfinished;
         // The search for readers outside the subtree opened catalogs too, and the audit read none of their files.
         let mut read = plan.into_readings();
         read.retain(|database, _| subtree.contains(database));
