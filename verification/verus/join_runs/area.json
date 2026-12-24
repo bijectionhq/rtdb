@@ -1,0 +1,304 @@
+{
+  "summary": "The rows of an equality join by each of its four ways. A left row is joined with the right rows whose keys equal its own, in their order. A scan, a search by halves, a merge from any place and a sorted list of places give the same rows, so what the planner chooses decides no answer. A way that needs rows that ascend is taken only where they do, and the order that a sort gave is looked at before it is used. All pairs of a join are the pairs whose keys meet, each once, in the order of the left side. That the keys have a lawful order is a premise.",
+  "caller_sources": [
+    "rust/crates/typed/src/planning.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::join_runs::compare": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::join_runs::place": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::join_runs::rises": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::join_runs::stands_in_turn": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::join_runs::listed_in_order": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::join_runs::Run::len": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::join_runs::Run::is_empty": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::join_runs::Run::get": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::join_runs::Right::of": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::join_runs::Right::rises": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::join_runs::Right::matched_by": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::join_runs::JoinRuns::run": "rust/crates/typed/src/planning/join_runs.rs",
+    "proof::laws::the_join_is_the_pairs_that_meet": "verification/verus/join_runs/laws.rs",
+    "proof::laws::every_way_gives_the_join": "verification/verus/join_runs/laws.rs",
+    "proof::laws::two_ways_agree": "verification/verus/join_runs/laws.rs"
+  },
+  "controls": {
+    "a_row_without_a_key_stands_last": {
+      "defect": "A row without a key stands behind every key, so a search by halves looks on the wrong side.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "        (None, Some(_)) => Ordering::Less,\n        (Some(_), None) => Ordering::Greater,\n        (Some(a), Some(b)) => a.cmp(b),\n",
+          "replace": "        (None, Some(_)) => Ordering::Greater,\n        (Some(_), None) => Ordering::Greater,\n        (Some(a), Some(b)) => a.cmp(b),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_keys_lose_their_places": {
+      "defect": "Rows of one key have no order, so a page of a join can turn them round.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "        Ordering::Equal => if a < b { Ordering::Less } else if a == b { Ordering::Equal } else { Ordering::Greater },\n        said => said,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    requires obeys_cmp::<K>(),\n    ensures out == rising(slots@),",
+          "replace": "        said => said,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    requires obeys_cmp::<K>(),\n    ensures out == rising(slots@),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_that_fall_count_as_rising": {
+      "defect": "A row that stands before the one ahead of it is not noticed, so a search by halves misses partners.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "            proof! { assert(compared(slots@[at - 1], slots@[at as int]) == Ordering::Greater); }\n            return false;\n",
+          "replace": "            proof! { assert(compared(slots@[at - 1], slots@[at as int]) == Ordering::Greater); }\n            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "rises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wrong_sort_is_taken": {
+      "defect": "The sort gave another order and it is used.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "            proof! { assert(placed(right@, order@[at - 1], order@[at as int]) != Ordering::Less); }\n            return false;\n",
+          "replace": "            proof! { assert(placed(right@, order@[at - 1], order@[at as int]) != Ordering::Less); }\n            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "stands_in_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_sort_is_not_checked": {
+      "defect": "The order that the sort gave is taken without a look.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "    if stands_in_turn(order.as_slice(), right) { Some(order) } else { None }\n",
+          "replace": "    Some(order)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "listed_in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_is_told_short": {
+      "defect": "The run of a row has one partner less than it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "if slots.start < slots.end { slots.end - slots.start } else { 0 },\n            Run::Ordinals(ordinals) => ordinals.len(),",
+          "replace": "if slots.start < slots.end { slots.end - slots.start - 1 } else { 0 },\n            Run::Ordinals(ordinals) => ordinals.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_with_partners_is_empty": {
+      "defect": "A row that has partners counts as one without, so an anti join gives it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "{ self.len() == 0 }",
+          "replace": "{ self.len() <= 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_gives_places_in_itself": {
+      "defect": "The run gives how far a partner stands in it and not the place of the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "            Run::Slots(slots) => slots.start + nth,\n",
+          "replace": "            Run::Slots(_) => nth,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_look_at_the_order": {
+      "defect": "The rows are taken to ascend without a look.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "{ Self { slots, rises: rises(slots) } }",
+          "replace": "{ Self { slots, rises: true } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_without_an_order_ascend": {
+      "defect": "The planner is told that rows ascend which do not.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "pub fn rises(&self) -> bool { self.rises }",
+          "replace": "pub fn rises(&self) -> bool { !self.rises }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "rises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_way_is_taken_without_its_order": {
+      "defect": "Rows that do not ascend are searched by halves, as the planner asked, and partners are missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "            JoinStrategy::Seek | JoinStrategy::Merge if self.rises => ",
+          "replace": "            JoinStrategy::Seek | JoinStrategy::Merge => "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "matched_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merge_looks_from_any_place": {
+      "defect": "A merge that begins again looks behind the rows that match and finds none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "&& (reached == 0 || (reached <= count && matches!(compare(right[reached - 1].as_ref(), left), Ordering::Less)));",
+          "replace": "&& reached <= count;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "run",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_run_ends_at_the_last_row": {
+      "defect": "Every row behind the first partner is given as a partner.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "                let found = &places[run.start..run.end];\n",
+          "replace": "                let found = &places[run.start..places.len()];\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "run",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_partner_is_left_out": {
+      "defect": "The loop over the partners of a row ends before the last one.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_runs/laws.rs",
+          "find": "        while nth < many\n",
+          "replace": "        while nth + 1 < many\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_runs/laws.rs",
+          "function": "every_way_gives_the_join",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_second_way_joins_the_other_side": {
+      "defect": "One of two ways joins the rows with themselves.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_runs/laws.rs",
+          "find": "every_way_gives_the_join(left, right, other, right.len())",
+          "replace": "every_way_gives_the_join(left, left, other, right.len())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_runs/laws.rs",
+          "function": "two_ways_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_gives_nothing": {
+      "defect": "The scan finds the partners and gives none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "find": "if matches!(compare(right[slot].as_ref(), left), Ordering::Equal) { Some(slot) } else { None }\n                    }\n                };\n                #[cfg(verus_keep_ghost)]\n                proof_with! { Ghost(picks(key, right@)) }\n                let found = rows::gather(count, choose);\n                Run::Listed(found)\n",
+          "replace": "if matches!(compare(right[slot].as_ref(), left), Ordering::Equal) { Some(slot) } else { None }\n                    }\n                };\n                #[cfg(verus_keep_ghost)]\n                proof_with! { Ghost(picks(key, right@)) }\n                let found = rows::gather(count, choose);\n                let _ = found;\n                Run::Listed(Vec::new())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/planning/join_runs.rs",
+          "function": "run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

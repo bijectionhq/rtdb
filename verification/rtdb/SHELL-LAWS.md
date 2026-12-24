@@ -105,9 +105,9 @@ Every section after this one records what became of an earlier law at the commit
 | [`directory-sections`](shells/directory-sections.json) | 3 | 0 | - | `format` |
 | [`disposal-tombstone`](shells/disposal-tombstone.json) | 59 | 5 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, every crate |
 | [`distance-rings`](shells/distance-rings.json) | 2 | 0 | - | `typed` |
-| [`drop-deadline`](shells/drop-deadline.json) | 44 | 8 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `erasure`, `fold-persisted`, `host`, `maintenance`, `tx`, `writer` |
+| [`drop-deadline`](shells/drop-deadline.json) | 46 | 8 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `erasure`, `fold-persisted`, `host`, `maintenance`, `tx`, `writer` |
 | [`due-coordinates`](shells/due-coordinates.json) | 3 | 0 | - | `adapter-server`, `cell` |
-| [`due-report`](shells/due-report.json) | 58 | 2 | - | `cell-due`, `cell`, `erasure`, `reclaim-ledger`, `writer` |
+| [`due-report`](shells/due-report.json) | 59 | 2 | - | `cell-due`, `cell`, `erasure`, `reclaim-ledger`, `writer` |
 | [`durable-writes`](shells/durable-writes.json) | 11 | 14 | - | `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer`, every crate |
 | [`edep-birth-stamp`](shells/edep-birth-stamp.json) | 3 | 0 | - | `fold-persisted`, `tx` |
 | [`edep-carried-on-place`](shells/edep-carried-on-place.json) | 1 | 0 | - | `fold-persisted` |
@@ -147,7 +147,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`floor-receipt-names-xact-and-tie-clamps`](shells/floor-receipt-names-xact-and-tie-clamps.json) | 1 | 0 | - | `adapter-server` |
 | [`fold-meta`](shells/fold-meta.json) | 25 | 0 | - | `fold-persisted`, `history`, `tx`, `value` |
 | [`fold-subfolds`](shells/fold-subfolds.json) | 38 | 0 | - | `catalog`, `fold-persisted`, `history`, `maintenance`, `tx`, `typed-memory`, `value`, `writer` |
-| [`fork-discard-fence`](shells/fork-discard-fence.json) | 29 | 0 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `log` |
+| [`fork-discard-fence`](shells/fork-discard-fence.json) | 32 | 0 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `log` |
 | [`fork-filter-opening`](shells/fork-filter-opening.json) | 49 | 0 | - | `adapter-server`, `cell`, `fold-persisted`, `history`, `log`, `rust/proto`, `tx`, `unit-store`, `writer` |
 | [`fork-reaction-version`](shells/fork-reaction-version.json) | 4 | 0 | - | `cell`, `row-deadlines`, `writer` |
 | [`format-tags`](shells/format-tags.json) | 17 | 0 | - | `blob`, `erase-ledger`, `erasure`, `log`, `query-scan`, `reclaim-ledger`, `unit-store` |

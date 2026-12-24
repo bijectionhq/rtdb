@@ -10401,7 +10401,7 @@ rust/crates/maintenance/src/merge.rs	chosen_rows	verus	keep	r-w1-core	What a rul
 rust/crates/pool-feed/src/lib.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	inferred	active
 rust/crates/query/src/point_read/entity_history.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	inferred	active
 rust/crates/typed/src/judge/bounds.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	inferred	active
-rust/crates/typed/src/planning.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	inferred	active
+rust/crates/typed/src/planning/join_runs.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	inferred	active
 rust/crates/typed/src/query/group_page.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	inferred	active
 verification/verus/chosen_rows/area.json	-	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	design	active
 verification/verus/chosen_rows/area.json	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	design	active
@@ -10500,3 +10500,13 @@ verification/verus/name_bind_run/proof.rs	name_bind_run	verus	keep	r-w1-core	A n
 rust/crates/cell-records/src/records/key_page.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	design	active
 rust/crates/cell-records/src/records/receipt_reclamation.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	inferred	active
 rust/crates/cell-records/src/records/principal_receipt_births.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	inferred	active
+rust/crates/value/src/algebra/cut.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
+rust/crates/value/src/rows.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
+rust/crates/typed/src/planning/join_runs.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
+rust/crates/typed/src/planning.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	inferred	active
+verification/verus/join_runs/area.json	-	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
+verification/verus/join_runs/area.json	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
+verification/verus/join_runs/laws.rs	-	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
+verification/verus/join_runs/laws.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
+verification/verus/join_runs/proof.rs	-	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
+verification/verus/join_runs/proof.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active

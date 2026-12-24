@@ -7,12 +7,11 @@
 //! bounded, closed-vocabulary [`PlanReceipt`]s that carry zero protected
 //! literals, schema identifiers, or hidden cardinalities.
 
-use std::{cell::Cell, ops::Range};
+use std::cell::Cell;
 
 use rtdb_value::{
     error::{Anomaly, Result},
     labels::{ReaderScope, RowAccess},
-    rows::{gather, matching},
 };
 
 use crate::{
@@ -31,8 +30,12 @@ use crate::{
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod checked;
 mod disclosed;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod join_runs;
 
 pub use disclosed::{RejectionReason, SelectionBasis, StatsProvenance, StatsSource};
+pub use join_runs::{JoinStrategy, Run};
+use join_runs::{JoinRuns, Right};
 use checked::{OrderFault, may_list, order_fault};
 use disclosed::{is_public_clear, is_public_clear_atemporal};
 
@@ -789,22 +792,6 @@ impl RelationStats {
     }
 }
 
-/// How a binary equality probe finds the right slots equal to one left key.
-/// Every strategy yields a left slot's matches in ascending right ordinal,
-/// so the operator's left-major order never depends on the choice.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum JoinStrategy {
-    /// Compare every right slot. No workspace.
-    Nested,
-    /// Binary search an already ordered right vector. No workspace.
-    Seek,
-    /// Advance one cursor over an ordered right vector while the left keys
-    /// ascend, then search the run end. No workspace.
-    Merge,
-    /// Sort the right ordinals by key and ordinal, then binary search them.
-    Sorted,
-}
-
 /// The most right ordinals `Sorted` keeps. The enclosing operator caps each
 /// input at its own window, which bounds this workspace.
 pub const JOIN_SCRATCH_BYTES: usize = crate::query::equijoin::SIDE_LIMIT * size_of::<usize>();
@@ -822,15 +809,19 @@ pub struct JoinInputs {
 
 impl JoinInputs {
     pub fn of<K: Ord>(left: &[Option<K>], right: &[Option<K>]) -> Self {
+        Self::beside(left, right.len(), &Right::of(right))
+    }
+
+    fn beside<K: Ord>(left: &[Option<K>], right: usize, rows: &Right<'_, K>) -> Self {
         let mut present = left.iter().flatten();
         let left_ordered = present.next().is_none_or(|first| {
             present.try_fold(first, |last, key| (last <= key).then_some(key)).is_some()
         });
         Self {
             left: left.len(),
-            right: right.len(),
+            right,
             left_ordered,
-            right_ordered: right.is_sorted(),
+            right_ordered: rows.rises(),
         }
     }
 }
@@ -1057,40 +1048,6 @@ pub fn adaptive_right_window(inputs: RightWindowInputs) -> RightWindow {
         .unwrap_or(MIN_UNOBSERVED_ROW_BYTES);
     let rows = usize::try_from((target_bytes / width).clamp(1, cap as u64)).unwrap_or(cap);
     RightWindow { rows, target_bytes }
-}
-
-/// The right ordinals equal to one left key, ascending.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Run<'a> {
-    /// Contiguous ordinals of an ordered right vector.
-    Slots(Range<usize>),
-    /// A slice of the sorted ordinal workspace.
-    Ordinals(&'a [usize]),
-    /// Ordinals found by direct comparison.
-    Listed(Vec<usize>),
-}
-
-impl Run<'_> {
-    pub fn len(&self) -> usize {
-        match self {
-            Run::Slots(slots) => slots.len(),
-            Run::Ordinals(ordinals) => ordinals.len(),
-            Run::Listed(ordinals) => ordinals.len(),
-        }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// The `nth` match in ascending right order.
-    pub fn get(&self, nth: usize) -> Option<usize> {
-        match self {
-            Run::Slots(slots) => slots.clone().nth(nth),
-            Run::Ordinals(ordinals) => ordinals.get(nth).copied(),
-            Run::Listed(ordinals) => ordinals.get(nth).copied(),
-        }
-    }
 }
 
 impl From<JoinStrategy> for PhysicalStrategy {
@@ -2859,11 +2816,9 @@ pub fn plan_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
 /// Only `Sorted` allocates workspace. The others borrow their inputs.
 pub struct JoinMatches<'a, K> {
     left: &'a [Option<K>],
-    right: &'a [Option<K>],
-    strategy: JoinStrategy,
+    runs: JoinRuns<'a, K>,
     receipt: PlanReceipt,
-    order: Vec<usize>,
-    // Merge only: no right slot below this one equals a later left key.
+    // Where the last run began. Only `Merge` looks from here, and no answer depends on it.
     cursor: Cell<usize>,
 }
 
@@ -2872,7 +2827,6 @@ impl<'a, K: Ord> JoinMatches<'a, K> {
         Self::new_with_disclosure(left, right, scratch_bytes, &Disclosure::PUBLIC, true)
     }
 
-    #[allow(clippy::indexing_slicing, reason = "Every slot comes from the range of `right`.")]
     pub fn new_with_disclosure(
         left: &'a [Option<K>],
         right: &'a [Option<K>],
@@ -2880,23 +2834,18 @@ impl<'a, K: Ord> JoinMatches<'a, K> {
         disclosure: &Disclosure,
         allow_cost_alternatives: bool,
     ) -> Self {
+        let rows = Right::of(right);
         let choice = plan_join_strategy(
-            JoinInputs::of(left, right),
+            JoinInputs::beside(left, right.len(), &rows),
             scratch_bytes,
             disclosure,
             allow_cost_alternatives,
         );
-        let strategy = choice.plan;
-        let mut order = Vec::new();
-        if strategy == JoinStrategy::Sorted {
-            order.extend((0..right.len()).filter(|&slot| right[slot].is_some()));
-            order.sort_unstable_by(|&a, &b| right[a].cmp(&right[b]).then(a.cmp(&b)));
-        }
-        Self { left, right, strategy, receipt: choice.receipt, order, cursor: Cell::new(0) }
+        Self { left, runs: rows.matched_by(choice.plan), receipt: choice.receipt, cursor: Cell::new(0) }
     }
 
     pub fn strategy(&self) -> JoinStrategy {
-        self.strategy
+        self.runs.strategy
     }
 
     pub fn receipt(&self) -> &PlanReceipt {
@@ -2905,31 +2854,16 @@ impl<'a, K: Ord> JoinMatches<'a, K> {
 
     /// Workspace this request allocated, independent of allocator overhead.
     pub fn workspace_bytes(&self) -> usize {
-        sorted_workspace(self.order.capacity())
+        sorted_workspace(self.runs.order.capacity())
     }
 
     /// Matches of one left slot. `Merge` expects ascending left ordinals
     /// across calls and stays correct, only slower, when they restart.
-    #[allow(clippy::indexing_slicing, reason = "Every slot, run and cursor is within the length of the slice it came from, which never changes.")]
     pub fn run(&self, left_ordinal: usize) -> Run<'_> {
-        let Some(key) = self.left.get(left_ordinal).and_then(Option::as_ref) else {
-            return Run::Slots(0..0);
-        };
-        let probe = Some(key);
-        let against = |slot: usize| self.right[slot].as_ref().cmp(&probe);
-        let slots = self.right.len();
-        match self.strategy {
-            JoinStrategy::Nested => Run::Listed(gather(slots, |slot| (self.right[slot].as_ref() == probe).then_some(slot))),
-            JoinStrategy::Seek => Run::Slots(matching(0, slots, false, against)),
-            JoinStrategy::Merge => {
-                let reached = self.cursor.get();
-                let ascends = reached == 0 || against(reached - 1).is_lt();
-                let run = matching(if ascends { reached } else { 0 }, slots, ascends, against);
-                self.cursor.set(run.start);
-                Run::Slots(run)
-            },
-            JoinStrategy::Sorted => Run::Ordinals(&self.order[matching(0, self.order.len(), false, |nth| against(self.order[nth]))]),
-        }
+        let key = self.left.get(left_ordinal).and_then(Option::as_ref);
+        let run = self.runs.run(key, self.cursor.get());
+        if let (Some(_), Run::Slots(slots)) = (key, &run) { self.cursor.set(slots.start); }
+        run
     }
 
     pub fn matches(&self, left_ordinal: usize) -> impl Iterator<Item = usize> + '_ {
@@ -3032,7 +2966,8 @@ mod tests {
             let (seek, merged) = pairs(&ordered[..left], &ordered[..right], 0);
             assert!(matches!(seek, JoinStrategy::Seek | JoinStrategy::Merge | JoinStrategy::Nested));
             let (nested, scanned) = {
-                let plan = JoinMatches { strategy: JoinStrategy::Nested, ..JoinMatches::new(&ordered[..left], &ordered[..right], 0) };
+                let mut plan = JoinMatches::new(&ordered[..left], &ordered[..right], 0);
+                plan.runs = super::Right::of(&ordered[..right]).matched_by(JoinStrategy::Nested);
                 (plan.strategy(), (0..left).flat_map(|l| plan.matches(l).map(move |r| (l, r))).collect::<Vec<_>>())
             };
             assert_eq!(nested, JoinStrategy::Nested);

@@ -12,7 +12,7 @@
     "rust/crates/pool-feed/src/lib.rs",
     "rust/crates/query/src/point_read/entity_history.rs",
     "rust/crates/typed/src/judge/bounds.rs",
-    "rust/crates/typed/src/planning.rs",
+    "rust/crates/typed/src/planning/join_runs.rs",
     "rust/crates/typed/src/query/group_page.rs"
   ],
   "flags": [
