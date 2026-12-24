@@ -711,19 +711,9 @@ class ControlPlaneShellTests(ShellCase):
                 ("row.revocation_id().is_nil() || row.cell() != cell.as_str()",),
             ),
             (
-                "the predecessor delta preserves installed facts and rejects conflicting or foreign evidence",
-                "if self.cell != observed.cell {",
-                ("if false {",),
-            ),
-            (
-                "the predecessor delta preserves installed facts and rejects conflicting or foreign evidence",
-                "Some(known) if known == row => {}",
-                ("Some(_) => {}",),
-            ),
-            (
                 "the snapshot draws its canonical principal order from the fold key",
-                "self.rows.entry(row.principal)",
-                ("self.rows.entry([0; 32])",),
+                "self.rows.insert(row.principal, row);",
+                ("self.rows.insert([0; 32], row);",),
             ),
             (
                 "a complete observation must preserve every immutable ordered row before producing a delta",
@@ -739,11 +729,6 @@ class ControlPlaneShellTests(ShellCase):
                 "a private Control order keeps its cell observation guard through the conditional write",
                 "let outcome = use_current(current)?.await;\n        drop(held);\n        outcome",
                 ("let write = use_current(current)?;\n        drop(held);\n        write.await",),
-            ),
-            (
-                "coverage preserves identical rows in the same cell",
-                "self.rows.get(principal) == Some(row)",
-                ("self.rows.contains_key(principal)",),
             ),
             (
                 "all Control facades from one register assembly share accepted observations",
