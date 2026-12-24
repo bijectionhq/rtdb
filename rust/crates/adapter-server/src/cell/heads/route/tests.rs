@@ -138,7 +138,7 @@ async fn an_account_without_a_grant_hears_of_a_database_as_of_an_unknown_id() {
     for asked in [foreign, unknown] {
         assert_eq!(bound.serving_scope(asked).await.unwrap_err(), hidden);
         assert_eq!(bound.database_route(asked).await.map(|(page, _)| page).unwrap_err(), hidden);
-        assert_eq!(directory_refusals(&bound, asked).await, [(); 3].map(|()| hidden.clone()));
+        assert_eq!(directory_refusals(&bound, asked).await, [(); 4].map(|()| hidden.clone()));
     }
 }
 
@@ -1368,14 +1368,20 @@ async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities()
     assert!(entries.iter().all(|entry| entry.outcome.as_ref() == Some(&expected)));
 }
 
-/// What the reads of a head, of its seals and of a sealed database refuse `bound` for `database`.
-async fn directory_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 3] {
+/// What the reads of a head, of its seals, of its restores and of a sealed database refuse `bound` for `database`.
+async fn directory_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 4] {
+    let [head, seals, restores] = history_refusals(bound, database).await;
+    [head, seals, restores, bound.sealed_read_scope(database.uuid()).await.map(drop).unwrap_err()]
+}
+
+/// What the reads of a head, of its seals and of its restores refuse `bound` for `database`.
+async fn history_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 3] {
     use proto::seals_after_request::Start;
 
     let Some(Kind::Refusal(refusal)) = bound.heads(DecodedHeadsRequest::unchallenged(vec![database.into()])).await.into_parts().0.remove(0).head else { panic!("a refused head") };
     let id = Bytes::copy_from_slice(&database.0);
     let seals = proto::SealsAfterRequest {
-        database_id: id.clone(), through: Some(proto::Cut { database_id: id, position: 0, time_micros: None }), writer_epoch: None,
+        database_id: id.clone(), through: Some(proto::Cut { database_id: id.clone(), position: 0, time_micros: None }), writer_epoch: None,
         start: Some(Start::Genesis(proto::GenesisStart {
             segment_id: Bytes::from_static(&[7; 16]), chain_base: Bytes::from_static(&[0; 32]), position: 0,
         })),
@@ -1383,7 +1389,8 @@ async fn directory_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason
     [
         refusal.reason.unwrap(),
         bound.seals_after(seals.try_into().unwrap()).await.map(drop).unwrap_err(),
-        bound.sealed_read_scope(database.uuid()).await.map(drop).unwrap_err(),
+        bound.restore_chain(proto::RestoreChainRequest { database_id: id, from_marker: None, writer_epoch: None }.try_into().unwrap())
+            .await.map(drop).unwrap_err(),
     ]
 }
 
@@ -1414,7 +1421,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
     let own = Arc::clone(&fixture.heads).bind(issue(named(asked.0, b"birth-key"), RightSet::only(Right::Read)), None);
     assert_eq!(own.serving_scope(asked).await, Err(gone(GoneCause::Dropped)));
     assert_eq!(own.database_route(asked).await.map(|(page, _)| page), Err(gone(GoneCause::Dropped)));
-    assert_eq!(directory_refusals(&own, asked).await, [(); 3].map(|()| gone(GoneCause::Dropped)));
+    assert_eq!(directory_refusals(&own, asked).await, [(); 4].map(|()| gone(GoneCause::Dropped)));
     for (coverage, rights) in [
         (named(asked.0, b"other"), RightSet::only(Right::Read)),
         (named([9; 16], b"birth-key"), RightSet::only(Right::Read)),
@@ -1424,7 +1431,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
         let other = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None);
         assert_eq!(other.serving_scope(asked).await, Err(Reason::Unauthorized(Default::default())), "it learns nothing of another's database");
         assert_eq!(other.database_route(asked).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
-        assert_eq!(directory_refusals(&other, asked).await, [(); 3].map(|()| Reason::Unauthorized(Default::default())));
+        assert_eq!(directory_refusals(&other, asked).await, [(); 4].map(|()| Reason::Unauthorized(Default::default())));
     }
     // The birth key alone admits nobody: neither to a database that was closed to the caller, nor to one whose record keeps
     // no audience.
@@ -1435,7 +1442,7 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
         let guessed = Arc::clone(&fixture.heads).bind(issue(named(asked.0, b"birth-key"), RightSet::only(Right::Read)), None);
         assert_eq!(guessed.serving_scope(asked).await, Err(Reason::Unauthorized(Default::default())));
         assert_eq!(guessed.database_route(asked).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
-        assert_eq!(directory_refusals(&guessed, asked).await, [(); 3].map(|()| Reason::Unauthorized(Default::default())));
+        assert_eq!(directory_refusals(&guessed, asked).await, [(); 4].map(|()| Reason::Unauthorized(Default::default())));
     }
 }
 
@@ -2167,7 +2174,8 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
     use rtdb_log::sealed_frame::SealedBirth;
 
-    let fixture = Fixture::new();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let parent = fixture.create("parent", 1).await;
     let child = fixture.bind("child", 2).await;
     let pool = fixture.logs.of(&Pool::new("pool")).await.unwrap();
@@ -2204,6 +2212,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     child_log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
     let awake = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
     assert!(matches!(awake.head, Some(Kind::Awake(_))));
+    assert_eq!(capable_head(&fixture, store, child).await, awake, "a grant hears the head of an ordinary fork unsealed");
     let floor = awake.restorable_floor.unwrap();
     assert_eq!(floor.cut, Some(proto::Cut { database_id: query(child).database_id, position: 1, time_micros: Some(5) }));
     let Some(Evidence::ForkBirth(proof)) = floor.evidence else { panic!("expected the child's sealed birth") };
@@ -2288,6 +2297,63 @@ async fn a_capability_caller_gets_the_sealed_head_of_an_imported_database_with_i
     assert!(verify(&unchallenged, [5; 32]).is_err());
 }
 
+/// The head of `db` as the holder of a grant over `db` hears it for a request with a challenge, past the check of the reply.
+async fn capable_head(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db) -> proto::HeadEvidence {
+    let bound = Arc::clone(&fixture.heads).bind(database_reader(fixture, store, db).await, None);
+    let request = proto::HeadsRequest {
+        databases: vec![query(db)], writer_epoch: None, challenge: Some(Bytes::from_static(&[5; 32])),
+    };
+    let (reply, release) = crate::verbs::heads(&bound, request).await.unwrap().into_parts();
+    assert!(release.is_some());
+    let Some(proto::heads_reply::Outcome::Read(mut read)) = reply.outcome else { panic!("expected head evidence") };
+    read.heads.remove(0)
+}
+
+#[tokio::test]
+async fn a_grant_that_does_not_cover_a_database_hears_of_it_as_of_an_unknown_id() {
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_trust::capability::{Coverage, DUE_TICKET_MICROS, LabelCoverage};
+    use rtdb_value::labels::LabelScope;
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let orders = fixture.create("orders", 111).await;
+    let other = fixture.create("other", 112).await;
+    let hidden = fixture.bind_with_birth_access("hidden", 113, Some(TenantAccess::Hidden)).await;
+    let issue = route_feed_chains(&fixture, store).await;
+    let read = RightSet::only(Right::Read);
+    let over = |db: Db, labels| Coverage::Database {
+        id: db.0.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], db.0), labels,
+    };
+    let (known, unknown) = (DatabaseId(orders.0.into_bytes()), DatabaseId([0x77; 16]));
+    let unauthorized = [(); 3].map(|()| Reason::Unauthorized(Default::default()));
+    let part = LabelCoverage::Only(LabelScope { read: [b"private".to_vec()].into(), ..Default::default() });
+    for (coverage, rights) in [
+        (over(other, LabelCoverage::All), read),
+        (over(orders, part), read.with(Right::ReadProtected)),
+        (over(orders, LabelCoverage::All), RightSet::only(Right::ReadFootprint)),
+    ] {
+        let bound = Arc::clone(&fixture.heads).bind(issue(coverage, rights), None);
+        assert_eq!(history_refusals(&bound, known).await, unauthorized);
+        assert_eq!(history_refusals(&bound, unknown).await, unauthorized);
+    }
+    // A stranger holds a grant for the whole cell, and the audience of the database does not hold the stranger.
+    let stranger = Arc::clone(&fixture.heads).bind(issue(Coverage::Cell, read), None);
+    assert_eq!(history_refusals(&stranger, DatabaseId(hidden.0.into_bytes())).await, unauthorized);
+    assert_eq!(history_refusals(&stranger, unknown).await, unauthorized);
+
+    let own = issue(over(orders, LabelCoverage::All), read);
+    let bound = Arc::clone(&fixture.heads).bind(Arc::clone(&own), None);
+    let head = async || bound.heads(DecodedHeadsRequest::unchallenged(vec![known.into()])).await.into_parts().0.remove(0).head;
+    assert!(matches!(head().await, Some(Kind::Parked(_))));
+    // The clock of the proofs never goes back, so one check after the last moment of the grant ends it.
+    let after = fixture.heads.pool_watch.as_ref().unwrap().wall.now().as_micros() + 2 * DUE_TICKET_MICROS;
+    assert!(own.capability().unwrap().check(WallTime::from_micros(after)).is_err());
+    let ended = history_refusals(&bound, known).await;
+    assert!(ended.iter().all(|reason| matches!(reason, Reason::Unauthorized(_))), "{ended:?}");
+    assert_eq!(history_refusals(&bound, unknown).await, ended, "an ended grant does not learn that the id has a database");
+}
+
 #[tokio::test]
 async fn heads_reports_created_birth_before_and_after_restorable_floor_advances() {
     use crate::protocol::seal_evidence::verify_created_birth;
@@ -2297,7 +2363,8 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     use rtdb_log::sealed_frame::SealedBirth;
     use rtdb_value::coord::WriterEpoch;
 
-    let fixture = Fixture::new();
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
     let db = fixture.create("created", 1).await;
     let pool = fixture.logs.of(&Pool::new("pool")).await.unwrap();
     let log = pool.database(db.0);
@@ -2311,6 +2378,8 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
 
     let principal = reader(&["created"]).await;
     let initial = fixture.read(principal.clone(), &[query(db)]).await.pop().unwrap();
+    // A grant hears the same head, unsealed and without the challenge that it sent.
+    assert_eq!(capable_head(&fixture, store, db).await, initial);
     let Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(proof)) }) = initial.birth else {
         panic!("expected signed created birth evidence");
     };

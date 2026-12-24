@@ -538,7 +538,8 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     use rtdb_log::{restorable_floor::RestorableFloor};
 
     let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(43));
-    let fixture = Fixture::with_collaborators(CellHeadsCollaborators {
+    let registers = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_root_fetch(DueStore::new(registers.clone()), None, CellHeadsCollaborators {
         seal_history: Some(SealHistory::new(store.clone(), "domain".into())), ..Default::default()
     });
     let db = fixture.create("orders", 43).await;
@@ -667,6 +668,21 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
         ),
         Err(crate::protocol::seal_evidence::SealRefused::Discontinuous),
     );
+
+    // A grant over the database hears the same head and the same chain, from the head and from a marker. One over another
+    // database hears nothing.
+    let issue = route_feed_chains(&fixture, registers).await;
+    let over = |id: Uuid| issue(
+        rtdb_auth::Coverage::Database { id: id.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], id), labels: LabelCoverage::All },
+        RightSet::only(Right::Read),
+    );
+    let capable = fixture.heads.clone().bind(over(db.0), None);
+    let told = capable.heads(crate::protocol::decode::cell::DecodedHeadsRequest::unchallenged(vec![DatabaseId(db.0.into_bytes()).into()])).await.into_parts().0;
+    assert_eq!(told, heads);
+    assert_eq!(capable.restore_chain(full_req).await.map(|(page, _)| page), Ok(page.clone()));
+    assert_eq!(capable.restore_chain(tail_req).await.map(|(page, _)| page), Ok(tail.clone()));
+    let foreign = fixture.heads.clone().bind(over(Uuid::from_u128(44)), None);
+    assert_eq!(foreign.restore_chain(full_req).await.map(|(page, _)| page), Err(Reason::Unauthorized(Default::default())));
 
     let mut after_birth = page.clone();
     after_birth.entries.push(page.entries[1].clone());

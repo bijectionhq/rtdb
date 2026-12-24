@@ -60,8 +60,6 @@ pub(super) enum OpenTo {
     AnyCapability,
     /// A capability with the Read right. The route then checks each database that the request names.
     Readers,
-    /// A configured principal, and no capability.
-    Configured,
     /// The callers that the lifecycle route binds and checks.
     Lifecycle,
 }
@@ -93,8 +91,7 @@ pub(super) open spec fn audience(call: CellCall) -> OpenTo {
     match call {
         CellCall::GrantRoots | CellCall::RotateGrantRoot => OpenTo::Anybody,
         CellCall::PoolEnvelope => OpenTo::AnyCapability,
-        CellCall::RestoreChain => OpenTo::Configured,
-        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::ForkFilterOpening
+        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain | CellCall::ForkFilterOpening
         | CellCall::FeedPosition | CellCall::PoolWatch | CellCall::PoolHeadReplay | CellCall::ArmedDeadlines
         | CellCall::PendingOwnerCounterWakes | CellCall::FiredDeadlines | CellCall::ServingScope
         | CellCall::WriterContinuation | CellCall::Route | CellCall::DatabaseEnd | CellCall::ForkAttachable | CellCall::RouteChanges | CellCall::RouteSnapshot
@@ -112,8 +109,7 @@ pub(super) fn open_to(call: CellCall) -> OpenTo {
     match call {
         CellCall::GrantRoots | CellCall::RotateGrantRoot => OpenTo::Anybody,
         CellCall::PoolEnvelope => OpenTo::AnyCapability,
-        CellCall::RestoreChain => OpenTo::Configured,
-        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::ForkFilterOpening
+        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain | CellCall::ForkFilterOpening
         | CellCall::FeedPosition | CellCall::PoolWatch | CellCall::PoolHeadReplay | CellCall::ArmedDeadlines
         | CellCall::PendingOwnerCounterWakes | CellCall::FiredDeadlines | CellCall::ServingScope
         | CellCall::WriterContinuation | CellCall::Route | CellCall::DatabaseEnd | CellCall::ForkAttachable | CellCall::RouteChanges | CellCall::RouteSnapshot
@@ -147,6 +143,6 @@ pub(super) fn to_capability(call: CellCall, reads: bool) -> ToCapability {
     match open_to(call) {
         OpenTo::AnyCapability => ToCapability::Served,
         OpenTo::Readers => if reads { ToCapability::Served } else { ToCapability::NeedsRead },
-        OpenTo::Anybody | OpenTo::Configured | OpenTo::Lifecycle => ToCapability::Refused,
+        OpenTo::Anybody | OpenTo::Lifecycle => ToCapability::Refused,
     }
 }
