@@ -59,6 +59,7 @@ mod movement;
 mod parking;
 pub mod refused_open;
 mod restore;
+mod retire_run;
 #[cfg(test)]
 mod look_tests;
 mod wake;

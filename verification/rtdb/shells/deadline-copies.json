@@ -70,7 +70,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a move is taken off the head only after the source's copies are gone": "row_deadlines::retire_move\\(\\s*&self\\.registers, &self\\.cell, &selected,\\s*\\)\\.await\\?;[\\s\\S]*?selected\\.check\\(\\)\\.await\\?;\\s*let Err\\(error\\) = destination\\.finish_move\\(&adopted,"
+        "a move is taken off the head only after the source's copies are gone": "row_deadlines::retire_move\\(\\s*&self\\.registers, &self\\.cell, &selected,\\s*\\)\\.await\\?;[\\s\\S]*?selected\\.check\\(\\)\\.await\\?;\\s*Told::Cleared\\(ReleasedHead \\{ standing: standing\\.encode\\(\\)\\?, adopted, id \\}\\)[\\s\\S]*?Act::Release\\(ReleasedHead \\{ adopted, id, standing \\}\\) => \\{\\s*destination\\.finish_move\\(&adopted, id, standing\\)\\.await"
       }
     },
     {
