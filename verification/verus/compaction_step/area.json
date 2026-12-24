@@ -1358,6 +1358,11 @@
         {
           "file": "verification/verus/compaction_step/visit_cells.rs",
           "function": "a_visit_tells_what_the_newer_events_ended",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "function": "a_visit_tells_what_the_newer_events_ended",
           "category": "precondition not satisfied"
         }
       ]

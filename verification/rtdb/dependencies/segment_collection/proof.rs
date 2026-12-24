@@ -812,7 +812,7 @@ fn replayed_takeover(
         withheld matches Some(root) ==> register.holding(root),
     ensures
         out.is_some() == (applied == visited.end() && visited.cut() <= visited.end()
-            && visit::reaches(crest(history.covered@), visited.winner())),
+            && algebra_join::mark_covers(crest(history.covered@), visited.winner())),
         out matches Some(edited) ==> edited.held().consistent(),
 {
     let covered = match coverage::newest(history.covered.as_slice(), u64::MAX) {
@@ -846,7 +846,7 @@ fn replayed_takeover(
                 let seen = if at <= visited.origin() { visited.origin() } else { at };
                 assert(replayed.recorded().contains_key(seen));
                 assert(controls@[at] <= replayed.recorded()[seen]);
-                assert(visit::reaches(top, Some(replayed.recorded()[seen])));
+                assert(algebra_join::mark_covers(top, Some(replayed.recorded()[seen])));
                 let j = history.covered@.len() - 1;
                 assert(history.covered@[j].root.0 == top.unwrap());
                 assert(prior[i].root.0 <= history.covered@[j].root.0);
