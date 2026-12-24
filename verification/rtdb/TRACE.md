@@ -890,6 +890,7 @@ The table says what is registered. A run record says what passed.
 | [`claim_step`](../verus/claim_step/area.json) | 11 | 7 | `rust/crates/tx/src/claim_step.rs`, `rust/crates/typed/src/liveness.rs` |
 | [`clear_run`](../verus/clear_run/area.json) | 8 | 6 | `rust/crates/cell/src/lifecycle/acts/clear_run.rs` |
 | [`client_write`](../verus/client_write/area.json) | 19 | 15 | `rust/crates/typed/src/client_write/gate.rs` |
+| [`closed_mark_gate`](../verus/closed_mark_gate/area.json) | 6 | 4 | `rust/crates/erase-ledger/src/masking_mark/register_step.rs`, `rust/crates/lineage/src/lineage/hold_fence/drain_step.rs` |
 | [`codec`](../verus/codec/area.json) | 62 | 78 | `rust/crates/history/src/frame_header/placement.rs`, `rust/crates/history/src/frame_header/version_line.rs`, `rust/crates/history/src/lineage/imported.rs`, `rust/crates/history/src/lineage/statement.rs`, `rust/crates/log/src/segment_log/charge.rs`, `rust/crates/log/src/segment_log/record_frame.rs`, `rust/crates/tx/src/replay/birth.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/canonical.rs` |
 | [`coercion`](../verus/coercion/area.json) | 6 | 6 | `rust/crates/value/src/coercion.rs` |
 | [`cold_offload`](../verus/cold_offload/area.json) | 3 | 9 | `rust/crates/maintenance/src/compact/offload_step.rs` |
@@ -1381,7 +1382,7 @@ The table says what is registered. A run record says what passed.
 | [`time_search`](../verus/time_search/area.json) | 6 | 4 | `rust/crates/history/src/basis/time_search.rs` |
 | [`time_span`](../verus/time_span/area.json) | 2 | 3 | `rust/crates/history/src/basis/time_span.rs` |
 | [`timeline_overwrite`](../verus/timeline_overwrite/area.json) | 13 | 6 | `rust/crates/fold-persisted/src/census/overwrite.rs`, `rust/crates/fold-persisted/src/census/restated.rs` |
-| [`timeline_scan`](../verus/timeline_scan/area.json) | 10 | 13 | `rust/crates/typed/src/bound/timeline/scan.rs` |
+| [`timeline_scan`](../verus/timeline_scan/area.json) | 10 | 14 | `rust/crates/typed/src/bound/timeline/scan.rs` |
 | [`timestamp_floor`](../verus/timestamp_floor/area.json) | 4 | 3 | `rust/crates/value/src/logical/time_unit.rs` |
 | [`told_end`](../verus/told_end/area.json) | 21 | 23 | `rust/crates/head-look/src/told_end.rs` |
 | [`told_erases`](../verus/told_erases/area.json) | 21 | 20 | `rust/crates/fold-persisted/src/history/erasure/open.rs` |

@@ -250,6 +250,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_passed_span_counts_twice": {
+      "defect": "A stretch that was passed is reported as not passed, so its points count a second time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "        Ok(true)\n    }\n\n    /// Passes the points of a leaf",
+          "replace": "        Ok(false)\n    }\n\n    /// Passes the points of a leaf"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -185,7 +185,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`hold-gate-store-down`](shells/hold-gate-store-down.json) | 1 | 0 | - | `lineage` |
 | [`hold-issuer-handoff`](shells/hold-issuer-handoff.json) | 6 | 1 | - | `cell`, `lineage`, `writer` |
 | [`hold-lease-before-fence`](shells/hold-lease-before-fence.json) | 5 | 0 | - | `lineage`, `writer` |
-| [`hold-lease-settle`](shells/hold-lease-settle.json) | 13 | 0 | - | `lineage`, `log`, `writer` |
+| [`hold-lease-settle`](shells/hold-lease-settle.json) | 14 | 0 | - | `erasure`, `lineage`, `log`, `writer` |
 | [`hold-lease-unknown-tail`](shells/hold-lease-unknown-tail.json) | 5 | 1 | - | `lineage`, `writer` |
 | [`hold-no-rest`](shells/hold-no-rest.json) | 0 | 1 | - | `writer` |
 | [`hold-private-rewind`](shells/hold-private-rewind.json) | 61 | 0 | - | `cell-records`, `cell`, `log`, `writer` |
