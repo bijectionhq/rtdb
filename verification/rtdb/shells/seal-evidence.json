@@ -182,7 +182,7 @@
         "rust/crates/history/src/writer_evidence/path.rs"
       ],
       "require": {
-        "a verified predecessor seal is signed under its genesis and spans a batch of its segment": "(?s)let header = genesis\\.header\\(\\);\\s+Self::checked\\(header\\.id\\(\\), header\\.base, header\\.last_allowed, &header\\.segment_key, seal, chain_base, verify_signature\\)\\s+\\}.*?let signed = seal\\.checked_batch\\(segment, key, &verify\\);\\s+if !signed \\{\\s+return Err\\(SealVerificationError::BadSignature\\);\\s+\\}\\s+if !seal\\.in_segment\\(base, limit, segment, initial\\) \\{\\s+return Err\\(SealVerificationError::BadSpan\\);\\s+\\}\\s+Ok\\(Self \\{ segment, seal: \\*seal \\}\\)",
+        "a verified predecessor seal is signed under its genesis and spans a batch of its segment": "(?s)Self::verified_by\\(genesis, seal, SegmentGenesis::id, chain_base, verify_signature\\)\\s+\\}.*?let signed = seal\\.checked_batch\\(segment, key, &verify\\);\\s+if !signed \\{\\s+return Err\\(SealVerificationError::BadSignature\\);\\s+\\}\\s+if !seal\\.in_segment\\(base, limit, segment, initial\\) \\{\\s+return Err\\(SealVerificationError::BadSpan\\);\\s+\\}\\s+Ok\\(Self \\{ segment, seal: \\*seal \\}\\)",
         "the starting seal links to the exact prior end and later reseals preserve the span": "(?s)while i < path\\.len\\(\\) \\{\\s+let next = &path\\[i\\];\\s+let linked = if i == 0 \\{\\s+next\\.seal\\.links_after\\(self\\.last, &self\\.chain\\)\\s+\\} else \\{\\s+let before = &path\\[i - 1\\]\\.seal;\\s+next\\.seal\\.reseals\\(before\\) \\|\\| next\\.seal\\.links_onto\\(before\\)\\s+\\};\\s+if next\\.segment\\.0 != self\\.segment\\.0 \\|\\| !linked \\{.*?return false;.*?let exact = at\\.segment\\.0 == target\\.segment\\.0 && at\\.last\\.0 == target\\.last\\.0 && at\\.chain == target\\.chain;",
         "equivocation compares seals of the same segment": "self\\.segment\\.0 == other\\.segment\\.0 && self\\.seal\\.equivocates\\(&other\\.seal\\)"
       }
@@ -674,7 +674,7 @@
     {
       "paths": ["rust/crates/history/src/writer_evidence/path.rs"],
       "require": {
-        "covered and parked cuts authenticate the same checked checkpoint packet": "(?s)pub fn for_checkpoint\\(seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn\\).*?let header = checkpoint\\.genesis\\(\\);\\s+let committed = match &checkpoint\\.evidence \\{\\s+CheckpointEvidence::Committed \\{ batch_seal, \\.\\. \\} => Some\\(batch_seal\\),\\s+CheckpointEvidence::Sealed \\{ \\.\\. \\} => None,\\s+\\};\\s+Self::checked_for_checkpoint\\(\\s+header\\.id\\(\\), header\\.base, header\\.last_allowed, &header\\.segment_key, seal,\\s+at, checkpoint\\.through, &checkpoint\\.chain, committed, chain_base, verify_signature,\\s+\\)"
+        "covered and parked cuts authenticate the same checked checkpoint packet": "(?s)pub fn for_checkpoint\\(seal: &BatchSeal, checkpoint: &Checkpoint, at: Lsn\\) -> bool \\{\\s+Self::opens_by\\(seal, checkpoint, at, SegmentHeader::id, chain_base, verify_signature\\)\\s+\\}"
       }
     },
     {

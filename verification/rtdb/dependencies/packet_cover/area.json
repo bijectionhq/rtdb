@@ -69,6 +69,11 @@
     "rust/crates/writer/src/pipeline/seat.rs"
   ],
   "required_functions": {
+    "proof::natives::Checkpoint::genesis": "verification/rtdb/dependencies/packet_cover/natives.rs",
+    "proof::path::VerifiedSeal::opens_by": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::for_checkpoint": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::verified_by": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::verify": "rust/crates/history/src/writer_evidence/path.rs",
     "proof::handoff::receive": "verification/rtdb/dependencies/packet_cover/handoff.rs",
     "proof::selection::between": "rust/crates/log/src/seat/selection.rs",
     "proof::selection::unique": "rust/crates/log/src/seat/selection.rs",
@@ -246,6 +251,108 @@
     "proof::carried::carried_end_is_carried": "rust/crates/log/src/segment_continuity/carried.rs"
   },
   "controls": {
+    "any_packet_opens_a_checkpoint": {
+      "defect": "A packet opens a checkpoint without a check.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "Self::opens_by(seal, checkpoint, at, SegmentHeader::id, chain_base, verify_signature)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "for_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_committed_checkpoint_counts_as_fenced": {
+      "defect": "The batch that a committed checkpoint names is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "CheckpointEvidence::Committed { batch_seal, .. } => Some(batch_seal),\n            CheckpointEvidence::Sealed { .. } => None,",
+          "replace": "CheckpointEvidence::Committed { .. } => None,\n            CheckpointEvidence::Sealed { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "opens_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_lends_no_cutoff": {
+      "defect": "A kept packet is checked against no cutoff, and not against the one of the checkpoint's header.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "segment, header.base, header.last_allowed, &header.segment_key, seal",
+          "replace": "segment, header.base, Lsn(u64::MAX), &header.segment_key, seal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "opens_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_seal_verifies": {
+      "defect": "A seal is held as verified without a check.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "Self::verified_by(genesis, seal, SegmentGenesis::id, chain_base, verify_signature)",
+          "replace": "{ let segment = genesis.id(); Ok(Self { segment, seal: *seal }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "verify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_genesis_lends_its_end_as_its_base": {
+      "defect": "The cutoff of the genesis is taken for its base.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "segment, genesis.base, genesis.last_allowed, &genesis.segment_key, seal",
+          "replace": "segment, genesis.last_allowed, genesis.last_allowed, &genesis.segment_key, seal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "verified_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_genesis_lends_no_cutoff": {
+      "defect": "A seal is checked against no cutoff, and not against the one of its genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "segment, genesis.base, genesis.last_allowed, &genesis.segment_key, seal",
+          "replace": "segment, genesis.base, Lsn(u64::MAX), &genesis.segment_key, seal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "verified_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_stale_held_seal_disputes_the_end": {
       "defect": "A seal that has yet to reach the carried end counts as a dispute of it.",
       "mutate": [

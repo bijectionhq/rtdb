@@ -25,6 +25,7 @@ mod installed;
 mod lease;
 mod lineage;
 mod member_votes;
+mod natives;
 mod positions;
 mod roll;
 mod segment;
@@ -43,7 +44,7 @@ pub use acceptance::{
 };
 pub use head::held_fence_reply;
 pub use append_claim::{AppendCommitment, AppendExpectation, Digest32, MAX_APPEND_RECORDS};
-pub type SegmentHeader = ();
+pub use natives::{Checkpoint, CheckpointEvidence, SegmentGenesis, SegmentHeader, chain_base, verify_signature};
 pub use append_packet::{Appended, VerifiedPacket};
 pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
 pub use identity::Replication;

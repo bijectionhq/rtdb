@@ -2411,6 +2411,8 @@ verification/rtdb/dependencies/append_groups/proof.rs	-	verus	keep	r-w1-log-link
 verification/rtdb/dependencies/append_groups/proof.rs	append_groups	verus	keep	r-w1-log-link	Greedy uniqueness and minimum count under both limits	design	active
 verification/rtdb/dependencies/packet_cover/area.json	-	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
 verification/rtdb/dependencies/packet_cover/area.json	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against mounted Logkeeper commitments	design	active
+verification/rtdb/dependencies/packet_cover/natives.rs	-	verus	keep	r-w1-log-link	The fields of a header and a checkpoint that the check of a seal reads, and three names of cryptography without a contract	design	active
+verification/rtdb/dependencies/packet_cover/natives.rs	packet_cover	verus	keep	r-w1-log-link	The fields of a header and a checkpoint that the check of a seal reads, and three names of cryptography without a contract	design	active
 verification/rtdb/dependencies/packet_cover/handoff.rs	-	verus	keep	r-w1-log-link	Owned suffix, verified receipt spans and Logkeeper roll traversal	design	active
 verification/rtdb/dependencies/packet_cover/handoff.rs	packet_cover	verus	keep	r-w1-log-link	Owned suffix, verified receipt spans and Logkeeper roll traversal	design	active
 verification/rtdb/dependencies/packet_cover/seek_laws.rs	-	verus	keep	r-w1-log-link	Construct full compatible packet layouts and prove the indexed read least among all contiguous byte intervals	design	active
