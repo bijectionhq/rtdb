@@ -1,0 +1,141 @@
+{
+  "summary": "The tables of a serialized bitmap (bloom) and the bytes of its containers. A bitmap is taken exactly where its first number is known and no table is cut off. A container is described only at the offset that the table gives it, and its key, its number of values and its kind are those of its own entry. The bytes that a container takes are those that its kind and its number of values ask for. The marks of a bitmap container are counted word by word. What the containers hold is the area run_container.",
+  "caller_sources": [
+    "rust/crates/format/src/bloom.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::layout::number16_at": "rust/crates/format/src/bloom/layout.rs",
+    "proof::layout::number32_at": "rust/crates/format/src/bloom/layout.rs",
+    "proof::layout::Layout::read": "rust/crates/format/src/bloom/layout.rs",
+    "proof::layout::Layout::count": "rust/crates/format/src/bloom/layout.rs",
+    "proof::layout::Layout::described": "rust/crates/format/src/bloom/layout.rs",
+    "proof::layout::take_body": "rust/crates/format/src/bloom/layout.rs",
+    "proof::layout::ones": "rust/crates/format/src/bloom/layout.rs",
+    "proof::laws::a_container_is_read_at_its_offset": "verification/verus/bitmap_layout/laws.rs",
+    "proof::laws::a_written_list_reads_back": "verification/verus/bitmap_layout/laws.rs"
+  },
+  "controls": {
+    "a_number_starts_at_its_high_byte": {
+      "defect": "The two bytes of a number are read in the other order.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "(bytes[at] as u16) | ((bytes[at + 1] as u16) << 8u16)",
+          "replace": "(bytes[at + 1] as u16) | ((bytes[at] as u16) << 8u16)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "function": "number16_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_offset_loses_its_high_byte": {
+      "defect": "The highest byte of an offset is not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": " | ((bytes[at + 3] as u32) << 24u32)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "function": "number32_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_offset_table_is_passed_over": {
+      "defect": "Four containers with runs are read without their table of offsets.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "flags.is_none() || count >= OFFSETS_FROM",
+          "replace": "flags.is_none() || count > OFFSETS_FROM"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_layout_has_no_containers": {
+      "defect": "The layout says that it has no containers.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "pub fn count(&self) -> usize { self.count }",
+          "replace": "pub fn count(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wrong_offset_is_passed_over": {
+      "defect": "A container is described at another place than its offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "if number32_at(offsets, 4 * at) as usize != place { return None; }",
+          "replace": "let _ = number32_at(offsets, 4 * at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "function": "described",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_is_one_value_short": {
+      "defect": "A list is read without its last value.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "field::take(input, 2 * next.cardinality)",
+          "replace": "field::take(input, if next.cardinality > 0 { 2 * next.cardinality - 2 } else { 0 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "function": "take_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_word_is_not_counted": {
+      "defect": "The marks of the last word are not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "while word < 1024 {",
+          "replace": "while word < 1023 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "function": "ones",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

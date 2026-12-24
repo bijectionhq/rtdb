@@ -6,8 +6,8 @@ use roaring::RoaringBitmap;
 use rtdb_columnar::ArrowCell;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, id::StatsSeed, value::Value};
 
-use crate::field::{self, take};
-
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod layout;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod low_values;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -17,6 +17,7 @@ mod probe_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod run_step;
 
+use layout::{Body, Described, Layout, ones, take_body};
 use low_values::{Lows, is_marked};
 use place_walk::{Container, PlaceWalk};
 use probe_step::{Marks, PLACES, all_marked, mark_all};
@@ -166,45 +167,12 @@ impl BloomFilter {
 
 /// Whether every position stands in the filter, or `None` where the bytes are not the one form a writer gives them.
 fn probe_serialized(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Option<bool> {
-    const NO_RUN_COOKIE: u32 = 12346;
-    const RUN_COOKIE: u16 = 12347;
-    const NO_OFFSET_THRESHOLD: usize = 4;
-
-    let mut body = bytes;
-    let cookie = field::u32_le(&mut body)?;
-    let (count, run_flags) = match cookie {
-        NO_RUN_COOKIE => (
-            field::u32_le(&mut body)? as usize,
-            &[][..],
-        ),
-        cookie if cookie as u16 == RUN_COOKIE => {
-            let count = (cookie >> 16) as usize + 1;
-            (count, take(&mut body, count.div_ceil(8))?)
-        }
-        _ => return None,
-    };
-    if count > usize::from(u16::MAX) + 1 {
-        return None;
-    }
-    let descriptions = take(&mut body, 4 * count)?.as_chunks::<4>().0;
-    let offsets = if run_flags.is_empty() || count >= NO_OFFSET_THRESHOLD {
-        take(&mut body, 4 * count)?.as_chunks::<4>().0
-    } else {
-        &[]
-    };
-
+    let (layout, mut body) = Layout::read(bytes)?;
     let mut walk = PlaceWalk::over(positions);
-    for (index, &[key_lo, key_hi, card_lo, card_hi]) in descriptions.iter().enumerate() {
-        let key = u16::from_le_bytes([key_lo, key_hi]);
-        if let Some(offset) = offsets.get(index)
-            && u32::from_le_bytes(*offset) as usize != bytes.len() - body.len()
-        {
-            return None;
-        }
-        let cardinality = usize::from(u16::from_le_bytes([card_lo, card_hi])) + 1;
-        let is_run = run_flags.get(index / 8).is_some_and(|&flags| flags & (1 << (index % 8)) != 0);
-        let container = SerializedContainer::read(&mut body, cardinality, is_run)?;
-        if !walk.take(key, &container) { return None; }
+    for at in 0..layout.count() {
+        let next = layout.described(at, bytes.len() - body.len())?;
+        let container = SerializedContainer::read(&mut body, &next)?;
+        if !walk.take(next.key, &container) { return None; }
     }
     body.is_empty().then(|| walk.all())
 }
@@ -216,18 +184,14 @@ enum SerializedContainer<'a> {
 }
 
 impl<'a> SerializedContainer<'a> {
-    fn read(body: &mut &'a [u8], cardinality: usize, is_run: bool) -> Option<Self> {
-        if is_run {
-            let count = usize::from(field::u16_le(body)?);
-            Runs::admit(take(body, 4 * count)?.as_chunks::<4>().0, cardinality).map(Self::Run)
-        } else if cardinality <= 4096 {
-            Lows::admit(take(body, 2 * cardinality)?.as_chunks::<2>().0).map(Self::Array)
-        } else {
-            let bitmap = take(body, 8192)?.first_chunk::<8192>()?;
-            let bits: usize = bitmap.as_chunks::<8>().0.iter()
-                .map(|word| u64::from_le_bytes(*word).count_ones() as usize)
-                .sum();
-            (bits == cardinality).then_some(Self::Bitmap(bitmap))
+    fn read(body: &mut &'a [u8], next: &Described) -> Option<Self> {
+        match take_body(body, next)? {
+            Body::Runs(runs) => Runs::admit(runs.as_chunks::<4>().0, next.cardinality).map(Self::Run),
+            Body::List(values) => Lows::admit(values.as_chunks::<2>().0).map(Self::Array),
+            Body::Bits(bits) => {
+                let bits = bits.first_chunk::<8192>()?;
+                (ones(bits) == next.cardinality).then_some(Self::Bitmap(bits))
+            }
         }
     }
 }

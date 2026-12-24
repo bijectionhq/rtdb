@@ -8443,3 +8443,11 @@ verification/rtdb/dependencies/landed_batch/laws.rs	-	verus	keep	r-w1-core	The h
 verification/rtdb/dependencies/landed_batch/laws.rs	landed_batch	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
 verification/rtdb/dependencies/landed_batch/proof.rs	-	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
 verification/rtdb/dependencies/landed_batch/proof.rs	landed_batch	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
+rust/crates/format/src/bloom/layout.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
+rust/crates/format/src/field.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
+verification/verus/bitmap_layout/area.json	-	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
+verification/verus/bitmap_layout/area.json	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
+verification/verus/bitmap_layout/laws.rs	-	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
+verification/verus/bitmap_layout/laws.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
+verification/verus/bitmap_layout/proof.rs	-	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
+verification/verus/bitmap_layout/proof.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
