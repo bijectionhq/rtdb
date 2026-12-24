@@ -12,6 +12,8 @@
 //! `ReadRequest.require_audit_proof`, because no log record holds what a proof for a single row would need.
 
 pub mod judge;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod ancestry;
 
 use rtdb_history::certificate::{CertifiedSegment, Invalid};
 use rtdb_trust::capability::PoolSignerSlot;
@@ -79,16 +81,52 @@ impl ReplyVerifier<'_> {
         self.signed_cut(present(&page.signed_cut)?, required(&page.cut)?, held)
     }
 
-    /// Verifies the pending status of `erasure`: the pool signer of `pool` stated it, at a cut a certified writer signed.
+    /// Verifies the pending status of `erasure`: the pool signer of `pool` stated it, at a cut a certified writer signed. An
+    /// ancestor can have issued the erase, and then its signed births have to show that ([`Self::erase_issuer`]).
     pub fn pending_erase(
         &self, reply: &proto::EraseStatusReply, erasure: &[u8], pool: &str, slot: &PoolSignerSlot,
     ) -> Result<SignedThrough> {
         let Some(proto::erase_status_reply::Outcome::Pending(pending)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
-        if reply.database_id.as_ref() != self.database || required(&pending.erased)?.database_id.as_ref() != self.database {
-            return Err(Invalid::Identity.anomaly());
-        }
+        self.erase_issuer(reply, required(&pending.erased)?, erasure)?;
         answer::verify_pending(pending, &self.database, erasure, self.origin(pool), slot)?;
         self.answer_cut(&pending.evidence)
+    }
+
+    /// Verifies the receipt of `erasure`, whose purge is complete, and answers it with the database that issued the erase. The pool
+    /// signer of `pool` in this cell sealed the receipt. Where its issuer is not this database, signed births show that it is an
+    /// ancestor whose history this one began with. Another name is never taken on the node's word.
+    pub fn purged_erase<'p>(
+        &self, reply: &'p proto::EraseStatusReply, erasure: &[u8], pool: &str, slot: &PoolSignerSlot, homes: super::purge::AcceptedKeyHomes,
+    ) -> Result<(&'p proto::PurgeReceipt, [u8; 16])> {
+        use proto::erase_status_reply::Outcome;
+        let Some(Outcome::Purged(receipt) | Outcome::Retired(receipt)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
+        let issuer = self.erase_issuer(reply, required(&receipt.erased)?, erasure)?;
+        let sealed = super::purge::verify_accepting(receipt, slot, homes)?;
+        if receipt.erasure.as_ref() != erasure || sealed.cell != self.cell || sealed.pool != pool {
+            return Err(Invalid::Identity.anomaly());
+        }
+        Ok((receipt, issuer))
+    }
+
+    /// The database that issued the erase of `reply`, which `erased` names: this one, or an ancestor to which the births in the
+    /// reply lead. A writer that the cell certified for its child signed each birth.
+    fn erase_issuer(&self, reply: &proto::EraseStatusReply, erased: &proto::Cut, erasure: &[u8]) -> Result<[u8; 16]> {
+        let malformed = || Invalid::Malformed.anomaly();
+        if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
+        let issuer: [u8; 16] = erased.database_id.as_ref().try_into().map_err(|_| malformed())?;
+        let (position, _) = erasure.try_into().ok().and_then(rtdb_typed::submit::erasure_of).ok_or_else(malformed)?;
+        if erased.position != position.0 { return Err(malformed()); }
+        let mut child = self.database;
+        let mut births = Vec::with_capacity(reply.issuer_lineage.len());
+        for evidence in &reply.issuer_lineage {
+            let (frame, opened) = super::certificate::birth_frame(evidence, child)?;
+            ReplyVerifier::new(self.cell, child, self.writers).admit_writer(&frame)?;
+            let source = opened.birth.point().ok_or_else(malformed)?.cut.basis;
+            births.push(ancestry::Birth { child, source: source.database_id(), through: source.position() });
+            child = source.database_id();
+        }
+        if !ancestry::leads_to(self.database, &births, issuer, erased.position) { return Err(Invalid::Identity.anomaly()); }
+        Ok(issuer)
     }
 
     /// Verifies the pin register answered to `request`, as [`Self::pending_erase`] does an erase's status.

@@ -179,6 +179,10 @@ The same register advances once from prepared to published after an issuer and p
 An early fire may publish that proposal itself.
 Once the receipt is published, status answers with it, before and after retirement.
 Until then an erase that settled is still pending, so nobody is told that an erase is purged without a stored receipt.
+A database also answers for an erase of an ancestor, because that one can have ended (`inherited_erase`). It reads the published receipt first, which outlives its issuer, and then the issuer's ledger, which stays while a child is linked to it.
+The answer names the issuer in `erased`, and `issuer_lineage` carries the signed births that lead from the database that was asked to it. `ReplyVerifier::pending_erase` and `purged_erase` check each birth under a writer that the cell certified for its child, and refuse every other name (Verus area `erase_ancestry`).
+A receipt that is read this way does not say that its ledger entry was retired. A pending answer has no `holds` there: a legal hold and an ordinary wait look the same.
+`ErasureIssuedByAncestor` is left for a position for which nothing kept speaks, and for an ancestry of which a birth record is gone. In the embedded engine that is `rtdb.adapter/erase-issued-by-ancestor`.
 
 The receipt states where its keys lay (`PurgeReceipt.key_home`): in two attested buckets or in local files.
 A purge over local files proves nothing, because nothing shows that a deleted key left no readable copy on the disk.

@@ -1,0 +1,70 @@
+{
+  "summary": "Whether signed births show that an ancestor issued the erase that a database answers for: each birth goes on from the one before, the first names the database that was asked, the last has the issuer as its source, and the position lies at or before the cut of each. The caller verifies the writer of each birth first, and refuses every other name.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/cut.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::ancestry::same": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
+    "proof::ancestry::leads_to": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
+    "proof::laws::births_show_one_issuer": "verification/verus/erase_ancestry/laws.rs",
+    "proof::laws::a_name_without_a_birth_is_refused": "verification/verus/erase_ancestry/laws.rs",
+    "proof::laws::a_position_above_a_birth_is_refused": "verification/verus/erase_ancestry/laws.rs",
+    "proof::laws::births_of_another_database_are_refused": "verification/verus/erase_ancestry/laws.rs"
+  },
+  "controls": {
+    "any_name_is_taken_at_the_end_of_the_births": {
+      "defect": "The issuer's name is taken on the node's word, whomever the last birth names.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
+          "find": "    same(&at, &issuer)\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
+          "function": "leads_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_need_not_go_on_from_the_one_before": {
+      "defect": "A birth counts although its child is neither the database that was asked nor the source of the birth before.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
+          "find": "if !same(&birth.child, &at) || position > birth.through {",
+          "replace": "if position > birth.through {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
+          "function": "leads_to",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_later_position_counts_as_inherited": {
+      "defect": "A position after the birth counts as the source's.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
+          "find": "if !same(&birth.child, &at) || position > birth.through {",
+          "replace": "if !same(&birth.child, &at) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
+          "function": "leads_to",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

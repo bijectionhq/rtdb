@@ -375,7 +375,7 @@ pub(super) fn inherited_cut_frame(
 }
 
 /// Opens a birth anchor of `database`, whatever cut it states.
-fn birth_frame(evidence: &proto::ReadCutEvidence, database: [u8; 16]) -> Result<(SealedFrame, BirthCut)> {
+pub(super) fn birth_frame(evidence: &proto::ReadCutEvidence, database: [u8; 16]) -> Result<(SealedFrame, BirthCut)> {
     use rtdb_history::frame_facts::FrameFacts as _;
     let invalid = || Invalid::Malformed.anomaly();
     let Some(proto::read_cut_evidence::Anchor::Birth(anchor)) = &evidence.anchor else { return Err(invalid()) };

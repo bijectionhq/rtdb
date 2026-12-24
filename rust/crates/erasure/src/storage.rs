@@ -228,7 +228,7 @@ impl ErasureStorage {
     /// show of it lasts.
     pub(crate) async fn active_erases(&self, issuer: Uuid) -> Result<ActiveErases> {
         let mut active = erase_ledger::active_erases(self.store.as_ref(), self.domain_name(), self.masking_marks(), issuer).await?;
-        if active.short.is_some() && self.ledger_sweep_begun(issuer).await? { active.short = None; }
+        if active.short.is_some() && ledger_sweep_begun(self.store.as_ref(), issuer).await? { active.short = None; }
         if let Some(refused) = &active.short {
             ErasureIncident::LedgerShort {
                 issuer, code: refused.code.name.to_owned(), refusal: refused.message.clone().unwrap_or_default(),
@@ -244,21 +244,10 @@ impl ErasureStorage {
         let lost = lineage::lost_mark::LostMark::of(self.store.as_ref(), issuer).await?;
         let Some(position) = lost.and_then(|lost| lost.unsettled_silence()) else { return Ok(false) };
         // Neither a sweep nor descendants that cannot be read hide the loss. The largest family has the most readers at risk.
-        if self.ledger_sweep_begun(issuer).await.unwrap_or(false) { return Ok(false); }
+        if ledger_sweep_begun(self.store.as_ref(), issuer).await.unwrap_or(false) { return Ok(false); }
         let descendants = CollectionRecords::new(self.store.as_ref()).living_descendants(issuer).await.map_err(|error| error.to_string());
         ErasureIncident::LedgerSilent { issuer, position, descendants }.raise(self.incidents());
         Ok(true)
-    }
-
-    /// Whether a disposal of `issuer` may have deleted entries of its ledger. The sweep follows both a recorded admission and
-    /// [`lineage::close_to_children`], and neither is taken back, so a sweep that stopped halfway answers the same. The
-    /// closed register alone does not say it: `lineage::close_to_readers` closes it while relatives still read the ledger.
-    /// The admission is read first: a disposal removes its last record of it only after the id is spent.
-    /// `RTDB.Erase.LedgerCount.a_finished_erase_is_owed_to_nobody` proves that both together are enough.
-    async fn ledger_sweep_begun(&self, issuer: Uuid) -> Result<bool> {
-        let admitted = CollectionRecords::new(self.store.as_ref()).disposal_admitted(issuer).await?;
-        let lineage = lineage::lineage(self.store.as_ref(), issuer).await?;
-        Ok(lineage.is_spent() || (admitted && lineage.is_closed_and_free()))
     }
 
     pub fn object_retirement(&self) -> &ObjectRetirement {
@@ -336,4 +325,15 @@ pub(crate) fn page_cache(options: &ErasureOptions) -> Arc<PageCache> {
     let limit = usize::try_from(options.cache_bytes).unwrap_or(usize::MAX);
     PageCache::funding_reads_from(options.memory.scope_with_limit(limit), Arc::clone(&options.memory))
         .ageing(Arc::clone(&options.monotonic))
+}
+
+/// Whether a disposal of `issuer` may have deleted entries of its ledger. The sweep follows both a recorded admission and
+/// [`lineage::close_to_children`], and neither is taken back, so a sweep that stopped halfway answers the same. The
+/// closed register alone does not say it: `lineage::close_to_readers` closes it while relatives still read the ledger.
+/// The admission is read first: a disposal removes its last record of it only after the id is spent.
+/// `RTDB.Erase.LedgerCount.a_finished_erase_is_owed_to_nobody` proves that both together are enough.
+pub(crate) async fn ledger_sweep_begun(store: &UnitStore, issuer: Uuid) -> Result<bool> {
+    let admitted = CollectionRecords::new(store).disposal_admitted(issuer).await?;
+    let lineage = lineage::lineage(store, issuer).await?;
+    Ok(lineage.is_spent() || (admitted && lineage.is_closed_and_free()))
 }

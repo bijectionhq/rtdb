@@ -374,6 +374,11 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
     let mut successor = cell.writer(CHILD, 1).await;
     let holder = crate::cut_evidence::PositionHolder::Ancestor(Some(DatabaseId::from_uuid(DATABASE)));
     assert_eq!(successor.write_view().position_holder(at.0).await.unwrap(), holder, "an erase at the cut was the lost database's");
+    let births = successor.write_view().births_from(DatabaseId::from_uuid(DATABASE)).await.unwrap().unwrap();
+    let born = births.iter().map(|birth| birth.forked(successor.db_log.facts()).unwrap().unwrap()).collect::<Vec<_>>();
+    assert_eq!(born.iter().map(|birth| birth.child()).collect::<Vec<_>>(), [DatabaseId::from_uuid(CHILD)], "one signed birth leads there");
+    assert_eq!(born[0].point().unwrap().cut.basis.database_id(), DATABASE.into_bytes());
+    assert!(successor.write_view().births_from(DatabaseId::from_uuid(OTHER)).await.unwrap().is_none(), "no stranger is an ancestor");
     let taken = owed(CHILD, &successor.head().meta);
     assert_eq!(taken, before, "the address, the revision and the amount at the cut");
     assert_eq!(taken[0].address.tenure.database, DatabaseId::from_uuid(DATABASE), "so a receiver sees that it was taken over");

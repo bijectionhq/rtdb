@@ -39,7 +39,48 @@ pub(crate) struct RecordedErase {
     pub(crate) retired: Option<rtdb_typed::purge::ErasureState>,
 }
 
+/// One erase of an ancestor, as this database can still tell of it.
+pub(crate) struct InheritedErase {
+    pub(crate) state: rtdb_typed::purge::ErasureState,
+    /// Absent where the record counted nothing.
+    pub(crate) held_losses: Option<HeldLosses>,
+    /// The signed births that lead from this database to the issuer, the nearest first.
+    pub(crate) births: Vec<rtdb_log::sealed_frame::SealedBirth>,
+}
+
 impl DatabaseHandle {
+    /// The erase that the ancestor `issuer` recorded at `position`, whose `ordinal` operation is asked for if one is named. The
+    /// issuer can have ended, so nobody else answers. `None` where nothing that is kept speaks for the erase, or where the
+    /// ancestry can not be proved to whoever asked: an answer in another database's name needs that proof.
+    pub(crate) async fn inherited_erase(
+        &self, issuer: rtdb_value::coord::DatabaseId, position: u64, ordinal: Option<u32>,
+    ) -> Result<Option<InheritedErase>> {
+        use rtdb_erasure::settlement::KeptErase;
+        let site = self.writes.erase_site().await?;
+        let records = ErasureRecords::new(&site.store, &site.domain, issuer.uuid(), site.masking_marks());
+        let asked = |ordinals: &std::collections::BTreeSet<u32>| ordinal.is_none_or(|ordinal| ordinals.contains(&ordinal));
+        let lost = |losses: &std::collections::BTreeMap<u32, HeldLosses>| ordinal.and_then(|ordinal| losses.get(&ordinal).cloned());
+        let (state, held_losses) = match records.kept(position).await? {
+            Some(KeptErase::Receipt(receipt)) if asked(&receipt.erase_ordinals) => (receipt.state, lost(&receipt.held_losses)),
+            Some(KeptErase::Entry(entry)) if asked(&entry.entry().erase_ordinals) => {
+                let erased = rtdb_value::coord::Cut::new(issuer.0, position);
+                // No pin of this head is one that the issuer took.
+                let state = match Self::live_erase_status(&site, &records, erased, |_| 0).await {
+                    // The entry can go between the two reads. What is left then speaks for the erase.
+                    Err(error) => match records.kept(position).await? {
+                        Some(KeptErase::Receipt(receipt)) => receipt.state,
+                        Some(KeptErase::Entry(_)) => return Err(error),
+                        None => return Ok(None),
+                    },
+                    Ok(state) => state,
+                };
+                (state, lost(&entry.entry().held_losses))
+            }
+            Some(KeptErase::Receipt(_) | KeptErase::Entry(_)) | None => return Ok(None),
+        };
+        Ok(self.writes.births_from(issuer).await?.map(|births| InheritedErase { state, held_losses, births }))
+    }
+
     /// Only a recorded typed operation may be signed. The immutable archive replaces the ledger at retirement, and either
     /// one says what the operation took from the holds.
     pub(crate) async fn recorded_erase(&self, position: u64, ordinal: u32) -> Result<RecordedErase> {
@@ -195,6 +236,9 @@ impl DatabaseHandle {
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was
     /// acknowledged, never recomputed here; a batch with no ledger entry recorded no erase, and is not found.
     /// The count of `sys.held` copies is the one that the erase's record fixed, however long ago its batch was collected.
+    ///
+    /// A position that this database inherited belongs to an erase of an ancestor. The state then names that one as the issuer.
+    /// Where nothing kept speaks for the erase, the refusal is `ERASE_ISSUED_BY_ANCESTOR`. It never says that no erase was recorded.
     pub async fn erase_status(
         &self, erased: rtdb_value::coord::Cut, head: &super::read_capture::UnopenedHead,
     ) -> Result<rtdb_typed::purge::ErasureState> {
@@ -204,18 +248,30 @@ impl DatabaseHandle {
         if let Some(retired) = records.retired(position).await? {
             return Ok(retired.state);
         }
-        match Self::live_erase_status(&site, &records, erased, head).await {
+        match Self::live_erase_status(&site, &records, erased, |time| head.pins_before(time)).await {
             Err(error) if error.code == rtdb_erase_ledger::errors::ERASE_RETIRED => {
                 records.retired(position).await?.map(|retired| retired.state).ok_or(error)
+            }
+            Err(error) if error.code == crate::errors::UNKNOWN_ERASURE && position != 0 => {
+                use rtdb_writer::cut_evidence::PositionHolder;
+                let PositionHolder::Ancestor(issuer) = self.writes.position_holder(position).await? else { return Err(error) };
+                let inherited = match issuer {
+                    Some(issuer) => self.inherited_erase(issuer, position, None).await?,
+                    None => None,
+                };
+                inherited.map(|inherited| inherited.state).ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_ISSUED_BY_ANCESTOR,
+                    "An ancestor of this database wrote the position, and nothing that is kept says whether it erased there"))
             }
             outcome => outcome,
         }
     }
 
+    /// The state of the erase at `erased` from the records of its issuer, which is the database of `site` or an ancestor of it.
     async fn live_erase_status(
         site: &rtdb_writer::EraseSite, records: &ErasureRecords<'_>, erased: rtdb_value::coord::Cut,
-        head: &super::read_capture::UnopenedHead,
+        backups: impl FnOnce(Timestamp) -> u64,
     ) -> Result<rtdb_typed::purge::ErasureState> {
+        let issuer = rtdb_value::coord::DatabaseId(erased.database_id()).uuid();
         let Some(committed) = records.committed(erased.position()).await? else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"));
         };
@@ -223,23 +279,23 @@ impl DatabaseHandle {
         let state = match records.published(&committed).await? {
             Some(purged) => purged,
             None => {
-                let live = records.state(erased, &committed, |time| head.pins_before(time)).await?;
+                let live = records.state(erased, &committed, backups).await?;
                 let position = erased.position();
                 // The pass that owed the audit may have lost its due to another one that finished.
                 if let (rtdb_typed::purge::ErasureState::Pending { .. }, Some(dues)) = (&live, dues)
                     && records.audit_owed(position).await?
                 {
-                    dues.arm_erase(site.database, site.database).await?;
+                    dues.arm_erase(issuer, site.database).await?;
                 }
-                let review = rtdb_writer::due::AfterErase::review_archive(site.database, position);
+                let review = rtdb_writer::due::AfterErase::review_archive(issuer, position);
                 records.archive_settled(position, &committed, live, async {
                     let Some(dues) = dues else { return Ok(()) };
-                    dues.arm_after_erase(site.database, review, site.database).await
+                    dues.arm_after_erase(issuer, review, site.database).await
                 }).await?
             }
         };
-        if let (rtdb_typed::purge::ErasureState::Purged { .. }, Some(dues)) = (&state, dues) {
-            // Ordered ledger removal has its own invitation, independent of exact review.
+        if let (rtdb_typed::purge::ErasureState::Purged { .. }, Some(dues)) = (&state, dues) && issuer == site.database {
+            // Ordered ledger removal has its own invitation, independent of exact review. The disposal of an ended issuer needs none.
             dues.arm_erase_collection(site.database).await?;
         }
         Ok(state)

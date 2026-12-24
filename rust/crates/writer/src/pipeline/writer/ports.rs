@@ -70,6 +70,7 @@ pub(super) enum WriterControl {
     AdapterCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     ReadCutOpening { position: u64, parked: Option<Box<DatabaseLog>>, reply: Reply<Option<crate::cut_evidence::CutOpening>> },
     PositionHolder { position: u64, reply: Reply<crate::cut_evidence::PositionHolder> },
+    BirthsFrom { issuer: rtdb_value::coord::DatabaseId, reply: Reply<Option<Vec<rtdb_log::sealed_frame::SealedBirth>>> },
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms, reply: Reply<Cut> },
     UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
@@ -399,6 +400,10 @@ impl WriterControl {
             }
             Self::PositionHolder { position, reply } => {
                 let result = db.write_view().position_holder(position).await;
+                finish(db, status, reply, result);
+            }
+            Self::BirthsFrom { issuer, reply } => {
+                let result = db.write_view().births_from(issuer).await;
                 finish(db, status, reply, result);
             }
             Self::RequireScopeInPool { writer_epoch, pool, reply } => {
@@ -997,6 +1002,11 @@ impl WriterHandle {
     /// Whose line held `position` of this database's history ([`crate::cut_evidence::PositionHolder`]).
     pub async fn position_holder(&self, position: u64) -> Result<crate::cut_evidence::PositionHolder> {
         self.call_control(|reply| WriterControl::PositionHolder { position, reply }).await
+    }
+
+    /// The signed births that lead from this database to its ancestor `issuer`, the nearest first. `None` where one is gone.
+    pub async fn births_from(&self, issuer: rtdb_value::coord::DatabaseId) -> Result<Option<Vec<rtdb_log::sealed_frame::SealedBirth>>> {
+        self.call_control(|reply| WriterControl::BirthsFrom { issuer, reply }).await
     }
 
     pub async fn require_scope_in_pool(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {

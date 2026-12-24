@@ -2965,7 +2965,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
     };
     let answer = |status| {
         let holds = matches!(status, EraseStatus::Pending(_)).then(|| holds.clone());
-        Some(EraseAnswer { status, held_losses: Some(losses.clone()), holds })
+        Some(EraseAnswer { status, held_losses: Some(losses.clone()), holds, issuer_lineage: vec![proto::ReadCutEvidence::default()] })
     };
     backend.erase_status = answer(EraseStatus::Pending(pending.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
@@ -2973,6 +2973,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
     assert_eq!(reply.held_losses.as_ref(), Some(&losses), "every status answers what the holds lost");
     assert_eq!(reply.holds.as_ref(), Some(&holds), "a pending erase says what can hold it");
     assert_eq!(reply.outcome, Some(Outcome::Pending(pending)));
+    assert_eq!(reply.issuer_lineage, [proto::ReadCutEvidence::default()], "the proof of the issuer comes with the answer");
 
     let receipt = proto::PurgeReceipt {
         erasure: Bytes::from_static(ERASURE),
@@ -3020,6 +3021,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
     backend.erase_status = None;
     let reply = erase_status_reply(backend, erase_status_request(ERASURE)).await.unwrap();
     assert_eq!(reply.held_losses, None);
+    assert!(reply.issuer_lineage.is_empty());
     assert!(matches!(reply.outcome, Some(Outcome::Refusal(proto::Refusal {
         reason: Some(proto::refusal::Reason::NoDecision(_)), ..
     }))));

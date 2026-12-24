@@ -167,6 +167,27 @@ impl WriteView<'_> {
             .map_or(PositionHolder::Own, |holder| PositionHolder::Ancestor(Some(DatabaseId(holder.database_id)))))
     }
 
+    /// The signed births that lead from this database to `issuer`, one of its ancestors, the nearest first. They prove to whoever
+    /// asked this database that `issuer` wrote a part of its history. `None` where one of them is gone, or where the way leaves
+    /// this cell before it reaches `issuer`: nobody can prove the ancestry then.
+    pub async fn births_from(&self, issuer: DatabaseId) -> Result<Option<Vec<SealedBirth>>> {
+        let facts = self.database.db_log.facts();
+        let meta = Arc::clone(&self.database.require_prefix()?.transactions.head().meta);
+        let first = next(Lsn(meta.birth_edge().map_or(0, |edge| edge.through.0)))?;
+        let mut births = Vec::new();
+        let mut found = self.own_birth(first, HomeFrameLookup::Acknowledged).await?;
+        // The source of a regional replacement can be missing in the list, so the way has one birth more than ancestors.
+        for _ in 0..=meta.ancestors().len() {
+            let Some(birth) = found else { return Ok(None) };
+            let Some(point) = birth.forked(facts)?.and_then(rtdb_history::lineage::ForkedBirth::point) else { return Ok(None) };
+            births.push(birth);
+            let source = DatabaseId(point.cut.basis.database_id());
+            if source == issuer { return Ok(Some(births)); }
+            found = self.ancestor_birth(source.uuid()).await?;
+        }
+        Ok(None)
+    }
+
     /// The signed birth record of `ancestor`, from its head register or from the archive. `None` where neither has it.
     async fn ancestor_birth(&self, ancestor: Uuid) -> Result<Option<SealedBirth>> {
         let log = &self.database.db_log;

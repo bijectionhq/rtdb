@@ -10119,3 +10119,10 @@ verification/verus/error_table/laws.rs	-	verus	keep	r-w1-core	What was written o
 verification/verus/error_table/laws.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
 verification/verus/error_table/proof.rs	-	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
 verification/verus/error_table/proof.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
+rust/crates/adapter-api/src/evidence/cut/ancestry.rs	erase_ancestry	verus	keep	r-w1-core	the issuer in an answer for an ancestor is shown by signed births (erase_ancestry)	design	active
+verification/verus/erase_ancestry/area.json	-	verus	keep	r-w1-core	the issuer in an answer for an ancestor is shown by signed births (erase_ancestry)	design	active
+verification/verus/erase_ancestry/area.json	erase_ancestry	verus	keep	r-w1-core	the issuer in an answer for an ancestor is shown by signed births (erase_ancestry)	design	active
+verification/verus/erase_ancestry/laws.rs	-	verus	keep	r-w1-core	the issuer in an answer for an ancestor is shown by signed births (erase_ancestry)	design	active
+verification/verus/erase_ancestry/laws.rs	erase_ancestry	verus	keep	r-w1-core	the issuer in an answer for an ancestor is shown by signed births (erase_ancestry)	design	active
+verification/verus/erase_ancestry/proof.rs	-	verus	keep	r-w1-core	the issuer in an answer for an ancestor is shown by signed births (erase_ancestry)	design	active
+verification/verus/erase_ancestry/proof.rs	erase_ancestry	verus	keep	r-w1-core	the issuer in an answer for an ancestor is shown by signed births (erase_ancestry)	design	active

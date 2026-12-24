@@ -30,7 +30,7 @@
 //! | `rtdb.adapter/row-deadline-edit` from a firing whose writer committed meanwhile | `InvalidRequest`, `PREDECESSOR_MOVED` | as it is | Send it again. |
 //! | `rtdb.adapter/nothing-lost` | `NothingLost` | with other values | Nothing of the range is lost. Read its changes, and send the firing without `lost`. |
 //! | an erase in an ancestor of the fork during a feed's read | `ReadOvertaken` | as it is | Open the feed again at the same cursor. Read the rows that you keep again first. |
-//! | an erase id from before the birth of a fork, of a successor or of a replacement | `ErasureIssuedByAncestor` | with other values | Ask the database that is named, if it lives. An erase of the same units that is ordered here has its own receipt. |
+//! | an erase id from before the birth of a fork, of a successor or of a replacement, for which nothing kept speaks here | `ErasureIssuedByAncestor` | with other values | Ask the database that is named, if it lives. An erase of the same units that is ordered here has its own receipt. |
 //! | a reaction cursor above the head | `InvalidRequest`, `CUT_PAST_HEAD` | as it is | Wait until the head reaches it. No position is told. |
 //! | `rtdb/stale-work-bound-lowered` | native service only, `BOUND_LOWERED` | with other values | Read the bound, and name one that is not below it under a new retry key. |
 //! | `rtdb.adapter/database-end-not-current`, `rtdb.adapter/regional-head-not-current` | never on the wire: [`crate::evidence`] returns them to its caller | with other values | Ask for the statement again, with a new challenge. |

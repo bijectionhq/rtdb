@@ -1042,7 +1042,8 @@ where
 
 /// The status of an erase a typed submit recorded, which `status` reads: whether the erase the id names is purged, and
 /// its purge receipt. A malformed id is refused InvalidRequest, and one naming a position not yet applied NoDecision.
-/// One that names history from before the database's birth is refused ErasureIssuedByAncestor.
+/// One that names history from before the database's birth is answered for the ancestor that issued it, with the signed births
+/// that lead there. It is refused ErasureIssuedByAncestor where nothing kept speaks for it, or a birth is gone.
 pub async fn erase_status<F>(
     bound: DatabaseId,
     request: DecodedEraseStatus,
@@ -1053,11 +1054,11 @@ where
 {
     use proto::erase_status_reply::Outcome;
     let database_id = to_wire(request.database);
-    let (mut held_losses, mut holds) = (None, None);
+    let (mut held_losses, mut holds, mut issuer_lineage) = (None, None, Vec::new());
     let (answered, _) = at_bound(bound, Some(request.database), || status(request)).await;
     let outcome = match answered {
         Ok(answer) => {
-            (held_losses, holds) = (answer.held_losses, answer.holds);
+            (held_losses, holds, issuer_lineage) = (answer.held_losses, answer.holds, answer.issuer_lineage);
             match answer.status {
                 EraseStatus::Pending(pending) => Outcome::Pending(pending),
                 EraseStatus::Purged(receipt) => Outcome::Purged(receipt),
@@ -1066,7 +1067,7 @@ where
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
     };
-    Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome), held_losses, holds })
+    Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome), held_losses, holds, issuer_lineage })
 }
 
 /// A raise of the bound database's history floor, which `raise` records and answers sealed: where it went, the floor in

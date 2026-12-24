@@ -421,6 +421,9 @@ class ProtocolsShellTests(ShellCase):
              "issuer_database_id: issuer.map(to_wire),",
              ("issuer_database_id: None,",)),
             ("erase status checks writer scope and reads the decoded erasure position",
+             "database_id: to_wire(rtdb_value::coord::DatabaseId(erased.basis.database_id())),",
+             ("database_id: to_wire(request.database),",)),
+            ("erase status checks writer scope and reads the decoded erasure position",
              "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
              ("self.erase_status_bound(request).await",)),
         ):

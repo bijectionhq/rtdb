@@ -51,6 +51,14 @@ pub struct RetiredErase {
     pub held_losses: BTreeMap<u32, rtdb_typed::held_losses::HeldLosses>,
 }
 
+/// What still speaks for an erase whose issuer may have ended.
+pub enum KeptErase {
+    /// The published receipt. It outlives the issuer, with its ledger and its keys.
+    Receipt(RetiredErase),
+    /// The entry of its ledger, which stays while a relative reads it.
+    Entry(Box<CommittedErase>),
+}
+
 /// The durable erase records of one issuing database: its ledger entries, masking marks, retirement records, purge
 /// archive and erase progress records.
 pub struct ErasureRecords<'a> {
@@ -96,6 +104,31 @@ impl<'a> ErasureRecords<'a> {
         let erase_ordinals = std::mem::take(&mut archived.erase_ordinals);
         let held_losses = std::mem::take(&mut archived.held_losses);
         Ok(Some(RetiredErase { state: purged(archived), erase_ordinals, held_losses }))
+    }
+
+    /// What a relative of the issuer can still say of the erase at `position`. `None` where no erase was committed there, and where
+    /// the disposal of the issuer took the entry before a receipt was published. The receipt is asked first, because the ledger
+    /// ends with its issuer. It does not say whether the entry was retired.
+    pub async fn kept(&self, position: u64) -> Result<Option<KeptErase>> {
+        if let Some(receipt) = self.receipt(position).await? { return Ok(Some(KeptErase::Receipt(receipt))); }
+        match self.committed(position).await {
+            Ok(entry) => Ok(entry.map(|entry| KeptErase::Entry(Box::new(entry)))),
+            // An entry can go once its receipt is published, so the receipt is asked again before anything is concluded.
+            Err(error) => match self.receipt(position).await? {
+                Some(receipt) => Ok(Some(KeptErase::Receipt(receipt))),
+                None if crate::storage::ledger_sweep_begun(self.store, self.issuer).await? => Ok(None),
+                None => Err(error),
+            },
+        }
+    }
+
+    async fn receipt(&self, position: u64) -> Result<Option<RetiredErase>> {
+        let Some(archive) = self.purge_archive() else { return Ok(None) };
+        Ok(archive.read(self.issuer, position).await?.map(|mut archived| {
+            let erase_ordinals = std::mem::take(&mut archived.erase_ordinals);
+            let held_losses = std::mem::take(&mut archived.held_losses);
+            RetiredErase { state: purged(archived), erase_ordinals, held_losses }
+        }))
     }
 
     /// The answer of the published receipt of `committed`, while its ledger entry stands. It is final: a person who was

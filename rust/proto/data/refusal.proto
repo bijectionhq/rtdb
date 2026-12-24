@@ -719,6 +719,8 @@ message Refusal {
     Cause cause = 1;
   }
 
+  // The position of the erasure was written by an ancestor, and the database asked can not answer for it: nothing that is kept
+  // speaks for an erase there, or a birth record that proves the ancestry is gone.
   message ErasureIssuedByAncestor {
     // The database whose own line holds the position, over one birth or more. Absent where nothing that is kept names it.
     // Where that database replaced one of a lost region, and the position is older still, this is the database of the lost region.

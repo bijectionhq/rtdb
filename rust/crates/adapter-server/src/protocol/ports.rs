@@ -31,6 +31,8 @@ pub struct EraseAnswer {
     pub held_losses: Option<proto::HeldLosses>,
     /// Present beside a pending erase alone. Its statement does not cover it.
     pub holds: Option<proto::EraseHolds>,
+    /// The signed births that lead from the database asked to an ancestor that issued the erase. Empty where it issued it itself.
+    pub issuer_lineage: Vec<proto::ReadCutEvidence>,
 }
 
 /// What an erase's status is.

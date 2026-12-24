@@ -518,8 +518,8 @@ impl HostedDatabase {
 /// What the serving database says of an erase identity.
 pub enum EraseStatusAnswer {
     Recorded(EraseStatusRead),
-    /// The position lies in history that the database began with, so another database issued every erase there. The id is
-    /// absent where nothing kept names it. That an erase stands at the position is not said.
+    /// The position lies in history that the database began with, so another database issued every erase there. Nothing that is
+    /// kept speaks for one at the position, or the ancestry can not be proved. The id is absent where nothing kept names it.
     IssuedByAncestor(Option<rtdb_value::coord::DatabaseId>),
 }
 
@@ -531,6 +531,9 @@ pub struct EraseStatusRead {
     /// What can hold the erase, while it is pending.
     pub holds: Option<crate::standing_holds::StandingHolds>,
     pub read_at: rtdb_value::coord::TimedCut,
+    /// The signed births that lead from the database that was asked to the one that issued the erase, the nearest first. Empty
+    /// where it issued the erase itself.
+    pub births: Vec<rtdb_log::sealed_frame::SealedBirth>,
 }
 
 #[derive(Clone, Copy)]
@@ -1668,14 +1671,14 @@ impl HostedDatabase {
                 use rtdb_writer::cut_evidence::PositionHolder;
                 return match self.handle.writes.position_holder(position).await? {
                     PositionHolder::Own => Err(error),
-                    PositionHolder::Ancestor(issuer) => Ok(EraseStatusAnswer::IssuedByAncestor(issuer)),
+                    PositionHolder::Ancestor(issuer) => self.inherited_erase_status(issuer, position, ordinal, current).await,
                 };
             }
             recorded => recorded?,
         };
         let held_losses = recorded.held_losses;
         if let Some(state) = recorded.retired {
-            return Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, held_losses, holds: None, read_at: current }));
+            return Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, held_losses, holds: None, read_at: current, births: Vec::new() }));
         }
         let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
         let state = self.handle.erase_status(erased, &head).await?;
@@ -1683,9 +1686,24 @@ impl HostedDatabase {
             rtdb_typed::purge::ErasureState::Pending { .. } => Some(self.handle.standing_holds(position, &head).await),
             rtdb_typed::purge::ErasureState::Purged { .. } => None,
         };
-        Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, held_losses, holds, read_at: current }))
+        Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, held_losses, holds, read_at: current, births: Vec::new() }))
     }
 
+    /// The answer for an erase of the ancestor `issuer`, which can have ended. What can hold it is not looked for here, so a
+    /// pending answer has the same form whether a legal hold, a fork or only time stands in the way.
+    async fn inherited_erase_status(
+        &self, issuer: Option<rtdb_value::coord::DatabaseId>, position: u64, ordinal: u32, read_at: rtdb_value::coord::TimedCut,
+    ) -> Result<EraseStatusAnswer> {
+        let inherited = match issuer {
+            Some(issuer) => self.handle.inherited_erase(issuer, position, Some(ordinal)).await?,
+            None => None,
+        };
+        Ok(match inherited {
+            Some(crate::adapter::InheritedErase { state, held_losses, births }) =>
+                EraseStatusAnswer::Recorded(EraseStatusRead { state, held_losses, holds: None, read_at, births }),
+            None => EraseStatusAnswer::IssuedByAncestor(issuer),
+        })
+    }
 }
 
 fn interrupted() -> Anomaly {

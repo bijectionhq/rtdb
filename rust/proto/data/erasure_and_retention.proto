@@ -351,7 +351,13 @@ message EraseStatusReply {
   // It is no part of the pending statement nor of the receipt's seal.
   HeldLosses held_losses = 5;
   // What can hold the erase. Beside pending alone. It is no part of the pending statement, so no signature covers it.
+  // Absent where an ancestor issued the erase, whether a legal hold, a fork or only time stands in its way.
   EraseHolds holds = 6;
+  // The signed births that lead from database_id to the ancestor that issued the erase, the nearest first: the first names
+  // database_id as its child, each next one the source of the one before, and the last has the issuer as its source. The erase
+  // lies at or before the cut of each. `erased` names the issuer. Empty where database_id issued the erase itself.
+  // An answer that names another database without them proves nothing, and a client must refuse it.
+  repeated ReadCutEvidence issuer_lineage = 7;
 }
 
 // What stands in the database of a pending erase NOW and can hold its purge, as far as a bounded look at its head finds it.

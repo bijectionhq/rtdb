@@ -1208,6 +1208,37 @@ mod birth_cut {
         assert!(verify_inherited_cut(&evidence, &cut(VERSION - 1), SOURCE).is_err());
     }
 
+    /// Unrun. A successor answers for an erase of the database that was lost. The client takes the other name only with the signed
+    /// birth that leads there.
+    #[test]
+    fn a_receipt_of_an_ancestor_is_taken_only_with_the_signed_birth_that_leads_there() {
+        use rtdb_adapter_api::evidence::purge::{self, AcceptedKeyHomes};
+        use rtdb_trust::capability::PoolSigner;
+        let (signer, trust, pool) = (Signer::generate().unwrap(), TestIdentities::new(), PoolSigner::new(1, &[7; 32]));
+        let birth = evidence(&signer, &forked_segment(&signer), successor(SOURCE), 0, 0);
+        let opened = |issuer: [u8; 16], position: u64, lineage: Vec<proto::ReadCutEvidence>| {
+            let erasure = rtdb_typed::submit::erasure_id(position, 0);
+            let mut receipt = proto::PurgeReceipt {
+                erasure: Bytes::copy_from_slice(&erasure),
+                erased: Some(proto::Cut { database_id: Bytes::copy_from_slice(&issuer), position, time_micros: Some(TIME) }),
+                ..Default::default()
+            };
+            purge::seal(&mut receipt, "cell", "pool", &pool).unwrap();
+            let reply = proto::EraseStatusReply {
+                database_id: Bytes::copy_from_slice(&child().0), issuer_lineage: lineage,
+                outcome: Some(proto::erase_status_reply::Outcome::Purged(receipt)), ..Default::default()
+            };
+            ReplyVerifier::new("cell", child().0, &trust)
+                .purged_erase(&reply, &erasure, "pool", &pool.slot(), AcceptedKeyHomes::Any).map(|(_, issuer)| issuer)
+        };
+        assert_eq!(opened(SOURCE, VERSION, vec![birth.clone()]).unwrap(), SOURCE);
+        assert_eq!(opened(child().0, VERSION + 1, Vec::new()).unwrap(), child().0);
+        assert!(opened(SOURCE, VERSION, Vec::new()).is_err(), "a name on the node's word");
+        assert!(opened([6; 16], VERSION, vec![birth.clone()]).is_err(), "the birth names another source");
+        assert!(opened(SOURCE, VERSION + 1, vec![birth.clone()]).is_err(), "a position after the birth");
+        assert!(opened(SOURCE, VERSION, vec![birth.clone(), birth]).is_err(), "a birth of the wrong child");
+    }
+
     #[test]
     fn a_birth_never_passes_for_a_record_of_its_cut() {
         let signer = Signer::generate().unwrap();

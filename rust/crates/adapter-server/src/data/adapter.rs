@@ -1489,14 +1489,17 @@ impl WriteCall {
                 if error.code == rtdb_database::errors::UNKNOWN_ERASURE { Reason::NoDecision(proto::Empty {}) } else { refusal_of(&error) }
             })?;
         use rtdb_database::serving::{EraseStatusAnswer, EraseStatusRead};
-        let EraseStatusRead { state, held_losses, holds, read_at } = match answered {
+        let EraseStatusRead { state, held_losses, holds, read_at, births } = match answered {
             EraseStatusAnswer::Recorded(read) => read,
             EraseStatusAnswer::IssuedByAncestor(issuer) => return Err(Reason::ErasureIssuedByAncestor(proto::refusal::ErasureIssuedByAncestor {
                 issuer_database_id: issuer.map(to_wire),
             })),
         };
+        let issuer_lineage = births.iter().map(crate::protocol::pages::birth_cut_evidence).collect::<Result<Vec<_>, _>>()
+            .map_err(|error| refusal_of(&error))?;
+        // The database that issued the erase, which is an ancestor where births lead to it.
         let cut = |erased: rtdb_value::coord::TimedCut| proto::Cut {
-            database_id: to_wire(request.database),
+            database_id: to_wire(rtdb_value::coord::DatabaseId(erased.basis.database_id())),
             position: erased.basis.position(),
             time_micros: Some(erased.system_time.0),
         };
@@ -1535,7 +1538,7 @@ impl WriteCall {
                 }
             }
         };
-        Ok(EraseAnswer { status, held_losses, holds })
+        Ok(EraseAnswer { status, held_losses, holds, issuer_lineage })
     }
 
     /// The evidence of an answer read at `cut`, before its pool statement. The writer signed a tip at or past the cut after
