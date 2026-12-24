@@ -9807,3 +9807,13 @@ verification/verus/standing_turn/laws.rs	-	verus	keep	r-w1-core	a recorded turn 
 verification/verus/standing_turn/laws.rs	standing_turn	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
 verification/verus/standing_turn/proof.rs	-	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
 verification/verus/standing_turn/proof.rs	standing_turn	verus	keep	r-w1-core	a recorded turn is ended or held and never both, and no clock frees a granted lease (standing_turn)	design	active
+rust/crates/typed/src/bound/timeline/span.rs	timeline_scan	verus	keep	r-w1-core	a scan of a bound's timeline answers the greatest quantity at an instant of the range (timeline_scan)	design	active
+rust/crates/typed/src/bound/timeline/scan.rs	timeline_scan	verus	keep	r-w1-core	a scan of a bound's timeline answers the greatest quantity at an instant of the range (timeline_scan)	design	active
+rust/crates/typed/src/bound/timeline.rs	timeline_scan	verus	keep	r-w1-core	a scan of a bound's timeline answers the greatest quantity at an instant of the range (timeline_scan)	inferred	active
+rust/crates/typed/src/judge/bounds.rs	timeline_scan	verus	keep	r-w1-core	a scan of a bound's timeline answers the greatest quantity at an instant of the range (timeline_scan)	inferred	active
+verification/verus/timeline_scan/area.json	-	verus	keep	r-w1-core	a scan of a bound's timeline answers the greatest quantity at an instant of the range (timeline_scan)	design	active
+verification/verus/timeline_scan/area.json	timeline_scan	verus	keep	r-w1-core	a scan of a bound's timeline answers the greatest quantity at an instant of the range (timeline_scan)	design	active
+verification/verus/timeline_scan/laws.rs	-	verus	keep	r-w1-core	a scan of a bound's timeline answers the greatest quantity at an instant of the range (timeline_scan)	design	active
+verification/verus/timeline_scan/laws.rs	timeline_scan	verus	keep	r-w1-core	a scan of a bound's timeline answers the greatest quantity at an instant of the range (timeline_scan)	design	active
+verification/verus/timeline_scan/proof.rs	-	verus	keep	r-w1-core	a scan of a bound's timeline answers the greatest quantity at an instant of the range (timeline_scan)	design	active
+verification/verus/timeline_scan/proof.rs	timeline_scan	verus	keep	r-w1-core	a scan of a bound's timeline answers the greatest quantity at an instant of the range (timeline_scan)	design	active
