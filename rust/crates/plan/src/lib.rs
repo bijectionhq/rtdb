@@ -63,6 +63,9 @@ mod row_need;
 mod rules;
 mod selection_step;
 mod test_places;
+mod plan_shape;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod rule_shapes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod test_stages;
 pub mod errors;

@@ -7,9 +7,9 @@
 use std::sync::Arc;
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, Ids, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
-use crate::{apply_push, can_fail::{Tests, aggregates_infallibly, decides, infallible, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
-    selection_step::moves_below, test_places::{Place, Placed, Selects, placed}};
-use super::{Rewrite, all_of, conjuncts, selection, stacked};
+use crate::{can_fail::{Tests, aggregates_infallibly, decides, infallible, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
+    rule_shapes};
+use super::{Rewrite, all_of, conjuncts, selection};
 
 /// An apply whose dependent plan may be evaluated once rather than for each input row.
 #[derive(Clone, Copy)]
@@ -48,48 +48,7 @@ impl<'a> Applied<'a> {
 /// only the input or only the dependent rows moves into them, as the reference's `push-selection-down-past-apply` does.
 /// A selection stays above an apply that checks its dependent's cardinality, whose error it must not suppress.
 pub(crate) fn select_beneath_apply(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let Some((applied, predicate)) = selection(query) else { return Ok(None) };
-    let mut node = applied.node().clone();
-    let (input, dependent, of_input, of_dependent, leaves_out) = match &mut node {
-        // An inner, semi or anti apply leaves out an input row for the dependent rows that it has or lacks.
-        RelationNode::Apply { input, dependent, kind, .. } => (input, dependent, apply_push::selection_moves(*kind, true),
-            apply_push::selection_moves(*kind, false), matches!(kind, ApplyKind::Inner | ApplyKind::Semi | ApplyKind::Anti)),
-        RelationNode::Mark { input, dependent, .. } => (input, dependent, true, false, false),
-        _ => return Ok(None),
-    };
-    let atoms = conjuncts(predicate.clone());
-    // One that can fail moves with all the others or not at all: any of them can be false for a row that it fails for.
-    let together = of_input && atoms.iter().all(|conjunct| moves_into(conjunct, input.schema()));
-    let tests: Vec<_> = atoms.into_iter().map(|conjunct| {
-        let can_fail = !decides(&conjunct);
-        let moves = moves_below(can_fail, leaves_out) && (together || !can_fail);
-        let place = if moves && of_input && moves_into(&conjunct, input.schema()) { Place::Left }
-            else if moves && of_dependent && moves_into(&conjunct, dependent.schema()) { Place::Right }
-            else { Place::Above };
-        (place, conjunct)
-    }).collect();
-    if tests.iter().all(|(place, _)| matches!(place, Place::Above)) { return Ok(None); }
-    let Placed { left, right, above } = placed(Beneath::of(input), Beneath::of(dependent), tests)?;
-    (*input, *dependent) = (left.selected()?, right.selected()?);
-    let applied = Arc::new(Relation::new(applied.schema().clone(), node)?);
-    Ok(Some(Rewrite::to(query, stacked(applied, all_of(above).into_iter().collect())?)))
-}
-
-/// An input with the conjuncts that move into it as one selection, so that the next apply finds all of them above it.
-struct Beneath { input: Arc<Relation>, predicate: Option<Expr> }
-
-impl Beneath {
-    fn of(input: &Arc<Relation>) -> Self { Self { input: Arc::clone(input), predicate: None } }
-
-    fn selected(self) -> Result<Arc<Relation>> { stacked(self.input, self.predicate.into_iter().collect()) }
-}
-
-impl Selects<Expr> for Beneath {
-    type Failure = Anomaly;
-
-    fn select(self, test: Expr) -> Result<Self> {
-        Ok(Self { input: self.input, predicate: all_of(self.predicate.into_iter().chain([test])) })
-    }
+    Ok(rule_shapes::select_beneath_apply(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// Whether `query` selects on the mark of the apply `input`, which `select_applied_mark` then reads as it is written.
@@ -1234,13 +1193,6 @@ pub(crate) fn select_mark(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     kept.remove(position);
     let plan = finish(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: mark }])?), kept)?;
     Ok(restore(plan, query.schema())?.map(|plan| Rewrite::to(query, plan)))
-}
-
-/// Whether a conjunct reads only `schema`, so that it may move beneath the operator appending to it. A volatile one stays
-/// where it is evaluated once per output row.
-fn moves_into(conjunct: &Expr, schema: &Schema) -> bool {
-    let columns = conjunct.referenced_columns();
-    !columns.is_empty() && columns.is_subset(&schema.ids()) && !conjunct.volatility().is_volatile()
 }
 
 fn selected(relation: Arc<Relation>, tests: Tests) -> Result<Arc<Relation>> {

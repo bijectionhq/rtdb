@@ -1,0 +1,192 @@
+{
+  "summary": "The plan that a rule builds has the shape of its Lean rule for the query that it was given, and the conditions of that rule hold: a test goes only to a side of a join or of an apply that it alone reads and that is never extended with NULL, and one that can fail meets no new row.",
+  "caller_sources": [
+    "rust/crates/plan/src/rules.rs",
+    "rust/crates/plan/src/rules/decorrelate.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::rule_shapes::select_below_join": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::select_into_condition": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::condition_below_join": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::select_constants_below_join": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::select_beneath_apply": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::place_of_conjunct": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::selected": "rust/crates/plan/src/rule_shapes.rs",
+    "proof::rule_shapes::together_binds": "rust/crates/plan/src/rule_shapes.rs"
+  },
+  "controls": {
+    "a_selection_moves_to_the_side_that_is_extended": {
+      "defect": "WHERE b.x IS NULL over a left join runs below it, and rows of a with no match come back that had one.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if right.alone_reads(test) && join_push::selection_moves(kind, false) {\n",
+          "replace": "    if right.alone_reads(test) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_below_join",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_failing_selection_moves_below_a_join": {
+      "defect": "1 / a > 0 runs for a row that the join leaves out, and the query fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if !moves_below(!P::never_fails(test), leaves_out) { return Ok(None); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_below_join",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_left_join_becomes_an_inner_one": {
+      "defect": "The rows with no match are gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "        let plan = P::join(kind, same_condition::<P>(on), selected, right.same())?;\n",
+          "replace": "        let plan = P::join(JoinKind::Inner, same_condition::<P>(on), selected, right.same())?;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_below_join",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_condition_forgets_the_join": {
+      "defect": "The WHERE takes the place of the ON, and every pair passes that the WHERE keeps.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "        Some(on) => P::same_test(on).beside(P::same_test(test)),\n",
+          "replace": "        Some(_) => P::same_test(test),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_into_condition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_condition_filters_the_side_that_is_kept": {
+      "defect": "ON a.x = 1 AND a.k = b.k of a left join drops the rows of a with another x.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    } else if join_push::condition_moves(kind, true) && left.alone_reads(test) {\n",
+          "replace": "    } else if left.alone_reads(test) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "place_of_conjunct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_implied_tests_are_for_every_join": {
+      "defect": "A left join gets the constants that its condition implies, and drops rows with no match.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    if matches!(kind, JoinKind::Inner) && left.is_fixed() && right.is_fixed() {\n",
+          "replace": "    if left.is_fixed() && right.is_fixed() {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "condition_below_join",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_join_without_a_condition_is_a_cross_join": {
+      "defect": "A semi join that has no condition left gives every pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    let new_kind = if matches!(kind, JoinKind::Inner) && condition.is_none() { JoinKind::Cross } else { kind };\n",
+          "replace": "    let new_kind = if condition.is_none() { JoinKind::Cross } else { kind };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "condition_below_join",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_implied_constant_may_fail": {
+      "defect": "A test that can fail runs in a side for a row that has no partner.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "        if P::never_fails(&one) {\n",
+          "replace": "        if true {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_constants_below_join",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_failing_conjunct_goes_alone": {
+      "defect": "Of a WHERE over an apply, 1 / b > 0 goes to the input and b <> 0, which reads the dependent rows too, stays above.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "        } else if !P::never_fails(&one) || !P::is_steady(&one) {\n",
+          "replace": "        } else if !P::is_steady(&one) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_beneath_apply",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_mark_loses_what_stays_above": {
+      "defect": "The conjuncts that move nowhere are asked nowhere.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    let plan = selected(new_applied.same(), above)?;\n",
+          "replace": "    let plan = new_applied.same();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "select_beneath_apply",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

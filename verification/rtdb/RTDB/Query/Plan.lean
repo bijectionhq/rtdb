@@ -292,6 +292,11 @@ inductive Rule : Logical Row → Logical Row → Prop where
   | restateCondition (kind : JoinKind) (on on' : Row → Row → Truth) (same : ∀ a b, admits (on a b) = admits (on' a b))
       (make : Option Row × Option Row → Row) (l r : Logical Row) :
       Rule (.join ⟨kind, on', make⟩ l r) (.join ⟨kind, on, make⟩ l r)
+  /-- An inner join and a cross join under the same condition give the same rows. -/
+  | crossIsInner (on : Row → Row → Truth) (make : Option Row × Option Row → Row) (l r : Logical Row) :
+      Rule (.join ⟨.cross, on, make⟩ l r) (.join ⟨.inner, on, make⟩ l r)
+  | innerIsCross (on : Row → Row → Truth) (make : Option Row × Option Row → Row) (l r : Logical Row) :
+      Rule (.join ⟨.inner, on, make⟩ l r) (.join ⟨.cross, on, make⟩ l r)
   | joinComm (on : Row → Row → Truth) (make : Option Row × Option Row → Row) (l r : Logical Row) :
       Rule (.join ⟨.inner, fun b a => on a b, fun x => make (x.2, x.1)⟩ r l) (.join ⟨.inner, on, make⟩ l r)
   /-- Three inputs are joined from the other end, if both orders test the same and build the same row. -/
@@ -510,6 +515,12 @@ theorem rule_refines {new old : Logical Row} (rule : Rule new old) : Refines new
     refine ⟨x, y, hx, hy, ?_⟩
     rw [joined_accepts kind on on' same]
     exact perm
+  | crossIsInner on make l r =>
+    rintro out ⟨x, y, hx, hy, perm⟩
+    exact ⟨x, y, hx, hy, perm⟩
+  | innerIsCross on make l r =>
+    rintro out ⟨x, y, hx, hy, perm⟩
+    exact ⟨x, y, hx, hy, perm⟩
   | joinComm on make l r =>
     rintro out ⟨y, x, hy, hx, perm⟩
     refine ⟨x, y, hx, hy, perm.trans ?_⟩

@@ -98,7 +98,7 @@ proof fn a_step_keeps_the_answer(can_fail: bool, leaves_out: bool, rows: Seq<int
 /// operator can leave out a row that reaches it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        !can_fail || !leaves_out ==> out,
+        out == !(can_fail && leaves_out),
         out ==> forall|rows: Seq<int>, gives: spec_fn(int) -> bool, test: spec_fn(int) -> Tested|
             describes(can_fail, leaves_out, gives, test) ==> #[trigger] keeps_the_answer(rows, gives, test),
 ))]

@@ -2,9 +2,9 @@
 //!
 //! A test that can fail must run after those of an earlier stage. [`in_order`] writes one condition: the tests of a stage
 //! beside each other, and each stage behind those before it. It holds each test once, so a condition does not grow when it
-//! is taken apart and written again. [`by_stage`] gives it the stages. [`held_before`] says how
-//! many earlier tests one must hold when it stands on its own, and bounds what that costs: `n` tests are written at most
-//! `n * n` times. Verus area `test_stages` checks the code.
+//! is taken apart and written again. [`by_stage`] gives it the stages. [`held_before`] says how many earlier tests one must
+//! hold when it stands on its own, and bounds what that costs: `n` tests are written at most `n * n` times. Verus area
+//! `test_stages` checks the code.
 
 #![allow(unexpected_cfgs)]
 
@@ -34,6 +34,10 @@ pub open spec fn together<T: Conditions>(tests: Seq<T>) -> T
     decreases tests.len(),
 {
     if tests.len() <= 1 { tests[0] } else { T::both(together(tests.drop_last()), tests.last()) }
+}
+
+pub open spec fn conjunction<T: Conditions>(tests: Seq<T>) -> Option<T> {
+    if tests.len() == 0 { None } else { Some(together(tests)) }
 }
 
 /// The stages as one condition, each behind those before it.
@@ -166,13 +170,9 @@ pub fn in_order<T: Written>(tests: Vec<(usize, T)>) -> Option<T> {
     whole
 }
 
-/// The tests of one stage beside each other.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is None <==> tests@.len() == 0,
-        out matches Some(condition) ==> condition == together(tests@),
-))]
-fn one_stage<T: Written>(tests: Vec<T>) -> Option<T> {
+/// The tests beside each other, each once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == conjunction(tests@)))]
+pub fn one_stage<T: Written>(tests: Vec<T>) -> Option<T> {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost all = tests@;

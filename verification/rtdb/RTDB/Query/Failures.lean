@@ -285,6 +285,10 @@ inductive Step : Fallible Row → Fallible Row → Prop where
   | fuseSlices (outer inner fetch count : Option Nat)
       (allowed : boundsFuse outer.isSome inner.isSome count.isSome = true) (q : Fallible Row) :
       Step (.slice ((outer.or inner).getD 0) fetch q) (.slice (outer.getD 0) fetch (.slice (inner.getD 0) count q))
+  | crossIsInner (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row) (l r : Fallible Row) :
+      Step (.join .cross on make l r) (.join .inner on make l r)
+  | innerIsCross (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row) (l r : Fallible Row) :
+      Step (.join .inner on make l r) (.join .cross on make l r)
   | joinComm (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row) (l r : Fallible Row) :
       Step (.join .inner (fun b a => on a b) (fun x => make (x.2, x.1)) r l) (.join .inner on make l r)
   /-- The other order asks its conditions for pairs that the first one never forms. -/
@@ -440,6 +444,16 @@ theorem step_faithful {new old : Fallible Row} (step : Step new old) : Faithful 
               ⟨a, ma, List.mem_map.mpr ⟨b, List.mem_filter.mpr ⟨mb, asked a b mine⟩, rfl⟩⟩
           exact Or.inr ⟨_, _, ⟨x, y, hx, hy, List.Perm.refl _⟩, emitted, (reads a b).trans mine⟩
         · exact Or.inl (Or.inr ⟨x, y, a, b, hx, hy, ma, mb, under⟩)
+  | crossIsInner on make l r =>
+    refine ⟨rule_refines (.crossIsInner (fun a b => value (on a b)) make l.settled r.settled), ?_⟩
+    rintro (h | ⟨x, y, a, b, hx, hy, ma, mb, e⟩)
+    · exact Or.inl h
+    · exact Or.inr ⟨x, y, a, b, hx, hy, ma, mb, e⟩
+  | innerIsCross on make l r =>
+    refine ⟨rule_refines (.innerIsCross (fun a b => value (on a b)) make l.settled r.settled), ?_⟩
+    rintro (h | ⟨x, y, a, b, hx, hy, ma, mb, e⟩)
+    · exact Or.inl h
+    · exact Or.inr ⟨x, y, a, b, hx, hy, ma, mb, e⟩
   | restateCondition kind on on' same failing make l r =>
     refine ⟨rule_refines (.restateCondition kind (fun a b => value (on a b)) (fun a b => value (on' a b)) same make
       l.settled r.settled), ?_⟩

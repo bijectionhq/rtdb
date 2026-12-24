@@ -1,7 +1,8 @@
 {
   "summary": "Tests that run one after another are written as one condition that holds each once: those of a stage beside each other and each stage behind the earlier ones. Where each stands on its own, one that can fail holds the tests of the earlier stages, and n tests are written at most n * n times.",
   "caller_sources": [
-    "rust/crates/plan/src/can_fail.rs"
+    "rust/crates/plan/src/can_fail.rs",
+    "rust/crates/plan/src/rule_shapes.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -13,9 +13,9 @@
 //! them over predicates that can fail (`Step`), with the conditions that a rule here checks, and proves that the plan fails
 //! only if its query could (`step_faithful`, `steps_faithful`). Each rule here names its Lean law. `without_unused_columns`
 //! is a whole pass, and `RTDB.Query.Columns` has a law for each operator that it meets.
-//! The rules that move tests, reorder joins and fuse bounds build their plans through `test_places`, `join_order` and
-//! `one_page`, whose contracts say that no test, column or input is lost or added. That a rule here builds the plan of its
-//! Lean namesake is otherwise by reading and by test.
+//! `rule_shapes` holds the rules whose plan is under contract: each takes the query apart, checks the conditions and builds
+//! the shape that its Lean namesake names. `join_order` and `one_page` do so for a run of joins and for a bound. That the
+//! other rules here build the plan of their Lean namesake is by reading and by test.
 
 mod columns;
 mod decorrelate;
@@ -25,11 +25,13 @@ mod presence;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_value::{error::{Anomaly, Result}, value::Value};
-use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, Relation, RelationNode, join_push, with_children};
+use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, Relation, RelationNode, with_children};
 use crate::backfill::{beneath_backfill, passes_rows};
 use crate::join_order::{Alike, Joins, Part, further_tests, run_of};
 use crate::one_page::{Page, one_page};
-use crate::test_places::{Place, Placed, Selects, placed, stacked};
+use crate::plan_shape::{Parts, Plans, Selects, Shown};
+use crate::rule_shapes;
+use crate::test_places::stacked;
 use crate::can_fail::{Tests, decides, tested_in_order};
 use crate::selection_step::moves_below;
 use equalities::{constant_equality, equality_constants, input_equalities};
@@ -108,10 +110,64 @@ fn reads_only(predicate: &Expr, side: &Relation) -> bool {
     !columns.is_empty() && columns.iter().all(|id| side.schema().get(*id).is_some())
 }
 
-impl Selects<Expr> for Arc<Relation> {
+impl Parts for Arc<Relation> {
+    type Test = Expr;
     type Failure = Anomaly;
+}
 
-    fn select(self, predicate: Expr) -> Result<Self> { Ok(Arc::new(self.filter(predicate)?)) }
+impl Selects for Arc<Relation> {
+    fn select(self, test: Expr) -> Result<Self> { Ok(Arc::new(self.filter(test)?)) }
+}
+
+/// The relation as the contracts of `rule_shapes` see it. Each function says no more than its contract in `plan_shape`.
+impl Plans for Arc<Relation> {
+    fn shown(&self) -> Shown<'_, Self> {
+        match self.node() {
+            RelationNode::Filter { input, predicate } => Shown::Select { test: predicate, input },
+            RelationNode::Join { left, right, kind, condition } => Shown::Join { kind: *kind, on: condition, left, right },
+            RelationNode::Apply { input, dependent, kind, .. } => Shown::Apply { kind: *kind, input, dependent },
+            RelationNode::Mark { input, dependent, .. } => Shown::Mark { input, dependent },
+            _ => Shown::Other,
+        }
+    }
+
+    fn same(&self) -> Self { Arc::clone(self) }
+
+    fn same_test(test: &Expr) -> Expr { test.clone() }
+
+    fn is_fixed(&self) -> bool { !has_volatile_input(self) }
+
+    fn never_fails(test: &Expr) -> bool { decides(test) }
+
+    fn is_steady(test: &Expr) -> bool { !test.volatility().is_volatile() }
+
+    fn alone_reads(&self, test: &Expr) -> bool { reads_only(test, self) }
+
+    fn compares_constant(test: &Expr) -> bool { constant_equality(test).is_some() }
+
+    fn taken_apart(test: &Expr) -> Vec<Expr> { conjuncts(test.clone()) }
+
+    /// The equalities of columns with constants. With `inputs`, those of the inputs count too.
+    fn further(on: &Option<Expr>, left: &Self, right: &Self, inputs: bool) -> Result<Vec<Expr>> {
+        let mut known = on.clone().map_or_else(Vec::new, conjuncts);
+        if inputs {
+            input_equalities(left, &mut known);
+            input_equalities(right, &mut known);
+        }
+        Ok(equality_constants(&known, &left.schema().concat(right.schema())?))
+    }
+
+    fn join(kind: JoinKind, on: Option<Expr>, left: Self, right: Self) -> Result<Self> {
+        Ok(Arc::new(Relation::join(left, right, kind, on)?))
+    }
+
+    fn over_both(&self, input: Self, dependent: Self) -> Result<Self> {
+        let mut node = self.node().clone();
+        if let RelationNode::Apply { input: old, dependent: other, .. } | RelationNode::Mark { input: old, dependent: other, .. } = &mut node {
+            (*old, *other) = (input, dependent);
+        }
+        Ok(Arc::new(Relation::new(self.schema().clone(), node)?))
+    }
 }
 
 impl Joins<Expr> for Arc<Relation> {
@@ -225,52 +281,19 @@ pub(crate) fn restrict_below_projection(query: &Arc<Relation>) -> Result<Option<
 /// `Rule.selectBelowInner`: a column compared with a constant, and the same constant for each column of either side that
 /// the join's condition makes equal to it.
 pub(crate) fn select_constants_below_join(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let Some((input, predicate)) = selection(query) else { return Ok(None) };
-    let RelationNode::Join { left, right, kind: JoinKind::Inner, condition: Some(condition) } = input.node() else { return Ok(None) };
-    if condition.volatility().is_volatile() || constant_equality(predicate).is_none()
-        || !moves_below(!decides(predicate), true)
-        || !(reads_only(predicate, left) || reads_only(predicate, right)) || has_volatile_input(input) {
-        return Ok(None);
-    }
-    let mut known = conjuncts(condition.clone());
-    known.push(predicate.clone());
-    let implied = equality_constants(&known, input.schema());
-    let tests = std::iter::once(predicate.clone()).chain(implied.into_iter().filter(decides))
-        .map(|atom| (if reads_only(&atom, left) { Place::Left } else { Place::Right }, atom)).collect();
-    let Placed { left, right, .. } = placed(Arc::clone(left), Arc::clone(right), tests)?;
-    let node = RelationNode::Join { left, right, kind: JoinKind::Inner, condition: Some(condition.clone()) };
-    Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
+    Ok(rule_shapes::select_constants_below_join(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.selectBelowJoinLeft`, `Rule.selectBelowJoinRight`: the predicate reads one side, which the join never extends
 /// with NULL. A join leaves out the rows that no row of the other side matches.
 pub(crate) fn select_below_join(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let Some((input, predicate)) = selection(query) else { return Ok(None) };
-    let RelationNode::Join { left, right, kind, condition } = input.node() else { return Ok(None) };
-    if condition.as_ref().is_some_and(|condition| condition.volatility().is_volatile()) { return Ok(None); }
-    let leaves_out = !matches!(kind, JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single);
-    if !moves_below(!decides(predicate), leaves_out) { return Ok(None); }
-    let place = if reads_only(predicate, left) && join_push::selection_moves(*kind, true) {
-        Place::Left
-    } else if reads_only(predicate, right) && join_push::selection_moves(*kind, false) {
-        Place::Right
-    } else {
-        return Ok(None);
-    };
-    let Placed { left, right, .. } = placed(Arc::clone(left), Arc::clone(right), vec![(place, predicate.clone())])?;
-    let node = RelationNode::Join { left, right, kind: *kind, condition: condition.clone() };
-    Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
+    Ok(rule_shapes::select_below_join(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.selectIntoCondition`: a predicate over the pairs of an inner join. The condition would be asked for the pairs that
 /// it leaves out.
 pub(crate) fn select_into_condition(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let Some((input, predicate)) = selection(query) else { return Ok(None) };
-    let RelationNode::Join { left, right, kind: JoinKind::Inner | JoinKind::Cross, condition } = input.node() else { return Ok(None) };
-    if condition.as_ref().is_some_and(|condition| condition.volatility().is_volatile()) || !reads_only(predicate, input)
-        || !moves_below(!decides(predicate), condition.is_some()) { return Ok(None); }
-    let condition = all_of(condition.iter().cloned().chain([predicate.clone()]));
-    Ok(Some(Rewrite::to(query, Arc::new(Relation::join(Arc::clone(left), Arc::clone(right), JoinKind::Inner, condition)?))))
+    Ok(rule_shapes::select_into_condition(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.selectBelowExpand`: the predicate reads only the row that is expanded. `lower` rewrites the moved selection.
@@ -324,26 +347,7 @@ pub(crate) fn select_membership(query: &Arc<Relation>) -> Result<Option<Rewrite>
 /// all, and then no pair asks it. An inner join first gains the equalities to constants that its
 /// condition and its inputs imply.
 pub(crate) fn condition_below_join(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let RelationNode::Join { left, right, kind, condition } = query.node() else { return Ok(None) };
-    if condition.as_ref().is_some_and(|condition| condition.volatility().is_volatile()) { return Ok(None); }
-    let mut atoms = condition.clone().map_or_else(Vec::new, conjuncts);
-    if *kind == JoinKind::Inner && !has_volatile_input(left) && !has_volatile_input(right) {
-        let mut known = atoms.clone();
-        input_equalities(left, &mut known);
-        input_equalities(right, &mut known);
-        atoms.extend(equality_constants(&known, &left.schema().concat(right.schema())?));
-    }
-    let tests = atoms.into_iter().map(|atom| {
-        let place = if !moves_below(!decides(&atom), true) { Place::Above }
-            else if join_push::condition_moves(*kind, true) && reads_only(&atom, left) { Place::Left }
-            else if join_push::condition_moves(*kind, false) && reads_only(&atom, right) { Place::Right }
-            else { Place::Above };
-        (place, atom)
-    }).collect();
-    let Placed { left, right, above } = placed(Arc::clone(left), Arc::clone(right), tests)?;
-    let condition = all_of(above);
-    let kind = if *kind == JoinKind::Inner && condition.is_none() { JoinKind::Cross } else { *kind };
-    Ok(Some(Rewrite::to(query, Arc::new(Relation::join(left, right, kind, condition)?))))
+    Ok(rule_shapes::condition_below_join(query)?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// `Rule.joinComm`, `Rule.joinAssoc`: a run of inner joins in another order.
