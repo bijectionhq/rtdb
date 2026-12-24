@@ -315,6 +315,8 @@ impl StoredEvent {
     }
 }
 
+/// A document without its null fields. A page holds one set of columns for all its rows, so a field that a row never had
+/// reads back as null once a merge puts the row beside one that has it.
 struct FingerprintDocument<'a>(&'a StructFields<Value>);
 
 impl serde::Serialize for FingerprintDocument<'_> {
@@ -324,7 +326,7 @@ impl serde::Serialize for FingerprintDocument<'_> {
         let mut map = serializer.serialize_map(None)?;
         for (name, value) in self.0.sorted() {
             match value {
-                Value::Undefined => (),
+                Value::Undefined | Value::Null => (),
                 Value::Struct(_) | Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) | Value::Map { .. } => {
                     let mut value = value.clone();
                     order_document_fields(&mut value);
@@ -368,7 +370,7 @@ pub(crate) fn history_fingerprint(
 }
 
 fn order_document(document: &mut StructFields<Value>) {
-    document.retain(|_, value| !matches!(value, Value::Undefined));
+    document.retain(|_, value| !matches!(value, Value::Undefined | Value::Null));
     document.sort_keys();
     document.values_mut().for_each(order_document_fields);
 }
