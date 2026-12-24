@@ -2,6 +2,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 use crate::error::{Error, Result};
 
+mod order;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod path;
 mod space;

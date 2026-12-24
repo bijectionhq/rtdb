@@ -9289,3 +9289,50 @@ verification/verus/cbor_items/laws.rs	-	verus	keep	r-w1-core	CBOR items of signe
 verification/verus/cbor_items/laws.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
 verification/verus/cbor_items/proof.rs	-	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
 verification/verus/cbor_items/proof.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+rust/crates/value/src/lex.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/byte_order_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/text_order.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/timestamp.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/coord/line.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/coord/cut.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/id/table.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/unit_digest/stored.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/lawful_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/comparison.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/lookup.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/area.json	-	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/area.json	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/laws.rs	-	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/laws.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/proof.rs	-	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/proof.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/lex.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/value/src/byte_order_keys.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/value/src/text_order.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/blob/src/key/path.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/blob/src/key/order.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/value/src/comparison.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/value/src/lookup.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/area.json	-	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/area.json	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/laws.rs	-	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/laws.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/proof.rs	-	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/proof.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/value/src/lex.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/byte_order_keys.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/text_order.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/timestamp.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/coord/line.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/coord/cut.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/id/table.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/unit_digest/stored.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/lawful_keys.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/typed/src/submit/reaction/enrolled.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/typed/src/submit/reaction/decision.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	inferred	active
+verification/verus/reaction_enrolled/area.json	-	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+verification/verus/reaction_enrolled/area.json	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+verification/verus/reaction_enrolled/laws.rs	-	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+verification/verus/reaction_enrolled/laws.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+verification/verus/reaction_enrolled/proof.rs	-	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+verification/verus/reaction_enrolled/proof.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active

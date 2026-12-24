@@ -8,8 +8,9 @@ use vstd::{prelude::*, utf8};
 /// cache can be handed key material.
 pub const KEY_HOME_PREFIX: &str = "keys";
 
-/// Validated relative object key within a provider namespace or disjoint space.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash))]
+/// Validated relative object key within a provider namespace or disjoint space. Keys are ordered as their texts (`super::order`).
+#[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the text alone.")]
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Hash))]
 pub struct ObjectKey(String);
 
 #[cfg(verus_keep_ghost)]

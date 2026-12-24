@@ -4425,6 +4425,7 @@ class TransactionShellTests(ShellCase):
         law = "a reaction interest is considered once per changed table and member after grouping its rows (R73)"
         for original, mutants in (
             ("groups.entry((table, place))", ("groups.entry((table, key))",)),
+            ("if interests.enrolled.precedes(&interest.id.into(), at) { continue; }", ("",)),
             ("if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }", ("",)),
             ("|key| *key < range.start()", ("|key| *key <= range.start()",)),
             ("|key| u64::from(*key) >= range.end()", ("|key| u64::from(*key) > range.end()",)),

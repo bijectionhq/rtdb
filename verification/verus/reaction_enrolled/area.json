@@ -1,0 +1,69 @@
+{
+  "summary": "When an interest was enrolled, for an owner that meets a frame ordered before it. The interest sees the frames after its enrollment, none up to it, and another enrollment changes nothing for it. The map is keyed by a UUID under a proved order.",
+  "caller_sources": [
+    "rust/crates/typed/src/submit/reaction/decision.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::enrolled::Enrolled::none": "rust/crates/typed/src/submit/reaction/enrolled.rs",
+    "proof::enrolled::Enrolled::note": "rust/crates/typed/src/submit/reaction/enrolled.rs",
+    "proof::enrolled::Enrolled::precedes": "rust/crates/typed/src/submit/reaction/enrolled.rs",
+    "proof::laws::an_interest_sees_only_what_follows_its_enrollment": "verification/verus/reaction_enrolled/laws.rs",
+    "proof::laws::an_enrollment_moves_no_other": "verification/verus/reaction_enrolled/laws.rs"
+  },
+  "controls": {
+    "the_enrolling_frame_is_seen": {
+      "defect": "An interest sees the frame that enrolled it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/enrolled.rs",
+          "find": "Some(enrolled) => frame.0 <= enrolled.0,",
+          "replace": "Some(enrolled) => frame.0 < enrolled.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/enrolled.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unlisted_interest_sees_nothing": {
+      "defect": "An interest without a listed enrollment sees no frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/enrolled.rs",
+          "find": "            None => false,",
+          "replace": "            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/enrolled.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_enrollment_is_not_noted": {
+      "defect": "An enrollment is forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/enrolled.rs",
+          "find": "        self.0.insert(id, at);\n",
+          "replace": "        let _ = (id, at);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/enrolled.rs",
+          "function": "note",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

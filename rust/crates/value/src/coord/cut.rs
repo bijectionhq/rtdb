@@ -5,9 +5,10 @@ use crate::{coord::Version, timestamp::Timestamp};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The identity of a database on the history line.
+/// The identity of a database on the history line. Identities are ordered as their bytes (`crate::lawful_keys`).
+#[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the bytes alone.")]
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(transparent))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct DatabaseId(pub [u8; 16]);

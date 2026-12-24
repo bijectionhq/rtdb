@@ -23,6 +23,7 @@ use crate::{
 
 mod debt;
 mod decision;
+mod enrolled;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod key;
 mod layout;

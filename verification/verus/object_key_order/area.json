@@ -1,0 +1,66 @@
+{
+  "summary": "The order of object keys: the bytes of their text. The shipped comparison has this order, it is lawful, and a map of objects answers under the same key alone.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::path::ObjectKey::eq": "rust/crates/blob/src/key/order.rs",
+    "proof::path::ObjectKey::partial_cmp": "rust/crates/blob/src/key/order.rs",
+    "proof::path::ObjectKey::cmp": "rust/crates/blob/src/key/order.rs",
+    "proof::order::object_keys_are_ordered": "rust/crates/blob/src/key/order.rs",
+    "proof::laws::one_object_is_found_and_no_other": "verification/verus/object_key_order/laws.rs"
+  },
+  "controls": {
+    "every_object_key_is_equal": {
+      "defect": "Any two object keys are equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/order.rs",
+          "find": "        left == right\n",
+          "replace": "        true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/order.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "object_keys_sort_backwards": {
+      "defect": "Object keys sort from the last to the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/order.rs",
+          "find": "left.cmp(right)",
+          "replace": "right.cmp(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/order.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_object_keys_may_differ": {
+      "defect": "The rule does not say that keys that compare equal are one text.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/order.rs",
+          "find": "        forall|a: ObjectKey, b: ObjectKey| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a.raw() == b.raw(),\n{",
+          "replace": "{"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/object_key_order/laws.rs",
+          "function": "one_object_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

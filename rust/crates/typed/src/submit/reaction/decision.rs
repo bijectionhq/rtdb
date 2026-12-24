@@ -13,7 +13,7 @@ use rtdb_domain::{
 };
 use uuid::Uuid;
 
-use super::{OwedWork, ReactionAddress, AdmittedInterest, ReactionInterest, ReactionLaneMutation, ReactionMutation, require_stock};
+use super::{enrolled::Enrolled, OwedWork, ReactionAddress, AdmittedInterest, ReactionInterest, ReactionLaneMutation, ReactionMutation, require_stock};
 use crate::{changes::lanes::{LaneCount, stale_layout}, submit::Mutation};
 
 /// The bounded enrollment view at the owner predecessor, with its matching index.
@@ -253,7 +253,7 @@ pub struct InterestIndex(BTreeMap<TableRef, TableInterests>);
 #[derive(Clone, Default)]
 struct TableInterests {
     ordered: Vec<ReactionInterest>,
-    enrolled_at: BTreeMap<Uuid, Version>,
+    enrolled: Enrolled,
     ranged: bool,
 }
 
@@ -271,7 +271,7 @@ impl InterestIndex {
             if !ids.insert(interest.id) { return Err(invalid("A reaction interest id is enrolled twice")); }
             if interest.keyed().is_some() { continue; }
             let table = tables.entry(interest.table.table_ref()).or_default();
-            if let Some(enrolled_at) = enrolled_at { table.enrolled_at.insert(interest.id, enrolled_at); }
+            if let Some(enrolled_at) = enrolled_at { table.enrolled.note(interest.id.into(), enrolled_at); }
             table.ranged |= interest.range.is_some();
             table.ordered.push(interest);
         }
@@ -300,7 +300,7 @@ impl InterestIndex {
             hashes.sort_unstable();
             let mut hashes = hashes.into_iter().peekable();
             for interest in &interests.ordered {
-                if interests.enrolled_at.get(&interest.id).is_some_and(|enrolled| *enrolled >= at) { continue; }
+                if interests.enrolled.precedes(&interest.id.into(), at) { continue; }
                 if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
                 if let Some(range) = interest.range {
                     while hashes.peek().is_some_and(|key| *key < range.start()) {
@@ -323,7 +323,7 @@ impl InterestIndex {
         for (table, place) in places {
             let Some(interests) = self.0.get(table) else { continue; };
             for interest in &interests.ordered {
-                if interests.enrolled_at.get(&interest.id).is_some_and(|enrolled| *enrolled >= at)
+                if interests.enrolled.precedes(&interest.id.into(), at)
                     || interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
                 decision.observe(ReactionAddress::new(table.clone(), place, interest.id).ok_or_else(invalid_key)?);
             }
