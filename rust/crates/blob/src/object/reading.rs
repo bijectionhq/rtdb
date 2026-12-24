@@ -7,7 +7,7 @@
 use std::{future::Future, ops::Deref, sync::atomic::{AtomicU64, Ordering}};
 
 pub use super::gathering::{Observed, ReadSince};
-use super::{ListPage, ListingCursors, gathering::{Page, Progress, after_page, is_whole}};
+use super::{ListContinuation, ListPage, ListingWalk, gathering::{Page, Progress, after_page, is_whole}};
 use crate::{error::{Error, Result}, key::ObjectKey};
 
 /// One order for the readings and probes of a process. It is no clock, so two draws never tie, and no value outlives the
@@ -79,17 +79,20 @@ impl<T> Deref for Listing<T> {
 }
 
 /// A listing under way. It takes the provider's answer for each page, a refusal included.
-pub struct Gathering<T> { since: ReadSince, cursors: ListingCursors, progress: Progress, held: T }
+pub struct Gathering<T> { since: ReadSince, walk: ListingWalk, progress: Progress, held: T }
 
 impl<T> Gathering<T> {
     pub fn begin(held: T) -> Self {
-        Self { since: ReadSince(draw()), cursors: ListingCursors::default(), progress: Progress::Open, held }
+        Self { since: ReadSince(draw()), walk: ListingWalk::begin(), progress: Progress::Open, held }
     }
+
+    /// The place to ask for a page from ([`ListingWalk::asks`]). `None` once the last page was taken.
+    pub fn asks(&self) -> Option<Option<&ListContinuation>> { self.walk.asks() }
 
     /// Takes the answer to one page request. A refused page, or a continuation that repeats, breaks the listing for good.
     pub fn take(&mut self, page: Result<ListPage>, prefix: Option<&ObjectKey>) -> Result<ListPage> {
         let page = page.and_then(|page| {
-            self.cursors.observe(page.next.as_ref(), prefix)?;
+            self.walk.advance(page.next.clone(), prefix)?;
             Ok(page)
         });
         self.progress = after_page(self.progress, match &page {
@@ -114,7 +117,6 @@ impl<T> Gathering<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::object::ListContinuation;
 
     fn page(next: Option<&str>) -> Result<ListPage> {
         Ok(ListPage { entries: Vec::new(), next: next.map(ListContinuation::new) })

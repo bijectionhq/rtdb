@@ -51,7 +51,7 @@
         "rust/crates/reclaim-ledger/src/held_answers.rs"
       ],
       "require": {
-        "a durable purge fence precedes the first page": "(?s)if !self\\.custody\\.same_provider\\(&store\\.ephemeral_custody\\(\\)\\).*?CollectionRecords::new\\(store\\)\\.fence_purge\\(self\\.home\\.database\\(\\)\\)\\.await\\?;.*?self\\.retire\\(retirement, floor, Some\\(matches\\)\\)\\.await\\.map\\(drop\\).*?let Some\\(body\\) = self\\.home\\.open\\(key, &stored\\) else \\{ return Ok\\(true\\) \\};\\s*let address = AnswerHandle::from_body\\(position, &body\\);\\s*if &self\\.key\\(address\\)\\? != key \\{ return Ok\\(true\\); \\}\\s*matches\\(address, &body\\).*?self\\.custody\\.list_page\\(&directory, after\\.as_ref\\(\\), 128\\)\\.await\\?;\\s*cursors\\.observe\\(page\\.next\\.as_ref\\(\\), Some\\(&directory\\)\\)\\?.*?retirement\\.retire_lease\\(&self\\.custody, key\\)\\)\\)\\.await \\{\\s*retired\\?;.*?after = Some\\(next\\);"
+        "a durable purge fence precedes the first page": "(?s)if !self\\.custody\\.same_provider\\(&store\\.ephemeral_custody\\(\\)\\).*?CollectionRecords::new\\(store\\)\\.fence_purge\\(self\\.home\\.database\\(\\)\\)\\.await\\?;.*?self\\.retire\\(retirement, floor, Some\\(matches\\)\\)\\.await\\.map\\(drop\\).*?let Some\\(body\\) = self\\.home\\.open\\(key, &stored\\) else \\{ return Ok\\(true\\) \\};\\s*let address = AnswerHandle::from_body\\(position, &body\\);\\s*if &self\\.key\\(address\\)\\? != key \\{ return Ok\\(true\\); \\}\\s*matches\\(address, &body\\).*?while let Some\\(after\\) = walk\\.asks\\(\\) \\{\\s*let page = self\\.custody\\.list_page\\(&directory, after, 128\\)\\.await\\?;\\s*walk\\.advance\\(page\\.next, Some\\(&directory\\)\\)\\?.*?retirement\\.retire_lease\\(&self\\.custody, key\\)\\)\\)\\.await \\{\\s*retired\\?;.*?Ok\\(deleted\\)"
       }
     },
     {
@@ -261,7 +261,7 @@
       ],
       "require": {
         "an absent held address lapses as an invalid read witness": "(?s)pub async fn get\\(&self, handle: AnswerHandle\\) -> Result<bytes::Bytes> \\{\\s*let before = self\\.custody\\.fence\\(self\\.home\\.database\\(\\)\\)\\.await\\?;\\s*self\\.redeem_since\\(handle, before\\)\\.await\\s*\\}.*?async fn redeem_since.*?let ended = \\|floor: u64\\| AnswerReadToken::invalid\\(\\)\\.with_answer_floor\\(floor\\);\\s*if handle\\.position < before\\.floor \\{ return Err\\(ended\\(before\\.floor\\)\\); \\}.*?self\\.custody\\.head_fresh\\(&key\\)\\.await.*?Err\\(Error::MissingObject\\(_\\)\\) => return Err\\(AnswerReadToken::invalid\\(\\)\\),",
-        "history collection preserves only held addresses in retained cuts": "(?s)self\\.retire\\(retirement, floor, None::<fn\\(AnswerHandle, &\\[u8\\]\\) -> Result<bool>>\\)\\.await.*?Some\\(cut\\) if cut >= floor => \\{\\s*let Some\\(matches\\) = &matches else \\{ passed = true; break \\};.*?ended\\.push\\(key\\);.*?retirement\\.retire_lease\\(&self\\.custody, key\\).*?if passed \\{ return Ok\\(deleted\\) \\}"
+        "history collection preserves only held addresses in retained cuts": "(?s)self\\.retire\\(retirement, floor, None::<fn\\(AnswerHandle, &\\[u8\\]\\) -> Result<bool>>\\)\\.await.*?Some\\(cut\\) if cut >= floor => \\{\\s*let Some\\(matches\\) = &matches else \\{ passed = true; break \\};.*?ended\\.push\\(key\\);.*?retirement\\.retire_lease\\(&self\\.custody, key\\).*?if passed \\{ break; \\}\\s*\\}\\s*Ok\\(deleted\\)"
       }
     },
     {

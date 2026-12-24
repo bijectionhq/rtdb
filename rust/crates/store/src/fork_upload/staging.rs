@@ -449,12 +449,11 @@ impl ForkStaging {
     }
 
     async fn scan_until(&self, mut stop: impl FnMut(&RegisterKey, &ForkStagingPhase) -> bool) -> Result<bool> {
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
-        let mut continuation = None;
-        loop {
-            let (page, next) = self.register.scan_page(&self.prefix, continuation.as_ref(), 128).await?;
+        let mut walk = rtdb_blob::ListingWalk::begin();
+        while let Some(after) = walk.asks() {
+            let (page, next) = self.register.scan_page(&self.prefix, after, 128).await?;
             if page.len() > 128 { return Err(staging_pending()); }
-            cursors.observe(next.as_ref(), None).map_err(|_| staging_pending())?;
+            walk.advance(next, None).map_err(|_| staging_pending())?;
             for key in &page {
                 if let Some(row) = self.register.read(key).await?
                     && stop(key, &row.value)
@@ -462,9 +461,8 @@ impl ForkStaging {
                     return Ok(true);
                 }
             }
-            let Some(next) = next else { return Ok(false); };
-            continuation = Some(next);
         }
+        Ok(false)
     }
 
     /// Cancel an unstarted attempt or acknowledge an observed completion after collection,

@@ -923,18 +923,15 @@ pub(crate) async fn retire_slot(
     if slot.as_ref().is_some_and(|(slot, _)| !slot.instances.is_empty() || !slot.hold_queue.is_empty()) {
         return Err(occupied());
     }
-    let mut after = None;
-    let mut cursors = rtdb_blob::object::ListingCursors::default();
-    loop {
-        let page = store.list_page(leases.key(), after.as_ref(), 1).await?;
-        cursors.observe(page.next.as_ref(), Some(leases.key()))?;
+    let mut walk = rtdb_blob::ListingWalk::begin();
+    while let Some(after) = walk.asks() {
+        let page = store.list_page(leases.key(), after, 1).await?;
+        walk.advance(page.next, Some(leases.key()))?;
         for object in &page.entries {
             let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
             let stream = Uuid::try_parse(name).map_err(|_| malformed())?;
             if !release_spent_lease(store, family, stream).await? { return Err(occupied()); }
         }
-        let Some(next) = page.next else { break };
-        after = Some(next);
     }
     destroy.await?;
     if let Some((_, tag)) = slot && !store.delete_tagged(&slot_key(family)?, &tag).await?.is_absent() {

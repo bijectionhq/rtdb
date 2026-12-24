@@ -155,13 +155,11 @@ impl FenceEnrollments {
         self.complete_disposal_index().await?;
         let wanted = hex_bytes(&namespace.0);
         let prefix = self.disposal_index.prefix(self.cell.as_str(), &[ENROLLMENTS_BY_DATABASE])?;
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
-        let mut continuation = None;
+        let mut walk = rtdb_blob::ListingWalk::begin();
         let mut found = Vec::new();
-        loop {
-            let (page, next) = self.disposal_index.scan_page(&prefix, continuation.as_ref(), ENROLLMENT_PAGE_SIZE)
-                .await.map_err(read_error)?;
-            cursors.observe(next.as_ref(), None).map_err(|_| registers_unavailable())?;
+        while let Some(after) = walk.asks() {
+            let (page, next) = self.disposal_index.scan_page(&prefix, after, ENROLLMENT_PAGE_SIZE).await.map_err(read_error)?;
+            walk.advance(next, None).map_err(|_| registers_unavailable())?;
             for key in page {
                 let mut parts = key.as_str().strip_prefix(prefix.as_str()).ok_or_else(invalid_record)?.split('/');
                 let (Some(database), Some(entry_namespace), Some(ledger), None) = (parts.next(), parts.next(), parts.next(), parts.next())
@@ -172,8 +170,6 @@ impl FenceEnrollments {
                 let ledger = parse_database(ledger).ok_or_else(invalid_record)?;
                 found.push(FenceEnrollment { ledger, database });
             }
-            let Some(next) = next else { break };
-            continuation = Some(next);
         }
         found.sort_by_key(|enrollment| (enrollment.database, enrollment.ledger));
         Ok(found)
@@ -190,12 +186,11 @@ impl FenceEnrollments {
         &self, namespace: FenceNamespace, rebuild: Uuid,
     ) -> Result<Vec<(RegisterKey, rtdb_blob::Tag)>> {
         let prefix = self.store.prefix(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
-        let mut continuation = None;
+        let mut walk = rtdb_blob::ListingWalk::begin();
         let mut preceding = Vec::new();
-        loop {
-            let (page, next) = self.store.scan_page(&prefix, continuation.as_ref(), 128).await?;
-            cursors.observe(next.as_ref(), None).map_err(|_| registers_unavailable())?;
+        while let Some(after) = walk.asks() {
+            let (page, next) = self.store.scan_page(&prefix, after, 128).await?;
+            walk.advance(next, None).map_err(|_| registers_unavailable())?;
             for key in page {
                 if let Some(held) = self.store.read(&key).await?
                     && !matches!(held.value, HeldEnrollment::Entry { rebuild: Some(active), .. } if active == rebuild)
@@ -203,9 +198,8 @@ impl FenceEnrollments {
                     preceding.push((key, held.tag));
                 }
             }
-            let Some(next) = next else { return Ok(preceding) };
-            continuation = Some(next);
         }
+        Ok(preceding)
     }
 
     async fn clear_preceding_directory(&self, preceding: Vec<(RegisterKey, rtdb_blob::Tag)>) -> Result<()> {
@@ -282,11 +276,10 @@ impl FenceEnrollments {
     pub async fn remove_disposed(&self, database: DatabaseId) -> Result<()> {
         self.complete_disposal_index().await?;
         let prefix = self.disposal_index.prefix(self.cell.as_str(), &[ENROLLMENTS_BY_DATABASE, &database.hex()])?;
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
-        let mut continuation = None;
-        loop {
-            let (page, next) = self.disposal_index.scan_page(&prefix, continuation.as_ref(), ENROLLMENT_PAGE_SIZE).await.map_err(read_error)?;
-            cursors.observe(next.as_ref(), None).map_err(|_| registers_unavailable())?;
+        let mut walk = rtdb_blob::ListingWalk::begin();
+        while let Some(after) = walk.asks() {
+            let (page, next) = self.disposal_index.scan_page(&prefix, after, ENROLLMENT_PAGE_SIZE).await.map_err(read_error)?;
+            walk.advance(next, None).map_err(|_| registers_unavailable())?;
             for key in page {
                 let (namespace, ledger) = key.as_str().strip_prefix(prefix.as_str())
                     .and_then(|suffix| suffix.split_once('/')).ok_or_else(invalid_record)?;
@@ -295,9 +288,8 @@ impl FenceEnrollments {
                 self.store.delete(&self.enrollment_key(namespace, FenceEnrollment { ledger, database })?).await.map_err(write_error)?;
                 self.disposal_index.delete(&key).await.map_err(write_error)?;
             }
-            let Some(next) = next else { return Ok(()) };
-            continuation = Some(next);
         }
+        Ok(())
     }
 }
 

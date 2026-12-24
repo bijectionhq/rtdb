@@ -174,12 +174,11 @@ impl HeldAnswers {
         matches: Option<impl Fn(AnswerHandle, &[u8]) -> Result<bool>>,
     ) -> Result<usize> {
         let directory = self.directory()?;
-        let mut after = None;
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
+        let mut walk = rtdb_blob::ListingWalk::begin();
         let mut deleted = 0;
-        loop {
-            let page = self.custody.list_page(&directory, after.as_ref(), 128).await?;
-            cursors.observe(page.next.as_ref(), Some(&directory))?;
+        while let Some(after) = walk.asks() {
+            let page = self.custody.list_page(&directory, after, 128).await?;
+            walk.advance(page.next, Some(&directory))?;
             let (mut ended, mut passed) = (Vec::new(), false);
             for object in page.entries {
                 let key = object.key;
@@ -208,10 +207,9 @@ impl HeldAnswers {
                     deleted += 1;
                 }
             }
-            if passed { return Ok(deleted) }
-            let Some(next) = page.next else { return Ok(deleted) };
-            after = Some(next);
+            if passed { break; }
         }
+        Ok(deleted)
     }
 }
 

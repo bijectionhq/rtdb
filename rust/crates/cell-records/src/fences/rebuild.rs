@@ -99,7 +99,7 @@ impl FenceLineages {
     pub async fn open_rebuilds(&self) -> Result<BTreeSet<Uuid>> {
         let prefix = self.rebuilds.prefix(self.cell.as_str(), &[])?;
         let mut open = BTreeSet::new();
-        let mut seen_tokens = BTreeSet::new();
+        let mut walk = rtdb_blob::ListingWalk::begin();
         let mut cursor = None;
         loop {
             let page = self.rebuilds.list_children(&prefix, ChildRequest { limit: REBUILD_PAGE, cursor }).await.map_err(read_error)?;
@@ -112,11 +112,12 @@ impl FenceLineages {
             }
             cursor = match page.tail {
                 ChildTail::End => return Ok(open),
-                ChildTail::More(ChildCursor::Provider(token)) if seen_tokens.insert(token.as_str().to_owned()) => {
+                ChildTail::More(ChildCursor::Provider(token)) => {
+                    walk.advance(Some(token.clone()), None).map_err(|_| registers_unavailable())?;
                     Some(ChildCursor::Provider(token))
                 }
                 ChildTail::More(cursor @ ChildCursor::Local(_)) => Some(cursor),
-                ChildTail::More(_) | ChildTail::Unknown => return Err(registers_unavailable()),
+                ChildTail::Unknown => return Err(registers_unavailable()),
             };
         }
     }

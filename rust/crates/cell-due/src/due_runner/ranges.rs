@@ -87,7 +87,7 @@ impl DueRunner {
         let mut desk = ShardDesk {
             runner: self, timers: self.registers.timers(), family, subscription, review_range, seen, standby,
             director: &lease._director, deadlines: BTreeMap::new(), batch: VecDeque::new(), cursor: None,
-            continuations: Default::default(), listed: BTreeSet::new(), learned: false, fire_after, announcement_after,
+            walk: rtdb_blob::ListingWalk::begin(), listed: BTreeSet::new(), learned: false, fire_after, announcement_after,
         };
         let mut interrupts = Interrupts { stop, pressure: self.pressure(*extra_intervals).boxed() };
         let tenure = drive_exclusive(Tenure::new(split), &mut desk, &mut interrupts).await;
@@ -160,7 +160,8 @@ struct ShardDesk<'a> {
     batch: VecDeque<DueWork>,
     /// Where the open listing goes on.
     cursor: Option<DueRepairCursor>,
-    continuations: rtdb_blob::object::ListingCursors,
+    /// The places of the open listing.
+    walk: rtdb_blob::ListingWalk,
     /// What the open listing showed, and what was armed since it began.
     listed: BTreeSet<String>,
     /// Whether this tenure read for what time its first row dues were armed.
@@ -378,7 +379,9 @@ impl ShardDesk<'_> {
                 return TenureNews::PageFailed { retry: self.next_review() };
             }
         };
-        if let Err(error) = self.continuations.observe(page.through.as_ref().map(|next| &next.continuation), None) {
+        // Without a cursor this was the first page of a listing.
+        if self.cursor.is_none() { self.walk = rtdb_blob::ListingWalk::begin(); }
+        if let Err(error) = self.walk.advance(page.through.as_ref().map(|next| next.continuation.clone()), None) {
             tracing::warn!(code = %rtdb_value::error::Anomaly::from(error).code.name, shard = shard.as_str(), "A due queue continuation repeated");
             self.leave_listing();
             return TenureNews::PageFailed { retry: self.next_review() };
@@ -395,7 +398,7 @@ impl ShardDesk<'_> {
     /// The next page is the first one of a new listing.
     fn leave_listing(&mut self) {
         self.cursor = None;
-        self.continuations = Default::default();
+        self.walk = rtdb_blob::ListingWalk::begin();
         self.listed.clear();
     }
 }

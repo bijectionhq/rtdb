@@ -397,12 +397,12 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
         };
         witness_from(&cell.world, 120_000_000);
         assert!(clear().await.is_none(), "the leases are past, and its last request can still land");
-        assert_eq!(records.staged_payload_page(CHILD, None, &mut Default::default()).await.unwrap().0.len(), 1);
+        assert_eq!(records.staged_payload_page(CHILD, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().len(), 1);
 
         witness_from(&cell.world, 400_000_000);
         assert_eq!(clear().await.is_some(), after != After::UnclaimedObject);
         assert_eq!(cell.incidents.count(crate::incidents::OBJECT_UNSETTLED_TOTAL), usize::from(after == After::UnclaimedObject));
-        assert!(records.staged_payload_page(CHILD, None, &mut Default::default()).await.unwrap().0.is_empty());
+        assert!(records.staged_payload_page(CHILD, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().is_empty());
         let claimed: Vec<_> = records.claims(CHILD).await.unwrap().into_keys().collect();
         assert_eq!(claimed, if after == After::UnclaimedObject { vec![payload.clone(), upload.clone()] } else { Vec::new() });
         for (object, seal, kept) in [(&payload, seals[0], false), (&upload, seals[1], after == After::UnclaimedObject)] {

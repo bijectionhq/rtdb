@@ -36,10 +36,8 @@ impl CollectionRecords<'_> {
     pub async fn destroy_late_writes(&self, database: Uuid, settled: &DisposalSettled, now: Witnessed) -> Result<LateWrites> {
         let Some(unread) = settled.unread(database, now) else { return Ok(LateWrites::Awaited) };
         let (mut damaged, mut failed) = (BTreeSet::new(), None);
-        let mut after = None;
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
-        loop {
-            let (page, next) = self.staged_payload_page(database, after.as_ref(), &mut cursors).await?;
+        let mut walk = rtdb_blob::ListingWalk::begin();
+        while let Some(page) = self.staged_payload_page(database, &mut walk).await? {
             for payload in page {
                 let object = ObjectKey::new(payload.address.to_string())?;
                 match self.destroy_late_key(&object, payload.seal).await {
@@ -47,8 +45,6 @@ impl CollectionRecords<'_> {
                     Err(error) => sort_failure(object, error, &mut damaged, &mut failed),
                 }
             }
-            let Some(next) = next else { break };
-            after = Some(next);
         }
         let mut rings: BTreeMap<KeyringId, (BTreeSet<ObjectKey>, Vec<Claim>)> = BTreeMap::new();
         let claims = self.claims_listing(database).await?;

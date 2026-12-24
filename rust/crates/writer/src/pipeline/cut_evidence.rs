@@ -8,7 +8,7 @@ use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, segment_frame};
 use rtdb_lineage::lineage_secrets::replaced_regions;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, span_walk::SpanWalk};
 use uuid::Uuid;
 
 use super::writer::WriteView;
@@ -730,8 +730,8 @@ impl WriteView<'_> {
         } else {
             None
         };
-        let mut next = segment.genesis.base;
-        while next <= through {
+        let mut walk = SpanWalk::over(segment.genesis.base.0, through.0);
+        while let Some(next) = walk.asks().map(Lsn) {
             let read = match &sealed {
                 Some(checkpoint) => log.segments.read_sealed(segment, checkpoint, next, ARCHIVE_PAGE).await,
                 None => log.segments.read(segment, next, ARCHIVE_PAGE).await,
@@ -749,9 +749,8 @@ impl WriteView<'_> {
             };
             if page.records.is_empty() || page.segment != segment.id || page.from != next { return Err(invalid_evidence()); }
             for &(at, _) in &page.records {
-                if at > through { return Err(invalid_evidence()); }
+                walk.take(at.0, at.0).map_err(|_| invalid_evidence())?;
                 self.database.db_log.puncture_frame(&page, at, segment, basis).await?;
-                next = rtdb_log::segment_log::next(at)?;
             }
         }
         Ok(kept)
@@ -987,20 +986,20 @@ impl ArchiveFeed {
             if let Ok(kept) = packs::archived(span, missing) { return Ok(kept); }
             let first = missing.ok_or_else(invalid_evidence)?;
             let target = Lsn(first.0.saturating_add(PACK_RECORDS - 1));
-            let seals = pack_seals(log, segment, first.previous().ok_or_else(invalid_evidence)?, target.min(through), through).await?;
+            let seals = pack_seals(log, segment, first, target.min(through), through).await?;
             let last = seals.last().ok_or_else(invalid_evidence)?.last;
-            let mut at = first;
+            let mut walk = SpanWalk::over(first.0, last.0);
             let mut openings = Vec::new();
-            'records: loop {
+            while let Some(at) = walk.asks().map(Lsn) {
                 let max = (last.0 - at.0 + 1).min(ARCHIVE_PAGE as u64) as usize;
                 let page = log.segments.read(segment, at, max).await.map_err(log_error)?;
                 if page.records.is_empty() || page.segment != segment.id || page.from != at { return Err(invalid_evidence()); }
-                for (_, record) in &page.records {
+                for (found, record) in &page.records {
+                    if walk.asks().is_none() { break; }
+                    walk.take(found.0, found.0).map_err(|_| invalid_evidence())?;
                     let opening = StoredFrame::opening(&record.bytes)?;
                     if opening.commitment()? != record.plain_commit { return Err(invalid_evidence()); }
                     openings.push(opening);
-                    if at == last { break 'records; }
-                    at = next(at)?;
                 }
             }
             let born = first == segment.genesis.base && birth;
@@ -1016,19 +1015,22 @@ impl ArchiveFeed {
     }
 }
 
-async fn pack_seals(log: &DatabaseLog, segment: &SegmentRef, mut after: Lsn, target: Lsn, through: Lsn) -> Result<Vec<BatchSeal>> {
+/// The seals of the batches from `first` on, through the one that holds `target`.
+async fn pack_seals(log: &DatabaseLog, segment: &SegmentRef, first: Lsn, target: Lsn, through: Lsn) -> Result<Vec<BatchSeal>> {
+    let mut walk = SpanWalk::over(first.0, through.0);
     let mut seals = Vec::new();
-    while after < target {
+    while let Some(at) = walk.asks().map(Lsn).filter(|at| *at <= target) {
+        let after = at.previous().ok_or_else(invalid_evidence)?;
         let max = (target.0 - after.0) as usize;
         let mut page = log.segments.seals_after(segment, after, max).await.map_err(log_error)?;
         if page.is_empty() {
-            page.push(log.segments.seal_holding(segment, next(after)?).await.map_err(log_error)?);
+            page.push(log.segments.seal_holding(segment, at).await.map_err(log_error)?);
         }
         for seal in page {
-            if seal.previous_last != after || seal.last <= after || seal.last > through { return Err(invalid_evidence()); }
-            after = seal.last;
+            walk.take(next(seal.previous_last)?.0, seal.last.0).map_err(|_| invalid_evidence())?;
+            let done = seal.last >= target;
             seals.push(seal);
-            if after >= target { break; }
+            if done { break; }
         }
     }
     Ok(seals)

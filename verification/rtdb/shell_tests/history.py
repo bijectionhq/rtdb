@@ -2662,8 +2662,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base",
-            "let mut next = segment.genesis.base;",
-            ("let mut next = Lsn(segment.genesis.base.0.saturating_sub(1));",),
+            "SpanWalk::over(segment.genesis.base.0, through.0)",
+            ("SpanWalk::over(segment.genesis.base.0.saturating_sub(1), through.0)",),
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture takes each original record with its batch",

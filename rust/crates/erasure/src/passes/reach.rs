@@ -8,7 +8,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
-use rtdb_blob::{Dated, ListContinuation, key::ObjectKey};
+use rtdb_blob::{Dated, ListingWalk, key::ObjectKey};
 use rtdb_lineage::lineage::{MAX_CLOSURE_MEMBERS, REACH_ENTRIES, reach_limit};
 pub use rtdb_reclaim::CatalogRoot;
 use rtdb_reclaim::{
@@ -19,11 +19,12 @@ use uuid::Uuid;
 
 pub(crate) trait BirthEdges: Send {
     fn incoming(&self, child: Uuid) -> impl Future<Output = Result<Option<(Uuid, CatalogRoot)>>> + Send;
+    /// The next page of the births of `parent`, `None` once `walk` has taken the last one.
     fn outgoing_page(
         &self,
         parent: Uuid,
-        after: Option<&ListContinuation>,
-    ) -> impl Future<Output = Result<(Vec<(Uuid, CatalogRoot)>, Option<ListContinuation>)>> + Send;
+        walk: &mut ListingWalk,
+    ) -> impl Future<Output = Result<Option<Vec<(Uuid, CatalogRoot)>>>> + Send;
     fn shares(&mut self, root: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> impl Future<Output = Result<bool>> + Send;
 }
 
@@ -125,17 +126,12 @@ async fn relatives(
     {
         relatives.parent = Some(parent);
     }
-    let mut after = None;
-    loop {
-        let (page, next) = edges.outgoing_page(database, after.as_ref()).await?;
+    let mut walk = ListingWalk::begin();
+    while let Some(page) = edges.outgoing_page(database, &mut walk).await? {
         for (child, root) in page {
             if readings.contains(child) || shares_cached(edges, probed, root, wanted).await? {
                 relatives.children.push(child);
             }
-        }
-        after = next;
-        if after.is_none() {
-            break;
         }
     }
     Ok(relatives)
@@ -182,12 +178,12 @@ mod tests {
             Ok((child != PARENT).then_some((PARENT, (PARENT, 1, [1; 32]))))
         }
 
-        async fn outgoing_page(
-            &self, parent: Uuid, _: Option<&ListContinuation>,
-        ) -> Result<(Vec<(Uuid, CatalogRoot)>, Option<ListContinuation>)> {
+        async fn outgoing_page(&self, parent: Uuid, walk: &mut ListingWalk) -> Result<Option<Vec<(Uuid, CatalogRoot)>>> {
+            if walk.asks().is_none() { return Ok(None); }
+            walk.advance(None, None)?;
             let forks = [Some(ISSUER), self.referenced.then_some(FORK)];
             let born = forks.into_iter().flatten().filter(|_| parent == PARENT);
-            Ok((born.map(|child| (child, (PARENT, 1, [1; 32]))).collect(), None))
+            Ok(Some(born.map(|child| (child, (PARENT, 1, [1; 32]))).collect()))
         }
 
         async fn shares(&mut self, _: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> { Ok(wanted.contains(&file())) }
@@ -236,11 +232,11 @@ mod tests {
             Ok((child != OWNER).then_some((OWNER, (OWNER, 1, [1; 32]))))
         }
 
-        async fn outgoing_page(
-            &self, parent: Uuid, _: Option<&ListContinuation>,
-        ) -> Result<(Vec<(Uuid, CatalogRoot)>, Option<ListContinuation>)> {
+        async fn outgoing_page(&self, parent: Uuid, walk: &mut ListingWalk) -> Result<Option<Vec<(Uuid, CatalogRoot)>>> {
+            if walk.asks().is_none() { return Ok(None); }
+            walk.advance(None, None)?;
             let born = [PARENT, FORK].into_iter().filter(|_| parent == OWNER);
-            Ok((born.map(|child| (child, (OWNER, 1, [1; 32]))).collect(), None))
+            Ok(Some(born.map(|child| (child, (OWNER, 1, [1; 32]))).collect()))
         }
 
         async fn shares(&mut self, _: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> { Ok(wanted.contains(&file())) }

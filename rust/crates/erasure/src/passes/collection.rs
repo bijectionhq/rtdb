@@ -39,7 +39,7 @@ use futures::StreamExt;
 use rtdb_fold_persisted::durable_roots;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, database_id, page_directory, reachable_index_pages, reachable_pages, recorded_pages};
 use rtdb_catalog::Successors;
-use rtdb_blob::{Dated, Gathering, Listing, Observed, ReadSince, Walked, key::ObjectKey};
+use rtdb_blob::{Dated, Listing, Observed, ReadSince, Walked, key::ObjectKey};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::{KeptRing, KeyringRegions, Unnamed};
 use rtdb_reclaim::{NameEvidence, RingClaims, RingKept};
@@ -1221,15 +1221,9 @@ impl BirthEdges for BranchProbes<'_> {
             .map(|(owner, (at, digest))| (owner, (owner, at, digest))))
     }
 
-    async fn outgoing_page(
-        &self, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>,
-    ) -> Result<(Vec<(Uuid, CatalogRoot)>, Option<rtdb_blob::ListContinuation>)> {
-        let store = self.storage.store().as_ref();
-        let page = lineage::live_birth_catalogs_page(store, parent, after, &mut Gathering::begin(())).await?;
-        let entries = page.entries.into_iter()
-            .map(|(child, (at, digest))| (child, (parent, at, digest)))
-            .collect();
-        Ok((entries, page.next))
+    async fn outgoing_page(&self, parent: Uuid, walk: &mut rtdb_blob::ListingWalk) -> Result<Option<Vec<(Uuid, CatalogRoot)>>> {
+        let page = lineage::live_birth_catalogs_page(self.storage.store().as_ref(), parent, walk).await?;
+        Ok(page.map(|births| births.into_iter().map(|(child, (at, digest))| (child, (parent, at, digest))).collect()))
     }
 
     async fn shares(&mut self, root: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> {
@@ -1247,9 +1241,9 @@ struct PagedReads<'a, 'b> {
 impl BirthEdges for PagedReads<'_, '_> {
     async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> { self.probes.incoming(child).await }
 
-    async fn outgoing_page(
-        &self, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>,
-    ) -> Result<(Vec<(Uuid, CatalogRoot)>, Option<rtdb_blob::ListContinuation>)> { self.probes.outgoing_page(parent, after).await }
+    async fn outgoing_page(&self, parent: Uuid, walk: &mut rtdb_blob::ListingWalk) -> Result<Option<Vec<(Uuid, CatalogRoot)>>> {
+        self.probes.outgoing_page(parent, walk).await
+    }
 
     /// The walk wants its one object, and the probes keep the names of a catalog for the next one.
     async fn shares(&mut self, root: CatalogRoot, _: &BTreeSet<ObjectKey>) -> Result<bool> {
@@ -2134,12 +2128,10 @@ impl Reclamation<'_> {
     async fn retire_unheld_lost_payloads(&self, family: &mut Reachability<'_>, db: Uuid) -> Result<usize> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        let mut after = None;
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
+        let mut walk = rtdb_blob::ListingWalk::begin();
         let mut lineage = None;
         let mut retired = 0usize;
-        loop {
-            let (page, next) = collection.staged_payload_page(db, after.as_ref(), &mut cursors).await?;
+        while let Some(page) = collection.staged_payload_page(db, &mut walk).await? {
             // No admission closes a payload address. A payload that no other member holds now gets no holder later: the
             // database is lost, so nobody forks it, and every other holder takes the payload over from one that holds it.
             // So one reading of the family serves the page.
@@ -2167,8 +2159,6 @@ impl Reclamation<'_> {
                 collection.retire_staged_payload(db, payload, &self.time).await?;
                 retired += 1;
             }
-            let Some(cursor) = next else { break };
-            after = Some(cursor);
         }
         Ok(retired)
     }
@@ -4172,10 +4162,9 @@ impl Reclamation<'_> {
                 }
                 roots.extend(current_roots_unbounded(store, db, collection.is_disposed(db).await?).await?.cut.live);
                 let probes = BranchProbes::new(self.storage);
-                let mut after = None;
+                let mut walk = rtdb_blob::ListingWalk::begin();
                 let mut probed_roots = BTreeSet::new();
-                loop {
-                    let (page, next) = probes.outgoing_page(db, after.as_ref()).await?;
+                while let Some(page) = probes.outgoing_page(db, &mut walk).await? {
                     for (_, root) in page {
                         if !probed_roots.insert(root) { continue; }
                         let pages = probes.pages(root).await?;
@@ -4188,10 +4177,6 @@ impl Reclamation<'_> {
                                 Err(error) => return Err(error),
                             }
                         }
-                    }
-                    after = next;
-                    if after.is_none() {
-                        break;
                     }
                 }
                 Ok(())

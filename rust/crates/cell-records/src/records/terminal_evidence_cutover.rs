@@ -8,20 +8,16 @@ impl ControlRecords {
     pub async fn require_versioned_terminal_evidence(&self, cell: &Cell) -> Result<()> {
         let evidence = self.terminal_evidence();
         let prefix = evidence.prefix(cell.as_str(), &[])?;
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
-        let mut continuation = None;
-        loop {
-            let (page, next) = evidence.scan_page(&prefix, continuation.as_ref(), PAGE_SIZE).await?;
+        let mut walk = rtdb_blob::ListingWalk::begin();
+        while let Some(after) = walk.asks() {
+            let (page, next) = evidence.scan_page(&prefix, after, PAGE_SIZE).await?;
             if let Some(key) = page.iter().find(|key| key.as_str().strip_prefix(prefix.as_str()).is_none_or(|rest| !rest.contains('/'))) {
                 return Err(Anomaly::from_code(FORMAT_UNSUPPORTED,
                     format!("Legacy terminal evidence at {}; complete the offline terminal evidence cutover", key.as_str())));
             }
-            let Some(next) = next else { return Ok(()) };
-            if cursors.observe(Some(&next), None).is_err() {
-                return Err(Anomaly::from_code(FORMAT_UNSUPPORTED, "Terminal evidence inventory did not advance"));
-            }
-            continuation = Some(next);
+            walk.advance(next, None).map_err(|_| Anomaly::from_code(FORMAT_UNSUPPORTED, "Terminal evidence inventory did not advance"))?;
         }
+        Ok(())
     }
 
     /// Blocks lifecycle activation while an unexpired terminal receipt lacks its End version.
@@ -30,10 +26,9 @@ impl ControlRecords {
             .map_or(i64::MIN, |watermark| watermark.value);
         let receipts = self.store.family::<serde_json::Value>(ControlFamily::Receipt.declaration());
         let prefix = receipts.prefix(pool.as_str(), &[])?;
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
-        let mut continuation = None;
-        loop {
-            let (page, next) = receipts.scan_page(&prefix, continuation.as_ref(), PAGE_SIZE).await?;
+        let mut walk = rtdb_blob::ListingWalk::begin();
+        while let Some(after) = walk.asks() {
+            let (page, next) = receipts.scan_page(&prefix, after, PAGE_SIZE).await?;
             for key in page {
                 let issued = key.as_str().strip_prefix(prefix.as_str()).and_then(|rest| rest.split_once('/'))
                     .and_then(|(issued, _)| issued.parse::<i64>().ok())
@@ -50,12 +45,9 @@ impl ControlRecords {
                         format!("Legacy terminal receipt in {pool} issued at {issued}; complete the offline terminal evidence cutover")));
                 }
             }
-            let Some(next) = next else { return Ok(()) };
-            if cursors.observe(Some(&next), None).is_err() {
-                return Err(Anomaly::from_code(FORMAT_UNSUPPORTED, "Terminal receipt inventory did not advance"));
-            }
-            continuation = Some(next);
+            walk.advance(next, None).map_err(|_| Anomaly::from_code(FORMAT_UNSUPPORTED, "Terminal receipt inventory did not advance"))?;
         }
+        Ok(())
     }
 }
 

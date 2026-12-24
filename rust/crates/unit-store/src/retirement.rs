@@ -366,20 +366,18 @@ impl UnitStore {
     ) -> StorageResult<T> {
         let root = ObjectKey::new(permanent::ADMISSION)?;
         let prefix = root.join(directory)?;
-        let mut after = None;
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
-        loop {
-            let page = self.list_page(&prefix, after.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await?;
-            cursors.observe(page.next.as_ref(), Some(&prefix))?;
+        let mut walk = rtdb_blob::ListingWalk::begin();
+        while let Some(after) = walk.asks() {
+            let page = self.list_page(&prefix, after, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await?;
+            walk.advance(page.next, Some(&prefix))?;
             for row in page.entries {
                 let object = permanent::project(&row.key, &root, directory)
                     .map_err(|key| Error::UnsealedKeyFamily { key: key.to_string() })?
                     .ok_or_else(|| Error::InvalidKey(row.key.to_string()))?;
                 state = step(state, object, listed_settled(&row));
             }
-            after = page.next;
-            if after.is_none() { return Ok(state); }
         }
+        Ok(state)
     }
 
     /// The names under `directory` that the listing does not show as settled. No register is read, so one that is

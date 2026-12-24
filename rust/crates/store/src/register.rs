@@ -23,7 +23,7 @@ pub use logkeeper_law::{Attempt, MutationSends, Sent, TaggedSettlement};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub use rtdb_blob::{DeleteOutcome, ListContinuation, Tag, object::ListingCursors};
+pub use rtdb_blob::{DeleteOutcome, ListContinuation, ListingWalk, Tag};
 use rtdb_blob::{
     ChildPage, ChildRequest, CreateOutcome, ReadContext, ReadContextSource, RegisterSpace, ReplaceOutcome, StorageRoot, TaggedObject, error::Error, key::ObjectKey,
     memory::MemoryBlobStore,
@@ -1062,18 +1062,15 @@ impl RegisterStore {
     ) -> Result<Vec<String>> {
         let directory = prefix.rsplit_once('/').map(|(directory, _)| register_object_key(directory)).transpose()?;
         let mut names = BTreeSet::new();
-        let mut cursors = rtdb_blob::object::ListingCursors::default();
-        let mut continuation = None;
+        let mut walk = ListingWalk::begin();
         let context = self.context.current();
         let page_limit = if rtdb_effects::buggify!("store::short_register_pages") {
             1
         } else {
             rtdb_blob::DEFAULT_LIST_PAGE_LIMIT
         };
-        loop {
-            let page = self.space.list_page(
-                directory.as_ref(), continuation.as_ref(), page_limit, &context,
-            ).await.map_err(read_error)?;
+        while let Some(after) = walk.asks() {
+            let page = self.space.list_page(directory.as_ref(), after, page_limit, &context).await.map_err(read_error)?;
             for meta in page.entries {
                 let key = meta.key.as_str();
                 if let Some(name) = select(key) {
@@ -1084,19 +1081,22 @@ impl RegisterStore {
                     }
                 }
             }
-            let Some(next) = page.next else { break };
-            cursors.observe(Some(&next), directory.as_ref())
+            walk.advance(page.next, directory.as_ref())
                 .map_err(|error| Anomaly::from_code(crate::errors::STORE, error.to_string()))?;
-            continuation = Some(next);
         }
         Ok(names.into_iter().collect())
     }
 }
 
-/// Refuses a token that this walk over the directory `prefix` used before.
-pub fn observe_token(cursors: &mut ListingCursors, next: Option<&ListContinuation>, prefix: &str) -> Result<()> {
+/// [`ListingWalk::resume`] at the place that an earlier walk kept.
+pub fn resume(from: Option<ListContinuation>) -> Result<ListingWalk> {
+    ListingWalk::resume(from).map_err(|_| Anomaly::from_code(crate::errors::STORE, "The register listing did not advance"))
+}
+
+/// [`ListingWalk::advance`] over the directory `prefix`, which ends in `/`.
+pub fn advance(walk: &mut ListingWalk, next: Option<ListContinuation>, prefix: &str) -> Result<()> {
     let directory = register_object_key(prefix.trim_end_matches('/'))?;
-    cursors.observe(next, Some(&directory)).map_err(|error| Anomaly::from_code(crate::errors::STORE, error.to_string()))
+    walk.advance(next, Some(&directory)).map_err(|error| Anomaly::from_code(crate::errors::STORE, error.to_string()))
 }
 
 fn check_continuation(previous: Option<&ListContinuation>, next: &ListContinuation) -> Result<()> {

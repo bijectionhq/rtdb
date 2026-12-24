@@ -25,7 +25,7 @@ use rtdb_format::cow_page::{PageDigest, RootRef, Row};
 use rtdb_history::row_deadline::{KeyNamespace, RowAddress, RowRange, Slots};
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
 use rtdb_log::deadline::{KeptHistory, RowDeadlineRoots, UnreadHead};
-use rtdb_store::{register::{ListContinuation, ListingCursors, Tag, observe_token}, value_envelope::decode_value};
+use rtdb_store::{register::{self, ListContinuation, ListingWalk, Tag}, value_envelope::decode_value};
 use rtdb_typed::submit::reaction::ReactionAddress;
 use rtdb_value::{coord::Version, error::Result, id::TableRef};
 use uuid::Uuid;
@@ -81,12 +81,11 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<StoredIndex> {
         let named = self.named_by(live, retained).await?;
         let (prefix, secret) = (format!("{}/", self.pages.prefix), self.pages.secret_key());
-        let (mut objects, mut unknown, mut next) = (Vec::new(), BTreeSet::new(), from.cloned());
-        let mut cursors = ListingCursors::default();
-        observe_token(&mut cursors, from, &prefix)?;
-        loop {
-            let (page, more) = self.pages.objects.scan_page(&prefix, next.as_ref(), LIST_PAGE).await?;
-            observe_token(&mut cursors, more.as_ref(), &prefix)?;
+        let (mut objects, mut unknown) = (Vec::new(), BTreeSet::new());
+        let mut walk = register::resume(from.cloned())?;
+        while objects.len() < ROUND && let Some(after) = walk.asks() {
+            let (page, more) = self.pages.objects.scan_page(&prefix, after, LIST_PAGE).await?;
+            register::advance(&mut walk, more, &prefix)?;
             for (key, tag) in page {
                 match self.pages.stored(&key) {
                     Some(object) if named.names(object) => {}
@@ -95,9 +94,8 @@ impl RowDeadlineIndex<'_> {
                     None => { unknown.insert(key); }
                 }
             }
-            next = more;
-            if next.is_none() || objects.len() >= ROUND { break; }
         }
+        let next = walk.asks().flatten().cloned();
         let held = self.memory.reserve(objects.len().saturating_mul(LISTED_BYTES).saturating_add(4_096))?;
         Ok(StoredIndex { objects, unknown, next, of: (live, retained), named, _held: held })
     }
@@ -247,17 +245,15 @@ impl RowDeadlineIndex<'_> {
     pub async fn delete_all(&self, _ended: UnreadHead) -> Result<()> {
         self.pages.objects.delete(&removable_key(&self.pages.secret_key())?).await?;
         let prefix = format!("{}/", self.pages.prefix);
-        let mut next = None;
-        let mut cursors = ListingCursors::default();
-        loop {
-            let (page, more) = self.pages.objects.scan_page(&prefix, next.as_ref(), LIST_PAGE).await?;
-            observe_token(&mut cursors, more.as_ref(), &prefix)?;
+        let mut walk = ListingWalk::begin();
+        while let Some(after) = walk.asks() {
+            let (page, more) = self.pages.objects.scan_page(&prefix, after, LIST_PAGE).await?;
+            register::advance(&mut walk, more, &prefix)?;
             futures::stream::iter(page)
                 .map(|(key, _)| async move { self.pages.objects.delete(&removable_key(&key)?).await })
                 .buffer_unordered(CONCURRENT).try_collect::<()>().await?;
-            if more.is_none() { return Ok(()); }
-            next = more;
         }
+        Ok(())
     }
 }
 

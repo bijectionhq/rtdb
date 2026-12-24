@@ -5,7 +5,7 @@
         "rust/crates/blob/src/object/reading.rs"
       ],
       "require": {
-        "a listing is made only from its last page": "pub struct Listing<T>\\(Dated<T>\\);[\\s\\S]*?pub fn begin\\(held: T\\) -> Self \\{\\s*Self \\{ since: ReadSince\\(draw\\(\\)\\), cursors: ListingCursors::default\\(\\), progress: Progress::Open, held \\}[\\s\\S]*?self\\.progress = after_page\\(self\\.progress, match &page \\{\\s*Err\\(_\\) => Page::Refused,\\s*Ok\\(page\\) if page\\.next\\.is_some\\(\\) => Page::More,\\s*Ok\\(_\\) => Page::Last,\\s*\\}\\);[\\s\\S]*?if !is_whole\\(self\\.progress\\) \\{\\s*return Err\\(Error::InvalidInventory"
+        "a listing is made only from its last page": "pub struct Listing<T>\\(Dated<T>\\);[\\s\\S]*?pub fn begin\\(held: T\\) -> Self \\{\\s*Self \\{ since: ReadSince\\(draw\\(\\)\\), walk: ListingWalk::begin\\(\\), progress: Progress::Open, held \\}[\\s\\S]*?self\\.progress = after_page\\(self\\.progress, match &page \\{\\s*Err\\(_\\) => Page::Refused,\\s*Ok\\(page\\) if page\\.next\\.is_some\\(\\) => Page::More,\\s*Ok\\(_\\) => Page::Last,\\s*\\}\\);[\\s\\S]*?if !is_whole\\(self\\.progress\\) \\{\\s*return Err\\(Error::InvalidInventory"
       },
       "forbid": {
         "no reading states its own place": "pub fn (?:new|at|now)\\([^)]*\\) -> (?:ReadSince|Dated|Listing)"
@@ -33,7 +33,7 @@
         "rust/crates/lineage/src/lineage.rs"
       ],
       "require": {
-        "the birth index is whole or refused": "async fn indexed_with_limit\\([\\s\\S]*?let mut pages = Gathering::begin\\(BTreeSet::new\\(\\)\\);[\\s\\S]*?if ids\\.len\\(\\) > limit \\{ return Err\\(reach_limit\\(\\)\\); \\}\\s*\\}\\s*let Some\\(next\\) = page\\.next else \\{ return Ok\\(pages\\.finish\\(Some\\(&directory\\)\\)\\?\\) \\};"
+        "the birth index is whole or refused": "async fn indexed_with_limit\\([\\s\\S]*?let mut pages = Gathering::begin\\(BTreeSet::new\\(\\)\\);\\s*while let Some\\(after\\) = pages\\.asks\\(\\) \\{[\\s\\S]*?if ids\\.len\\(\\) > limit \\{ return Err\\(reach_limit\\(\\)\\); \\}\\s*\\}\\s*\\}\\s*Ok\\(pages\\.finish\\(Some\\(&directory\\)\\)\\?\\)"
       }
     },
     {

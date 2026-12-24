@@ -5531,7 +5531,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
 
     // Nobody decided about legal holds yet, so the payload key and the erase wait.
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
-    assert_eq!(records.staged_payload_page(DATABASE, None, &mut Default::default()).await.unwrap().0.len(), 1);
+    assert_eq!(records.staged_payload_page(DATABASE, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().len(), 1);
     let blocked = Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap_err();
     assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);
 
@@ -5545,7 +5545,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     };
     cell.logs.free_loss(rtdb_log::lost_end::LostEnd::checked(DATABASE, &end).unwrap()).await.unwrap();
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
-    assert!(records.staged_payload_page(DATABASE, None, &mut Default::default()).await.unwrap().0.is_empty());
+    assert!(records.staged_payload_page(DATABASE, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().is_empty());
     assert!(records.retired_key_leases(DATABASE).await.unwrap().max_deadline().is_some());
 
     // Erasure now settles cleanly on CHILD.
@@ -6171,14 +6171,9 @@ async fn c14_4_wide_fork_lineage_preserves_shared_ancestor_data_without_truncati
 
     assert!(cell.stored(&birth_top).await, "the birth catalog stays while a fork child still reads through it");
     let mut enumerated = Vec::new();
-    let mut after = None;
-    loop {
-        let page = lineage::children_page(store, DATABASE, after.as_ref()).await.unwrap();
-        enumerated.extend(page.children);
-        after = page.next;
-        if after.is_none() {
-            break;
-        }
+    let mut walk = rtdb_blob::ListingWalk::begin();
+    while let Some(children) = lineage::children_page(store, DATABASE, &mut walk).await.unwrap() {
+        enumerated.extend(children);
     }
     for fork in &children {
         assert!(enumerated.contains(fork), "paginated lineage::children_page must include every child fork");

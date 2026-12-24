@@ -2,6 +2,9 @@
 //!
 //! `drive(begin(after, size), port)` gives the [`Page`] after `after`. The port answers a [`Listing`] with the first
 //! `count` items after its position, or with all of them where fewer are left. `verification/verus/paging` mounts this file.
+//!
+//! A walk over every page of a listing is `rtdb_blob::ListingWalk`, and one over the positions of a log is
+//! `rtdb_value::span_walk::SpanWalk`.
 
 #![allow(unexpected_cfgs)]
 

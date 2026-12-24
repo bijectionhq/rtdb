@@ -1656,15 +1656,12 @@ impl BlobRetirement for GcsBlobStore {
         self.io.run_async(&ReadContext::background(), async move {
             let key = &key;
             let physical = store.physical_key(key)?;
-            let mut cursors = rtdb_blob::object::ListingCursors::default();
-            let mut continuation = None;
+            let mut walk = rtdb_blob::ListingWalk::begin();
             let mut latest_hold: Option<Timestamp> = None;
 
-            loop {
-                let (items, next) = store.listing_page(
-                    key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
-                ).await?;
-                cursors.observe(next.as_ref(), Some(key))?;
+            while let Some(after) = walk.asks() {
+                let (items, next) = store.listing_page(key, Listing::Retirement, Some(physical.as_str()), after).await?;
+                walk.advance(next, Some(key))?;
                 for JsonObject(item) in items {
                     if item.name != physical.as_str() {
                         continue;
@@ -1692,10 +1689,6 @@ impl BlobRetirement for GcsBlobStore {
                             return Err(map_status(key, s, &text));
                         }
                     }
-                }
-                continuation = next;
-                if continuation.is_none() {
-                    break;
                 }
             }
 

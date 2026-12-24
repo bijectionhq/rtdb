@@ -21,7 +21,7 @@ use std::{collections::BTreeSet, sync::{Mutex, MutexGuard, PoisonError}, time::D
 use logkeeper_contract::{Head, HeadVersion, Refusal, Versioned, WriteError, effects::{Monotonic, Tick}};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots};
-use rtdb_store::register::{ListContinuation, Tag};
+use rtdb_store::register::{self, ListContinuation, Tag};
 use rtdb_value::error::Result;
 
 use super::{RowDeadlineIndex, fences_publication, lost_page::judged, stored::{LISTED_BYTES, LIST_PAGE, Named, ROUND, Stored}};
@@ -113,14 +113,16 @@ impl State {
         let Some(named) = self.named(index, log, &head, from.is_none()).await? else { return Ok(Round::List { from, after: None }) };
         let prefix = format!("{}/", index.pages.prefix);
         let mut objects = Vec::new();
-        let mut next = from;
+        let mut walk = register::resume(from)?;
         for _ in 0..LIST_PAGES {
-            let (page, more) = index.pages.objects.scan_page(&prefix, next.as_ref(), LIST_PAGE).await?;
+            let Some(after) = walk.asks() else { break };
+            let (page, more) = index.pages.objects.scan_page(&prefix, after, LIST_PAGE).await?;
+            register::advance(&mut walk, more, &prefix)?;
             objects.extend(page.into_iter().filter_map(|(key, tag)| Some((index.pages.stored(&key)?, tag)))
                 .filter(|(object, _)| !self.names(&named, *object)));
-            next = more;
-            if next.is_none() || objects.len() >= ROUND { break; }
+            if objects.len() >= ROUND { break; }
         }
+        let next = walk.asks().flatten().cloned();
         // The head is read after the listing, so everything listed was staged over it or over an older one.
         let seen = log.observe_head().await.map_err(rtdb_log::log_error)?.head.version;
         let at = clock.now();

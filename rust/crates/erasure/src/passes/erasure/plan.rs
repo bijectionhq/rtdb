@@ -1058,9 +1058,9 @@ impl Outside<'_> {
 impl BirthEdges for Outside<'_> {
     async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> { self.probes.incoming(child).await }
 
-    async fn outgoing_page(
-        &self, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>,
-    ) -> Result<(Vec<(Uuid, CatalogRoot)>, Option<rtdb_blob::ListContinuation>)> { self.probes.outgoing_page(parent, after).await }
+    async fn outgoing_page(&self, parent: Uuid, walk: &mut rtdb_blob::ListingWalk) -> Result<Option<Vec<(Uuid, CatalogRoot)>>> {
+        self.probes.outgoing_page(parent, walk).await
+    }
 
     async fn shares(&mut self, root: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> { self.probes.shares(root, wanted).await }
 }

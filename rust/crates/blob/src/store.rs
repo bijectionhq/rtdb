@@ -259,15 +259,11 @@ pub async fn list_all(
 ) -> Result<Vec<BlobMeta>> {
     let limit = if rtdb_effects::buggify!("blob::single_entry_pages") { 1 } else { page_limit.max(1) };
     let mut entries = Vec::new();
-    let mut continuation = None;
-    let mut cursors = crate::object::ListingCursors::default();
-    loop {
-        let page = store.list_page(prefix, continuation.as_ref(), limit, ctx).await?;
-        cursors.observe(page.next.as_ref(), prefix)?;
+    let mut walk = crate::object::ListingWalk::begin();
+    while let Some(after) = walk.asks() {
+        let page = store.list_page(prefix, after, limit, ctx).await?;
+        walk.advance(page.next, prefix)?;
         entries.extend(page.entries);
-        continuation = page.next;
-        if continuation.is_none() {
-            return Ok(entries);
-        }
     }
+    Ok(entries)
 }

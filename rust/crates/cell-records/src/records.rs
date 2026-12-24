@@ -1271,7 +1271,7 @@ impl ControlRecords {
         };
         let first = enumerate.then_some(ChildRequest { limit: MEMBER_PAGE_LIMIT, cursor: None });
         let mut listing_finished = !enumerate;
-        let pages = stream::unfold((first, BTreeSet::new()), |(request, mut seen_tokens)| {
+        let pages = stream::unfold((first, rtdb_blob::ListingWalk::begin()), |(request, mut walk)| {
             let register = &register;
             let prefix = &prefix;
             async move {
@@ -1292,7 +1292,7 @@ impl ControlRecords {
                     result => {
                         let error = result.err().unwrap_or_else(expired);
                         let page = MemberPage { keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: true, end: Err(error) };
-                        return Some((page, (None, seen_tokens)));
+                        return Some((page, (None, walk)));
                     }
                 };
                 if probe && page.keys.len() > MEMBER_PAGE_LIMIT.get() {
@@ -1302,7 +1302,7 @@ impl ControlRecords {
                 let (next, end) = match page.tail {
                     ChildTail::End => (None, Ok(true)),
                     _ if probe => (None, Ok(false)),
-                    ChildTail::More(ChildCursor::Provider(token)) if seen_tokens.insert(token.as_str().to_owned()) => {
+                    ChildTail::More(ChildCursor::Provider(token)) if walk.advance(Some(token.clone()), None).is_ok() => {
                         (Some(ChildRequest { limit: MEMBER_PAGE_LIMIT, cursor: Some(ChildCursor::Provider(token)) }), Ok(false))
                     }
                     ChildTail::More(cursor @ ChildCursor::Local(_)) => {
@@ -1314,7 +1314,7 @@ impl ControlRecords {
                 };
                 let page = MemberPage { keys: page.keys, child_prefixes: page.child_prefixes,
                     unreadable: page.unreadable, missing_names: page.missing_names, end };
-                Some((page, (next, seen_tokens)))
+                Some((page, (next, walk)))
             }
         });
         futures::pin_mut!(pages);

@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 
 use rtdb_unit_store::passthrough::{Passthrough, Register, framed, unframed};
-use rtdb_blob::{CreateOutcome, Gathering, Listing, ReplaceOutcome, Tag, object::ListingCursors};
+use rtdb_blob::{CreateOutcome, Gathering, Listing, ListingWalk, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
@@ -695,19 +695,18 @@ async fn indexed(store: &UnitStore, parent: Uuid, index: &str) -> Result<BTreeSe
 /// The whole index, or an error. A longer one than `limit` is refused, never cut.
 async fn indexed_with_limit(store: &UnitStore, parent: Uuid, index: &str, limit: usize) -> Result<Listing<BTreeSet<Uuid>>> {
     let directory = ObjectKey::new(format!("{}/{}/{index}", Register::Lineage.root(), parent.simple()))?;
-    let mut after = None;
     let mut pages = Gathering::begin(BTreeSet::new());
-    loop {
-        let page = pages.take(store.list_page(&directory, after.as_ref(), CHILD_PAGE_SIZE).await, Some(&directory))?;
+    while let Some(after) = pages.asks() {
+        let answer = store.list_page(&directory, after, CHILD_PAGE_SIZE).await;
+        let page = pages.take(answer, Some(&directory))?;
         let ids = pages.held();
         for object in &page.entries {
             let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
             ids.insert(Uuid::try_parse(name).map_err(|_| malformed())?);
             if ids.len() > limit { return Err(reach_limit()); }
         }
-        let Some(next) = page.next else { return Ok(pages.finish(Some(&directory))?) };
-        after = Some(next);
     }
+    Ok(pages.finish(Some(&directory))?)
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -773,21 +772,12 @@ pub async fn family_edges(
     Ok(FamilyEdgePage { members, visits, next })
 }
 
-/// One bounded page of live children under a parent database.
-pub struct ChildPage {
-    pub children: Vec<Uuid>,
-    pub next: Option<rtdb_blob::ListContinuation>,
-}
-
-/// Streams one bounded page of live un-unlinked children under `parent`, refusing non-advancing cursors.
-pub async fn children_page(
-    store: &UnitStore, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>,
-) -> Result<ChildPage> {
+/// The next bounded page of live un-unlinked children under `parent`, `None` once `walk` has taken the last one.
+pub async fn children_page(store: &UnitStore, parent: Uuid, walk: &mut ListingWalk) -> Result<Option<Vec<Uuid>>> {
+    let Some(after) = walk.asks() else { return Ok(None) };
     let directory = ObjectKey::new(format!("{}/{}/{CHILDREN}", Register::Lineage.root(), parent.simple()))?;
     let page = store.list_page(&directory, after, CHILD_PAGE_SIZE).await?;
-    if page.next.is_some() && page.next.as_ref() == after {
-        return Err(malformed());
-    }
+    walk.advance(page.next, Some(&directory))?;
     let mut children = Vec::new();
     for object in &page.entries {
         let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
@@ -797,7 +787,7 @@ pub async fn children_page(
             children.push(child);
         }
     }
-    Ok(ChildPage { children, next: page.next })
+    Ok(Some(children))
 }
 
 /// The children whose disposal has yet to unlink them.
@@ -922,15 +912,13 @@ pub async fn birth_root_references(store: &UnitStore, parent: Uuid) -> Result<Li
 /// Probes the retired owner-reference directory without opening its entries.
 pub async fn has_owner_references(store: &UnitStore, owner: Uuid) -> Result<bool> {
     let directory = ObjectKey::new(format!("{}/{}/references", Register::Lineage.root(), owner.simple()))?;
-    let mut next = None;
-    let mut cursors = ListingCursors::default();
-    loop {
-        let page = store.list_page(&directory, next.as_ref(), 1).await?;
+    let mut walk = ListingWalk::begin();
+    while let Some(after) = walk.asks() {
+        let page = store.list_page(&directory, after, 1).await?;
         if !page.entries.is_empty() { return Ok(true); }
-        cursors.observe(page.next.as_ref(), Some(&directory))?;
-        next = page.next;
-        if next.is_none() { return Ok(false); }
+        walk.advance(page.next, Some(&directory))?;
     }
+    Ok(false)
 }
 
 /// One birth on the way from a database to its founder.
@@ -1032,23 +1020,15 @@ async fn leads_to(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<bool> {
     Ok(!is_founder(store, last).await?)
 }
 
-/// One bounded page of live birth-catalog references under a parent database.
-pub struct BirthCatalogPage {
-    pub entries: Vec<(Uuid, (u64, [u8; 32]))>,
-    pub next: Option<rtdb_blob::ListContinuation>,
-}
-
-/// Streams one bounded page of live birth-catalog references under `parent` (`CHILD_PAGE_SIZE`), refusing
-/// non-advancing cursors so wide lineages can probe and prune sharing edges in O(page) memory without hitting
-/// [`REACH_ENTRIES`]. `pages` records the answer, so a caller that saw every page can finish it.
+/// The next bounded page of live birth-catalog references under `parent` (`CHILD_PAGE_SIZE`), `None` once `walk` has taken
+/// the last one. Wide lineages can so probe and prune sharing edges in O(page) memory without hitting [`REACH_ENTRIES`].
 pub async fn live_birth_catalogs_page(
-    store: &UnitStore, parent: Uuid, after: Option<&rtdb_blob::ListContinuation>, pages: &mut Gathering<()>,
-) -> Result<BirthCatalogPage> {
+    store: &UnitStore, parent: Uuid, walk: &mut ListingWalk,
+) -> Result<Option<Vec<(Uuid, (u64, [u8; 32]))>>> {
+    let Some(after) = walk.asks() else { return Ok(None) };
     let directory = ObjectKey::new(format!("{}/{}/{BIRTH_ROOTS}", Register::Lineage.root(), parent.simple()))?;
-    let page = pages.take(store.list_page(&directory, after, CHILD_PAGE_SIZE).await, Some(&directory))?;
-    if page.next.is_some() && page.next.as_ref() == after {
-        return Err(malformed());
-    }
+    let page = store.list_page(&directory, after, CHILD_PAGE_SIZE).await?;
+    walk.advance(page.next, Some(&directory))?;
     let mut entries = Vec::new();
     for object in &page.entries {
         let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
@@ -1062,7 +1042,7 @@ pub async fn live_birth_catalogs_page(
             entries.push((child, recorded.borrows_from(parent).unwrap_or(written)));
         }
     }
-    Ok(BirthCatalogPage { entries, next: page.next })
+    Ok(Some(entries))
 }
 
 /// Birth catalogs with a child whose birth record still exists and whose manifest has neither refused the birth nor
@@ -1122,17 +1102,15 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
 /// closed does not count: a send that outlived the close may have stored it.
 pub async fn has_root(store: &UnitStore, database: Uuid) -> Result<bool> {
     let directory = Passthrough::roots(database)?;
-    let mut next = None;
-    let mut cursors = ListingCursors::default();
-    loop {
-        let page = store.list_page(&directory, next.as_ref(), 1).await?;
+    let mut walk = ListingWalk::begin();
+    while let Some(after) = walk.asks() {
+        let page = store.list_page(&directory, after, 1).await?;
         for entry in &page.entries {
             if !store.name_is_closed(&entry.key).await? { return Ok(true); }
         }
-        cursors.observe(page.next.as_ref(), Some(&directory))?;
-        next = page.next;
-        if next.is_none() { return Ok(false); }
+        walk.advance(page.next, Some(&directory))?;
     }
+    Ok(false)
 }
 
 /// Refuses an attempt to bear `child` of `parent` before it writes anything, once a birth of `child` was refused, `child` was

@@ -515,9 +515,9 @@ class ReclamationShellTests(ShellCase):
             (after, "let at = rtdb_blob::Observed::now();\n        Ok(Self", "Ok(Self"),
             (whole, "if !is_whole(self.progress) {", "if false {"),
             (whole, "Err(_) => Page::Refused,", "Err(_) => Page::Last,"),
-            (whole, "Self { since: ReadSince(draw()), cursors: ListingCursors::default()", "Self { since: ReadSince(u64::MAX), cursors: ListingCursors::default()"),
+            (whole, "Self { since: ReadSince(draw()), walk: ListingWalk::begin()", "Self { since: ReadSince(u64::MAX), walk: ListingWalk::begin()"),
             ("a listed directory has a known family", "if KeyFamily::directory_space(directory).is_none() || KeyFamily::archive_manifest_in(directory)?.is_some() {", "if false {"),
-            ("the birth index is whole or refused", "let Some(next) = page.next else { return Ok(pages.finish(Some(&directory))?) };", "let Some(next) = page.next else { break };"),
+            ("the birth index is whole or refused", "while let Some(after) = pages.asks() {", "if let Some(after) = pages.asks() {"),
         ):
             self.check_rejected_replacements("complete-listing", law, original, (mutant,))
         damaged = ("a root object that does not open is ranked at the bound of a later root that opens, and among a copy "
@@ -728,8 +728,8 @@ class ReclamationShellTests(ShellCase):
              'format!("{}/{}/references", Register::Lineage.root(), owner.simple())',
              'format!("{}/{}/children", Register::Lineage.root(), owner.simple())'),
             ("the owner-reference probe reads the retired lineage directory and treats a listed entry as present",
-             'owner.simple()))?;\n    let mut next = None;\n    let mut cursors = ListingCursors::default();\n    loop {\n        let page = store.list_page(&directory, next.as_ref(), 1).await?;\n        if !page.entries.is_empty() { return Ok(true); }',
-             'owner.simple()))?;\n    let mut next = None;\n    let mut cursors = ListingCursors::default();\n    loop {\n        let page = store.list_page(&directory, next.as_ref(), 1).await?;\n        if !page.entries.is_empty() { return Ok(false); }'),
+             'owner.simple()))?;\n    let mut walk = ListingWalk::begin();\n    while let Some(after) = walk.asks() {\n        let page = store.list_page(&directory, after, 1).await?;\n        if !page.entries.is_empty() { return Ok(true); }',
+             'owner.simple()))?;\n    let mut walk = ListingWalk::begin();\n    while let Some(after) = walk.asks() {\n        let page = store.list_page(&directory, after, 1).await?;\n        if !page.entries.is_empty() { return Ok(false); }'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

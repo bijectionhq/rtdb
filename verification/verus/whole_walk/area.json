@@ -1,0 +1,333 @@
+{
+  "summary": "A walk over all pages of a listing, and one over all positions of a span of the log, as values. A walk is over only where the provider named no further place, or where the last position was taken. A place or position that comes again is refused, and so is one that is left out. So a reader that follows a walk to its end holds the whole listing: nothing skipped, nothing twice, however long the pages are and whether one of them is empty. A page of the pool feed has caught up only where every live range reported its end.",
+  "caller_sources": [
+    "rust/crates/azure/src/blob_store.rs",
+    "rust/crates/blob/src/object.rs",
+    "rust/crates/blob/src/object/reading.rs",
+    "rust/crates/blob/src/store.rs",
+    "rust/crates/cell-due/src/due_runner/ranges.rs",
+    "rust/crates/cell-records/src/fences.rs",
+    "rust/crates/cell-records/src/fences/rebuild.rs",
+    "rust/crates/cell-records/src/records.rs",
+    "rust/crates/cell-records/src/records/terminal_evidence_cutover.rs",
+    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs",
+    "rust/crates/erasure/src/passes/collection.rs",
+    "rust/crates/erasure/src/passes/erasure.rs",
+    "rust/crates/erasure/src/passes/reach.rs",
+    "rust/crates/gcs/src/blob_store.rs",
+    "rust/crates/lineage/src/lineage.rs",
+    "rust/crates/lineage/src/lineage/hold_fence.rs",
+    "rust/crates/pool-feed/src/lib.rs",
+    "rust/crates/reclaim-ledger/src/collection.rs",
+    "rust/crates/reclaim-ledger/src/collection/late_writes.rs",
+    "rust/crates/reclaim-ledger/src/collection/loss_holds.rs",
+    "rust/crates/reclaim-ledger/src/collection/staged_payload.rs",
+    "rust/crates/reclaim-ledger/src/held_answers.rs",
+    "rust/crates/row-deadlines/src/ended_copies.rs",
+    "rust/crates/row-deadlines/src/page_sweep.rs",
+    "rust/crates/s3/src/blob_store.rs",
+    "rust/crates/store/src/fork_upload/staging.rs",
+    "rust/crates/store/src/register.rs",
+    "rust/crates/unit-store/src/retirement.rs",
+    "rust/crates/unit-store/src/unit_store.rs",
+    "rust/crates/writer/src/pipeline/cut_evidence.rs",
+    "rust/crates/writer/src/pipeline/writer/publication.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::listing_walk::ListingWalk::begin": "rust/crates/blob/src/object/listing_walk.rs",
+    "proof::listing_walk::ListingWalk::resume": "rust/crates/blob/src/object/listing_walk.rs",
+    "proof::listing_walk::ListingWalk::asks": "rust/crates/blob/src/object/listing_walk.rs",
+    "proof::listing_walk::ListingWalk::take": "rust/crates/blob/src/object/listing_walk.rs",
+    "proof::listing::ListContinuation::as_str": "rust/crates/blob/src/object/listing.rs",
+    "proof::listing::ListingCursors::default": "rust/crates/blob/src/object/listing.rs",
+    "proof::listing::ListingCursors::accept": "rust/crates/blob/src/object/listing.rs",
+    "proof::span_walk::SpanWalk::over": "rust/crates/value/src/span_walk.rs",
+    "proof::span_walk::SpanWalk::asks": "rust/crates/value/src/span_walk.rs",
+    "proof::span_walk::SpanWalk::take": "rust/crates/value/src/span_walk.rs",
+    "proof::laws::a_walk_to_its_end_tells_the_whole_listing": "verification/verus/whole_walk/laws.rs",
+    "proof::laws::a_walk_over_a_span_leaves_no_position_out": "verification/verus/whole_walk/laws.rs",
+    "proof::first_open::first_open": "rust/crates/pool-feed/src/first_open.rs",
+    "proof::laws::a_page_is_at_its_end_only_when_every_range_is": "verification/verus/whole_walk/laws.rs"
+  },
+  "controls": {
+    "a_place_is_read_again": {
+      "defect": "The provider names a place where the walk was before, and the walk goes there: the same entries come twice, or the walk never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "find": "        if !self.cursors.accept(next.as_ref()) { return Err(Astray); }\n",
+          "replace": "        let _ = self.cursors.accept(next.as_ref());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_stays_at_its_place": {
+      "defect": "The page is taken and the walk does not move, so the last page is read twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "find": "            Some(token) => Place::After(token),\n",
+          "replace": "            Some(_) => return Ok(()),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_cut_by_its_limit_is_the_end": {
+      "defect": "A page that names a next place ends the walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "find": "            Some(token) => Place::After(token),\n",
+          "replace": "            Some(_) => Place::Ended,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_after_the_end_is_taken": {
+      "defect": "A walk that is over takes one more page.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "find": "        if let Place::Ended = &self.place { return Err(Astray); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_is_the_start": {
+      "defect": "A walk that is over asks for the first page again.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "find": "            Place::Ended => None,\n        }\n    }\n\n    /// Takes",
+          "replace": "            Place::Ended => Some(None),\n        }\n    }\n\n    /// Takes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "function": "asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_begins_at_its_end": {
+      "defect": "A new walk is over before it read a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "find": "place: Place::Start } }",
+          "replace": "place: Place::Ended } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_forgets_where_it_goes_on": {
+      "defect": "A walk that is to go on from a place begins at the start.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "find": "        if from.is_some() && walk.take(from).is_err() { return Err(Astray); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing_walk.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_page_is_the_end": {
+      "defect": "The reader stops at an empty page that names a next place.",
+      "mutate": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "find": "        if walk.take(next).is_err() { return None; }\n",
+          "replace": "        if entries.len() == 0 { return Some(told); }\n        if walk.take(next).is_err() { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "function": "a_walk_to_its_end_tells_the_whole_listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hole_is_passed_over": {
+      "defect": "A run that begins past the next position is taken, and nobody hears of the positions between.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "find": "if first != next || ",
+          "replace": "if first < next || "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_is_taken_twice": {
+      "defect": "A run that begins before the next position is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "find": "if first != next || ",
+          "replace": "if first > next || "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_goes_past_the_end": {
+      "defect": "A run beyond the last position is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "find": " || last > self.last {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_run_ends_the_walk": {
+      "defect": "The walk is over although positions are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "find": "if last < self.last { Some(last + 1) } else { None };",
+          "replace": "None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_span_is_over": {
+      "defect": "The walk says that it is over while a position is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "find": "pub fn asks(&self) -> Option<u64> { self.next }",
+          "replace": "pub fn asks(&self) -> Option<u64> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "function": "asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_position_is_left_out": {
+      "defect": "The walk begins behind the first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "find": "Self { next: if first <= last {",
+          "replace": "Self { next: if first < last {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/span_walk.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_range_ends_the_page": {
+      "defect": "A range that has more to give is taken for the end, so its changes are never told.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/first_open.rs",
+          "find": "        if !ended(at) { return Some(at); }\n",
+          "replace": "        if !ended(at) { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/first_open.rs",
+          "function": "first_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_range_is_passed_over": {
+      "defect": "The search goes past a range that has more to give.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/first_open.rs",
+          "find": "        if !ended(at) { return Some(at); }\n",
+          "replace": "        let _ = ended(at);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/first_open.rs",
+          "function": "first_open",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

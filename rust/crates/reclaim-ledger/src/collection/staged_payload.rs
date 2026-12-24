@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rtdb_blob::{error::Error, key::ObjectKey, object::ListingCursors};
+use rtdb_blob::{error::Error, key::ObjectKey, ListingWalk};
 use rtdb_keys::{keyrings::KeyringRegions, names::{LineageId, UnitSeal}};
 
 use rtdb_value::{
@@ -62,15 +62,16 @@ impl CollectionRecords<'_> {
         Ok(require_open(self.store, database, WriterKind::StagedPayload).await?)
     }
 
-    /// Returns one provider page of custody records. Settled records may disappear between list and get.
-    /// `cursors` belongs to one walk over all pages: a token that the walk used before is refused.
+    /// The next provider page of custody records, `None` once `walk` has taken the last one. A page can be empty before the
+    /// end, because settled records may disappear between list and get.
     pub async fn staged_payload_page(
-        &self, database: Uuid, after: Option<&rtdb_blob::ListContinuation>, cursors: &mut ListingCursors,
-    ) -> Result<(Vec<StagedPayloadKey>, Option<rtdb_blob::ListContinuation>)> {
+        &self, database: Uuid, walk: &mut ListingWalk,
+    ) -> Result<Option<Vec<StagedPayloadKey>>> {
         const PAGE: usize = 64;
+        let Some(after) = walk.asks() else { return Ok(None) };
         let prefix = CollectionKind::StagedPayload.of(database)?.into_key();
         let listed = self.store.list_page(&prefix, after, PAGE).await?;
-        cursors.observe(listed.next.as_ref(), Some(&prefix))?;
+        walk.advance(listed.next, Some(&prefix))?;
         let mut payloads = Vec::with_capacity(listed.entries.len());
         for entry in listed.entries {
             let CollectionKey::StagedPayload { address, .. } = CollectionKey::parse(&entry.key, database)? else {
@@ -82,7 +83,7 @@ impl CollectionRecords<'_> {
                 Err(error) => return Err(error.into()),
             }
         }
-        Ok((payloads, listed.next))
+        Ok(Some(payloads))
     }
 
     /// The caller has proved that the allocation cannot belong to a live staged part.

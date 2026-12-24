@@ -38,11 +38,9 @@ pub(super) async fn retire_unheld_payloads(
     time: &rtdb_log::KeeperTime,
 ) -> Result<()> {
     let records = CollectionRecords::new(store);
-    let mut after = None;
-    let mut cursors = rtdb_blob::object::ListingCursors::default();
+    let mut walk = rtdb_blob::ListingWalk::begin();
     let mut held: Option<BTreeSet<PhysicalObjectName>> = None;
-    loop {
-        let (page, next) = records.staged_payload_page(database, after.as_ref(), &mut cursors).await?;
+    while let Some(page) = records.staged_payload_page(database, &mut walk).await? {
         if held.is_none() && !page.is_empty() {
             let reader = StagingPageReader::new(store);
             held = Some(root.protected_payloads(&reader).await?);
@@ -57,8 +55,6 @@ pub(super) async fn retire_unheld_payloads(
             }
             records.retire_staged_payload(database, payload, time).await?;
         }
-        let Some(cursor) = next else { break };
-        after = Some(cursor);
     }
     Ok(())
 }

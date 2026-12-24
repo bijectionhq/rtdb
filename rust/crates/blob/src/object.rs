@@ -99,9 +99,11 @@ impl AbortOutcome {
 mod gathering;
 mod walked;
 mod listing;
+mod listing_walk;
 mod reading;
 
-pub use listing::{ListContinuation, ListingCursors};
+pub use listing::ListContinuation;
+pub use listing_walk::{Astray, ListingWalk};
 pub use reading::{Dated, Gathering, Listing, Observed, ReadSince};
 pub use walked::Walked;
 
@@ -111,15 +113,13 @@ impl ListContinuation {
     }
 }
 
-impl ListingCursors {
-    pub fn observe(&mut self, next: Option<&ListContinuation>, prefix: Option<&ObjectKey>) -> Result<()> {
-        if !self.accept(next) {
-            return Err(Error::Remote {
-                key: prefix.map_or_else(|| "/".into(), ToString::to_string),
-                message: "provider listing returned an empty or repeated continuation".into(),
-            });
-        }
-        Ok(())
+impl ListingWalk {
+    /// [`Self::take`], whose refusal names the listing.
+    pub fn advance(&mut self, next: Option<ListContinuation>, prefix: Option<&ObjectKey>) -> Result<()> {
+        self.take(next).map_err(|Astray| Error::Remote {
+            key: prefix.map_or_else(|| "/".into(), ToString::to_string),
+            message: "provider listing returned an empty or repeated continuation, or a page after the last one".into(),
+        })
     }
 }
 

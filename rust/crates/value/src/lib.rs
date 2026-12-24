@@ -185,6 +185,8 @@ pub mod sequence;
 pub mod settle;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod slice_bound;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod span_walk;
 pub mod spatial_geometry;
 pub mod sql_time;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

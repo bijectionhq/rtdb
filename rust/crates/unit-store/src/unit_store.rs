@@ -1368,14 +1368,12 @@ impl UnitStore {
             return Err(Error::InvalidInventory { key: directory.to_string() });
         }
         let mut pages = rtdb_blob::Gathering::begin(Vec::new());
-        let mut after = None;
-        loop {
-            let answer = self.list_page(directory, after.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await;
+        while let Some(after) = pages.asks() {
+            let answer = self.list_page(directory, after, rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).await;
             let page = pages.take(answer, Some(directory))?;
             pages.held().extend(page.entries);
-            after = page.next;
-            if after.is_none() { return pages.finish(Some(directory)); }
         }
+        pages.finish(Some(directory))
     }
 
     /// One unordered page in the directory's provider space, with the provider's opaque continuation.

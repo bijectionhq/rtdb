@@ -53,6 +53,7 @@ use tokio_util::sync::CancellationToken;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod advance;
 pub use advance::{IncompleteHistory, SealStep};
+mod first_open;
 mod following;
 mod head_read;
 pub use head_read::{Claim, FeedPoint, HeadReads, HeadSweeps, OwnerWord};
@@ -250,7 +251,7 @@ pub fn expand_drained(
     drained_id: &RangeId,
     ranges: &[RangeRef],
     start_cursors: &[RangeCursor],
-) -> std::result::Result<(FeedPosition, Vec<RangeId>), String> {
+) -> std::result::Result<FeedPosition, String> {
     if ranges.len() != start_cursors.len() {
         return Err(format!(
             "Terminal Successors length mismatch: {} ranges vs {} start_cursors",
@@ -284,12 +285,11 @@ pub fn expand_drained(
         }
     }
 
-    let mut activated = Vec::new();
-    activate_successors(&mut next, selection, |id| activated.push(id.clone()));
-    Ok((next, activated))
+    activate_successors(&mut next, selection);
+    Ok(next)
 }
 
-fn activate_successors(next: &mut FeedPosition, selection: &[FeedInterval], mut activated: impl FnMut(&RangeId)) {
+fn activate_successors(next: &mut FeedPosition, selection: &[FeedInterval]) {
     let mut ready = Vec::new();
     let mut still_pending = Vec::new();
     for candidate in next.pending_merges.drain(..) {
@@ -303,7 +303,6 @@ fn activate_successors(next: &mut FeedPosition, selection: &[FeedInterval], mut 
         if blocked_by_live {
             still_pending.push(candidate);
         } else {
-            activated(&candidate.range_id);
             ready.push(candidate);
         }
     }
@@ -808,7 +807,7 @@ impl PoolFeed {
                     cursors: selected(&existing.cursors),
                     pending_merges: selected(&existing.pending_merges),
                 };
-                activate_successors(&mut position, selection, |_| {});
+                activate_successors(&mut position, selection);
                 position
             }
             _ => self.lookup(selection).await?,
@@ -818,14 +817,13 @@ impl PoolFeed {
         // A stationary live range is sampled once per page, even without a watermark.
         let mut sampled = FeedHorizons::new();
         let mut advanced = false;
-        // Every slot before index is sampled. A moving More keeps its turn.
-        let mut index = 0;
         while remaining > 0 {
-            let Some(cursor) = pos.cursors.get(index) else { break };
-            if sampled.contains_key(&cursor.range_id) {
-                index += 1;
-                continue;
-            }
+            // A moving More keeps its turn, and a range that a drain activated is read too, wherever it sorts.
+            let ended = |at: usize| pos.cursors.get(at).is_none_or(|held| sampled.contains_key(&held.range_id));
+            let Some(index) = first_open::first_open(pos.cursors.len(), ended) else { break };
+            let Some(cursor) = pos.cursors.get(index) else {
+                return Err(FeedPollError::MalformedFrame { detail: "The range to read is gone from its position".into() });
+            };
 
             let read_limit = if rtdb_effects::buggify!("pool_feed::short_range_read") { 1 } else { remaining };
             let read_result = self.source.read(cursor, read_limit).await;
@@ -908,7 +906,6 @@ impl PoolFeed {
                             });
                         }
                         sampled.insert(cursor.range_id.clone(), OwnerWord::new(page.complete_through_us));
-                        index += 1;
                     } else {
                         validate_more_range(&cursor.range_id, &next_cursor)
                             .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
@@ -920,13 +917,9 @@ impl PoolFeed {
                     }
                 }
                 RangePageEnd::Successors { ranges, start_cursors } => {
-                    let (next_pos, activated) =
+                    let next_pos =
                         expand_drained(&pos, selection, &cursor.range_id, &ranges, &start_cursors)
                             .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
-                    // Surviving keys below the drain were sampled. An activated merge
-                    // can sort earlier, even when it came from pending_merges.
-                    let first = activated.iter().fold(&cursor.range_id, std::cmp::min);
-                    index = next_pos.cursors.partition_point(|c| &c.range_id < first);
                     advanced |= next_pos != pos;
                     pos = next_pos;
                 }
@@ -1865,7 +1858,7 @@ mod tests {
         let p1 = range_id(b"\x00", Some(b"\x80"), 1);
         let merged = range_id(b"\x00", None, 2);
         let m_ref = range_ref(&merged, 1);
-        let (next, activated) = expand_drained(
+        let next = expand_drained(
             &FeedPosition::new(vec![cursor(&p1, 5)]),
             &[narrow],
             &p1,
@@ -1873,7 +1866,6 @@ mod tests {
             &[m_ref.start_cursor.clone()],
         )
         .unwrap();
-        assert_eq!(activated, vec![merged]);
         assert_eq!(next.cursors, vec![m_ref.start_cursor]);
         assert!(next.pending_merges.is_empty());
     }

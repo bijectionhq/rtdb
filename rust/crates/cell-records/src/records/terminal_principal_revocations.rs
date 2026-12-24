@@ -151,7 +151,8 @@ async fn scan(
     register: &Register<TerminalPrincipalRevocation>, prefix: &RegisterPrefix,
 ) -> Result<BTreeSet<RegisterKey>> {
     let mut keys = BTreeSet::new();
-    let mut seen_tokens = BTreeSet::new();
+    let mut walk = rtdb_blob::ListingWalk::begin();
+    let stuck = || unavailable("The terminal revocation scan has no advancing continuation");
     let mut cursor = None;
     loop {
         tokio::task::consume_budget().await;
@@ -167,13 +168,12 @@ async fn scan(
         }
         cursor = match page.tail {
             ChildTail::End => return Ok(keys),
-            ChildTail::More(ChildCursor::Provider(token)) if seen_tokens.insert(token.as_str().to_owned()) => {
+            ChildTail::More(ChildCursor::Provider(token)) => {
+                walk.advance(Some(token.clone()), None).map_err(|_| stuck())?;
                 Some(ChildCursor::Provider(token))
             }
             ChildTail::More(cursor @ ChildCursor::Local(_)) => Some(cursor),
-            ChildTail::More(_) | ChildTail::Unknown => {
-                return Err(unavailable("The terminal revocation scan has no advancing continuation"));
-            }
+            ChildTail::Unknown => return Err(stuck()),
         };
     }
 }

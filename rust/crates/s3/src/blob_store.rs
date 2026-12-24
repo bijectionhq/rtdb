@@ -708,19 +708,21 @@ impl VersionMarkers {
     }
 }
 
-#[derive(Default)]
+/// The places of one walk over the versions, by the provider's own marker and by the position that it stands for.
 struct VersionHistory {
-    markers: rtdb_blob::object::ListingCursors,
-    positions: rtdb_blob::object::ListingCursors,
+    markers: rtdb_blob::ListingWalk,
+    positions: rtdb_blob::ListingWalk,
 }
 
 impl VersionHistory {
+    fn begin() -> Self { Self { markers: rtdb_blob::ListingWalk::begin(), positions: rtdb_blob::ListingWalk::begin() } }
+
     fn observe(&mut self, next: &VersionMarkers, key: &ObjectKey) -> Result<()> {
         let version = next.version.as_deref().unwrap_or_default();
         let marker = ListContinuation::new(format!("{}\0{version}", next.key));
         let position = ListContinuation::new(format!("{}\0{version}", next.position));
-        self.markers.observe(Some(&marker), Some(key))?;
-        self.positions.observe(Some(&position), Some(key))
+        self.markers.advance(Some(marker), Some(key))?;
+        self.positions.advance(Some(position), Some(key))
     }
 }
 
@@ -1626,7 +1628,7 @@ impl BlobRetirement for S3BlobStore {
         self.io
             .run_async(&ctx, async move {
                 let mut markers = None;
-                let mut history = VersionHistory::default();
+                let mut history = VersionHistory::begin();
                 let mut latest_hold: Option<Timestamp> = None;
 
                 loop {
@@ -2127,7 +2129,7 @@ pub(crate) mod tests {
             cursor("dir/a", "dir/a[new]", "one"),
             cursor("dir/a[old]", "dir/a[old]", "one"),
         ] {
-            let mut history = VersionHistory::default();
+            let mut history = VersionHistory::begin();
             history.observe(&cursor("dir/a", "dir/a[old]", "one"), &key).unwrap();
             history.observe(&cursor("dir/a", "dir/a[other]", "two"), &key).unwrap();
             assert!(history.observe(&repeated, &key).is_err());

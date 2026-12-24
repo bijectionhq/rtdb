@@ -2487,8 +2487,8 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutant in (
             (
                 "only a drained keeper range supplies a page horizon",
-                "if sampled.contains_key(&cursor.range_id) {",
-                "if false {",
+                "is_none_or(|held| sampled.contains_key(&held.range_id))",
+                "is_some()",
             ),
             (
                 "the horizon vector includes live and waiting successor ranges without inventing timestamps",
@@ -3274,7 +3274,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "only full child page exhaustion clears staging",
-            "continuation = Some(next);", ("return Ok(false);",),
+            "walk.advance(next, None).map_err(|_| staging_pending())?;", ("if next.is_none() { return Ok(false); }",),
         )
         self.check_rejected_replacements(
             shell, "settlement evidence is scoped to the complete allocation or attachment",
