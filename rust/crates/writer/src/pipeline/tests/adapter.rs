@@ -11887,33 +11887,58 @@ async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
     retirement::publish(&cell.store, domain, eligible).await.unwrap();
 }
 
+/// A fork that took an erase of its parent over after its birth, and that has written since.
+struct InheritedErase {
+    /// The parent stays open.
+    _root: WriterCore,
+    fork: FollowedPlace,
+    /// A cut of the fork before it took the erase over. A reaction follows the table of the erased row there.
+    kept: rtdb_value::coord::TimedCut,
+    /// The position of the erase in the parent, and the version at which the fork took it over.
+    position: u64,
+    mask: Version,
+}
+
+impl InheritedErase {
+    async fn open() -> Self {
+        use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, root_epoch) = writer_with_history(&cell).await;
+        let inherited = submission(&cell, &root, 1, vec![], vec![put_unit(b"subject", b"erased", UNIT)]);
+        submit(&mut root, root_epoch, inherited).await;
+        let (writer, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+        let mut fork = FollowedPlace::follow(cell, writer, epoch, adapter_table(), Vec::new()).await;
+        let kept = fork.writer.head().cut();
+
+        end_idle_hold(&fork.writer).await;
+        let erase = submission(&fork.cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        let position = newest_erase(&root, DATABASE).await;
+        assert!(fork.writer.apply_lineage_masks().await.unwrap());
+        let mask = fork.writer.head().meta.erase_on_history(DATABASE.into_bytes(), position).expect("the mask is recorded");
+        let after = fork.change(b"elsewhere", 1).await;
+        assert!(kept.basis.version() < mask && mask < after);
+        Self { _root: root, fork, kept, position, mask }
+    }
+
+    /// The refusal names the first version after the one at which the fork took the erase over.
+    fn assert_refused(refused: &rtdb_value::error::Anomaly, mask: Version) {
+        assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_RETIRED);
+        assert_eq!(refused.remedy(), Some(rtdb_value::error::Remedy::CutBeforeFloor { floor: mask.0 + 1 }));
+    }
+}
+
 /// The fork took the erase over after its birth, so its own ledger and the shared versions say nothing of it. Once the entry
 /// of the parent retired, the masks name no row of it, and a restore below it would tell nobody.
 #[tokio::test]
 async fn a_restore_of_a_fork_below_an_inherited_erase_is_refused_once_its_entry_retired() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_store::register::Db;
 
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, root_epoch) = writer_with_history(&cell).await;
-    let inherited = submission(&cell, &root, 1, vec![], vec![put_unit(b"subject", b"erased", UNIT)]);
-    submit(&mut root, root_epoch, inherited).await;
-    let (fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let mut followed = FollowedPlace::follow(cell, fork, epoch, adapter_table(), Vec::new()).await;
-    let kept = followed.writer.head().cut();
-
-    end_idle_hold(&followed.writer).await;
-    let erase = submission(&followed.cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
-    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    let position = newest_erase(&root, DATABASE).await;
-    assert!(followed.writer.apply_lineage_masks().await.unwrap());
-    let mask = followed.writer.head().meta.erase_on_history(DATABASE.into_bytes(), position).expect("the mask is recorded");
-    let after = followed.change(b"elsewhere", 1).await;
-    assert!(kept.basis.version() < mask && mask < after);
-
+    let InheritedErase { _root, fork: mut followed, kept, position, mask } = InheritedErase::open().await;
     let log = followed.writer.db_log.seat().unwrap().log.clone();
     let objects = followed.writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&followed.writer.options.memory);
@@ -11925,13 +11950,41 @@ async fn a_restore_of_a_fork_below_an_inherited_erase_is_refused_once_its_entry_
     let domain = followed.writer.options.domain.clone();
     retire_erase(&followed.cell, &domain, position).await;
     let refused = followed.writer.forks().restore_to(kept.system_time).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_RETIRED);
-    assert_eq!(refused.remedy(), Some(rtdb_value::error::Remedy::CutBeforeFloor { floor: mask.0 + 1 }));
+    InheritedErase::assert_refused(&refused, mask);
     assert_eq!(followed.writer.head().meta.last_restore_marker(), None, "the refusal comes before the record");
 
     // The entry can also retire once the record stands. Then nothing names the row, and the enrollment is told.
     let told = followed.writer.places_consumed_at(&index, roots, kept).await.unwrap();
     assert_eq!(told.unnamed, [adapter_table().table_ref()].into());
+}
+
+/// The same where the restore finds the fork parked.
+#[tokio::test]
+async fn a_parked_restore_of_a_fork_below_an_inherited_erase_is_refused_once_its_entry_retired() {
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+    use rtdb_value::coord::TerminalCut;
+
+    let InheritedErase { _root, fork, kept, position, mask } = InheritedErase::open().await;
+    let FollowedPlace { cell, mut writer, .. } = fork;
+    let log = writer.db_log.seat().unwrap().log.clone();
+    let domain = writer.options.domain.clone();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    drop(writer);
+    retire_erase(&cell, &domain, position).await;
+
+    let retry_digest = [7; 32];
+    let scope = RestoreScopeChange {
+        database: CHILD.into_bytes(), retry_digest, kept_database: None,
+        predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
+        pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+    };
+    let to = TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
+    let refused = restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap_err();
+    InheritedErase::assert_refused(&refused, mask);
+    assert_eq!(restorer.fork_history().recorded_restore(retry_digest).await.unwrap(), None, "the refusal comes before the record");
+    assert_eq!(log.head().await.unwrap(), base);
 }
 
 #[tokio::test]
