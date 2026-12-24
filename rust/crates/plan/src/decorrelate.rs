@@ -7,7 +7,8 @@
 use std::sync::Arc;
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
-use super::{Ids, apply_push, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed}, with_children};
+use super::{Ids, apply_push, can_fail::{infallible, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
+    selection_step::moves_below, with_children};
 
 pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || decorrelate_at(relation, ids))
@@ -1183,7 +1184,12 @@ fn filter_over(input: Arc<Relation>, conjuncts: Vec<Expr>, ids: &mut Ids) -> Res
 fn filter_over_at(input: Arc<Relation>, conjuncts: Vec<Expr>, ids: &mut Ids) -> Result<Arc<Relation>> {
     match input.node() {
         RelationNode::Apply { input: outer, dependent, arguments, kind, output } => {
-            let (pushed, kept) = split_pushable(conjuncts, outer.schema(), apply_push::selection_moves(*kind, true));
+            // These leave out an input row for the dependent rows that it has or lacks.
+            let leaves_out = matches!(kind, ApplyKind::Inner | ApplyKind::Semi | ApplyKind::Anti);
+            let (movable_conjuncts, staying) = conjuncts.into_iter()
+                .partition::<Vec<_>, _>(|conjunct| moves_below(!infallible(conjunct), leaves_out));
+            let (pushed, mut kept) = split_pushable(movable_conjuncts, outer.schema(), apply_push::selection_moves(*kind, true));
+            kept.extend(staying);
             let (dep_pushed, mut kept) = split_pushable(kept, dependent.schema(), apply_push::selection_moves(*kind, false));
             let outer = if pushed.is_empty() { decorrelate(Arc::clone(outer), ids)? } else { filter_over(Arc::clone(outer), pushed, ids)? };
             let dependent = if dep_pushed.is_empty() { decorrelate(Arc::clone(dependent), ids)? } else { filter_over(Arc::clone(dependent), dep_pushed, ids)? };
@@ -1262,7 +1268,7 @@ fn split_pushable(conjuncts: Vec<Expr>, schema: &Schema, pushable: bool) -> (Vec
 }
 
 fn finish(relation: Arc<Relation>, conjuncts: Vec<Expr>) -> Result<Arc<Relation>> {
-    Ok(match conjunction(conjuncts) { Some(predicate) => Arc::new(relation.filter(predicate)?), None => relation })
+    Ok(match tested_in_order(conjuncts) { Some(predicate) => Arc::new(relation.filter(predicate)?), None => relation })
 }
 
 /// Whether the conjunct keeps the rows whose mark is true (`Some(false)`) or false (`Some(true)`), and nothing else.
@@ -1559,21 +1565,6 @@ fn guards_fallible_unnest(relation: &Relation, predicate: &Expr) -> bool {
         _ => expr,
     };
     !infallible(staged)
-}
-
-fn infallible(expression: &Expr) -> bool {
-    match expression {
-        Expr::Literal(_) | Expr::Column { .. } | Expr::Parameter { .. } | Expr::Correlated { .. } | Expr::DurationLiteral(_) => true,
-        Expr::List(items) => items.iter().all(infallible),
-        Expr::Struct(fields) => fields.iter().all(|(_, value)| infallible(value)),
-        Expr::Coalesce(items) => items.iter().all(infallible),
-        Expr::Unary { op: UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown, expr } => infallible(expr),
-        Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, left, right } => {
-            let (first, second) = (left.data_type(), right.data_type());
-            matches!(kinds(&first), Kinds::Identical) && plain_type(&first) == plain_type(&second) && infallible(left) && infallible(right)
-        }
-        _ => crate::backfill::shows_backfill(expression),
-    }
 }
 
 /// The lifted plan with its computed columns and uncorrelated selections evaluated over its base, to go beneath an

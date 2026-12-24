@@ -11,7 +11,7 @@ use rtdb_catalog::CatalogTrie;
 use rtdb_columnar::ColumnBatch;
 use rtdb_format::table_keys::{TableSlug, TrieKey};
 use rtdb_fold_persisted::{live::RowSource, persisted::point_cancelled, snapshot::Snapshot};
-use rtdb_plan::{Expr, Scan, Schema};
+use rtdb_plan::{Scan, Schema};
 use rtdb_query_scan::{IidScope, PointPages, PointRead as PointEventRead, PointSettling, resolution_order};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
@@ -150,7 +150,7 @@ impl PointRead<'_> {
             }
             (result, _) => result?,
         };
-        if let Some(predicate) = scan.predicates.iter().cloned().reduce(|a, b| Expr::binary(rtdb_plan::BinaryOp::And, a, b)) {
+        if let Some(predicate) = rtdb_plan::tested_in_order(scan.predicates.iter().cloned()) {
             let schema = Schema::new(scan.columns.clone())?;
             let selection = rtdb_query_operators::expressions::predicate_selection(&batch, &predicate, &schema, &execution.expressions())?;
             batch = batch.select_predicate(&selection, &execution.context.memory)?;

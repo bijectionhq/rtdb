@@ -8,6 +8,7 @@ pub mod access;
 mod allocation;
 mod backfill;
 mod backfill_span;
+mod can_fail;
 mod catalog;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod lookup_replay;
@@ -23,6 +24,7 @@ mod explain;
 
 pub use allocation::{expression_allocation_bound, local_relation_allocation_bound, relation_allocation_bound, schema_allocation_bound};
 pub use backfill::{BackfilledColumn, DroppedTable};
+pub use can_fail::tested_in_order;
 pub use catalog::*;
 pub use expr::*;
 pub use rtdb_lang::{
@@ -55,6 +57,7 @@ mod rewrite;
 mod row_estimate;
 mod row_need;
 mod rules;
+mod selection_step;
 pub mod errors;
 
 pub use join_push::{condition_moves, extends_side};

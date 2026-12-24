@@ -5,6 +5,7 @@ use crate::{BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKind, JoinPlanEvidenc
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, with_children};
+use crate::can_fail::infallible;
 use crate::row_estimate::{joined_rows, smaller_estimate};
 use crate::rules::{self, EqualityClasses, Rewrite, has_volatile_input, reorderable_join};
 
@@ -88,10 +89,12 @@ fn select_at(query: &Arc<Relation>) -> Result<Rewrite> {
             },
         RelationNode::Filter { predicate: existing, .. } => {
             if matches!(existing, Expr::Literal(Value::Bool(false))) { return Ok(Rewrite::same(query)); }
-            if selection_order(existing) <= selection_order(predicate) { return over_scan(query); }
+            // A selection that can fail does not keep one that cannot from the operators beneath it.
+            let passes = infallible(predicate) && !infallible(existing);
+            if !passes && selection_order(existing) <= selection_order(predicate) { return over_scan(query); }
             match rules::swap_selections(query)? {
                 Some(swapped) => Some(swapped.then(|query| Rewrite::beneath(query, select))?.then(over_scan)?),
-                None => None,
+                None => return over_scan(query),
             }
         }
         RelationNode::Join { left, right, .. } => {
@@ -1117,6 +1120,65 @@ mod tests {
         let RelationNode::Scan(scan) = input.node() else { panic!("Expected a scan"); };
         assert_eq!(predicate, &multi);
         assert_eq!(scan.predicates, [single]);
+    }
+
+    /// `1 / field = 1`, which fails where the field is zero.
+    fn divides(field: &Field) -> Expr {
+        let one = Expr::Literal(Value::I64(1));
+        Expr::binary(BinaryOp::Eq, Expr::binary(BinaryOp::Divide, one.clone(), field.expression()), one)
+    }
+
+    #[test]
+    fn a_predicate_that_can_fail_stays_above_the_selection_that_leaves_out_its_row() {
+        let [a, b] = [0, 1].map(field);
+        let differ = Expr::binary(BinaryOp::NotEq, a.expression(), b.expression());
+        let below = Arc::new(base_scan(vec![a.clone(), b.clone()]).filter(differ.clone()).unwrap());
+        let prepared = prepare(Arc::new(below.filter(divides(&b)).unwrap())).unwrap();
+        let RelationNode::Filter { input, predicate } = prepared.node() else { panic!("Expected the selection: {prepared:?}") };
+        assert!(scan_predicates(input).is_empty());
+        assert_eq!(predicate, &Expr::binary(BinaryOp::And, Expr::unary(crate::UnaryOp::IsTrue, differ), divides(&b)));
+        assert_eq!(prepare(Arc::clone(&prepared)).unwrap(), prepared);
+    }
+
+    #[test]
+    fn a_scan_asks_a_predicate_that_can_fail_after_those_that_stood_beneath_it() {
+        let [a, b] = [0, 1].map(field);
+        let below = Arc::new(base_scan(vec![a.clone(), b.clone()]).filter(equals(&b, 1)).unwrap());
+        for column in [&a, &b] {
+            let prepared = prepare(Arc::new(Arc::clone(&below).filter(divides(column)).unwrap())).unwrap();
+            assert_eq!(scan_predicates(&prepared), [equals(&b, 1), divides(column)]);
+        }
+    }
+
+    #[test]
+    fn a_predicate_that_can_fail_stays_above_a_join_that_leaves_out_rows() {
+        let [a, b] = [0, 1].map(field);
+        let on = Expr::binary(BinaryOp::Eq, a.expression(), b.expression());
+        for (kind, moves) in [(JoinKind::Inner, false), (JoinKind::Left, true)] {
+            let joined = Arc::new(Relation::join(base_scan(vec![a.clone()]), base_scan(vec![b.clone()]), kind, Some(on.clone())).unwrap());
+            let prepared = prepare(Arc::new(joined.filter(divides(&a)).unwrap())).unwrap();
+            let left = match prepared.node() {
+                RelationNode::Filter { input, .. } if !moves => input.children()[0],
+                RelationNode::Join { left, .. } if moves => left,
+                other => panic!("{kind:?}: {other:?}"),
+            };
+            assert_eq!(scan_predicates(left).len(), usize::from(moves), "{kind:?}");
+        }
+        let condition = Expr::binary(BinaryOp::And, on, divides(&a));
+        let joined = Arc::new(Relation::join(base_scan(vec![a.clone()]), base_scan(vec![b]), JoinKind::Inner, Some(condition.clone())).unwrap());
+        assert_eq!(prepare(Arc::clone(&joined)).unwrap(), joined, "the condition is asked for pairs only");
+    }
+
+    #[test]
+    fn a_selection_that_can_fail_lets_the_others_through_to_the_join() {
+        let [a, b] = [0, 1].map(field);
+        let on = Expr::binary(BinaryOp::Lt, a.expression(), b.expression());
+        let joined = Arc::new(Relation::join(base_scan(vec![a.clone()]), base_scan(vec![b.clone()]), JoinKind::Inner, Some(on.clone())).unwrap());
+        let key = Expr::binary(BinaryOp::Eq, a.expression(), b.expression());
+        let prepared = prepare(Arc::new(joined.filter(conjunction(vec![key.clone(), divides(&a)])).unwrap())).unwrap();
+        let RelationNode::Filter { input, predicate } = prepared.node() else { panic!("Expected the selection: {prepared:?}") };
+        assert_eq!(predicate, &divides(&a));
+        assert!(matches!(input.node(), RelationNode::Join { condition: Some(condition), .. } if *condition == conjunction(vec![on, key])));
     }
 
     #[test]

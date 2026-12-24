@@ -266,6 +266,8 @@
 -- Selection may cross a projection, rename or extension of direct copies by substituting the source slots and keeping inherited extension columns.
 -- Every retained output must be a copy, including siblings the predicate never mentions.
 -- The list of an UNNEST belongs to the UNNEST, so a selection on the columns that it expands runs before the list is computed.
+-- A query with an answer does not fail because the plan was rewritten. A predicate that can fail for a row, such as a division, runs on no row that a selection or a join beneath it leaves out, and a predicate that is false or unknown for a row keeps the later ones from it.
+-- The conjuncts of one WHERE run in any order. A condition that can fail keeps its join in its written place, and is asked only for pairs.
 -- Native join pruning and forwarding a remaining-order bound stop at computed outputs too.
 -- A copy-only extension permits the same ordered slice fusion as a positional projection.
 -- Grouping resolved occurrences by active slot preserves counts, not arrival order.

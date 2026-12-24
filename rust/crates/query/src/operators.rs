@@ -776,7 +776,7 @@ async fn open_system_relation(scan: &rtdb_plan::Scan, id: rtdb_plan::SystemRelat
     let analysis = execution.analysis.clone();
     let context = Arc::clone(&execution.context);
     let input = crate::catalog_relation::open_system_scan(scan, id, &context).await?;
-    let batches: rtdb_columnar::BoxBatchCursor = match scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right)) {
+    let batches: rtdb_columnar::BoxBatchCursor = match rtdb_plan::tested_in_order(scan.predicates.iter().cloned()) {
         Some(predicate) => Box::new(rtdb_query_operators::expressions::BatchFilter::new(input, runtime.schema().clone(), predicate, execution.expressions())?),
         None => input,
     };

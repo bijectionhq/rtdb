@@ -114,9 +114,10 @@ impl Predicates {
         Ok(Self { schema, stages, compiled })
     }
 
-    /// The conjunction of `conjuncts`, bound whole as one stage; `None` where there is no conjunct.
+    /// The conjunction of `conjuncts`, bound whole as one stage; `None` where there is no conjunct. A conjunct that can fail
+    /// is asked only for the rows that the earlier ones pass.
     pub fn conjunction(schema: Arc<Schema>, conjuncts: &[Expr]) -> Result<Option<Self>> {
-        let Some(whole) = conjuncts.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right)) else {
+        let Some(whole) = rtdb_plan::tested_in_order(conjuncts.iter().cloned()) else {
             return Ok(None);
         };
         Self::new(schema, vec![whole].into()).map(Some)

@@ -1,0 +1,66 @@
+{
+  "summary": "A predicate moves beneath an operator only where it cannot fail or the operator gives every row. Each step that the function allows keeps the rows, their number and their order, and a query with an answer does not fail after it.",
+  "caller_sources": [
+    "rust/crates/plan/src/decorrelate.rs",
+    "rust/crates/plan/src/rules.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::selection_step::moves_below": "rust/crates/plan/src/selection_step.rs"
+  },
+  "controls": {
+    "a_predicate_that_can_fail_always_moves": {
+      "defect": "1 / b > 0 runs beneath the join that leaves out the row where b is zero, and the query fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/selection_step.rs",
+          "find": "    !(can_fail && leaves_out)\n}\n\n#[cfg(all(test",
+          "replace": "    true\n}\n\n#[cfg(all(test"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/selection_step.rs",
+          "function": "moves_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_predicate_that_can_fail_moves_where_rows_are_left_out": {
+      "defect": "The function asks whether the operator gives every row the wrong way round.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/selection_step.rs",
+          "find": "    !(can_fail && leaves_out)\n}\n\n#[cfg(all(test",
+          "replace": "    !(can_fail && !leaves_out)\n}\n\n#[cfg(all(test"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/selection_step.rs",
+          "function": "moves_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_moves": {
+      "defect": "No predicate moves, also where it cannot fail.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/selection_step.rs",
+          "find": "    !(can_fail && leaves_out)\n}\n\n#[cfg(all(test",
+          "replace": "    false\n}\n\n#[cfg(all(test"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/selection_step.rs",
+          "function": "moves_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

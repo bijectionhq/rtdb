@@ -5,6 +5,9 @@
 //! `optimize` chooses which rules to try, where and in which order. It decides nothing about the answer: the relation it
 //! hands to a rule is a query, and a relation that no rule made is not a `Rewrite`.
 //!
+//! A query with an answer does not fail after a rewrite. A predicate that can fail never runs on a row that a selection or
+//! a join beneath it leaves out (`selection_step`). The conjuncts of one WHERE may be tested in any order.
+//!
 //! Lean `RTDB.Query.Plan` lists the same rules (`Rule`) and proves that each allows no answer that its query did not
 //! (`rule_refines`), wherever and however often they are made (`Rewrites`, `rewrites_refine`). Each rule here names its
 //! Lean law. Two rules hold a whole pass and have no single law: `without_unused_columns` and `decorrelated`.
@@ -19,6 +22,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_value::{error::{Anomaly, Result}, value::Value};
 use crate::{BinaryOp, ColumnId, Expr, Ids, JoinKind, NamedExpr, Relation, RelationNode, join_push, row_need, with_children};
 use crate::backfill::{beneath_backfill, passes_rows};
+use crate::can_fail::{infallible, staged_conjuncts, tested_in_order};
+use crate::selection_step::moves_below;
 use equalities::{constant_equality, equality_constants, input_equalities};
 pub(crate) use equalities::EqualityClasses;
 
@@ -90,28 +95,29 @@ pub(crate) fn select_constant(query: &Arc<Relation>) -> Option<Rewrite> {
 }
 
 /// `Rule.restateSelection`, `Rule.splitSelection`: a conjunction, with the equalities to constants that it implies, as a
-/// stack of selections. The conjunct with the least `order` is tested first.
-pub(crate) fn split_selection<K: Ord>(query: &Arc<Relation>, order: impl FnMut(&Expr) -> K) -> Result<Option<Rewrite>> {
+/// stack of selections. The conjunct with the least `order` is tested first, within the stages of `staged_conjuncts`.
+pub(crate) fn split_selection<K: Ord>(query: &Arc<Relation>, mut order: impl FnMut(&Expr) -> K) -> Result<Option<Rewrite>> {
     let Some((input, predicate @ Expr::Binary { op: BinaryOp::And, .. })) = selection(query) else { return Ok(None) };
-    let mut conjuncts = conjuncts(predicate.clone());
-    let implied = equality_constants(&conjuncts, input.schema());
-    conjuncts.extend(implied);
-    conjuncts.sort_by_cached_key(order);
-    Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), conjuncts)?)))
+    let mut staged = staged_conjuncts(predicate.clone());
+    let known: Vec<_> = staged.iter().map(|(_, conjunct)| conjunct.clone()).collect();
+    staged.extend(equality_constants(&known, input.schema()).into_iter().map(|implied| (0, implied)));
+    staged.sort_by_cached_key(|(stage, conjunct)| (*stage, order(conjunct)));
+    Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), staged.into_iter().map(|(_, conjunct)| conjunct))?)))
 }
 
 /// `Rule.mergeSelections`.
 pub(crate) fn merge_selections(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let Some((lower, predicate)) = selection(query) else { return Ok(None) };
     let Some((input, existing)) = selection(lower) else { return Ok(None) };
-    let predicate = Expr::binary(BinaryOp::And, existing.clone(), predicate.clone());
+    let Some(predicate) = tested_in_order([existing.clone(), predicate.clone()]) else { return Ok(None) };
     Ok(Some(Rewrite::to(query, Arc::new(Arc::clone(input).filter(predicate)?))))
 }
 
-/// `Rule.swapSelections`.
+/// `Rule.swapSelections`: the upper predicate then runs on rows that the lower one leaves out.
 pub(crate) fn swap_selections(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let Some((lower, predicate)) = selection(query) else { return Ok(None) };
     let Some((input, existing)) = selection(lower) else { return Ok(None) };
+    if !moves_below(!infallible(predicate), true) { return Ok(None); }
     Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), [predicate.clone(), existing.clone()])?)))
 }
 
@@ -173,11 +179,13 @@ pub(crate) fn select_constants_below_join(query: &Arc<Relation>) -> Result<Optio
 }
 
 /// `Rule.selectBelowJoinLeft`, `Rule.selectBelowJoinRight`: the predicate reads one side, which the join never extends
-/// with NULL.
+/// with NULL. A join leaves out the rows that no row of the other side matches.
 pub(crate) fn select_below_join(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let Some((input, predicate)) = selection(query) else { return Ok(None) };
     let RelationNode::Join { left, right, kind, condition } = input.node() else { return Ok(None) };
     if condition.as_ref().is_some_and(|condition| condition.volatility().is_volatile()) { return Ok(None); }
+    let leaves_out = !matches!(kind, JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single);
+    if !moves_below(!infallible(predicate), leaves_out) { return Ok(None); }
     let select = |side: &Arc<Relation>| Ok::<_, Anomaly>(Arc::new(Arc::clone(side).filter(predicate.clone())?));
     let (left, right) = if reads_only(predicate, left) && join_push::selection_moves(*kind, true) {
         (select(left)?, Arc::clone(right))
@@ -190,11 +198,13 @@ pub(crate) fn select_below_join(query: &Arc<Relation>) -> Result<Option<Rewrite>
     Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
 }
 
-/// `Rule.selectIntoCondition`: a predicate over the pairs of an inner join.
+/// `Rule.selectIntoCondition`: a predicate over the pairs of an inner join. The condition would be asked for the pairs that
+/// it leaves out.
 pub(crate) fn select_into_condition(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let Some((input, predicate)) = selection(query) else { return Ok(None) };
     let RelationNode::Join { left, right, kind: JoinKind::Inner | JoinKind::Cross, condition } = input.node() else { return Ok(None) };
-    if condition.as_ref().is_some_and(|condition| condition.volatility().is_volatile()) || !reads_only(predicate, input) { return Ok(None); }
+    if condition.as_ref().is_some_and(|condition| condition.volatility().is_volatile()) || !reads_only(predicate, input)
+        || !moves_below(!infallible(predicate), condition.is_some()) { return Ok(None); }
     let condition = all_of(condition.iter().cloned().chain([predicate.clone()]));
     Ok(Some(Rewrite::to(query, Arc::new(Relation::join(Arc::clone(left), Arc::clone(right), JoinKind::Inner, condition)?))))
 }
@@ -202,26 +212,35 @@ pub(crate) fn select_into_condition(query: &Arc<Relation>) -> Result<Option<Rewr
 /// `Rule.selectBelowExpand`: the predicate reads only the row that is expanded. `lower` rewrites the moved selection.
 pub(crate) fn select_below_unnest(query: &Arc<Relation>, lower: impl FnOnce(&Arc<Relation>) -> Result<Rewrite>) -> Result<Option<Rewrite>> {
     let Some((unnest, predicate)) = selection(query) else { return Ok(None) };
-    let RelationNode::Unnest { input, .. } = unnest.node() else { return Ok(None) };
-    if !reads_only(predicate, input) { return Ok(None); }
+    let RelationNode::Unnest { input, outer, .. } = unnest.node() else { return Ok(None) };
+    // Without `outer`, a row whose list has no element is left out.
+    if !reads_only(predicate, input) || !moves_below(!infallible(predicate), !*outer) { return Ok(None); }
     let selected = Arc::new(Arc::clone(input).filter(predicate.clone())?);
     let selected = lower(&selected)?.of(&selected)?;
     Ok(Some(Rewrite::to(query, with_children(unnest, |_| Ok(Arc::clone(&selected)))?)))
 }
 
-/// `Rule.mergeSelections`, in a scan: a scan holds one predicate for each column and tests them all.
+/// `Rule.mergeSelections`, in a scan: a scan holds one predicate for each column, and behind them those that can fail, in
+/// the order that they came in. `tested_in_order` keeps each from the rows that an earlier one leaves out.
 pub(crate) fn select_in_scan(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let Some((input, predicate)) = selection(query) else { return Ok(None) };
     let RelationNode::Scan(scan) = input.node() else { return Ok(None) };
     let columns = predicate.referenced_columns();
     if columns.len() != 1 { return Ok(None); }
     let mut scan = scan.clone();
-    match scan.predicates.iter_mut().find(|existing| existing.referenced_columns() == columns) {
-        Some(existing) if conjuncts(existing.clone()).contains(predicate) => return Ok(Some(Rewrite::to(query, Arc::clone(input)))),
+    if scan.predicates.iter().any(|existing| existing.referenced_columns() == columns && conjuncts(existing.clone()).contains(predicate)) {
+        return Ok(Some(Rewrite::to(query, Arc::clone(input))));
+    }
+    let total = infallible(predicate);
+    match scan.predicates.iter_mut().find(|existing| total && existing.referenced_columns() == columns && infallible(existing)) {
         Some(existing) => *existing = Expr::binary(BinaryOp::And, predicate.clone(), existing.clone()),
         None => scan.predicates.push(predicate.clone()),
     }
-    scan.predicates.sort_by_key(|predicate| scan.columns.iter().position(|field| predicate.referenced_columns().contains(&field.id)));
+    scan.predicates.sort_by_cached_key(|predicate| if infallible(predicate) {
+        (false, scan.columns.iter().position(|field| predicate.referenced_columns().contains(&field.id)))
+    } else {
+        (true, None)
+    });
     Ok(Some(Rewrite::to(query, Arc::new(Relation::new(input.schema().clone(), RelationNode::Scan(scan))?))))
 }
 
@@ -237,7 +256,8 @@ pub(crate) fn select_membership(query: &Arc<Relation>) -> Result<Option<Rewrite>
 }
 
 /// `Rule.restateCondition`, `Rule.conditionIntoLeft`, `Rule.conditionIntoRight`: each conjunct that reads one side runs in
-/// it, where the join does not keep that side whole. An inner join first gains the equalities to constants that its
+/// it, where the join does not keep that side whole. One that can fail stays, because the other side can have no row at
+/// all, and then no pair asks it. An inner join first gains the equalities to constants that its
 /// condition and its inputs imply.
 pub(crate) fn condition_below_join(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let RelationNode::Join { left, right, kind, condition } = query.node() else { return Ok(None) };
@@ -251,7 +271,8 @@ pub(crate) fn condition_below_join(query: &Arc<Relation>) -> Result<Option<Rewri
     }
     let (mut of_left, mut of_right, mut kept) = (Vec::new(), Vec::new(), Vec::new());
     for atom in atoms {
-        if join_push::condition_moves(*kind, true) && reads_only(&atom, left) { of_left.push(atom); }
+        if !moves_below(!infallible(&atom), true) { kept.push(atom); }
+        else if join_push::condition_moves(*kind, true) && reads_only(&atom, left) { of_left.push(atom); }
         else if join_push::condition_moves(*kind, false) && reads_only(&atom, right) { of_right.push(atom); }
         else { kept.push(atom); }
     }
@@ -441,7 +462,8 @@ pub(crate) fn has_volatile_input(relation: &Relation) -> bool {
     false
 }
 
+/// A join whose condition can fail keeps its place: in another order it would be asked for pairs that a join leaves out.
 pub(crate) fn reorderable_join(relation: &Relation) -> bool {
     matches!(relation.node(), RelationNode::Join { kind: JoinKind::Inner | JoinKind::Cross, condition, .. }
-        if !condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile()))
+        if !condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile() || !infallible(expr)))
 }
