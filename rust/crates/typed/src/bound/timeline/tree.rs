@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
+use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec}};
 
 use super::{
     place::{DEPTHS, Place},
@@ -146,13 +146,45 @@ pub(super) open spec fn fits(place: Place, shape: Shape) -> bool {
     }
 }
 
+/// What the spans of `children` add up to, one after another: the points, the change and the peak. `None` where a sum passes
+/// its type.
+pub(super) open spec fn total(children: Seq<Child>) -> Option<(int, int, int)>
+    decreases children.len(),
+{
+    if children.len() == 0 {
+        None
+    } else if children.len() == 1 {
+        Some((children[0].span.points as int, children[0].span.net as int, children[0].span.high as int))
+    } else {
+        match total(children.drop_last()) {
+            None => None,
+            Some((points, net, high)) => {
+                let next = children.last().span;
+                if points + next.points <= u64::MAX && i128::MIN <= net + next.net <= i128::MAX
+                    && i128::MIN <= net + next.high <= i128::MAX
+                {
+                    Some((points + next.points, net + next.net, if high >= net + next.high { high } else { net + next.high }))
+                } else {
+                    None
+                }
+            },
+        }
+    }
+}
+
+/// Whether the bytes of this node at `place` are read again: it fits there, and the sums over its children are numbers.
+pub(super) open spec fn writable(place: Place, shape: Shape) -> bool {
+    &&& fits(place, shape)
+    &&& shape matches Shape::Inner(children) ==> (total(children) matches Some(all) && all.0 > LEAF)
+}
+
 /// The tree under `place` is canonical, and each span in it describes what lies under its child.
 pub(super) open spec fn sound(disk: Disk, place: Place) -> bool
     decreases 12 - place.depth, 1nat,
 {
     &&& place.proper()
     &&& disk(place) is Some
-    &&& fits(place, disk(place)->0)
+    &&& writable(place, disk(place)->0)
     &&& disk(place)->0 matches Shape::Inner(children) ==> {
         &&& runs(disk, place.depth as int, children).len() > LEAF
         &&& forall|i: int| 0 <= i < children.len() ==> child_ok(disk, place.depth as int, #[trigger] children[i])
@@ -222,6 +254,20 @@ pub(super) proof fn runs_joined(disk: Disk, depth: int, left: Seq<Child>, right:
         assert((left + right).last() == right.last());
         runs_joined(disk, depth, left, right.drop_last());
         assert(runs(disk, depth, left + right) =~= runs(disk, depth, left) + runs(disk, depth, right));
+    }
+}
+
+/// A sum that passes its type does so for every longer list.
+proof fn total_ends(children: Seq<Child>, n: int)
+    requires 1 <= n <= children.len(), total(children.take(n)) is None,
+    ensures total(children) is None,
+    decreases children.len(),
+{
+    if n == children.len() {
+        assert(children.take(n) =~= children);
+    } else {
+        assert(children.drop_last().take(n) =~= children.take(n));
+        total_ends(children.drop_last(), n);
     }
 }
 
@@ -317,9 +363,11 @@ proof fn shares_digit(at: u64, depth: int, place: Place)
     next_digit(at, place.first.0, depth);
 }
 
-/// A tree is as it was where nothing in its range changed.
-proof fn tree_kept(before: Disk, after: Disk, place: Place)
-    requires sound(before, place), forall|q: Place| q.below(place.depth as int, place.first.0) ==> before(q) == #[trigger] after(q),
+/// A tree is as it was where no node in its range changed.
+pub(super) proof fn tree_kept(before: Disk, after: Disk, place: Place)
+    requires
+        sound(before, place),
+        forall|q: Place| q.below(place.depth as int, place.first.0) && before(q) is Some ==> before(q) == #[trigger] after(q),
     ensures sound(after, place), run_of(after, place) == run_of(before, place), after(place) == before(place),
     decreases 12 - place.depth, 1nat, 0nat,
 {
@@ -329,7 +377,7 @@ proof fn tree_kept(before: Disk, after: Disk, place: Place)
         let depth = place.depth as int;
         assert(family(before, depth, place.first.0, children));
         assert forall|i: int, q: Place| 0 <= i < children.len() && #[trigger] q.below(children[i].place.depth as int, children[i].place.first.0)
-            implies before(q) == after(q) by {
+            && before(q) is Some implies before(q) == after(q) by {
             assert(child_ok(before, depth, children[i]));
             agree_before(q.first.0, children[i].place.first.0, depth, children[i].place.depth as int);
             assert(prefix(children[i].place.first.0, depth) == place.first.0);
@@ -346,7 +394,7 @@ proof fn family_kept(before: Disk, after: Disk, depth: int, first: u64, children
     requires
         family(before, depth, first, children),
         forall|i: int, q: Place| 0 <= i < children.len() && #[trigger] q.below(children[i].place.depth as int, children[i].place.first.0)
-            ==> before(q) == after(q),
+            && before(q) is Some ==> before(q) == after(q),
     ensures family(after, depth, first, children), runs(after, depth, children) == runs(before, depth, children),
     decreases 12 - depth, 0nat, children.len(),
 {
@@ -358,12 +406,13 @@ proof fn family_kept(before: Disk, after: Disk, depth: int, first: u64, children
         part_of_family(before, depth, first, children, 0, n);
         assert(children.subrange(0, n) =~= fewer);
         assert forall|i: int, q: Place| 0 <= i < fewer.len() && #[trigger] q.below(fewer[i].place.depth as int, fewer[i].place.first.0)
-            implies before(q) == after(q) by {
+            && before(q) is Some implies before(q) == after(q) by {
             assert(fewer[i] == children[i]);
             assert(q.below(children[i].place.depth as int, children[i].place.first.0));
         }
         family_kept(before, after, depth, first, fewer);
-        assert forall|q: Place| q.below(child.place.depth as int, child.place.first.0) implies before(q) == #[trigger] after(q) by {
+        assert forall|q: Place| q.below(child.place.depth as int, child.place.first.0) && before(q) is Some
+            implies before(q) == #[trigger] after(q) by {
             assert(q.below(children[n].place.depth as int, children[n].place.first.0));
         }
         tree_kept(before, after, child.place);
@@ -421,9 +470,11 @@ proof fn inner_stands(disk: Disk, depth: int, child: Child, children: Seq<Child>
         0 <= depth < child.place.depth < DEPTHS, child.place.proper(), disk(child.place) == Some(Shape::Inner(children)),
         children.len() > 1, family(disk, child.place.depth as int, child.place.first.0, children),
         runs(disk, child.place.depth as int, children).len() > LEAF, describes(child.span, Shape::Inner(children)),
+        total(children) matches Some(all) && all.0 == child.span.points,
     ensures child_ok(disk, depth, child), run_of(disk, child.place) == runs(disk, child.place.depth as int, children),
 {
     family_spanned(disk, child.place.depth as int, child.place.first.0, children);
+    assert(child.span.of(changes(runs(disk, child.place.depth as int, children))));
     assert(fits(child.place, Shape::Inner(children)));
     assert(sound(disk, child.place));
 }
@@ -514,7 +565,54 @@ proof fn keys_are_ordered()
     reveal(obeys_cmp_concrete_eq);
 }
 
+/// What a listed change leaves at its place.
+pub(super) open spec fn held(node: Option<&Node>) -> Option<Shape> {
+    match node { Some(node) => Some(node.shape()), None => None }
+}
+
+pub(super) open spec fn distinct(places: Seq<Place>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < places.len() ==> #[trigger] places[i] != #[trigger] places[j]
+}
+
+/// `after` has all of `before` in front.
+pub(super) open spec fn continues(before: Seq<Place>, after: Seq<Place>) -> bool {
+    before.len() <= after.len() && forall|i: int| 0 <= i < before.len() ==> #[trigger] after[i] == before[i]
+}
+
+/// A walk of the nodes meets each of them once, in the order of their places.
+spec fn walks(all: Seq<(&u128, &Option<Node>)>, nodes: Map<u128, Option<Node>>) -> bool {
+    &&& forall|k: int| 0 <= k < all.len() ==> nodes.contains_key(*(#[trigger] all[k]).0) && nodes[*all[k].0] == *all[k].1
+    &&& forall|key: u128| #[trigger] nodes.contains_key(key) ==> exists|k: int| 0 <= k < all.len() && *(#[trigger] all[k]).0 == key
+    &&& forall|i: int, j: int| 0 <= i < j < all.len() ==> *(#[trigger] all[i]).0 < *(#[trigger] all[j]).0
+}
+
+proof fn nodes_walk(all: Seq<(&u128, &Option<Node>)>, nodes: Map<u128, Option<Node>>)
+    requires
+        forall|k: int| 0 <= k < all.len() ==> #[trigger] nodes.contains_key(*all[k].0) && nodes[*all[k].0] == *all[k].1,
+        forall|key: u128| #[trigger] nodes.contains_key(key) ==> all.contains((&key, &nodes[key])),
+        increasing_seq(all.map_values(|kv: (&u128, &Option<Node>)| *kv.0)),
+    ensures walks(all, nodes),
+{
+    keys_are_ordered();
+    let keys = all.map_values(|kv: (&u128, &Option<Node>)| *kv.0);
+    axiom_increasing_seq_meaning(keys);
+    assert forall|k: int| 0 <= k < all.len() implies nodes.contains_key(*(#[trigger] all[k]).0) && nodes[*all[k].0] == *all[k].1 by {
+        let _ = nodes.contains_key(*all[k].0);
+    }
+    assert forall|key: u128| #[trigger] nodes.contains_key(key) implies exists|k: int| 0 <= k < all.len() && *(#[trigger] all[k]).0 == key by {
+        let k = choose|k: int| 0 <= k < all.len() && all[k] == (&key, &nodes[key]);
+        assert(*all[k].0 == key);
+    }
+    assert forall|i: int, j: int| 0 <= i < j < all.len() implies *(#[trigger] all[i]).0 < *(#[trigger] all[j]).0 by {
+        assert(keys[i] == *all[i].0 && keys[j] == *all[j].0);
+        assert(keys[i].cmp_spec(&keys[j]) is Less);
+    }
+}
+
 impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
+    /// Whether the root is read.
+    pub(super) open spec fn roots(self) -> bool { self.stored@.contains_key(0) }
+
     /// The reader answers for every place, and for one place always the same.
     pub(super) open spec fn steady(self) -> bool {
         &&& forall|place: Place| #[trigger] call_requires(self.read, (place,))
@@ -528,7 +626,16 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
     }
 
     pub(super) open spec fn ready(self) -> bool {
-        self.steady() && btree_map_inv(&self.nodes) && btree_map_inv(&self.stored)
+        &&& self.steady() && btree_map_inv(&self.nodes) && btree_map_inv(&self.stored)
+        &&& self.nodes@.contains_key(0) ==> self.roots()
+        &&& forall|key: u128| #[trigger] self.nodes@.contains_key(key) ==> key < 0x100_0000_0000_0000_0000
+        &&& forall|place: Place| #[trigger] self.stored@.contains_key(place.to_key_spec())
+            ==> shape(self.stored@[place.to_key_spec()]) == self.disk()(place)
+    }
+
+    /// Whether the edits leave the node under `key` as the store has it.
+    pub(super) open spec fn stays(self, key: u128) -> bool {
+        if self.stored@.contains_key(key) { shape(self.stored@[key]) == shape(self.nodes@[key]) } else { self.nodes@[key] is None }
     }
 
     /// The tree as the edits so far leave it.
@@ -536,7 +643,9 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
         |place: Place| if self.nodes@.contains_key(place.to_key_spec()) { shape(self.nodes@[place.to_key_spec()]) } else { self.disk()(place) }
     }
 
-    pub(super) open spec fn reads_as(self, other: Self) -> bool { self.read == other.read && self.ready() }
+    pub(super) open spec fn reads_as(self, other: Self) -> bool {
+        self.read == other.read && self.ready() && (other.roots() ==> self.roots())
+    }
 }
 
 impl Place {
@@ -573,7 +682,11 @@ fn leaf_span(points: &[Point]) -> Option<Span> {
     Some(span)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Some(span) ==> describes(span, Shape::Inner(children@))))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> total(children@) is Some,
+    out matches Some(span) ==> describes(span, Shape::Inner(children@))
+        && total(children@) == Some((span.points as int, span.net as int, span.high as int)),
+))]
 fn inner_span(children: &[Child]) -> Option<Span> {
     if children.is_empty() { return None; }
     let mut span = children[0].span;
@@ -589,13 +702,23 @@ fn inner_span(children: &[Child]) -> Option<Span> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             1 <= at <= children@.len(),
+            total(children@.take(at as int)) == Some((span.points as int, span.net as int, span.high as int)),
             forall|disk: Disk, depth: int| #[trigger] spanned(disk, depth, children@) ==>
                 span.of(changes(runs(disk, depth, children@.take(at as int)))),
         decreases children@.len() - at,
     ))]
     while at < children.len() {
         let next = children[at].span;
-        let Some(both) = span.then(next) else { return None; };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(children@.take(at + 1).drop_last() =~= children@.take(at as int));
+            assert(children@.take(at + 1).last() == children@[at as int]);
+        }
+        let Some(both) = span.then(next) else {
+            #[cfg(verus_keep_ghost)]
+            proof! { total_ends(children@, at + 1); }
+            return None;
+        };
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|disk: Disk, depth: int| #[trigger] spanned(disk, depth, children@) implies
@@ -621,7 +744,10 @@ fn same_span(one: Span, other: Span) -> bool { one.points == other.points && one
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Node {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Some(span) ==> describes(span, self.shape())))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some(span) ==> describes(span, self.shape())
+            && (self.shape() matches Shape::Inner(children) ==> (total(children) matches Some(all) && all.0 == span.points)),
+    ))]
     pub(super) fn span(&self) -> Option<Span> {
         match self {
             Self::Leaf(points) => leaf_span(points.as_slice()),
@@ -670,10 +796,7 @@ impl Node {
         requires
             place.proper(),
             self.shape() matches Shape::Inner(children) ==> forall|i: int| 0 <= i < children.len() ==> (#[trigger] children[i]).place.proper(),
-        ensures
-            out ==> fits(place, self.shape()),
-            out && self.shape() is Inner ==> forall|disk: Disk, depth: int| #[trigger] spanned(disk, depth, self.shape()->Inner_0)
-                ==> runs(disk, depth, self.shape()->Inner_0).len() > LEAF,
+        ensures out == writable(place, self.shape()),
     ))]
     pub(super) fn fits(&self, place: Place) -> bool {
         match self {
@@ -682,7 +805,7 @@ impl Node {
                 let mut at: usize = 0;
                 #[cfg_attr(verus_keep_ghost, verus_spec(
                     invariant
-                        at <= points@.len(), place.proper(), canonical(points@.take(at as int)),
+                        at <= points@.len(), self.shape() == Shape::Leaf(points@), place.proper(), canonical(points@.take(at as int)),
                         forall|i: int| 0 <= i < at ==> prefix((#[trigger] points@[i]).at.0, place.depth as int) == place.first.0,
                     decreases points@.len() - at,
                 ))]
@@ -716,7 +839,7 @@ impl Node {
                 let mut at: usize = 0;
                 #[cfg_attr(verus_keep_ghost, verus_spec(
                     invariant
-                        at <= children@.len(), place.proper(), place.depth < DEPTHS,
+                        at <= children@.len(), self.shape() == Shape::Inner(children@), place.proper(), place.depth < DEPTHS,
                         forall|i: int| 0 <= i < children@.len() ==> (#[trigger] children@[i]).place.proper(),
                         in_digits(place.depth as int, place.first.0, children@.take(at as int)),
                         forall|i: int| 0 <= i < at ==> lies(place.depth as int, #[trigger] children@[i]),
@@ -775,10 +898,264 @@ fn copy_of(node: &Option<Node>) -> Option<Node> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (one@ == other@)))]
+fn same_points(one: &[Point], other: &[Point]) -> bool {
+    if one.len() != other.len() { return false; }
+    let mut at: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant at <= one@.len(), one@.len() == other@.len(), forall|i: int| 0 <= i < at ==> #[trigger] one@[i] == other@[i],
+        decreases one@.len() - at,
+    ))]
+    while at < one.len() {
+        if one[at].at.0 != other[at].at.0 || one[at].change != other[at].change { return false; }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(one@ =~= other@); }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (one@ == other@)))]
+fn same_children(one: &[Child], other: &[Child]) -> bool {
+    if one.len() != other.len() { return false; }
+    let mut at: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant at <= one@.len(), one@.len() == other@.len(), forall|i: int| 0 <= i < at ==> #[trigger] one@[i] == other@[i],
+        decreases one@.len() - at,
+    ))]
+    while at < one.len() {
+        let (left, right) = (one[at], other[at]);
+        if left.place.depth != right.place.depth || left.place.first.0 != right.place.first.0 || !same_span(left.span, right.span) {
+            return false;
+        }
+        at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(one@ =~= other@); }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (shape(*one) == shape(*other))))]
+fn same_node(one: &Option<Node>, other: &Option<Node>) -> bool {
+    match (one, other) {
+        (None, None) => true,
+        (Some(Node::Leaf(one)), Some(Node::Leaf(other))) => same_points(one.as_slice(), other.as_slice()),
+        (Some(Node::Inner(one)), Some(Node::Inner(other))) => same_children(one.as_slice(), other.as_slice()),
+        _ => false,
+    }
+}
+
+/// The child whose range holds `at`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: int| 0 <= i < children@.len() ==> (#[trigger] children@[i]).place.proper(),
+    ensures
+        out matches Some(place) ==> exists|i: int| 0 <= i < children@.len() && (#[trigger] children@[i]).place == place
+            && prefix(at.0, place.depth as int) == place.first.0,
+        out is None ==> forall|i: int| 0 <= i < children@.len() ==>
+            prefix(at.0, (#[trigger] children@[i]).place.depth as int) != children@[i].place.first.0,
+))]
+fn toward(children: &[Child], at: At) -> Option<Place> {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= children@.len(), forall|j: int| 0 <= j < children@.len() ==> (#[trigger] children@[j]).place.proper(),
+            forall|j: int| 0 <= j < i ==> prefix(at.0, (#[trigger] children@[j]).place.depth as int) != children@[j].place.first.0,
+        decreases children@.len() - i,
+    ))]
+    while i < children.len() {
+        let place = children[i].place;
+        if place.contains(at) { return Some(place); }
+        i += 1;
+    }
+    None
+}
+
+/// Adds each of `more` to `places` once.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires distinct(old(places)@),
+    ensures
+        distinct(final(places)@), continues(old(places)@, final(places)@),
+        forall|i: int| 0 <= i < more@.len() ==> final(places)@.contains(#[trigger] more@[i]),
+))]
+fn add_each(places: &mut Vec<Place>, more: &[Place]) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before = places@; }
+    let mut at: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= more@.len(), distinct(places@), continues(before, places@),
+            forall|i: int| 0 <= i < at ==> places@.contains(#[trigger] more@[i]),
+        decreases more@.len() - at,
+    ))]
+    while at < more.len() {
+        let place = more[at];
+        let mut i: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant i <= places@.len(), forall|j: int| 0 <= j < i ==> #[trigger] places@[j] != place,
+            decreases places@.len() - i,
+        ))]
+        while i < places.len() && (places[i].depth != place.depth || places[i].first.0 != place.first.0) {
+            i += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost held = places@; }
+        if i == places.len() { places.push(place); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(places@[i as int] == place);
+            assert forall|j: int| 0 <= j < at + 1 implies places@.contains(#[trigger] more@[j]) by {
+                if j < at {
+                    let k = choose|k: int| 0 <= k < held.len() && held[k] == more@[j];
+                    assert(places@[k] == more@[j]);
+                }
+            }
+        }
+        at += 1;
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
+    /// A timeline of which nothing is read yet.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.read == read, out.steady() ==> out.ready() && out.view() == out.disk(),
+    ))]
+    pub fn new(read: R) -> Self {
+        let timeline = Self { read, stored: BTreeMap::new(), nodes: BTreeMap::new() };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            keys_are_ordered();
+            assert(timeline.view() =~= timeline.disk());
+        }
+        timeline
+    }
+
+    /// Reads the path to each of `ends`. Every path advances as far as it can before the unread nodes are asked for together.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).ready(), whole(old(self).view()),
+        ensures
+            final(self).reads_as(*old(self)), final(self).view() == old(self).view(),
+            out matches Err(Fault::Unread(places)) ==> places@.len() > 0 && distinct(places@),
+    ))]
+    pub fn open(&mut self, ends: &[At]) -> Result<(), Fault> {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost disk = self.view(); }
+        let mut unread: Vec<Place> = Vec::new();
+        let mut at: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= ends@.len(), self.reads_as(*old(self)), self.view() == disk, disk == old(self).view(), whole(disk),
+                distinct(unread@),
+            decreases ends@.len() - at,
+        ))]
+        while at < ends.len() {
+            let mut place = Place::ROOT;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    at < ends@.len(), self.reads_as(*old(self)), self.view() == disk, disk == old(self).view(), whole(disk),
+                    distinct(unread@), place == Place::ROOT || sound(disk, place), place.depth <= DEPTHS,
+                decreases 12 - place.depth,
+            ))]
+            loop {
+                match self.node(place) {
+                    Ok(Some(Node::Inner(children))) => {
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            assert(sound(disk, place));
+                            assert(forall|i: int| 0 <= i < children@.len() ==> child_ok(disk, place.depth as int, #[trigger] children@[i]));
+                        }
+                        match toward(children.as_slice(), ends[at]) {
+                            Some(child) => place = child,
+                            None => break,
+                        }
+                    }
+                    Ok(_) => break,
+                    Err(Fault::Unread(more)) => {
+                        // A reader that names no place to read gave no answer.
+                        if more.is_empty() { return Err(Fault::Invalid); }
+                        add_each(&mut unread, more.as_slice());
+                        break;
+                    }
+                    Err(fault) => return Err(fault),
+                }
+            }
+            at += 1;
+        }
+        if unread.is_empty() { Ok(()) } else { Err(Fault::Unread(unread)) }
+    }
+
+    /// The nodes the moves changed, by place: each with its content, or `None` where it is gone.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.ready(),
+        ensures
+            forall|i: int| 0 <= i < out@.len() ==> held((#[trigger] out@[i]).1) == self.view()(out@[i].0),
+            forall|i: int, j: int| 0 <= i < j < out@.len() ==> (#[trigger] out@[i]).0.key() < (#[trigger] out@[j]).0.key(),
+            forall|place: Place| (#[trigger] self.view()(place) is Some || place == Place::ROOT) && self.view()(place) != self.disk()(place)
+                ==> exists|i: int| 0 <= i < out@.len() && (#[trigger] out@[i]).0 == place,
+    ))]
+    pub fn moved(&self) -> Vec<(Place, Option<&Node>)> {
+        #[cfg(verus_keep_ghost)]
+        proof! { keys_are_ordered(); }
+        let mut changed: Vec<(Place, Option<&Node>)> = Vec::new();
+        let entries = self.nodes.iter();
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost nodes = self.nodes@;
+            let ghost all = entries.remaining();
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { nodes_walk(all, nodes); }
+        #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+            invariant
+                iter.seq() == all, walks(all, nodes), nodes == self.nodes@, self.ready(), key_obeys_cmp_spec::<u128>(),
+                obeys_cmp_concrete_eq::<u128>(),
+                forall|i: int| 0 <= i < changed@.len() ==> nodes.contains_key((#[trigger] changed@[i]).0.to_key_spec())
+                    && held(changed@[i].1) == shape(nodes[changed@[i].0.to_key_spec()]),
+                forall|i: int, j: int| 0 <= i < j < changed@.len() ==> (#[trigger] changed@[i]).0.key() < (#[trigger] changed@[j]).0.key(),
+                forall|i: int, k: int| 0 <= i < changed@.len() && iter.index@ <= k < all.len()
+                    ==> (#[trigger] changed@[i]).0.key() < *(#[trigger] all[k]).0,
+                forall|k: int| 0 <= k < iter.index@ && !self.stays(*(#[trigger] all[k]).0)
+                    ==> exists|i: int| 0 <= i < changed@.len() && (#[trigger] changed@[i]).0.key() == *all[k].0,
+        ))]
+        for (key, node) in entries {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(*all[iter.index@ as int].0 == *key && *all[iter.index@ as int].1 == *node); }
+            let stays = match self.stored.get(key) {
+                Some(stored) => same_node(stored, node),
+                None => node.is_none(),
+            };
+            if !stays {
+                #[cfg(verus_keep_ghost)]
+                proof_decl! { let ghost prior = changed@; }
+                changed.push((Place::from_key(*key), match node { Some(node) => Some(node), None => None }));
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(changed@[prior.len() as int].0.key() == *key);
+                    assert forall|k: int| 0 <= k < iter.index@ && !self.stays(*(#[trigger] all[k]).0)
+                        implies exists|i: int| 0 <= i < changed@.len() && (#[trigger] changed@[i]).0.key() == *all[k].0 by {
+                        let i = choose|i: int| 0 <= i < prior.len() && (#[trigger] prior[i]).0.key() == *all[k].0;
+                        assert(changed@[i].0.key() == *all[k].0);
+                    }
+                }
+            }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|place: Place| (#[trigger] self.view()(place) is Some || place == Place::ROOT) && self.view()(place) != self.disk()(place)
+                implies exists|i: int| 0 <= i < changed@.len() && (#[trigger] changed@[i]).0 == place by {
+                let key = place.to_key_spec();
+                assert(nodes.contains_key(key));
+                let k = choose|k: int| 0 <= k < all.len() && *(#[trigger] all[k]).0 == key;
+                assert(!self.stays(key));
+                let i = choose|i: int| 0 <= i < changed@.len() && (#[trigger] changed@[i]).0.key() == *all[k].0;
+                keys_name_places(changed@[i].0, place);
+            }
+        }
+        changed
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        requires old(self).ready(),
+        requires old(self).ready(), place.depth > 0 || old(self).roots(),
         ensures final(self).reads_as(*old(self)), final(self).view() == put(old(self).view(), place, shape(node)),
     ))]
     fn set(&mut self, place: Place, node: Option<Node>) {
@@ -791,6 +1168,7 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
         proof! {
             assert forall|q: Place| #[trigger] self.view()(q) == put(before.view(), place, shape(node))(q) by { keys_name_places(q, place); }
             assert(self.view() =~= put(before.view(), place, shape(node)));
+            assert(self.disk() =~= before.disk());
         }
     }
 
@@ -799,8 +1177,9 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
         ensures
             final(self).reads_as(*old(self)), final(self).view() == old(self).view(),
             out matches Ok(node) ==> shape(node) == old(self).view()(place),
+            out is Ok && place == Place::ROOT ==> final(self).roots(),
     ))]
-    pub(super) fn node(&mut self, place: Place) -> Result<Option<Node>, Fault> {
+    fn node(&mut self, place: Place) -> Result<Option<Node>, Fault> {
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = *self; }
         #[cfg(verus_keep_ghost)]
@@ -820,6 +1199,9 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
         proof! {
             assert forall|q: Place| #[trigger] self.view()(q) == before.view()(q) by { keys_name_places(q, place); }
             assert(self.view() =~= before.view());
+            assert(self.disk() =~= before.disk());
+            assert forall|q: Place| #[trigger] self.stored@.contains_key(q.to_key_spec())
+                implies shape(self.stored@[q.to_key_spec()]) == self.disk()(q) by { keys_name_places(q, place); }
         }
         Ok(node)
     }
@@ -844,10 +1226,11 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(self).ready(),
+        requires old(self).ready(), place.depth > 0,
         ensures
             final(self).reads_as(*old(self)),
             out matches Ok(child) ==> child.place == place && describes(child.span, node.shape())
+                && (node.shape() matches Shape::Inner(children) ==> (total(children) matches Some(all) && all.0 == child.span.points))
                 && final(self).view() == put(old(self).view(), place, Some(node.shape())),
     ))]
     fn store(&mut self, place: Place, node: Node) -> Result<Child, Fault> {
@@ -1135,6 +1518,9 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
             }
             Err(fault) => return Err(fault),
         };
+        // A root whose sums pass their type could not be read again.
+        let span = match &root { Some(node) => node.span(), None => None };
+        if root.is_some() && span.is_none() { return Err(Fault::Invalid); }
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost edited = self.view();
@@ -1153,6 +1539,8 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
                 }
                 family_kept(edited, after, 0, 0, children);
                 family_spanned(after, 0, 0, children);
+                assert(describes(span->0, Shape::Inner(children)));
+                assert(span->0.points == runs(after, 0, children).len());
                 assert(children.len() > 0) by {
                     if children.len() == 0 { assert(runs(edited, 0, children) =~= Seq::<Point>::empty()); }
                 }
@@ -1548,7 +1936,7 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
 
     /// The points of `children`, whose nodes it removes, once one leaf can hold them all.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(self).ready(),
+        requires old(self).ready(), forall|i: int| 0 <= i < children@.len() ==> (#[trigger] children@[i]).place.depth > 0,
         ensures
             final(self).reads_as(*old(self)),
             out matches Ok(None) ==> final(self).view() == old(self).view() && forall|depth: int, first: u64|
@@ -1631,6 +2019,7 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 at <= children@.len(), self.reads_as(*old(self)), before == old(self).view(),
+                forall|i: int| 0 <= i < children@.len() ==> (#[trigger] children@[i]).place.depth > 0,
                 forall|q: Place| (forall|i: int| 0 <= i < children@.len() ==> q != (#[trigger] children@[i]).place)
                     ==> #[trigger] self.view()(q) == before(q),
             decreases children@.len() - at,

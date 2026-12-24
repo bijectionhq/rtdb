@@ -1,11 +1,18 @@
 {
-  "summary": "The tree of a bound's timeline holds and answers what one list of its change points would (TIMELINE-TREE-1). Its nodes are read through a store that is whole: every node fits its place and each span describes what lies under its child. Every edit keeps the tree whole and moves the quantity by the change from its instant on, whether it splits, merges, collapses or removes a node. Canonical lists with one quantity are one list, so the tree and the list hold the same points after the same edit, and a scan of any range answers the same.",
+  "summary": "The tree of a bound's timeline holds and answers what one list of its change points would (TIMELINE-TREE-1). Its nodes are read through a store that is whole: every node fits its place and each span describes what lies under its child. Every edit keeps the tree whole and moves the quantity by the change from its instant on, whether it splits, merges, collapses or removes a node. Canonical lists with one quantity are one list, so the tree and the list hold the same points after the same edit, and a scan of any range answers the same. What a decision moved is what the store must take: once it is written, the store holds the tree that the decision left, whole again. Each node is read as it was written, and bytes that are no node of the canonical tree at that place are refused.",
   "caller_sources": [
     "rust/crates/typed/src/bound/timeline.rs",
     "rust/crates/typed/src/judge/bounds.rs"
   ],
+  "macros": [
+    "codec-derive"
+  ],
   "flags": [
-    "--no-external-by-default"
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
   ],
   "required_functions": {
     "proof::place::At::digit": "rust/crates/typed/src/bound/timeline/place.rs",
@@ -39,7 +46,27 @@
     "proof::tree::Timeline::build": "rust/crates/typed/src/bound/timeline/tree.rs",
     "proof::tree::Timeline::children": "rust/crates/typed/src/bound/timeline/tree.rs",
     "proof::laws::one_list": "verification/verus/timeline_tree/laws.rs",
-    "proof::laws::a_tree_answers_as_a_list": "verification/verus/timeline_tree/laws.rs"
+    "proof::laws::a_tree_answers_as_a_list": "verification/verus/timeline_tree/laws.rs",
+    "proof::tree::same_points": "rust/crates/typed/src/bound/timeline/tree.rs",
+    "proof::tree::same_children": "rust/crates/typed/src/bound/timeline/tree.rs",
+    "proof::tree::same_node": "rust/crates/typed/src/bound/timeline/tree.rs",
+    "proof::tree::toward": "rust/crates/typed/src/bound/timeline/tree.rs",
+    "proof::tree::add_each": "rust/crates/typed/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::new": "rust/crates/typed/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::open": "rust/crates/typed/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::moved": "rust/crates/typed/src/bound/timeline/tree.rs",
+    "proof::node_bytes::At::new": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::At::micros": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::Place::to_bytes": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::read_rows": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::read_points": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::read_children": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::Node::encode": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::Node::decode": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::laws::the_next_decision_begins_whole": "verification/verus/timeline_tree/laws.rs",
+    "proof::laws::a_written_node_reads_back": "verification/verus/timeline_tree/laws.rs",
+    "proof::laws::an_instant_reads_back": "verification/verus/timeline_tree/laws.rs",
+    "proof::laws::a_place_has_its_own_key": "verification/verus/timeline_tree/laws.rs"
   },
   "controls": {
     "a_digit_loses_a_bit": {
@@ -226,23 +253,6 @@
           "file": "rust/crates/typed/src/bound/timeline/tree.rs",
           "function": "leaf_span",
           "category": "invariant not satisfied before loop"
-        }
-      ]
-    },
-    "a_child_counts_as_its_siblings": {
-      "defect": "The span of an inner node adds what it has so far in place of the next child.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
-          "find": "let next = children[at].span;",
-          "replace": "let next = span;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
-          "function": "inner_span",
-          "category": "assertion failed"
         }
       ]
     },
@@ -582,6 +592,385 @@
         {
           "file": "verification/verus/timeline_tree/laws.rs",
           "function": "a_tree_answers_as_a_list",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_inner_node_peaks_at_its_end": {
+      "defect": "The span of an inner node gives its end as its peak.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": "proof! { assert(children@.take(at as int) =~= children@); }\n    Some(span)\n",
+          "replace": "proof! { assert(children@.take(at as int) =~= children@); }\n    Some(Span { points: span.points, net: span.net, high: span.net })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "inner_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_whose_sums_pass_is_written": {
+      "defect": "A root is written though its sums pass their type, and no later decision can read it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": "        if root.is_some() && span.is_none() { return Err(Fault::Invalid); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "shift",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_new_change_is_the_old_one": {
+      "defect": "A leaf in which only a change differs counts as unmoved.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": "one[at].at.0 != other[at].at.0 || one[at].change != other[at].change {",
+          "replace": "one[at].at.0 != other[at].at.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "same_points",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_new_span_is_the_old_one": {
+      "defect": "An inner node in which only a span differs counts as unmoved.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": " || !same_span(left.span, right.span) {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "same_children",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "two_leaves_are_one": {
+      "defect": "All leaves count as the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": "(Some(Node::Leaf(one)), Some(Node::Leaf(other))) => same_points(one.as_slice(), other.as_slice()),",
+          "replace": "(Some(Node::Leaf(_)), Some(Node::Leaf(_))) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "same_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_path_goes_through_the_first_child": {
+      "defect": "The path to an instant goes through the first child whatever its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": "if place.contains(at) { return Some(place); }",
+          "replace": "if true { return Some(place); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "toward",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_asked_for_twice": {
+      "defect": "A place is added again though it is there.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": "if i == places.len() { places.push(place); }",
+          "replace": "places.push(place);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "add_each",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_new_timeline_has_no_tree": {
+      "defect": "A new timeline takes the tree as empty before it reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": "        let timeline = Self { read, stored: BTreeMap::new(), nodes: BTreeMap::new() };",
+          "replace": "        let mut nodes = BTreeMap::new();\n        nodes.insert(0, None);\n        let timeline = Self { read, stored: BTreeMap::new(), nodes };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "new",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_is_left_to_read": {
+      "defect": "Paths that are not read yet are answered as an empty request.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": "if unread.is_empty() { Ok(()) } else { Err(Fault::Unread(unread)) }",
+          "replace": "if unread.is_empty() { Ok(()) } else { Err(Fault::Unread(Vec::new())) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_removed_node_stays_stored": {
+      "defect": "A node that is gone is not listed, so it stays in the store.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": "if !stays {",
+          "replace": "if !stays && node.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "function": "moved",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_instant_loses_its_order": {
+      "defect": "An instant before the epoch lies after every later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "find": "Self(signed_order(micros)) }",
+          "replace": "Self(micros as u64) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_reads_as_its_word": {
+      "defect": "An instant is read as the word of the tree.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "find": "signed_order(self.0 as i64) as i64\n",
+          "replace": "self.0 as i64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "function": "micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_leaves_the_last_byte_out": {
+      "defect": "The key of a place gives its last byte as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "find": "first[6], first[7]];",
+          "replace": "first[6], 0];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "function": "to_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "rows_end_at_the_first_fault": {
+      "defect": "Bytes that are no row end the list and are ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "find": "                return None;\n            }\n        }\n    }\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(rest@",
+          "replace": "                return Some(rows);\n            }\n        }\n    }\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(rest@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "function": "read_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_is_read_as_nothing": {
+      "defect": "Every change is read as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "find": "points.push(Point { at: At(instant), change: change as i128 });",
+          "replace": "points.push(Point { at: At(instant), change: 0 });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "function": "read_points",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_peak_is_read_as_the_net_change": {
+      "defect": "The peak of a child is read as its net change.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "find": "high: high as i128 } };",
+          "replace": "high: net as i128 } };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "function": "read_children",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_leaf_is_written_as_an_inner_node": {
+      "defect": "A leaf has the tag of an inner node.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "find": "                bytes.tag(0);\n",
+          "replace": "                bytes.tag(1);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_node_that_fits_nowhere_is_read": {
+      "defect": "A stored node is taken though the tree cannot hold it at its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "find": "        if !node.fits(place) {",
+          "replace": "        if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_node_need_not_be_listed": {
+      "defect": "The promise of the moves lets a changed node be left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "find": "==> (#[trigger] out@[i]).0.key() < (#[trigger] out@[j]).0.key(),\n            forall|place: Place| (#[trigger] self.view()(place) is Some || place == Place::ROOT) && self.view()(place) != self.disk()(place)\n                ==> exists|i: int| 0 <= i < out@.len() && (#[trigger] out@[i]).0 == place,\n",
+          "replace": "==> (#[trigger] out@[i]).0.key() < (#[trigger] out@[j]).0.key(),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/timeline_tree/laws.rs",
+          "function": "the_next_decision_begins_whole",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_refusal_need_not_be_right": {
+      "defect": "The promise of the reader lets it refuse a node that was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "find": "            out is None ==> forall|shape: Shape| writable(place, shape) ==> #[trigger] written(shape) != bytes@,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/timeline_tree/laws.rs",
+          "function": "a_written_node_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_instant_may_have_any_word": {
+      "defect": "The promise of an instant says nothing of its word.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "find": "verus_spec(out => ensures out.0 == signed_spec(micros))",
+          "replace": "verus_spec(out => ensures true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/timeline_tree/laws.rs",
+          "function": "an_instant_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_key_may_leave_the_instant_out": {
+      "defect": "The promise of a key says only its depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "find": "verus_spec(out => ensures out@ == seq![self.depth] + big_endian::bytes(self.first.0))",
+          "replace": "verus_spec(out => ensures out@[0] == self.depth)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/timeline_tree/laws.rs",
+          "function": "a_place_has_its_own_key",
           "category": "assertion failed"
         }
       ]

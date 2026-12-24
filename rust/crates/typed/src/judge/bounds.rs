@@ -354,7 +354,8 @@ impl GroupPlan {
                 Read::Unread => Ok(None),
             }
         });
-        timeline.open(steps.iter().flat_map(|step| step.changes.keys().copied())).map_err(fault)?;
+        let ends: Vec<_> = steps.iter().flat_map(|step| step.changes.keys().copied()).collect();
+        timeline.open(&ends).map_err(fault)?;
         for step in steps {
             let mut least: Option<u64> = None;
             if step.refuses {
@@ -369,7 +370,7 @@ impl GroupPlan {
             }
             for (&at, &change) in &step.changes { timeline.shift(at, change).map_err(fault)?; }
         }
-        Ok(Ok(timeline.moved().map(|(place, node)| match node {
+        Ok(Ok(timeline.moved().into_iter().map(|(place, node)| match node {
             Some(node) => bound::time_row(&self.ledger, place, node).into(),
             None => Ended::Time.write(table.clone(), self.ledger.time_key(place)),
         }).collect()))

@@ -1,11 +1,15 @@
 //! A timeline kept as a tree and one kept as a list of its points hold the same points after an edit and answer the same.
+//! What a decision writes of the tree reads back, and the next decision begins with the tree that this one left.
 
 use vstd::prelude::*;
 
 use crate::{
+    big_endian,
+    field::signed_words,
+    node_bytes::one_shape,
     place::Place,
     scan::{At, Point, Scan, canonical, merge, quantity, scanned},
-    tree::{Fault, Node, Timeline, list_of, run_stands, whole},
+    tree::{Disk, Fault, Node, Timeline, held, list_of, run_stands, tree_kept, whole, writable},
 };
 
 verus! {
@@ -109,6 +113,67 @@ fn a_tree_answers_as_a_list<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>>
             }
         }
     }
+}
+
+/// `after` is the store `before` once the listed nodes are written.
+spec fn written_over(before: Disk, after: Disk, moved: Seq<(Place, Option<&Node>)>) -> bool {
+    &&& forall|i: int| 0 <= i < moved.len() ==> after((#[trigger] moved[i]).0) == held(moved[i].1)
+    &&& forall|place: Place| (forall|i: int| 0 <= i < moved.len() ==> (#[trigger] moved[i]).0 != place) ==> #[trigger] after(place) == before(place)
+}
+
+/// LAW: the store that has what a decision moved holds the tree that the decision left, so the next one begins with a whole tree.
+fn the_next_decision_begins_whole<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>>(tree: &Timeline<R>)
+    requires tree.ready(), whole(tree.view()),
+{
+    let moved = tree.moved();
+    proof {
+        let view = tree.view();
+        assert forall|next: Disk| #[trigger] written_over(tree.disk(), next, moved@) implies whole(next) && list_of(next) == list_of(view) by {
+            assert forall|q: Place| view(q) is Some || q == Place::ROOT implies view(q) == #[trigger] next(q) by {
+                if exists|i: int| 0 <= i < moved@.len() && (#[trigger] moved@[i]).0 == q {
+                    let i = choose|i: int| 0 <= i < moved@.len() && (#[trigger] moved@[i]).0 == q;
+                    assert(held(moved@[i].1) == view(q));
+                }
+            }
+            if view(Place::ROOT) is Some { tree_kept(view, next, Place::ROOT); }
+        }
+    }
+}
+
+/// LAW: a node that the canonical tree can hold is read as it was written.
+fn a_written_node_reads_back(place: Place, node: &Node)
+    requires place.proper(), writable(place, node.shape()),
+{
+    let bytes = node.encode();
+    let read = Node::decode(place, bytes.as_slice());
+    assert(read is Some);
+    proof { one_shape(read->0.shape(), node.shape()); }
+    assert(read->0.shape() == node.shape());
+}
+
+/// LAW: an instant is read as it was written, and the tree has the instants in their order.
+fn an_instant_reads_back(a: i64, b: i64) {
+    let (x, y) = (At::new(a), At::new(b));
+    proof { signed_words(a, b); }
+    assert(x.0 < y.0 <==> a < b);
+    let back = x.micros();
+    proof { signed_words(back, a); }
+    assert(back == a);
+}
+
+/// LAW: two places never share a key.
+fn a_place_has_its_own_key(a: Place, b: Place) {
+    let (x, y) = (a.to_bytes(), b.to_bytes());
+    proof {
+        if x@ == y@ {
+            assert(x@[0] == a.depth && y@[0] == b.depth);
+            assert(x@.skip(1) =~= big_endian::bytes(a.first.0));
+            assert(y@.skip(1) =~= big_endian::bytes(b.first.0));
+            big_endian::value_bytes(a.first.0);
+            big_endian::value_bytes(b.first.0);
+        }
+    }
+    assert(x@ == y@ ==> a == b);
 }
 
 } // verus!

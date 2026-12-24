@@ -14,6 +14,8 @@
 //! assignment of prefixes to owners kept beside the tree would move no stored entry.
 
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
+mod node_bytes;
+#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
 mod place;
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
 mod scan;
@@ -22,115 +24,15 @@ mod stored;
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
 mod tree;
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use rtdb_value::{codec::{Committed, read_image}, framing::Framing, index_key::signed_order};
 pub use place::{DEPTHS, Place};
 pub use scan::{At, Point};
-use span::Span;
 pub use tree::{Child, Fault, LEAF, Node, Timeline};
-
-impl At {
-    pub fn new(micros: i64) -> Self { Self(signed_order(micros)) }
-
-    /// The order flips one bit, so it is its own inverse.
-    pub fn micros(self) -> i64 { signed_order(self.0 as i64) as i64 }
-}
-
-impl Place {
-    /// The bytes that follow a group's identity in the node's key, in time order at each depth.
-    pub fn to_bytes(self) -> [u8; 9] {
-        let mut bytes = [self.depth; 9];
-        bytes[1..].copy_from_slice(&self.first.0.to_be_bytes());
-        bytes
-    }
-}
-
-impl Node {
-    pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = Framing::new(&[]);
-        match self {
-            Self::Leaf(points) => {
-                bytes.tag(0);
-                for point in points {
-                    stored::Point { at: point.at.0, change: point.change as u128 }.commit(&mut bytes);
-                }
-            }
-            Self::Inner(children) => {
-                bytes.tag(1);
-                for Child { place, span } in children {
-                    stored::Child {
-                        depth: [place.depth], first: place.first.0,
-                        points: span.points, net: span.net as u128, high: span.high as u128,
-                    }.commit(&mut bytes);
-                }
-            }
-        }
-        bytes.into_bytes()
-    }
-
-    /// The node stored at `place`, `None` for bytes no tree writes there.
-    pub fn decode(place: Place, bytes: &[u8]) -> Option<Self> {
-        let (tag, body) = bytes.split_first()?;
-        let node = match tag {
-            0 => {
-                let (rows, rest) = body.as_chunks::<24>();
-                if rows.is_empty() || !rest.is_empty() { return None; }
-                Self::Leaf(rows.iter().map(|row| {
-                    let stored::Point { at, change } = read_image(row).ok()?;
-                    Some(Point { at: At(at), change: change as i128 })
-                }).collect::<Option<_>>()?)
-            }
-            1 => {
-                let (rows, rest) = body.as_chunks::<49>();
-                if rows.is_empty() || !rest.is_empty() { return None; }
-                Self::Inner(rows.iter().map(|row| {
-                    let stored::Child { depth: [depth], first, points, net, high } = read_image(row).ok()?;
-                    Some(Child {
-                        place: Place::stored(depth, At(first))?,
-                        span: Span { points, net: net as i128, high: high as i128 },
-                    })
-                }).collect::<Option<_>>()?)
-            }
-            _ => return None,
-        };
-        node.fits(place).then_some(node)
-    }
-}
-
-impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
-    pub fn new(read: R) -> Self { Self { read, stored: BTreeMap::new(), nodes: BTreeMap::new() } }
-
-    /// Reads the path to each of `ends`. Every path advances as far as it can before the unread nodes are asked for together.
-    pub fn open(&mut self, ends: impl IntoIterator<Item = At>) -> Result<(), Fault> {
-        let mut unread = BTreeSet::new();
-        for at in ends {
-            let mut place = Place::ROOT;
-            loop {
-                match self.node(place) {
-                    Ok(Some(Node::Inner(children))) => {
-                        let Some(child) = children.iter().find(|child| child.place.contains(at)) else { break };
-                        place = child.place;
-                    }
-                    Ok(_) => break,
-                    Err(Fault::Unread(more)) => { unread.extend(more); break; }
-                    Err(fault) => return Err(fault),
-                }
-            }
-        }
-        if unread.is_empty() { Ok(()) } else { Err(Fault::Unread(unread.into_iter().collect())) }
-    }
-
-    /// The nodes the moves changed: each with its content, or `None` where it is gone.
-    pub fn moved(&self) -> impl Iterator<Item = (Place, Option<&Node>)> {
-        self.nodes.iter().filter(move |(key, node)| self.stored.get(*key).unwrap_or(&None) != *node)
-            .map(|(key, node)| (Place::from_key(*key), node.as_ref()))
-    }
-}
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::BTreeMap;
+
+    use super::{*, span::Span};
 
     type Stored = BTreeMap<Place, Node>;
 
@@ -239,14 +141,25 @@ mod tests {
     fn every_unread_path_is_asked_for_together_and_a_contradicting_child_is_refused() {
         let stored = shifted(&Stored::new(), &instants(600).into_iter().map(|at| (at, 1)).collect::<Vec<_>>());
         let mut blind = Timeline::new(|_| Ok(None));
-        assert_eq!(blind.open([At::new(0), At::new(9)]), Err(Fault::Unread([Place::ROOT].into())));
+        assert_eq!(blind.open(&[At::new(0), At::new(9)]), Err(Fault::Unread([Place::ROOT].into())));
         let mut rooted = Timeline::new(|place| Ok((place == Place::ROOT).then(|| stored.get(&place).cloned())));
-        let Err(Fault::Unread(next)) = rooted.open([At::new(i64::MIN), At::new(i64::MAX)]) else { panic!("two paths to read") };
+        let Err(Fault::Unread(next)) = rooted.open(&[At::new(i64::MIN), At::new(i64::MAX)]) else { panic!("two paths to read") };
         assert_eq!(next.len(), 2);
         let mut torn = stored.clone();
         let place = *torn.keys().last().unwrap();
         torn.remove(&place);
         assert_eq!(over(&torn).shift(place.first, 1), Err(Fault::Invalid));
+    }
+
+    #[test]
+    fn a_root_whose_sums_pass_their_type_is_refused_before_it_is_written() {
+        // Each half fits, and the points in the middle lift the two halves together past the greatest number.
+        let half = i128::MAX / 2;
+        let mut steps: Vec<(i64, i128)> = (0..LEAF as i64).map(|at| (at, 1)).collect();
+        steps.push((i64::MIN, half));
+        let stored = shifted(&Stored::new(), &steps);
+        assert!(matches!(stored[&Place::ROOT], Node::Inner(_)));
+        assert_eq!(over(&stored).shift(At::new(i64::MAX), half + 1), Err(Fault::Invalid));
     }
 
     #[test]

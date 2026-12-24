@@ -8565,7 +8565,6 @@ verification/verus/epoch_mask/proof.rs	-	verus	keep	r-w1-core	The epochs that a 
 verification/verus/epoch_mask/proof.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
 rust/crates/value/src/lex.rs	domain_epoch	verus	keep	r-w1-core	Shared input of domain_epoch: byte order	inferred	active
 rust/crates/value/src/text_order.rs	domain_epoch	verus	keep	r-w1-core	Shared input of domain_epoch: the order of texts	inferred	active
-rust/crates/value/src/text_lookup.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 rust/crates/format/src/timeseries/column_values.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
 rust/crates/format/src/timeseries/int_step.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
 rust/crates/format/src/packed_cells.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
@@ -9190,7 +9189,6 @@ rust/crates/crypto/src/row_iid.rs	keyed_message	verus	keep	r-w1-core	Keyed ident
 rust/crates/deploy/src/iam/register_access.rs	control_family	verus	keep	r-w1-core	Register families of the control plane (no Lean rule): one name each, a create-only grant never replaces, and one key segment for each grant class and scope (control_family)	design	active
 rust/crates/fold-persisted/src/history/restore.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
 rust/crates/format/src/batch_ipc.rs	batch_frames	verus	keep	r-w1-core	The frames of a stored batch are read as they were written (batch_frames)	design	active
-rust/crates/format/src/bloom.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
 rust/crates/format/src/dod.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
 rust/crates/format/src/event.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
 rust/crates/format/src/event/operation.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
@@ -9199,7 +9197,6 @@ rust/crates/format/src/page_directory.rs	directory_parts	verus	keep	r-w1-core	Pa
 rust/crates/format/src/run_index.rs	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
 rust/crates/format/src/timeseries.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
 rust/crates/format/src/zone_map.rs	directory_parts	verus	keep	r-w1-core	Parts of a stored page directory and the summaries of its pages (directory_parts)	design	active
-rust/crates/format/src/zone_map.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 rust/crates/history/src/basis/interval.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
 rust/crates/history/src/lineage/restore.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
 rust/crates/identity/src/issuer_records/accounts.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
@@ -9324,6 +9321,7 @@ rust/crates/value/src/byte_order_keys.rs	object_key_order	verus	keep	r-w1-core	L
 rust/crates/value/src/text_order.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
 rust/crates/blob/src/key/path.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
 rust/crates/blob/src/key/order.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/blob/src/key/space.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
 rust/crates/value/src/comparison.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
 rust/crates/value/src/lookup.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
 verification/verus/object_key_order/area.json	-	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
@@ -10000,3 +9998,14 @@ verification/verus/idle_bound/laws.rs	-	verus	keep	r-w1-core	An idle Beacon prov
 verification/verus/idle_bound/laws.rs	idle_bound	verus	keep	r-w1-core	An idle Beacon proves the latest time of its rounds, and no round names two histories (idle_bound)	design	active
 verification/verus/idle_bound/proof.rs	-	verus	keep	r-w1-core	An idle Beacon proves the latest time of its rounds, and no round names two histories (idle_bound)	design	active
 verification/verus/idle_bound/proof.rs	idle_bound	verus	keep	r-w1-core	An idle Beacon proves the latest time of its rounds, and no round names two histories (idle_bound)	design	active
+rust/crates/value/src/big_endian.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/value/src/framing.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/value/src/record_field.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/value/src/codec.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/value/src/lex.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/value/src/index_key/ordered.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/value/src/index_key/field.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/typed/src/bound/timeline/stored.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/typed/src/bound/timeline/node_bytes.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/codec-derive/Cargo.toml	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/codec-derive/src/lib.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active

@@ -118,6 +118,10 @@ impl Span {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out matches Some(both) ==> forall|left: Seq<int>, right: Seq<int>|
             #[trigger] self.of(left) && #[trigger] next.of(right) ==> both.of(left + right),
+        out is Some <==> self.points + next.points <= u64::MAX && i128::MIN <= self.net + next.net <= i128::MAX
+            && i128::MIN <= self.net + next.high <= i128::MAX,
+        out matches Some(both) ==> both.points == self.points + next.points && both.net == self.net + next.net
+            && both.high == if self.high >= self.net + next.high { self.high as int } else { self.net + next.high },
     ))]
     pub(crate) fn then(self, next: Self) -> Option<Self> {
         #[cfg(verus_keep_ghost)]
