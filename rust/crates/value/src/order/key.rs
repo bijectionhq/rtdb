@@ -15,11 +15,13 @@ use vstd::{prelude::*, utf8::encode_utf8};
 /// Binary64 with a mathematical total order compatible with exact integers and decimals:
 /// `-inf < finite < +inf < NaN`, `-0.0 == +0.0`, and all `NaN`s are equal.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct TotalF64(pub(super) f64);
 
 /// Signed two's-complement decimal coefficient, borrowing Arrow/Value storage without allocation when possible.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub enum DecimalCoeff<'a> {
     I128(i128),
     /// Big-endian two's-complement bytes (at least 1 byte; empty is treated as 0).
@@ -27,7 +29,8 @@ pub enum DecimalCoeff<'a> {
 }
 
 /// Structural order key: the sole total order over RTDB values.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub enum OrderKey<'a> {
     Null,
     Bool(bool),

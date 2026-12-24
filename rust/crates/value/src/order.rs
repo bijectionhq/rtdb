@@ -15,6 +15,7 @@
 mod key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_time;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settled;
 pub use key::{DecimalCoeff, OrderKey, TotalF64};
 pub use local_time::{LocalTime, TimePlace};
