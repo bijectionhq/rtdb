@@ -138,6 +138,8 @@ The value names the database, the object and the time to which the store was loo
 | Type | Made by | Kind | Taken by |
 | --- | --- | --- | --- |
 | `rtdb_reclaim::Unneeded` | `Unneeded::decide`, called by the decisions of `rtdb_reclaim::removal` only | permanent once the name is closed, not copied | `RetirementProbe::close_after` or `close_ended`, which close the name, or `Unneeded::abandoned` |
+| `rtdb_reclaim::CondemnedSeries` | `CondemnedSeries::decide`, called by `disposal_verdict` only | permanent: the database is gone, not copied | `DatabaseKeys::destroy_series` |
+| `rtdb_reclaim::CondemnedFamily` | `CondemnedFamily::decide`, from a list of members read after the last import ended | permanent for an ended family, not copied | `KeyHomeLineageSecrets::destroy_last_member` |
 | `rtdb_reclaim::Abandoned` | `decide_abandoned`, from an `Unneeded` and the tombstone of its database | permanent: a tombstone goes only after the last sweep, not copied | `ObjectRetirement::retire_ungated`, for a family that closes no name |
 | `retirement::Retired` | `ObjectRetirement::retire`, on a closed name, and `retire_ungated`, on the evidence it uses up, after the provider answered | permanent for a closed name; it names its object | `UploadTag::release_retired` and `Reclamation::puncture_retired`, which end the claims on that object only |
 | `publication::LandedSwaps` | `LandedSwaps::commit`, which sends the swap itself and counts its uploads where both regions have the edits | permanent: a landed swap is not taken back | `UploadTag::release_landed`, less what a swap of unknown outcome needs |
@@ -152,6 +154,19 @@ The time is a place in one order of the process (`rtdb_blob::ReadSince`), not a 
 A caller can add a reading with `Unneeded::earliest`, which only moves the place back.
 A protection that comes after the readings must admit the object's name first. The close compares the name with the state that the probe saw, so it fails then.
 The closed name is stored, and it is what `ObjectRetirement::retire` asks for. A crash between the close and the deletion needs no new evidence.
+
+What holds each rule:
+
+| Rule | Held by | Its controls or planted errors |
+| --- | --- | --- |
+| No deletion without the value | the private fields and the by-value parameters | the `compile_fail` examples of `CondemnedSeries` and `CondemnedFamily`, and the shell `deletion-sites` |
+| The value exists only if nothing keeps the object | areas `reclaim_kernel_step` and `family_end` | `evidence_for_a_kept_object`, `a_series_condemned_before_its_database_is_gone`, `a_living_database_abandons_its_names`, `a_family_with_a_member` |
+| The value is good for one object | area `reclaim_kernel_step` | `evidence_about_any_object` |
+| The value is good for one state | areas `reclaim_kernel_step` and `family_end` | `evidence_older_than_the_probe`, `evidence_takes_the_later_place`, `the_list_from_before_the_wait` |
+| What stays names what it waits for | `FamilyKept`, which `family_end` proves exact | `a_family_with_open_imports` |
+
+No law says that an owed deletion happens in the end. The passes repeat it, and only tests show that.
+A keyring has no such value yet: `RingInventory::retire` asks for the revision that was read, and its three callers ask the rest themselves.
 
 ## Premises
 
