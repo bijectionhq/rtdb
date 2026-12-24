@@ -115,7 +115,6 @@ impl PeriodProbe {
 struct ResidualCandidate {
     build: (usize, usize),
     probe: usize,
-    known_key: bool,
 }
 
 struct JoinRow<'a> {
@@ -787,8 +786,8 @@ impl Spec {
     }
 
     /// An inner join's residual over the key-matched pairs of a probe batch, column-wise, a bounded run of probe rows at a time.
-    /// As in the row path, a pair meets each conjunct until one is false; an unknown key or conjunct lets it go on,
-    /// for the later conjuncts' errors, but it never matches.
+    /// The condition is asked for the pairs whose keys are true. It may fail where the row path does not, and the caller then
+    /// takes the row path.
     fn probe_residual_columns(
         &self, table: &Table, probe: &ColumnBatch, hashed: Option<&HashedProbe<'_>>, residual: &Residual,
         kernel: &ArrowPredicate<'_>, matches: &mut InnerMatches,
@@ -811,8 +810,8 @@ impl Spec {
             for (candidate, ordinal) in table.general_index()?.candidates(hash).enumerate() {
                 context.check_cancelled_at(candidate)?;
                 let (batch, offset) = table.position(ordinal);
-                let Some(keys) = self.residual_keys(table.page(batch), offset, probe, row, probe_key.as_ref(), &equality, |_| false)? else { continue; };
-                candidates.push(ResidualCandidate { build: (batch, offset), probe: row, known_key: keys }, memory)?;
+                if self.residual_keys(table.page(batch), offset, probe, row, probe_key.as_ref(), &equality, |_| false)? != Some(true) { continue; }
+                candidates.push(ResidualCandidate { build: (batch, offset), probe: row }, memory)?;
             }
             drop(probe_key);
             if candidates.rows.len() >= PAIRS_PER_PASS || row + 1 == probe.len {
@@ -851,7 +850,7 @@ impl Spec {
             (truths, Some(charge))
         };
         let mut kept = candidates.iter().zip(truths).filter_map(|(candidate, truth)| {
-            (candidate.known_key && truth == Some(true)).then_some(candidate)
+            (truth == Some(true)).then_some(candidate)
         }).peekable();
         for row in rows {
             while let Some(candidate) = kept.next_if(|candidate| candidate.probe == row) {
@@ -913,7 +912,7 @@ impl Spec {
             let (batch, offset) = table.position(ordinal);
             let build = table.page(batch);
             let accepted = if let Some(residual) = residual {
-                self.matches_residual(residual, build, offset, probe, row, key.as_ref(), equality).await?
+                self.matches_residual(residual, build, offset, probe, row, key.as_ref(), equality)?
             } else if self.theta.requires_residual_keys() {
                 let keys = self.residual_keys(build, offset, probe, row, key.as_ref(), equality, |_| false)?;
                 if keys == Some(false) { continue; }
@@ -958,12 +957,12 @@ impl Spec {
                 let without_value = |key: usize| own_keys.get(key).is_some_and(|key| failed.has_failed(row, *key))
                     || other_failed.zip(other_keys.get(key)).is_some_and(|(other, key)| other.has_failed(other_row, *key));
                 let keys = self.residual_keys(build, build_row, probe, probe_row, None, &scratch, without_value);
-                let truth = match (keys, &beside) {
-                    (Ok(Some(true)), Some(residual)) => self.residual_truth(residual, build, build_row, probe, probe_row, &scratch).await,
-                    (keys, _) => keys,
+                let passes = match (keys, &beside) {
+                    (Ok(Some(true)), Some(residual)) => self.residual_passes(residual, build, build_row, probe, probe_row, &scratch),
+                    (keys, _) => keys.map(|keys| keys == Some(true)),
                 };
-                match truth {
-                    Ok(Some(false) | None) => {}
+                match passes {
+                    Ok(false) => {}
                     Err(error) if is_of_the_query(&error) => return Err(error),
                     _ => {
                         self.work.check_cancelled()?;
@@ -975,31 +974,30 @@ impl Spec {
         Ok(())
     }
 
-    /// Whether the condition is true for a pair: the keys, and `residual` beside them.
+    /// Whether the condition is true for a pair: the keys, and `residual` beside them. A key that is not true decides, so
+    /// `residual` is not asked and cannot fail there.
     #[allow(clippy::too_many_arguments)]
-    async fn matches_residual(&self, residual: &PreparedResidual<'_>, build: &ColumnBatch, build_row: usize,
+    fn matches_residual(&self, residual: &PreparedResidual<'_>, build: &ColumnBatch, build_row: usize,
         probe: &ColumnBatch, probe_row: usize, probe_key: Option<&Key<'_>>, scratch: &rtdb_budget::allocation::AllocationScope) -> Result<bool> {
         let keys = self.residual_keys(build, build_row, probe, probe_row, probe_key, scratch, |_| false)?;
-        if keys == Some(false) { return Ok(false); }
         // The pair joins when the keys and the residual condition are true together (Lean `Relational.select_conj`).
-        let condition = self.residual_truth(residual, build, build_row, probe, probe_row, scratch).await?;
-        Ok(rtdb_value::truth::and(keys, condition) == Some(true))
+        if keys != Some(true) { return Ok(false); }
+        self.residual_passes(residual, build, build_row, probe, probe_row, scratch)
     }
 
-    /// The truth of the condition beside the keys for a pair.
-    async fn residual_truth(&self, residual: &PreparedResidual<'_>, build: &ColumnBatch, build_row: usize,
-        probe: &ColumnBatch, probe_row: usize, scratch: &rtdb_budget::allocation::AllocationScope) -> Result<Option<bool>> {
+    /// Whether the condition beside the keys is true for a pair. A conjunct of it that is false or unknown lets the failure of
+    /// another one go.
+    fn residual_passes(&self, residual: &PreparedResidual<'_>, build: &ColumnBatch, build_row: usize,
+        probe: &ColumnBatch, probe_row: usize, scratch: &rtdb_budget::allocation::AllocationScope) -> Result<bool> {
         let input = JoinRow { build, build_row, probe, probe_row, sides: residual.sides, admit_dates: self.shape.map(BatchShape::admits_dates) };
         if let Some((period, point)) = residual.period_point
             && let Some(matched) = input.period_contains_point(period, point)
         {
             return Ok(matched);
         }
-        let value = self.execution.evaluate_invocation_row(scratch, &residual.comparison, rtdb_eval::ExpressionRow::Borrowed(&input)).await?;
-        let condition = if matches!(value, Value::Null | Value::Undefined) { None } else { Some(rtdb_lang::is_true(&value)?) };
-        drop(value);
+        let passes = self.execution.passes_invocation_row(scratch, &residual.comparison, rtdb_eval::ExpressionRow::Borrowed(&input))?;
         scratch.reset()?;
-        Ok(condition)
+        Ok(passes)
     }
 
     /// The truth of a residual join's equality keys for a pair: the conjunction of each key's equality (`truth::and`),

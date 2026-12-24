@@ -237,6 +237,34 @@ async fn an_unknown_key_beside_one_that_fails_lets_the_failure_go_and_one_that_f
 }
 
 #[tokio::test]
+async fn a_condition_beside_the_keys_fails_the_join_only_where_every_other_conjunct_is_true() {
+    let (left, right) = (kept(0, &[0], true), kept(1, &[0], true));
+    let [first, second] = [&left, &right].map(|input| input.schema().fields()[0].expression());
+    let (one, zero) = (Expr::Literal(Value::I64(1)), Expr::Literal(Value::I64(0)));
+    let both = |first: Expr, second: Expr| Expr::binary(BinaryOp::And, first, second);
+    let equal = |first: &Expr, second: &Expr| Expr::binary(BinaryOp::Eq, first.clone(), second.clone());
+    // NULL for a zero.
+    let absent = |of: &Expr| Expr::Case { branches: vec![(equal(of, &zero), Expr::Literal(Value::Null))], otherwise: Box::new(of.clone()) };
+    let fails = Expr::binary(BinaryOp::Lt, Expr::binary(BinaryOp::Divide, one, first.clone()), second.clone());
+    let unknown = Expr::binary(BinaryOp::Lt, first.clone(), absent(&second));
+    for (condition, held) in [
+        (both(equal(&first, &second), fails.clone()), false),
+        (both(equal(&first, &absent(&second)), fails.clone()), true),
+        (both(equal(&first, &second), both(fails.clone(), unknown.clone())), true),
+        (both(equal(&first, &second), both(unknown, fails)), true),
+    ] {
+        for (kind, rows) in [(JoinKind::Inner, 0), (JoinKind::Semi, 0), (JoinKind::Anti, 1), (JoinKind::Left, 1), (JoinKind::Full, 2)] {
+            for join_build_rows in [i64::MAX, 0] {
+                let context = join_context(&CancellationToken::new(), join_build_rows);
+                let answer = collect(&join(left.clone(), right.clone(), kind, condition.clone()), &context).await;
+                if held { assert_eq!(answer.unwrap().len(), rows, "{kind:?} {condition:?}"); } else { assert!(answer.is_err(), "{kind:?} {condition:?}"); }
+                support::assert_spill_released(|| context.spill_bytes()).await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn cached_keys_are_removed_from_matched_and_unmatched_join_outputs() {
     for (kind, expected) in [
         (JoinKind::Inner, vec![vec![Value::I64(1), Value::I64(2)]]),
