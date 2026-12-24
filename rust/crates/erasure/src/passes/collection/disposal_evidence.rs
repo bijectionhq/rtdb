@@ -492,8 +492,13 @@ impl DisposalRead for Reader<'_, '_> {
         };
         let generations = StoredGenerations::read(store, storage.domain_name(), database).await?;
         let coverage = match (&admission, self.ending) {
-            (DisposalAdmission::Pending(_), Ending::Loss { lost, .. }) =>
-                generations.through_loss(lost.durable(), lost.end()),
+            (DisposalAdmission::Pending(_), Ending::Loss { lost, .. }) => {
+                let loss = generations.through_loss(lost.durable(), lost.end());
+                if let Some(leftover) = loss.leftover {
+                    tracing::warn!(%database, leftover, end = lost.end(), "A lost database left a root past its end, which goes with its other objects");
+                }
+                loss.coverage
+            }
             (DisposalAdmission::Pending(ending), Ending::Terminal(ended)) => match ended.certified_from() {
                 Some(first) => generations.through_held_end(first.0, ending.end_position()),
                 None => generations.through_end(ending.end_position()),

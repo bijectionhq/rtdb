@@ -866,6 +866,23 @@
         }
       ]
     },
+    "gone_while_a_root_object_stands": {
+      "defect": "A tombstoned database is Gone although a root object is left, one past the end of a loss among them.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "find": "        && !facts.has_root_objects\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/kernel_step.rs",
+          "function": "disposal_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "gone_without_a_sweep": {
       "defect": "A tombstoned database is Gone before its sweep is complete.",
       "mutate": [

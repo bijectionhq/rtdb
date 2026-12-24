@@ -2030,6 +2030,9 @@ impl Reclamation<'_> {
         if self.fork_uploads_in_flight(db).await? {
             return Ok(Collected { deleted: 0, pending: 1, revisit: None });
         }
+        if self.holds_leftover_root(db).await? {
+            return Ok(Collected { deleted: 0, pending: 1, revisit: None });
+        }
         let late = self.delete_late_roots(db).await?;
         // A superseded root object goes before the files only it reaches.
         let mut superseded = 0;
@@ -2277,6 +2280,27 @@ impl Reclamation<'_> {
             Some(ended) => records.loss_remains(&ended).await,
             None => Ok(LossRemains::Free),
         }
+    }
+
+    /// Whether the lost `db` left a root past the point where its successor starts and nobody has decided about the legal holds
+    /// yet. The root can hold the only copy of a lost commit, and it reads files that no record of the log claims, so until
+    /// the decision no object of `db` goes. After it the root goes with the rest.
+    async fn holds_leftover_root(&self, db: Uuid) -> Result<bool> {
+        match self.loss_remains(db).await? {
+            LossRemains::Kept { end } => self.leaves_root_past(db, end).await,
+            LossRemains::Free => Ok(false),
+        }
+    }
+
+    /// Whether a root of `db` past `end` is stored or can still arrive. Each name gives the position, so a root that does not
+    /// open counts too. A claim comes before its object, so the claims are read before the list.
+    async fn leaves_root_past(&self, db: Uuid, end: u64) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
+        let mut keys: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
+        keys.extend(durable_roots::root_keys(store, db).await?);
+        let roots: Vec<u64> = keys.iter().filter_map(|key| durable_roots::root_key_position(db, key)).map(|at| at.0).collect();
+        Ok(coverage::leaves_past(end, &roots))
     }
 
     /// Settles the recorded objects of `records` and their sealed successors against current family reachability. No two of
@@ -3179,6 +3203,9 @@ impl Reclamation<'_> {
         {
             disposed_log::retire(&collection, log, &tombstone).await?;
         }
+        if self.holds_leftover_root(db_id).await? {
+            return Ok((Collected { deleted: 0, pending: 1, revisit: None }, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+        }
         let mut family = Reachability::of(self, db_id).await?;
         let mut collected = self.settle_records(&mut family, db_id, collection.retirements(db_id).await?).await?;
         if let Some(final_record) = collection.final_retirement(db_id).await? {
@@ -3407,7 +3434,9 @@ impl Reclamation<'_> {
             None => records.open_loss_holds(lost, log.loss_line(head).await?, now).await?,
         };
         if holds.settled() { return Ok(false); }
-        if !records.loss_leaves_objects(lost).await? && log.lost_segments_stored_nowhere(head, self.destroyed).await? {
+        if !records.loss_leaves_objects(lost).await? && log.lost_segments_stored_nowhere(head, self.destroyed).await?
+            && !self.leaves_root_past(lost.db(), holds.end_at).await?
+        {
             records.close_empty_loss(lost, now).await?;
             return Ok(false);
         }

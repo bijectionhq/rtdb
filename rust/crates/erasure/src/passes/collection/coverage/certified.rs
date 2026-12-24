@@ -5,6 +5,10 @@
 //! for is retired, packed or below the newest root, and nothing of the evidence lies past the end. The root may lie over
 //! packs. That is no overlap, because collection retires them after it.
 //!
+//! A declared loss is the one end that a root may pass. The root is stored before it is registered, and the lost tail of the
+//! log is what would have named it. It contradicts nothing there. It holds data past the end, so the answer names it, and
+//! the disposal is finished only once it is gone.
+//!
 //! The decoder of the manifest refuses any other order. The answers below don't rest on that: they judge the order themselves.
 //!
 //! Verus area `generation_gaps`.
@@ -23,6 +27,16 @@ pub(super) struct Certified {
     pub(super) root: Option<u64>,
     pub(super) retired: u64,
     pub(super) packs: Vec<(u64, u64)>,
+}
+
+/// What the evidence says of a declared loss.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, Eq, PartialEq))]
+pub(super) struct Loss {
+    /// Whether every generation that the loss still owes is certified.
+    pub(super) known: bool,
+    /// The position of the newest root, where that lies past the end.
+    pub(super) leftover: Option<u64>,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -67,6 +81,11 @@ pub(crate) open spec fn ranges_of(root: Option<u64>, retired: u64, packs: Seq<(u
 /// The first generation that a database still stores evidence for. Without a root the packs below the first one are gone.
 pub(crate) open spec fn first_stored(root: Option<u64>, packs: Seq<(u64, u64)>) -> u64 {
     if root is None && packs.len() > 0 { packs[0].0 } else { 1 }
+}
+
+/// The newest root, where it lies past `end`.
+pub(crate) open spec fn leftover_of(root: Option<u64>, end: u64) -> Option<u64> {
+    match root { Some(at) => if at > end { Some(at) } else { None }, None => None }
 }
 
 proof fn the_ranges_hold_what_is_certified(root: Option<u64>, retired: u64, packs: Seq<(u64, u64)>, at: int)
@@ -269,14 +288,24 @@ impl Certified {
         self.reaches(1, through, through)
     }
 
-    /// Whether every generation is certified through `live_through`, the last one that a declared loss with the end `end` owes.
+    /// Whether every generation is certified through `live_through`, the last one that a declared loss with the end `end` owes,
+    /// and the newest root if it lies past `end`. No evidence past the end contradicts a loss.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == known(self.root, self.retired, self.packs@, 1, live_through as int,
-            later(end, sealed(self.retired, self.packs@)) as int),
+        ensures
+            out.known == known(self.root, self.retired, self.packs@, 1, live_through as int,
+                later(prefix_of(self.root, self.retired), sealed(self.retired, self.packs@)) as int),
+            out.leftover == leftover_of(self.root, end),
     ))]
-    pub(super) fn through_loss(&self, live_through: u64, end: u64) -> bool {
-        let sealed_through = self.sealed_through();
-        self.reaches(1, live_through, if end < sealed_through { sealed_through } else { end })
+    pub(super) fn through_loss(&self, live_through: u64, end: u64) -> Loss {
+        let (prefix, sealed_through) = (self.prefix(), self.sealed_through());
+        let stored_through = if prefix < sealed_through { sealed_through } else { prefix };
+        Loss {
+            known: self.reaches(1, live_through, stored_through),
+            leftover: match self.root {
+                Some(at) => if at > end { Some(at) } else { None },
+                None => None,
+            },
+        }
     }
 
     /// Whether every generation is certified in front of a last segment that was opened over `[first, end]`. Evidence inside
@@ -328,7 +357,9 @@ mod tests {
                     let last = end.max(sealed);
                     assert_eq!(evidence.through_end(end), meant(&evidence, 1, last, last), "{evidence:?} through {end}");
                     for at in 0..=end {
-                        assert_eq!(evidence.through_loss(at, end), meant(&evidence, 1, at, last), "{evidence:?} lost at {at} of {end}");
+                        let loss = evidence.through_loss(at, end);
+                        assert_eq!(loss.known, meant(&evidence, 1, at, stored), "{evidence:?} lost at {at} of {end}");
+                        assert_eq!(loss.leftover, root.filter(|&root| root > end), "{evidence:?} lost at {at} of {end}");
                         if at > 0 {
                             assert_eq!(evidence.through_held_end(at, end), meant(&evidence, 1, sealed.max(at - 1), end), "{evidence:?} held {at} to {end}");
                         }
@@ -355,16 +386,25 @@ mod tests {
         for (retired, packs) in [(0, vec![(1, 2), (1, 1)]), (0, vec![(1, 4), (4, 6)]), (2, vec![(2, 6)]), (0, vec![(4, 6), (1, 3)]), (0, vec![(1, 3), (4, 0)])] {
             for root in [None, Some(6)] {
                 let evidence = certified(root, retired, &packs);
-                assert!(!evidence.stored() && !evidence.through_end(6) && !evidence.through_loss(1, 6) && !evidence.through_held_end(6, 6), "{evidence:?}");
+                assert!(!evidence.stored() && !evidence.through_end(6) && !evidence.through_loss(1, 6).known && !evidence.through_held_end(6, 6), "{evidence:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_root_past_the_end_is_a_leftover_of_a_loss_and_a_contradiction_of_any_other_end() {
+        let evidence = certified(Some(9), 0, &[]);
+        assert_eq!(evidence.through_loss(3, 5), Loss { known: true, leftover: Some(9) });
+        assert_eq!(evidence.through_loss(3, 9), Loss { known: true, leftover: None });
+        assert!(!evidence.through_end(5) && !evidence.through_held_end(1, 5));
+        assert_eq!(certified(None, 0, &[(1, 2)]).through_loss(3, 5), Loss { known: false, leftover: None }, "nothing certifies 3");
     }
 
     #[test]
     fn the_largest_position_is_no_gap() {
         const MOST: u64 = u64::MAX;
         for evidence in [certified(Some(MOST), 0, &[]), certified(None, MOST, &[]), certified(None, 3, &[(4, MOST)]), certified(Some(3), 0, &[(4, 9), (10, MOST)])] {
-            assert!(evidence.stored() && evidence.through_end(MOST) && evidence.through_loss(MOST, MOST) && evidence.through_held_end(MOST, MOST), "{evidence:?}");
+            assert!(evidence.stored() && evidence.through_end(MOST) && evidence.through_loss(MOST, MOST).known && evidence.through_held_end(MOST, MOST), "{evidence:?}");
         }
         assert!(!certified(None, 0, &[(1, 9), (11, MOST)]).through_end(MOST));
     }

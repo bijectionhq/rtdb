@@ -62,7 +62,7 @@
       ],
       "require": {
         "coverage is judged by Certified over the stored roots and the sealed packs": "match durable_roots::newest_readable\\(store, database\\)\\.await\\? \\{\\s*Some\\(Ok\\(ColdRoot::Root\\(root\\)\\)\\)\\s*=>\\s*Some\\(root\\.through\\.0\\),\\s*Some\\(Ok\\(ColdRoot::Fork\\(fork\\)\\)\\)\\s*=>\\s*Some\\(fork\\.at\\),[^;]*?Some\\(Ok\\(ColdRoot::Empty\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ColdRoot::Imported\\(_\\)\\)\\)\\s*=>\\s*Some\\(0\\),[^;]*?Some\\(Err\\(_\\)\\)\\s*=>\\s*Some\\(rtdb_lineage::lineage::incoming_birth_catalog\\(store,\\s*database\\)\\.await\\?\\.map_or\\(0,\\s*\\|\\(_,\\s*\\(at,\\s*_\\)\\)\\|\\s*at\\)\\),\\s*None\\s*=>\\s*None,[\\s\\S]*?Archive::new\\(store,\\s*domain,\\s*database,\\s*logkeeper_contract::Replication::Standard\\)\\.certified_ranges\\(\\)\\.await\\?;[\\s\\S]*?Ok\\(Self::from_evidence\\(rooted, retired_through\\.0, &generations\\)\\)[\\s\\S]*?Self\\(certified::Certified \\{ root: rooted, retired: retired_through, packs: packs\\.to_vec\\(\\) \\}\\)[\\s\\S]*?Coverage::certified\\(self\\.0\\.stored\\(\\)\\)[\\s\\S]*?Coverage::certified\\(self\\.0\\.through_end\\(end\\)\\)[\\s\\S]*?Coverage::certified\\(self\\.0\\.through_held_end\\(first, end\\)\\)",
-        "a declared loss certifies its range above the durable point as dead, from its checked loss evidence only": "fn\\s*through_loss\\(\\&self,\\s*durable:\\s*Option<u64>,\\s*end:\\s*u64\\)\\s*\\->\\s*Coverage\\s*\\{\\s*match\\s*durable\\s*\\{\\s*Some\\(durable\\)\\s*=>\\s*\\{\\s*let\\s*live_through\\s*=\\s*rtdb_reclaim::kernel_step::loss_live_through\\(durable,\\s*end\\);\\s*Coverage::certified\\(self\\.0\\.through_loss\\(live_through,\\s*end\\)\\)\\s*\\}\\s*None\\s*=>\\s*self\\.through_end\\(end\\),"
+        "a declared loss certifies its range above the durable point as dead, from its checked loss evidence only": "fn\\s*through_loss\\(\\&self,\\s*durable:\\s*Option<u64>,\\s*end:\\s*u64\\)\\s*\\->\\s*LossCoverage\\s*\\{\\s*match\\s*durable\\s*\\{\\s*Some\\(durable\\)\\s*=>\\s*\\{\\s*let\\s*live_through\\s*=\\s*rtdb_reclaim::kernel_step::loss_live_through\\(durable,\\s*end\\);\\s*let\\s*loss\\s*=\\s*self\\.0\\.through_loss\\(live_through,\\s*end\\);\\s*LossCoverage\\s*\\{\\s*coverage:\\s*Coverage::certified\\(loss\\.known\\),\\s*leftover:\\s*loss\\.leftover\\s*\\}\\s*\\}\\s*None\\s*=>\\s*LossCoverage\\s*\\{\\s*coverage:\\s*self\\.through_end\\(end\\),\\s*leftover:\\s*None\\s*\\},"
       }
     },
     {
@@ -70,7 +70,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "loss release projects coverage through the durable point its checked loss evidence names": "\\(DisposalAdmission::Pending\\(_\\),\\s*Ending::Loss\\s*\\{\\s*lost,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*generations\\.through_loss\\(lost\\.durable\\(\\),\\s*lost\\.end\\(\\)\\),"
+        "loss release projects coverage through the durable point its checked loss evidence names": "\\(DisposalAdmission::Pending\\(_\\),\\s*Ending::Loss\\s*\\{\\s*lost,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*loss\\s*=\\s*generations\\.through_loss\\(lost\\.durable\\(\\),\\s*lost\\.end\\(\\)\\);[\\s\\S]*?loss\\.coverage\\s*\\}"
       }
     },
     {

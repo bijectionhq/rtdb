@@ -1,5 +1,5 @@
 {
-  "summary": "When the stored evidence of an ended database is all of it, and which generations nothing certifies. Known has one meaning over the manifest: the retired prefix and the packs are in order and don't overlap, each generation from the first one owed to the last one asked for is retired, packed or below the newest root, and nothing certified lies past the end. Every answer of Certified is Known exactly then. gaps names every position up to the end that no range holds, and over ranges in ascending order no other one, up to the largest position. Evidence past the end excuses nothing. That the caller of gaps in StoredGenerations::uncovered sorts its ranges, and that a root, a pack or the retired prefix certifies what it names, stays with StoredGenerations and the archive.",
+  "summary": "When the stored evidence of an ended database is all of it, and which generations nothing certifies. Known has one meaning over the manifest: the retired prefix and the packs are in order and don't overlap, each generation from the first one owed to the last one asked for is retired, packed or below the newest root, and nothing certified lies past the end. Every answer of Certified is Known exactly then, except that a root past the end of a declared loss is no contradiction: the answer names it as a leftover. any_past says whether a root past the start of the successor is left, on which the collection of the lost database waits for the decision about legal holds. gaps names every position up to the end that no range holds, and over ranges in ascending order no other one, up to the largest position. Evidence past the end excuses nothing. That the caller of gaps in StoredGenerations::uncovered sorts its ranges, and that a root, a pack or the retired prefix certifies what it names, stays with StoredGenerations and the archive.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection/coverage.rs"
   ],
@@ -22,13 +22,17 @@
     "proof::certified::Certified::through_end": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
     "proof::certified::Certified::through_loss": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
     "proof::certified::Certified::through_held_end": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+    "proof::leftover::any_past": "rust/crates/erasure/src/passes/collection/coverage/leftover.rs",
     "proof::laws::an_uncertified_position_is_named": "verification/verus/generation_gaps/laws.rs",
     "proof::laws::no_gap_means_that_everything_is_certified": "verification/verus/generation_gaps/laws.rs",
     "proof::laws::a_generation_is_covered_once": "verification/verus/generation_gaps/laws.rs",
     "proof::laws::overlapping_packs_are_never_known": "verification/verus/generation_gaps/laws.rs",
     "proof::laws::a_gap_at_the_beginning_is_unknown": "verification/verus/generation_gaps/laws.rs",
     "proof::laws::a_held_end_owes_nothing": "verification/verus/generation_gaps/laws.rs",
-    "proof::laws::a_loss_owes_nothing_above_its_durable_point": "verification/verus/generation_gaps/laws.rs"
+    "proof::laws::a_loss_owes_nothing_above_its_durable_point": "verification/verus/generation_gaps/laws.rs",
+    "proof::laws::a_root_past_the_end_of_a_loss_is_named": "verification/verus/generation_gaps/laws.rs",
+    "proof::laws::a_root_past_the_end_is_unknown_without_a_loss": "verification/verus/generation_gaps/laws.rs",
+    "proof::laws::a_named_leftover_holds_the_collection": "verification/verus/generation_gaps/laws.rs"
   },
   "controls": {
     "the_rest_of_the_log_is_not_named": {
@@ -257,19 +261,70 @@
         }
       ]
     },
-    "a_loss_forgets_its_end": {
-      "defect": "Evidence past the end of a declared loss is no contradiction.",
+    "a_leftover_is_not_named": {
+      "defect": "A root past the end of a declared loss is destroyed, or stays, without a word.",
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
-          "find": "self.reaches(1, live_through, if end < sealed_through { sealed_through } else { end })",
-          "replace": "self.reaches(1, live_through, u64::MAX)"
+          "find": "Some(at) => if at > end { Some(at) } else { None },\n                None",
+          "replace": "Some(_) => None,\n                None"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
           "function": "through_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_is_blocked_by_its_leftover": {
+      "defect": "A root past the end of a declared loss keeps the lost database for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "find": "self.reaches(1, live_through, stored_through)",
+          "replace": "self.reaches(1, live_through, end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "function": "through_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_past_the_end_is_accepted_without_a_loss": {
+      "defect": "Evidence past the end of a database that was not lost is no contradiction.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "find": "self.reaches(1, through, through)",
+          "replace": "self.reaches(1, through, u64::MAX)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/certified.rs",
+          "function": "through_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leftover_does_not_hold_the_collection": {
+      "defect": "A root past the start of the successor goes before anybody decided about legal holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/leftover.rs",
+          "find": "if roots[read] > end { return true; }",
+          "replace": "if roots[read] > end { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/leftover.rs",
+          "function": "any_past",
           "category": "postcondition not satisfied"
         }
       ]

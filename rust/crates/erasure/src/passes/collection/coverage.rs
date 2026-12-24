@@ -6,8 +6,8 @@
 //! [`StoredGenerations::stored`] covers what is still stored; [`StoredGenerations::through_end`] covers a checked
 //! ending's whole range, and [`StoredGenerations::through_loss`] a declared loss's range through its durable point.
 //! The module `certified` states what Known means and proves each answer. Any gap, any overlap of packs and any evidence
-//! past the end is `Coverage::Unknown`, which the kernel always keeps ([`rtdb_reclaim::decide_object_removal`]) and on which it awaits disposal
-//! ([`rtdb_reclaim::disposal_verdict`]).
+//! past the end is `Coverage::Unknown`, except that a declared loss names a root past its end ([`LossCoverage`]).
+//! On Unknown the kernel always keeps ([`rtdb_reclaim::decide_object_removal`]) and awaits disposal ([`rtdb_reclaim::disposal_verdict`]).
 
 use rtdb_unit_store::unit_store::UnitStore;
 
@@ -22,6 +22,19 @@ use uuid::Uuid;
 mod gaps;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod certified;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod leftover;
+
+/// Whether one of the positions `roots` lies past `end`, the point where the successor of a lost database starts.
+pub(super) fn leaves_past(end: u64, roots: &[u64]) -> bool { leftover::any_past(end, roots) }
+
+/// What the stored evidence says of a declared loss.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct LossCoverage {
+    pub(crate) coverage: Coverage,
+    /// The position of the newest root past the end. The disposal owes its removal with the rest.
+    pub(crate) leftover: Option<u64>,
+}
 
 /// Coverage of what a database admitted to disposal still stores. A drop admitted with a durable unread incident has
 /// nothing left to certify: its ending, and not its coverage, released its objects.
@@ -96,13 +109,16 @@ impl StoredGenerations {
     /// generations through it must be certified: those above it, up to the volatile `end`, will never be, and the
     /// checked loss evidence itself certifies them dead (Known-unreachable). Without that evidence the whole range
     /// through `end` must be certified, as for any other ending.
-    pub(crate) fn through_loss(&self, durable: Option<u64>, end: u64) -> Coverage {
+    ///
+    /// A root past `end` is no contradiction and is named. Without the evidence it is one, as for any other ending.
+    pub(crate) fn through_loss(&self, durable: Option<u64>, end: u64) -> LossCoverage {
         match durable {
             Some(durable) => {
                 let live_through = rtdb_reclaim::kernel_step::loss_live_through(durable, end);
-                Coverage::certified(self.0.through_loss(live_through, end))
+                let loss = self.0.through_loss(live_through, end);
+                LossCoverage { coverage: Coverage::certified(loss.known), leftover: loss.leftover }
             }
-            None => self.through_end(end),
+            None => LossCoverage { coverage: self.through_end(end), leftover: None },
         }
     }
 }

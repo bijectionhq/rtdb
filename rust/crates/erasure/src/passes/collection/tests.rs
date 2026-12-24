@@ -1899,8 +1899,8 @@ fn without_roots_the_stored_generations_start_at_the_first_pack() {
     let remaining = super::coverage::StoredGenerations::from_evidence(None, 3, &[(40, 60), (61, 90)]);
     assert_eq!(remaining.stored(), rtdb_reclaim::Coverage::Known);
     assert_eq!(remaining.through_end(90), rtdb_reclaim::Coverage::Unknown);
-    assert_eq!(remaining.through_loss(Some(3), 90), rtdb_reclaim::Coverage::Known);
-    assert_eq!(remaining.through_loss(Some(4), 90), rtdb_reclaim::Coverage::Unknown);
+    assert_eq!(remaining.through_loss(Some(3), 90).coverage, rtdb_reclaim::Coverage::Known);
+    assert_eq!(remaining.through_loss(Some(4), 90).coverage, rtdb_reclaim::Coverage::Unknown);
     assert_eq!(super::coverage::StoredGenerations::from_evidence(None, 3, &[(40, 60), (70, 90)]).stored(), rtdb_reclaim::Coverage::Unknown);
     assert_eq!(super::coverage::StoredGenerations::from_evidence(None, 3, &[]).stored(), rtdb_reclaim::Coverage::Known, "nothing is stored");
 }
@@ -2099,6 +2099,45 @@ async fn loss_retirement_needs_a_rooted_successor_and_certified_durable_generati
         panic!("no volatile generation must be certified for a loss with a durable cut of zero");
     };
     assert!(plan.include_root_objects);
+}
+
+/// Unrun. A writer stored a root at 7 and the log lost its tail before it was registered. The root may hold the only copy of a
+/// lost commit, so it waits for the decision about legal holds, also where every keeper lost the tail. Then it goes.
+#[tokio::test]
+async fn a_root_past_the_end_of_a_loss_waits_for_the_hold_decision_and_goes_with_the_rest() {
+    use logkeeper_contract::{DurablePoint, Lsn};
+    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_reclaim_ledger::collection::{LossHoldDecision, LossNamed};
+    use rtdb_unit_store::publication::claims::Claimant;
+    use rtdb_value::coord::{Version, WriterEpoch};
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let root = withdrawn_root(&cell, &store).await;
+    let page = ObjectKey::new(format!("~objects/{}/page", CHILD.simple())).unwrap();
+    cell.publish_unit(CHILD, CHILD, &page, Bytes::from_static(b"page")).await;
+    let records = CollectionRecords::new(store.as_ref());
+    records.claim(CHILD, Claimant::WriterEpoch { epoch: WriterEpoch(1), projected: Version(0), expires: 5 }, None, page.clone()).await.unwrap();
+    records.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
+    let head = Head::End {
+        end: Lsn(5), root: None, chain: [0; 32], basis: unverified_loss(DurablePoint::Empty),
+        cause: EndCause::Lost { successor: Some(rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), DATABASE)) },
+        last_masking: Lsn(0),
+    };
+    let lost = LostEnd::checked(CHILD, &head).unwrap();
+    let release = async || cell.reclamation(CHILD).release_lost(lost).await.unwrap();
+
+    assert!(release().await.pending > 0);
+    let written = records.final_retirement(CHILD).await.unwrap().expect("the root past the end blocks no release").retired_keys();
+    assert!(written.contains(&root), "{written:?}");
+    records.open_loss_holds(lost, FrameCoordinates::default(), 10).await.unwrap();
+    assert!(cell.reclamation(CHILD).leaves_root_past(CHILD, 0).await.unwrap(), "so the loss is not closed as empty");
+    release().await;
+    assert!(cell.raw.holds(&root).await && cell.raw.holds(&page).await, "nobody decided");
+
+    records.decide_loss_holds(LossNamed::of(lost, FrameCoordinates::default()).unwrap(), LossHoldDecision::NoInstallation, 11).await.unwrap().unwrap().unwrap();
+    release().await;
+    assert!(!cell.raw.holds(&root).await, "the root past the end goes too");
 }
 
 #[test]
