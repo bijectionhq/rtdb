@@ -1,7 +1,7 @@
 //! Restartable delta-of-delta pages. Differences live in Z/(2^64), so
 //! even a jump between signed extrema is reversible at full width.
 use crate::{
-    series_pack::{ROWS, begin, code_rows, open, pack, packed, rows_of, seal},
+    series_pack::{ROWS, begin, code_rows, open, pack, seal, unpacked},
     time_rows::rows_within,
     timeseries::damaged,
 };
@@ -10,7 +10,10 @@ use std::ops::Range;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod directory;
-use directory::{Entry, Misread, holds, read_directory, rows_at, write_directory};
+use directory::{Entry, Misread, read_directory, rows_at, write_directory};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod page;
+use page::{Taken, read_page};
 
 const MAGIC: &[u8; 4] = b"DOD1";
 const _: () = assert!(directory::ROWS == ROWS);
@@ -66,7 +69,7 @@ pub(crate) fn scan(
     let (from, to) = bounds.unwrap_or((i64::MIN, i64::MAX));
     for (i, entry) in directory.iter().enumerate() {
         let n = rows_at(count, i);
-        let Entry { first, max, delta, width, .. } = *entry;
+        let Entry { first, max, .. } = *entry;
         if !entry.stands(n, (length - input.len()) as u64, ordered, last) {
             return Err(damaged("Inconsistent timestamp directory"));
         }
@@ -74,24 +77,21 @@ pub(crate) fn scan(
             initial = first;
         }
         last = Some(max);
-        let packed = packed(&mut input, n.saturating_sub(2), width)?;
-        if max < from {
-            start += n;
-            end += n;
-            continue;
-        }
-        if first > to && ordered {
-            continue;
-        }
-        if bounds.is_some() && outer.is_none() && first >= from && max <= to {
-            end += n;
-            continue;
-        }
-        let page = rows_of(first, delta, &packed.codes(), n);
+        let counts = bounds.is_some() && outer.is_none();
+        let page = match read_page(&mut input, entry, n, ordered, from, to, counts).map_err(misread_page)? {
+            Taken::Before => {
+                start += n;
+                end += n;
+                continue;
+            }
+            Taken::After => continue,
+            Taken::Within => {
+                end += n;
+                continue;
+            }
+            Taken::Rows(page) => page,
+        };
         let page = page.get(..n).ok_or_else(|| damaged("Timestamp extent or bounds mismatch"))?;
-        if !holds(page, max, ordered) {
-            return Err(damaged("Timestamp page disagrees with directory"));
-        }
         let rows = if bounds.is_some() { rows_within(page, from, to) } else { 0..n };
         start += rows.start;
         end += rows.end;
@@ -106,6 +106,13 @@ pub(crate) fn scan(
 }
 
 fn misread(why: Misread) -> Anomaly { damaged(reason(why)) }
+
+fn misread_page(why: page::Misread) -> Anomaly {
+    match why {
+        page::Misread::Codes(why) => unpacked(why),
+        page::Misread::Rows => damaged("Timestamp page disagrees with directory"),
+    }
+}
 
 fn reason(why: Misread) -> &'static str {
     match why {

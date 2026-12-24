@@ -8571,3 +8571,17 @@ verification/verus/column_values/laws.rs	-	verus	keep	r-w1-core	The values of a 
 verification/verus/column_values/laws.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
 verification/verus/column_values/proof.rs	-	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
 verification/verus/column_values/proof.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+rust/crates/format/src/dod/page.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+rust/crates/format/src/dod/directory.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+rust/crates/format/src/series_pack/bit_lanes.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+rust/crates/format/src/series_pack/code_frame.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+rust/crates/format/src/series_pack/page_codes.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+rust/crates/format/src/field.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+rust/crates/value/src/varint.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+rust/crates/value/src/word_bits.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+verification/verus/stamp_page/area.json	-	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+verification/verus/stamp_page/area.json	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+verification/verus/stamp_page/laws.rs	-	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+verification/verus/stamp_page/laws.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+verification/verus/stamp_page/proof.rs	-	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
+verification/verus/stamp_page/proof.rs	stamp_page	verus	keep	r-w1-core	A range read of a timestamp stream misses no row of a page (stamp_page)	design	active
