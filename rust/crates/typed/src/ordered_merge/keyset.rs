@@ -11,6 +11,9 @@
 use std::cmp::Ordering;
 
 use super::position::settle;
+// The name under which a call with a ghost argument reaches it.
+#[cfg(verus_keep_ghost)]
+use super::position::_VERUS_VERIFIED_settle;
 #[cfg(verus_keep_ghost)]
 use super::{page::reversed, position::{Keys, Steps, a_chained_comparison, a_difference_stays, a_mirrored_comparison, beside, lawful, settled}};
 #[cfg(verus_keep_ghost)]
@@ -18,6 +21,9 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// How two values compare.
+pub(crate) type Said<T> = spec_fn(T, T) -> Ordering;
 
 pub(crate) open spec fn shorter(left: int, right: int) -> int { if left < right { left } else { right } }
 
@@ -142,7 +148,7 @@ pub(crate) fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usiz
 
 /// Compares two lists by their elements, as `by` compares two of them, and then by their lengths.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(ord): Ghost<spec_fn(T, T) -> Ordering>
+    with Ghost(ord): Ghost<Said<T>>
     requires
         forall|a: &T, b: &T| #[trigger] by.requires((a, b)),
         forall|a: &T, b: &T, said: Ordering| #[trigger] by.ensures((a, b), said) ==> said == ord(*a, *b),
