@@ -22,7 +22,8 @@ use super::delivery::floor_after;
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum FeedEnd {
     /// The history no longer holds every version after the cursor. From `floor` on it does. A version below `floor` can still
-    /// be read where a cut or a pin keeps it, but no feed tells of all of them.
+    /// be read where a cut or a pin keeps it, but no feed tells of all of them. `floor` can also stand for an erase whose rows
+    /// no page can name any more, so the reader reads anew at `floor` or later, in place of all that it holds.
     Retired { floor: u64 },
     /// An erase at or below `head` ended the feed. The history after the cursor stands. The feed ends in the same way each time
     /// that it is read from this cursor by a reader who may still hold the row. A reader who drops what he holds opens again at

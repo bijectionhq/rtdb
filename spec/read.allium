@@ -1648,7 +1648,8 @@ entity TypedFeedPage {
     -- The erase leaves no label of the row it removed, so a label-scoped feed is judged by the labels that the erasing batch names, and by the row's place where the place is the label.
     -- Where the store can no longer tell, the feed ends.
     -- The end of a typed feed says why to a reader of every row, in one of three ways, and names no row and no range.
-    -- It is retired where the history no longer holds every version after the cursor, and names the floor from which it does. It is retired for no other cause.
+    -- It is retired where the history no longer holds every version after the cursor, and names the floor from which it does.
+    -- It is retired too where an erase after the cursor names its rows no more, and then the floor is that erase or a later commit. So a reader of a retired feed reads anew at the floor or later, in place of all that he holds.
     -- It is cut where an erase took a row that the reader may hold, and names the head. The history after the cursor stands, so the end does not claim that a version is gone.
     -- It is to be reread where a page cannot tell of a change at or below the cursor: a held copy that was shown later, or a commit whose receipts have another order now.
     -- The same request after a cut ends again. A reader who drops what he holds opens again at the same cursor and says that he holds nothing, and passes every erase up to that head. So each further cut names a later head, or the feed goes on or is retired.

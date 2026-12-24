@@ -173,7 +173,9 @@ message Refusal {
     // Absent for a cursor that names no position here: open again without it.
     oneof end {
       // The history no longer holds every version after the cursor, and from this commit on it does. No feed tells of all that
-      // lies between. A version below it can still be read where a cut or a pin keeps it, so a reader that has to see every
+      // lies between. The commit can also stand for an erase whose rows no page can name any more. So the reader takes a new
+      // read at this commit or later, in place of all that it holds: who only follows from here keeps an erased row and is
+      // never told. A version below it can still be read where a cut or a pin keeps it, so a reader that has to see every
       // version does not move its cursor here without a read of what stands.
       Cut retired = 6;
       // An erase at or below this commit, the head, took a row that the reader may hold. The history after the cursor stands.
