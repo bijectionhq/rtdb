@@ -17,6 +17,57 @@
     "proof::laws::a_moved_key_is_the_derived_one": "verification/verus/moved_entry/laws.rs"
   },
   "controls": {
+    "the_key_of_the_law_stays": {
+      "defect": "The law writes the old version into the key again.",
+      "mutate": [
+        {
+          "file": "verification/verus/moved_entry/laws.rs",
+          "find": "replace_version(key, old_version, new_version)",
+          "replace": "replace_version(key, old_version, old_version)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/moved_entry/laws.rs",
+          "function": "a_moved_key_is_the_derived_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_entry_of_the_law_is_the_records_own": {
+      "defect": "The entry of the law belongs to the record that moves.",
+      "mutate": [
+        {
+          "file": "verification/verus/moved_entry/laws.rs",
+          "find": "requires entry.written != old,",
+          "replace": "requires entry.written == old,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/moved_entry/laws.rs",
+          "function": "an_entry_of_another_record_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_entry_of_the_law_stays": {
+      "defect": "The law moves the entry to where it was.",
+      "mutate": [
+        {
+          "file": "verification/verus/moved_entry/laws.rs",
+          "find": "ensures out == Some(derived(new, ended)),\n{\n    moved(entry, old, new)",
+          "replace": "ensures out == Some(derived(new, ended)),\n{\n    moved(entry, old, old)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/moved_entry/laws.rs",
+          "function": "a_moved_entry_is_the_derived_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_version_keeps_the_old_position": {
       "defect": "A moved entry still names a version at the position that another record took.",
       "mutate": [

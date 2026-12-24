@@ -18,6 +18,40 @@
     "proof::segment_read::SegmentRead::step": "rust/crates/log/src/unread/segment_read.rs"
   },
   "controls": {
+    "a_read_goes_past_the_end": {
+      "defect": "The read goes on past the last position of the segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "find": "let last = if last < end { last } else { end };",
+          "replace": "let last = if last < end { end } else { last };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_was_not_read_is_not_told": {
+      "defect": "A read that gives up tells that it read everything.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "find": "unread: Some((self.at, evidence)), owes_erase: self.owes_erase",
+          "replace": "unread: { let _ = evidence; None }, owes_erase: self.owes_erase"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/segment_read.rs",
+          "function": "give_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_batch_of_another_segment_counts": {
       "defect": "A batch of another segment opens this one's positions.",
       "mutate": [

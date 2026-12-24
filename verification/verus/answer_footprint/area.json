@@ -37,6 +37,176 @@
     "proof::laws::no_census_is_overlooked": "verification/verus/answer_footprint/laws.rs"
   },
   "controls": {
+    "a_copied_key_loses_its_generation": {
+      "defect": "The copy of a section key names generation 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key.rs",
+          "find": "identity: self.identity, generation: self.generation,\n        }",
+          "replace": "identity: self.identity, generation: 0,\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key.rs",
+          "function": "clone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_range_orders_every_section": {
+      "defect": "The ranges of one section count as those of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "Self::OrderedRanges(key) => key.same(section),",
+          "replace": "Self::OrderedRanges(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "orders",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_keys_of_a_summary_are_kept_back": {
+      "defect": "An answer with a summary hides the keys that it rests on.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "                Some((section, &self.projections[i].keys))\n",
+          "replace": "                { let _ = section; None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "summary_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_expiry_of_the_rows_is_left_out": {
+      "defect": "The rows of an answer are told without the time at which one expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "                Some((places, *expiry))\n",
+          "replace": "                { let _ = expiry; Some((places, None)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "row_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_selection_of_places_promises_a_time": {
+      "defect": "A selection of places is promised to name the time at which it was live.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "out.parts().len() == 0, out.clock() is None, out.selected_at() is None,",
+          "replace": "out.parts().len() == 0, out.clock() is None, out.selected_at() is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "place_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_census_is_kept_back": {
+      "defect": "An answer that counts places hides its premise.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "Sections::PlaceCensus(premise) => Some(premise),",
+          "replace": "Sections::PlaceCensus(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "place_census_premise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_summary_is_kept_back": {
+      "defect": "An answer with a summary says that it has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "                Some((section, summary))\n",
+          "replace": "                { let _ = (section, summary); None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "live_summary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answer_with_rows_selects_places_alone": {
+      "defect": "An answer selects places alone iff it shows something.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "{ self.projections.is_empty() }",
+          "replace": "{ !self.projections.is_empty() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "is_place_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_summary_of_an_answer_is_not_found": {
+      "defect": "An answer that shows a summary says that it shows none.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "Sections::Summary(..)) { return Some(i); }",
+          "replace": "Sections::Summary(..)) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "first_summary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rows_of_an_answer_are_not_found": {
+      "defect": "An answer that shows rows says that it shows none.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "Sections::Rows { .. }) { return Some(i); }",
+          "replace": "Sections::Rows { .. }) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "first_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_census_beside_another_part_passes": {
       "defect": "A census that is not the first part passes the check, and its judge overlooks it.",
       "mutate": [

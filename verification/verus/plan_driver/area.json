@@ -21,6 +21,40 @@
     "proof::lent::Lent::step": "rust/crates/effects/src/plan/lent.rs"
   },
   "controls": {
+    "the_plan_asks_about_another_number": {
+      "defect": "The plan of the law asks about 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/plan_driver/laws.rs",
+          "find": "Next::Ask(asked, Once { asked })",
+          "replace": "Next::Ask(asked, Once { asked: 0 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/plan_driver/laws.rs",
+          "function": "a_true_answer_reaches_the_caller",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_plan_that_is_done_goes_on": {
+      "defect": "A lent plan that is done is promised to ask again.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plan/lent.rs",
+          "find": "first is Done ==> out is Done,",
+          "replace": "first is Done ==> out is Ask,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plan/lent.rs",
+          "function": "lent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_untrue_port_is_believed": {
       "defect": "The promise of the loop holds whatever the port answers.",
       "mutate": [

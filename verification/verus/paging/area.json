@@ -44,6 +44,74 @@
     "proof::page::Page::as_slice": "rust/crates/value/src/page.rs"
   },
   "controls": {
+    "a_page_that_goes_down_loses_its_rows": {
+      "defect": "The page of the law stops where it did and shows no row.",
+      "mutate": [
+        {
+          "file": "verification/verus/paging/laws.rs",
+          "find": "proof_with! { Ghost(down()) }\n    let out = left.merge(right, size, before);\n    out\n",
+          "replace": "proof_with! { Ghost(down()) }\n    let out = left.merge(right, size, before);\n    Part { rows: Vec::new(), stop: out.stop }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/paging/laws.rs",
+          "function": "two_listings_that_go_down",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_that_goes_up_loses_its_rows": {
+      "defect": "The page of the law stops where it did and shows no row.",
+      "mutate": [
+        {
+          "file": "verification/verus/paging/laws.rs",
+          "find": "proof_with! { Ghost(up()) }\n    let out = left.merge(right, size, before);\n    out\n",
+          "replace": "proof_with! { Ghost(up()) }\n    let out = left.merge(right, size, before);\n    Part { rows: Vec::new(), stop: out.stop }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/paging/laws.rs",
+          "function": "two_listings_that_go_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_of_the_law_is_the_first": {
+      "defect": "The page of the law has no position that it was read after.",
+      "mutate": [
+        {
+          "file": "verification/verus/paging/laws.rs",
+          "find": "page.moved_on(Some(&after), before)",
+          "replace": "page.moved_on(None, before)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/paging/laws.rs",
+          "function": "a_listing_that_stands_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_answers_its_own_question": {
+      "defect": "The law asks the question that the cursor names.",
+      "mutate": [
+        {
+          "file": "verification/verus/paging/laws.rs",
+          "find": ".open(&asked)",
+          "replace": ".open(&question)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/paging/laws.rs",
+          "function": "a_cursor_of_another_question_or_reader_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_merged_page_passes_the_first_stop": {
       "defect": "The merged page tells rows behind the stop of one part and resumes after its own last row, so the rows between are lost.",
       "mutate": [

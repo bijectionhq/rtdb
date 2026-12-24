@@ -16,6 +16,57 @@
     "proof::laws::a_complete_section_misses_no_write": "verification/verus/section_group/laws.rs"
   },
   "controls": {
+    "a_run_over_writes_sees_none": {
+      "defect": "The run of the law keeps the mark that it started from.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "find": "assert(seen =~= writes@);\n    }\n    out\n",
+          "replace": "assert(seen =~= writes@);\n    }\n    { let _ = out; mark }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "function": "over_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_part_is_left_out": {
+      "defect": "The law compares the group with its first part.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "find": "    (whole, parts)\n",
+          "replace": "    { let _ = parts; (whole, part) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "function": "a_group_is_its_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_mark_of_the_law_sees_no_write": {
+      "defect": "The law tells the mark from before the writes.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "find": "a_gap_lasts(mark, writes@, generation, i); }\n        }\n    }\n    out\n",
+          "replace": "a_gap_lasts(mark, writes@, generation, i); }\n        }\n    }\n    mark\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "function": "a_complete_section_misses_no_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_write_without_the_section_is_overlooked": {
       "defect": "A write of rows that did not derive the section leaves it complete.",
       "mutate": [

@@ -25,6 +25,125 @@
     "proof::laws::the_end_covers_every_claim": "verification/verus/ended_node/laws.rs"
   },
   "controls": {
+    "a_claim_that_is_owed_is_left_out": {
+      "defect": "The law asks as if no claim were owed.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "covered_end(own, base, owed)",
+          "replace": "covered_end(own, base, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "the_end_covers_every_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_row_of_a_repeat_stays": {
+      "defect": "The repeat of the law gets no answer about the row.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "last.on(Told::Forgotten)",
+          "replace": "last.on(Told::Not)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "a_repeat_after_a_crash_ends_the_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_claim_counts_as_open": {
+      "defect": "The claim of the law is settled.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "else { Told::Undecided }",
+          "replace": "else { Told::Settled }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "an_open_claim_leaves_the_log_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_spent_log_counts_as_unknown": {
+      "defect": "The answer of the law is known.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "run.on(Told::Not)",
+          "replace": "run.on(Told::Spent)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "an_unknown_answer_leaves_the_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_log_counts_as_unborn": {
+      "defect": "The log of the law is open.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "run.on(Told::Unborn)",
+          "replace": "run.on(Told::Open)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "an_unborn_log_is_spent_before_the_row_goes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_row_goes_at_any_stage": {
+      "defect": "The law asks about a release that nobody made.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "let_go(Which::Probe)),\n{\n    run.on(told)\n",
+          "replace": "let_go(Which::Probe)),\n{\n    SettleNode { stage: Stage::Releasing { log: Which::Probe }, given_up: run.given_up }.on(Told::Released)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "the_row_goes_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_is_asked_for_at_any_stage": {
+      "defect": "The law asks about a settlement that nobody made.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "find": "(given_up ==> stated()),\n{\n    run.on(told)\n",
+          "replace": "(given_up ==> stated()),\n{\n    SettleNode { stage: Stage::Settling, given_up: run.given_up }.on(Told::Settled)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_node/laws.rs",
+          "function": "no_end_before_every_claim_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_end_hides_that_it_was_given_up": {
       "defect": "The request to end the served log does not say that its claims were given up.",
       "mutate": [

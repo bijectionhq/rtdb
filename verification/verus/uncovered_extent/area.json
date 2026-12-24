@@ -22,6 +22,57 @@
     "proof::extent_read::take_in": "rust/crates/log/src/unread/extent_read.rs"
   },
   "controls": {
+    "the_next_proof_forgets_the_descent": {
+      "defect": "The request for the next proof leaves out the segments that were passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "find": "ExtentRead { at, walked, stage: Stage::Prove { rest: left, lost, evidence: proofs } }",
+          "replace": "ExtentRead { at, walked: { let _ = walked; Vec::new() }, stage: Stage::Prove { rest: left, lost, evidence: proofs } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "function": "prove_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_met_before_counts_as_new": {
+      "defect": "A segment that the descent passed counts as one that it did not.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "find": "if walked[turn] == id { return true; }",
+          "replace": "if walked[turn] == id { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_search_starts_at_another_position": {
+      "defect": "The search looks for the holder of position 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "find": "Next::Ask(Ask::End, ExtentRead { at, walked",
+          "replace": "Next::Ask(Ask::End, ExtentRead { at: at / 2, walked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/extent_read.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_closed_segment_is_forgotten": {
       "defect": "A segment on record that doesn't open is left out of the proof that nothing is stored.",
       "mutate": [

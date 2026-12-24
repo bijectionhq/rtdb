@@ -11,6 +11,23 @@
     "proof::laws::one_object_is_found_and_no_other": "verification/verus/object_key_order/laws.rs"
   },
   "controls": {
+    "two_keys_compare_backwards": {
+      "defect": "The order of two keys is turned round.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/key/order.rs",
+          "find": "{ Some(self.cmp(other)) }",
+          "replace": "{ Some(other.cmp(self)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/key/order.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "every_object_key_is_equal": {
       "defect": "Any two object keys are equal.",
       "mutate": [

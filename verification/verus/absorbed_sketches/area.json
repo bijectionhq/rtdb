@@ -16,6 +16,23 @@
     "proof::laws::every_read_of_a_rewrite_ends_alike": "verification/verus/absorbed_sketches/laws.rs"
   },
   "controls": {
+    "a_rewrite_has_no_output": {
+      "defect": "The read of a rewrite starts as if it had no output.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "find": "Next::Ask(Ask::OnRecord, AbsorbRead::OnRecord { outputs, empty })",
+          "replace": "Next::Ask(Ask::OnRecord, AbsorbRead::OnRecord { outputs: outputs / 2, empty })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_last_output_is_left_out": {
       "defect": "The read ends one output early, so the estimate misses the values of the last one.",
       "mutate": [

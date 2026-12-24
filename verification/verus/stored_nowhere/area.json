@@ -19,6 +19,23 @@
     "proof::nowhere::NowhereRead::step": "rust/crates/log/src/unread/nowhere.rs"
   },
   "controls": {
+    "the_first_request_waits_for_a_statement": {
+      "defect": "The run asks for the members and waits for the answer about a statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/nowhere.rs",
+          "find": "members, waits: Waits::Members, owing",
+          "replace": "members, waits: Waits::Statement, owing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/nowhere.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_silent_member_is_forgotten": {
       "defect": "A silent member without a statement does not keep the segment undecided.",
       "mutate": [

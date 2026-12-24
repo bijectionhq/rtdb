@@ -32,6 +32,74 @@
     "proof::laws::an_overlay_has_one_key": "verification/verus/view_overlay/laws.rs"
   },
   "controls": {
+    "the_patches_that_were_read_are_dropped": {
+      "defect": "The patches of a page view are read and left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "    Ok(patches)\n}",
+          "replace": "    { let _ = patches; Ok(Vec::new()) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "read_patches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_entries_that_were_read_are_dropped": {
+      "defect": "The entries of a page view are read and left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "    Ok(entries)\n}",
+          "replace": "    { let _ = entries; Ok(Vec::new()) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "read_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_equal_patches_count_as_distinct": {
+      "defect": "A patch that is named twice counts as distinct.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "Ordering::Equal) { return false; }",
+          "replace": "Ordering::Equal) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "all_distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_is_written_without_its_patch": {
+      "defect": "An entry is written without the number of its patch.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "        field::put_u16(out, self.patch);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "Entry::write",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "two_fields_of_an_entry_are_exchanged": {
       "defect": "The page of the patch is read before the number of the patch's page.",
       "mutate": [

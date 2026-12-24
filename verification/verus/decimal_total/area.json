@@ -23,6 +23,40 @@
     "proof::state::add_limbs": "rust/crates/value/src/exact_sum/state.rs"
   },
   "controls": {
+    "a_sum_forgets_what_it_held": {
+      "defect": "A coefficient that is added leaves an empty sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "find": "low(more@, 6), total + written(coefficient@, 4), place(6));\n            }\n        }\n",
+          "replace": "low(more@, 6), total + written(coefficient@, 4), place(6));\n            }\n        }\n        self.limbs = [0; 6];\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "function": "CoefficientSum::add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_sum_is_one": {
+      "defect": "The sum of nothing is one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "find": "            assert(wraps(low(out.limbs@, 6), 0, place(6), 0));\n        }\n        out\n",
+          "replace": "            assert(wraps(low(out.limbs@, 6), 0, place(6), 0));\n        }\n        Self { limbs: [1, 0, 0, 0, 0, 0] }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/coefficients.rs",
+          "function": "zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_negative_row_adds_a_large_number": {
       "defect": "The two upper limbs of a negative row are left empty.",
       "mutate": [

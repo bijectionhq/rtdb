@@ -16,6 +16,23 @@
     "proof::laws::what_the_refusal_names_passes": "verification/verus/stated_loss/laws.rs"
   },
   "controls": {
+    "one_reason_differs_from_itself": {
+      "defect": "Two losses below the floor count as different.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+          "find": "(Unnamed::BelowFloor, Unnamed::BelowFloor) => true,",
+          "replace": "(Unnamed::BelowFloor, Unnamed::BelowFloor) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+          "function": "same_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_loss_with_another_end_passes": {
       "defect": "A caller gives up more or less than the range lost, and the writer takes it.",
       "mutate": [

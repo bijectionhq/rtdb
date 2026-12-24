@@ -15,6 +15,23 @@
     "proof::laws::births_of_another_database_are_refused": "verification/verus/erase_ancestry/laws.rs"
   },
   "controls": {
+    "two_other_chains_count_as_the_same": {
+      "defect": "Two different digests count as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
+          "find": "proof! { if same { assert(*left =~= *right); } }\n    same\n",
+          "replace": "proof! { if same { assert(*left =~= *right); } }\n    !same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "any_name_is_taken_at_the_end_of_the_births": {
       "defect": "The issuer's name is taken on the node's word, whomever the last birth names.",
       "mutate": [

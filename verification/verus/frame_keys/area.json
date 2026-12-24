@@ -15,6 +15,23 @@
     "proof::laws::a_set_of_keys_has_one_form": "verification/verus/frame_keys/laws.rs"
   },
   "controls": {
+    "what_follows_the_keys_is_let_go": {
+      "defect": "The list of the law ends before its bytes do.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_keys/laws.rs",
+          "find": "    if reader.finish().is_err() { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_keys/laws.rs",
+          "function": "listed",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_ascent_starts_with_a_key": {
       "defect": "A walk that has met no key is promised to have a last one.",
       "mutate": [

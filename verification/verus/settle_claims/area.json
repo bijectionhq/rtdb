@@ -17,6 +17,23 @@
     "proof::settle_claims::SettleClaims::step": "rust/crates/log/src/seat/settle_claims.rs"
   },
   "controls": {
+    "a_later_turn_starts_over": {
+      "defect": "The run asks about one claim and stands at the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/settle_claims.rs",
+          "find": "Next::Ask(claims[turn], SettleClaims { claims, turn, seen })",
+          "replace": "Next::Ask(claims[turn], SettleClaims { claims, turn: 0, seen })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/settle_claims.rs",
+          "function": "from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_first_agreement_ends_the_run": {
       "defect": "The seat goes on once one claim agrees.",
       "mutate": [

@@ -23,6 +23,23 @@
     "proof::laws::the_successor_starts_where_the_history_ends": "verification/verus/loss_evidence/laws.rs"
   },
   "controls": {
+    "two_other_chains_link": {
+      "defect": "Two chains that differ count as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "if one[i] != other[i] { return false; }",
+          "replace": "if one[i] != other[i] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "same_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_end_without_an_image_needs_no_account": {
       "defect": "An End that no image reaches opens without an account of its keepers.",
       "mutate": [
