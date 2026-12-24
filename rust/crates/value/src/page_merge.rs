@@ -2,7 +2,12 @@
 //!
 //! Every listing is read after the same position and gives a [`Part`]: its rows, and how far it was read. A part can stop
 //! before the page is full. Then rows of it can stand between its own stop and the rows that another part told, so the
-//! merged page goes no further than the first stop. `verification/verus/paging` mounts this file.
+//! merged page goes no further than the first stop.
+//!
+//! The reader passes its page through [`Part::moved_on`], also where one listing alone gave it. A page that neither ends nor
+//! moves on would keep the reader going round for ever, so it is refused.
+//!
+//! `verification/verus/paging` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -17,6 +22,15 @@ use crate::page::PageSize;
 pub struct Part<K, R> {
     pub rows: Vec<(K, R)>,
     pub stop: Option<K>,
+}
+
+/// Why a page can't follow the position after which it was read. The listing that gave it is damaged.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub enum Stands {
+    /// It stops at or before that position, so its reader would ask the same again.
+    Stop,
+    /// It tells a row at or before that position, which an earlier page told.
+    Row,
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -120,6 +134,16 @@ spec fn placed<K, R>(
         count <= i < rows.len() && 0 <= j < told.len() ==> !less(first, rows[i].0, told[j].0)
 }
 
+proof fn nothing_is_shared<K, R>()
+    ensures shared(Seq::<(K, R)>::empty(), Seq::<(K, R)>::empty(), Seq::<(K, R)>::empty()),
+{
+    broadcast use vstd::multiset::group_multiset_axioms;
+    let none = Seq::<(K, R)>::empty();
+    vstd::seq_lib::to_multiset_len(none);
+    vstd::multiset::lemma_multiset_empty_len(none.to_multiset());
+    assert(none.to_multiset() =~= none.to_multiset().add(none.to_multiset()));
+}
+
 /// Not after, twice, is not after.
 proof fn not_after<K>(first: First<K>, a: K, b: K, c: K)
     requires orders(first), !less(first, b, a), !less(first, c, b),
@@ -136,6 +160,16 @@ proof fn before_all<K>(first: First<K>, a: K, b: K, c: K)
     requires orders(first), less(first, a, b), !less(first, c, b),
     ensures less(first, a, c),
 {
+}
+
+/// Where the first row comes after `after`, all rows do.
+proof fn all_past<K, R>(rows: Seq<(K, R)>, after: K, first: First<K>)
+    requires orders(first), in_order(rows, first), rows.len() > 0 ==> less(first, after, rows[0].0),
+    ensures past(rows, after, first),
+{
+    assert forall|i: int| 0 <= i < rows.len() implies less(first, after, (#[trigger] rows[i]).0) by {
+        before_all(first, after, rows[0].0, rows[i].0);
+    }
 }
 
 /// The row at `count` joins what was told.
@@ -303,7 +337,49 @@ fn full_before<K: Clone, R, F: Fn(&K, &K) -> bool>(rows: &[(K, R)], size: usize,
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(first) }
     let is_past = comes_first(before, &last.0, at);
-    if is_past { Some(last.0.clone()) } else { None }
+    if !is_past { return None; }
+    let stop = last.0.clone();
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(cloned(last.0, stop)); }
+    Some(stop)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<K, R> Part<K, R> {
+    /// The page itself, where it moved on from the position `after` that it was read after. A first page has none.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(first): Ghost<First<K>>
+        requires orders(first), tells(before, first), in_order(self.rows@, first),
+        ensures match out {
+            Ok(page) => page == self && (after is Some ==> self.advances(*after->0, first)),
+            Err(_) => after is Some && !self.advances(*after->0, first),
+        },
+    ))]
+    pub fn moved_on<F: Fn(&K, &K) -> bool>(self, after: Option<&K>, before: F) -> Result<Self, Stands> {
+        let after = match after {
+            Some(after) => after,
+            None => return Ok(self),
+        };
+        if let Some(stop) = &self.stop {
+            #[cfg(verus_keep_ghost)]
+            proof_with! { Ghost(first) }
+            let stop_moved = comes_first(&before, after, stop);
+            if !stop_moved { return Err(Stands::Stop); }
+        }
+        if let Some(row) = self.rows.as_slice().first() {
+            #[cfg(verus_keep_ghost)]
+            proof_with! { Ghost(first) }
+            let row_moved = comes_first(&before, after, &row.0);
+            if !row_moved {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(!less(first, *after, self.rows@[0].0)); }
+                return Err(Stands::Row);
+            }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { all_past(self.rows@, *after, first); }
+        Ok(self)
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -345,16 +421,12 @@ impl<K: Clone, R> Part<K, R> {
         let mut rows: Vec<(K, R)> = Vec::new();
         #[cfg(verus_keep_ghost)]
         proof! {
-            broadcast use vstd::multiset::group_multiset_axioms;
             assert(after_head(l, 0) =~= IteratorSpec::remaining(&left));
             assert(after_head(r, 0) =~= IteratorSpec::remaining(&right));
             assert(l.take(0) =~= Seq::empty());
             assert(r.take(0) =~= Seq::empty());
             assert(rows@ =~= Seq::empty());
-            assert(shared(l.take(0), r.take(0), rows@)) by {
-                assert(Seq::<(K, R)>::empty().to_multiset() =~= vstd::multiset::Multiset::empty());
-                assert(rows@.to_multiset() =~= l.take(0).to_multiset().add(r.take(0).to_multiset()));
-            }
+            nothing_is_shared::<K, R>();
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -496,9 +568,8 @@ mod tests {
                 let rows: Vec<_> = left.iter().take(cap).map(|at| (**at, from)).collect();
                 Part { stop: rows.last().filter(|_| left.len() > cap).map(|(at, _)| *at), rows }
             });
-            let page = left.merge(right, PageSize(size), before);
+            let page = left.merge(right, PageSize(size), before).moved_on(after.as_ref(), before).unwrap();
             told.extend(page.rows);
-            if let (Some(stop), Some(after)) = (page.stop, after) { assert!(before(&after, &stop)); }
             after = page.stop;
             if after.is_none() { return told; }
         }
@@ -523,6 +594,22 @@ mod tests {
         assert_eq!(page, stopped());
         let page = stopped().merge(Part { rows: vec![(3, ()), (4, ()), (6, ())], stop: None }, PageSize(8), |a, b| a < b);
         assert_eq!(page, Part { rows: vec![(3, ()), (4, ())], stop: Some(4) });
+    }
+
+    #[test]
+    fn a_page_that_neither_ends_nor_moves_on_is_refused() {
+        let up = |a: &u32, b: &u32| a < b;
+        let part = |rows: &[u32], stop| Part { rows: rows.iter().map(|at| (*at, ())).collect(), stop };
+        for stop in [3, 4] {
+            let page = part(&[], Some(stop)).merge(part(&[6], None), PageSize(8), up);
+            assert_eq!(page.moved_on(Some(&4), up), Err(Stands::Stop), "a part that stands holds the whole page back");
+        }
+        assert_eq!(part(&[4, 6], Some(6)).moved_on(Some(&4), up), Err(Stands::Row));
+        assert_eq!(part(&[4], None).moved_on(Some(&4), up), Err(Stands::Row));
+        for page in [part(&[], None), part(&[], Some(5)), part(&[5, 6], Some(6))] {
+            assert_eq!(page.clone().moved_on(Some(&4), up), Ok(page));
+        }
+        assert_eq!(part(&[1], Some(1)).moved_on(None, up), Ok(part(&[1], Some(1))));
     }
 
     #[test]

@@ -74,6 +74,22 @@ proof fn a_read_page_is_the_start_of_what_was_found<K: Copy, T>(after: Option<K>
 {
 }
 
+/// A reader whose pages all moved on is never again at a position where it was, so it doesn't go round.
+proof fn a_reader_never_returns<K>(stops: Seq<K>, earlier: int, later: int, first: First<K>)
+    requires
+        orders(first), 0 <= earlier < later < stops.len(),
+        forall|i: int, j: int| #![trigger stops[i], stops[j]] 0 <= i && j == i + 1 && j < stops.len()
+            ==> less(first, stops[i], stops[j]),
+    ensures less(first, stops[earlier], stops[later]), !less(first, stops[later], stops[earlier]),
+    decreases later - earlier,
+{
+    if earlier < later - 1 {
+        a_reader_never_returns(stops, earlier, later - 1, first);
+        assert(less(first, stops[later - 1], stops[later]));
+        assert(!less(first, stops[later], stops[later - 1]));
+    }
+}
+
 /// What a page tells of a part, it tells of the whole listing that the part was read from. The rest follows its stop.
 proof fn a_merged_page_leaves_no_gap<K, R>(
     listing: Seq<(K, R)>, count: int, part: Part<K, R>, told: int, page: Part<K, R>, first: First<K>,
@@ -115,6 +131,26 @@ fn a_cursor_of_another_question_or_reader_is_refused(
         (Some(at), Some(_)) => Some(at),
         _ => None,
     }
+}
+
+/// One listing that stands holds the merged page at its position, and the reader refuses it.
+#[verus_spec(out =>
+    requires
+        in_order(left.rows@, up()), in_order(right.rows@, up()),
+        left.stop is Some && left.stop->0 <= after,
+    ensures out is Err,
+)]
+fn a_listing_that_stands_is_refused(
+    left: Part<u64, u8>, right: Part<u64, u8>, size: PageSize, after: u64,
+) -> Result<Part<u64, u8>, Stands> {
+    let page = two_listings_that_go_up(left, right, size);
+    let before = {
+        #[verus_spec(yes => ensures yes == (*a < *b))]
+        |a: &u64, b: &u64| -> bool { *a < *b }
+    };
+    proof_with! { Ghost(up()) }
+    let out = page.moved_on(Some(&after), before);
+    out
 }
 
 /// The premise of the merge holds for a listing that goes up.
