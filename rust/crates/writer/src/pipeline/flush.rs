@@ -3836,6 +3836,46 @@ pub(super) mod publication_tests {
         }
     }
 
+    /// The same state read for a filtered fork. Its birth file holds each version of the selected row once.
+    #[tokio::test]
+    async fn a_filtered_rebuild_takes_a_row_once_while_its_flush_is_not_absorbed() {
+        use rtdb_fold_persisted::{head::HeadState, persisted::{SelectedPlaces, filtered_fork_rows}};
+        use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
+        use rtdb_value::place::Selector;
+        use crate::test_support::typed_docs::{apply, define, put, table};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        cell.at(1_000_000);
+        apply(&mut writer, DATABASE, 6, define()).await;
+        apply(&mut writer, DATABASE, 1, put(b"left", 1, "first", None)).await;
+        apply(&mut writer, DATABASE, 2, put(b"right", 1, "first", None)).await;
+        apply(&mut writer, DATABASE, 3, put(b"left", 1, "second", None)).await;
+        let live = writer.head().live().clone();
+        writer.flush_writer().flush().await.unwrap().unwrap();
+        let flushed = writer.head();
+        assert_eq!(flushed.live().row_count(), 0);
+        let both = HeadState::from_parts(
+            flushed.catalog().as_ref().clone(), Arc::clone(&flushed.meta), live, flushed.snapshot().lineage_keys().clone(),
+        ).unwrap();
+
+        let filter = ForkFilter::new(vec![ForkFilterEntry::new(table(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
+        let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
+        let cut = flushed.cut();
+        let count = async |head: &HeadState| {
+            let read = filtered_fork_rows(
+                head, &writer.buffers, &memory, &table(), &filter, &SelectedPlaces::default(), cut.basis.position(), cut.system_time,
+            ).await.unwrap();
+            let rows = read.rows.row_count();
+            assert!(read.account.closes(u64::from(rows)), "every row of the file and of the live index is accounted for");
+            rows
+        };
+        let alone = count(&flushed).await;
+        assert!(alone >= 2, "both puts of the selected row");
+        assert_eq!(count(&both).await, alone);
+    }
+
     /// A restore below an offloaded run rewrites no archive, so the archive still needs the restore's cap after every hot
     /// file was rewritten. The run holds the end of row 1's first version, which the restore undid.
     #[tokio::test]

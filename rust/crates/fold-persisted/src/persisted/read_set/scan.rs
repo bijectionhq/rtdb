@@ -465,6 +465,18 @@ async fn rows_at_cut(
     let mut held = 4096_usize;
     let mut iids = BTreeSet::new();
     let batch_times = *table == batches_table();
+    // Between its flush and its absorption a row is in a file and live, and the live one then stands for both. A new file
+    // that held it twice could never be merged.
+    let batches = reader.snapshot.live().batches();
+    let mut live = std::collections::HashSet::new();
+    for segment in reader.snapshot.iter_segments(table) {
+        // A set entry takes at most twice its key and its control byte.
+        held = held.saturating_add((segment.row_count() as usize).saturating_mul(2 * (size_of::<rtdb_value::time::RowVersion>() + 1)));
+        grow(&mut scratch, held)?;
+        live.extend(segment.batches().flat_map(|batch| batch.headers()).map(|row| row.version()));
+    }
+    let still_live = |event: &StoredEvent| live.contains(&event.header().version())
+        || batch_times && rtdb_fold_core::temporal::time_map::batch_pos(event.iid).is_some_and(|at| batches.contains_key(&at));
     let mut by_row = filter.filter(|_| !batch_times).map(|filtered| Selector::of(filtered, table));
     if let Some(selector) = &mut by_row {
         let columns = selector.columns();
@@ -488,7 +500,10 @@ async fn rows_at_cut(
         }
         // A put can select the versions of its row that were read before it, so they are counted once every put was read.
         reader.visit_judged(table, span, Some(&columns), None, None, |file, row| match row.and_then(at_cut) {
-            Ok(event) if iids.contains(&event.iid) && selector.takes(&event) => sources.keep(file),
+            Ok(event) if iids.contains(&event.iid) && selector.takes(&event) => {
+                if file.is_some() && still_live(&event) { return sources.leave(file, &RebuildReason::Live); }
+                sources.keep(file)
+            }
             Ok(_) => sources.leave(file, &RebuildReason::Unselected),
             Err(why) => sources.leave(file, &why),
         }).await?;
@@ -497,20 +512,6 @@ async fn rows_at_cut(
     grow(&mut scratch, held.saturating_add(iids.len().saturating_mul(size_of::<Iid>())))?;
     let iids = iids.into_iter().collect::<Vec<_>>();
     let selected = if by_row.is_none() { span } else { EventSelection::Selected(&iids) };
-    // Between its flush and its absorption a row is in a file and live, and the live one then stands for both. A new file
-    // that held it twice could never be merged.
-    let batches = reader.snapshot.live().batches();
-    let mut live = std::collections::HashSet::new();
-    if by_row.is_none() {
-        for segment in reader.snapshot.iter_segments(table) {
-            // A set entry takes at most twice its key and its control byte.
-            held = held.saturating_add((segment.row_count() as usize).saturating_mul(2 * (size_of::<rtdb_value::time::RowVersion>() + 1)));
-            grow(&mut scratch, held)?;
-            live.extend(segment.batches().flat_map(|batch| batch.headers()).map(|row| row.version()));
-        }
-    }
-    let still_live = |event: &StoredEvent| live.contains(&event.header().version())
-        || batch_times && rtdb_fold_core::temporal::time_map::batch_pos(event.iid).is_some_and(|at| batches.contains_key(&at));
     let mut events = Vec::new();
     reader.visit_judged(table, selected, None, None, None, |file, row| {
         let mut event = match row.and_then(at_cut) {
@@ -524,7 +525,7 @@ async fn rows_at_cut(
             sources.keep(file)?;
         }
         if let Some(selector) = &by_row {
-            if !selector.takes(&event) { return Ok(()); }
+            if file.is_some() && still_live(&event) || !selector.takes(&event) { return Ok(()); }
             selector.settle(&mut event);
         }
         held = held.saturating_add(event_bytes(&event)?);
