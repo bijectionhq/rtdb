@@ -1,7 +1,7 @@
 //! Projects and judges witness evidence at the transaction cut.
 
 use super::*;
-use super::live_verdict::{self, Observed, Verdict};
+use super::{basis_held, live_verdict::{self, Observed, Verdict}};
 use rtdb_index_witness::{touch::{Asked, touches}, witness::{KeptCount as KeptSummaryCount, ReadPlaces}};
 use rtdb_typed::{changes::{may_hold_erased, prior_images}, judge::woken::{self, first_woken}, model::ValidTime};
 use crate::transact::ended_labels::slice;
@@ -373,10 +373,9 @@ fn witness_part_at(
     let incarnation = meta.incarnation_at(latest);
     let context = witness.check_context(head.basis.database_id(), incarnation, scope);
     if context.is_err()
-        || since > latest || meta.raised_floor().is_some_and(|floor| since < floor.position)
+        || !basis_held::is_held(since, latest, meta.raised_floor().map(|floor| floor.position), view.head.erases_named_from().map(|named| named.0))
         || rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()
         || meta.check_not_undone(since).is_err()
-        || before_a_retired_erase(view, Version(since))
         || rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err()
     {
         return Ok(None);
