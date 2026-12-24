@@ -255,7 +255,7 @@ impl Seats {
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
         let mut marker = DueMarker::of_db(
             self.pool.clone(),
-            wall.saturating_add(rtdb_cell_records::timing::millis(FORK_EDGE_BOUND)),
+            cleanup_at(wall, hi, FORK_EDGE_BOUND),
             DueKind::ForkEdge,
             child,
         );
@@ -940,10 +940,9 @@ impl Seats {
         let token = attempt.simple().to_string();
         let stages = self.databases.collection().fork_staging(child)?;
         let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
-        let bound_ms = rtdb_cell_records::timing::millis(STAGING_BOUND);
-        let keeper_deadline = hi.div_euclid(1_000).saturating_add(bound_ms);
+        let keeper_deadline = hi.div_euclid(1_000).saturating_add(rtdb_cell_records::timing::millis(STAGING_BOUND));
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
-        let mut due = DueMarker::of_db(self.pool.clone(), wall.saturating_add(bound_ms), DueKind::ForkStaging, child);
+        let mut due = DueMarker::of_db(self.pool.clone(), cleanup_at(wall, hi, STAGING_BOUND), DueKind::ForkStaging, child);
         due.id = format!("{child}.{token}");
         let preparing = behind_its_timer(&self.registers.timers(), &due, &self.node, &stages, attempt, keeper_deadline).await?;
         // A timer that fired between the two found no row and can be gone. An arm that meets its claim outlives it.
@@ -988,6 +987,13 @@ impl Seats {
     pub async fn fork_time(&self, minimum: rtdb_cell_records::timing::ValidatedClockBounds) -> Result<rtdb_cell_records::timing::ForkTimeWitness> {
         fork_time(&self.own, minimum).await
     }
+}
+
+/// When a timer fires that takes back what an attempt left `bound` after the keepers' `hi_micros`. A wall clock that runs ahead
+/// is held to the keepers' upper end, so it cannot put the timer off for as long as it is wrong. The timer that fires early
+/// finds that its deadline has not passed for the keepers' lower end, and waits again.
+pub(super) fn cleanup_at(wall_ms: i64, hi_micros: i64, bound: Duration) -> rtdb_store::register::Millis {
+    wall_ms.min(hi_micros.div_euclid(1_000)).saturating_add(rtdb_cell_records::timing::millis(bound))
 }
 
 /// The time of `pool`'s keepers, which every pool-level timer of a birth is armed and fired by.

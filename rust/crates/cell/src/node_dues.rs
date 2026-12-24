@@ -820,7 +820,10 @@ impl PoolDueWork for NodePoolDueWork {
         let Some(mut observed) = stages.observe_identified(attempt).await? else {
             return Ok(FireOutcome::Done);
         };
-        if matches!(observed.value, ForkStagingPhase::Preparing { .. }) {
+        if let ForkStagingPhase::Preparing { deadline } = observed.value {
+            // The timer can fire early. Until its deadline has passed for the keepers, the attempt can still start.
+            let time = KeeperTime::new(&self.log.database(child.0)).witness().await?;
+            if time.lower().0.div_euclid(1_000) <= deadline { return Ok(FireOutcome::NotYet); }
             stages.settle_identified(attempt, &observed).await?;
             return Ok(FireOutcome::Done);
         }

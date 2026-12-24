@@ -13,7 +13,7 @@ use rtdb_effects::cancel::{Cut, at_every_await};
 use rtdb_store::{fork_upload::staging::ForkStaging, register::{Db, NodeId, Pool}};
 use uuid::Uuid;
 
-use super::fork::behind_its_timer;
+use super::fork::{behind_its_timer, cleanup_at};
 
 /// A store that waits before each write lands and before it answers.
 struct SlowWrites(Arc<dyn BlobStore>);
@@ -52,6 +52,18 @@ impl BlobStore for SlowWrites {
     async fn abort(&self, token: &UploadToken) -> Result<AbortOutcome> { self.0.abort(token).await }
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> { self.0.completed(token).await }
     fn certifies_tagged_absence(&self) -> bool { true }
+}
+
+/// Unrun.
+#[test]
+fn a_wall_clock_that_runs_ahead_does_not_put_a_cleanup_off() {
+    let bound = std::time::Duration::from_secs(600);
+    let (hi_ms, two_years) = (1_800_000_000_000_i64, 2 * 365 * 86_400_000_i64);
+    let at = |wall| cleanup_at(wall, hi_ms * 1_000 + 999, bound);
+    assert_eq!(at(hi_ms + two_years), hi_ms + 600_000, "the keepers' upper end holds a clock that runs ahead");
+    assert_eq!(at(hi_ms), hi_ms + 600_000);
+    assert_eq!(at(hi_ms - two_years), hi_ms - two_years + 600_000, "the node that fires it can have the same clock behind");
+    assert_eq!(cleanup_at(i64::MAX, i64::MAX, std::time::Duration::MAX), i64::MAX);
 }
 
 #[tokio::test]

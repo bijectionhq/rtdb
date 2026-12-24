@@ -159,7 +159,7 @@ impl Seats {
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
         let marker = DueMarker::of_db(
             self.pool.clone(),
-            wall.saturating_add(rtdb_cell_records::timing::millis(UNBOUND_BIRTH_BOUND)),
+            super::fork::cleanup_at(wall, hi, UNBOUND_BIRTH_BOUND),
             DueKind::Unbound,
             db,
         );
@@ -307,12 +307,12 @@ pub(super) fn unpublished(
 pub(crate) async fn arm_late_birth(
     registers: &DueStore, log: &PoolLog, opener: &rtdb_writer::DatabaseOpener, pool: &Pool, node: &str, db: Db,
 ) -> Result<()> {
-    let now = fork_time(log, rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
-    let expires_at = now.hi_micros().saturating_add(i64::try_from(BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX));
+    let hi = fork_time(log, rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
+    let expires_at = hi.saturating_add(i64::try_from(BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX));
     let attempt = crate::fresh_uuid(opener.store().keys().entropy().as_ref())?;
     let wall = opener.settings().wall.now().as_millis().max(0);
     let mut marker = DueMarker::of_db(
-        pool.clone(), wall.saturating_add(rtdb_cell_records::timing::millis(BIRTH_BOUND)), DueKind::LateBirth, db,
+        pool.clone(), super::fork::cleanup_at(wall, hi, BIRTH_BOUND), DueKind::LateBirth, db,
     );
     marker.id = format!("{db}.{}", attempt.simple());
     registers.timers().arm_named(&marker, node, Some(&format!("{attempt}:{expires_at}"))).await
