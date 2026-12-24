@@ -9904,3 +9904,15 @@ verification/verus/closed_units/laws.rs	-	verus	keep	r-w7-erase	RTDB.Erase (no L
 verification/verus/closed_units/laws.rs	closed_units	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): CLOSED-1..9, a unit that a settled erase closed is found for ever in the runs, and an unread page refuses (closed_units)	design	active
 verification/verus/closed_units/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): CLOSED-1..9, a unit that a settled erase closed is found for ever in the runs, and an unread page refuses (closed_units)	design	active
 verification/verus/closed_units/proof.rs	closed_units	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): CLOSED-1..9, a unit that a settled erase closed is found for ever in the runs, and an unread page refuses (closed_units)	design	active
+rust/crates/typed/src/bound/timeline/span.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/typed/src/bound/timeline/scan.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/typed/src/bound/timeline/place.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/typed/src/bound/timeline/tree.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+rust/crates/typed/src/bound/timeline.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	inferred	active
+rust/crates/typed/src/judge/bounds.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	inferred	active
+verification/verus/timeline_tree/area.json	-	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+verification/verus/timeline_tree/area.json	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+verification/verus/timeline_tree/laws.rs	-	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+verification/verus/timeline_tree/laws.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+verification/verus/timeline_tree/proof.rs	-	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
+verification/verus/timeline_tree/proof.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active

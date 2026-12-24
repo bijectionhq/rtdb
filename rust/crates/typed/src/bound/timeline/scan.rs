@@ -82,7 +82,22 @@ pub(super) open spec fn peaks(run: Seq<Point>, cut: int, peak: int) -> bool {
     &&& exists|n: int| cut <= n <= run.len() && net(#[trigger] changes(run).take(n)) == peak
 }
 
+/// Whether `t` is an instant of `[from, to)`.
+pub(super) open spec fn inside(from: At, to: Option<At>, t: u64) -> bool { from.0 <= t && !(to matches Some(to) && to.0 <= t) }
+
+/// `high` is the greatest quantity at an instant of `[from, to)`.
+pub(super) open spec fn greatest(list: Seq<Point>, from: At, to: Option<At>, high: int) -> bool {
+    &&& forall|t: u64| inside(from, to, t) ==> #[trigger] quantity(list, t) <= high
+    &&& exists|t: u64| inside(from, to, t) && #[trigger] quantity(list, t) == high
+}
+
 impl Scan {
+    /// `after` is this scan once it has passed `list` up to the end of the range.
+    pub(super) open spec fn reached(self, after: Self, list: Seq<Point>) -> bool {
+        forall|run: Seq<Point>| #[trigger] self.passed(run) && in_order(run + list) ==>
+            exists|n: int| 0 <= n <= list.len() && #[trigger] after.passed(run + list.take(n)) && after.stops(list, n)
+    }
+
     /// Whether a point at `at` lies at or past the end of the range.
     pub(super) open spec fn is_past(self, at: At) -> bool { self.to matches Some(to) && to.0 <= at.0 }
 
@@ -230,6 +245,103 @@ proof fn passed_more(before: Scan, after: Scan, span: Span, run: Seq<Point>, mor
     }
 }
 
+pub(super) proof fn every_instant_cuts_a_run(run: Seq<Point>, t: u64) -> (cut: int)
+    requires in_order(run),
+    ensures cuts(run, t, cut),
+    decreases run.len(),
+{
+    if run.len() == 0 {
+        0
+    } else if run.last().at.0 <= t {
+        assert forall|i: int| 0 <= i < run.len() implies (#[trigger] run[i]).at.0 <= t by {
+            if i < run.len() - 1 { assert(run[i].at.0 < run[run.len() - 1].at.0); }
+        }
+        run.len() as int
+    } else {
+        let fewer = run.drop_last();
+        assert(in_order(fewer)) by {
+            assert forall|i: int, j: int| 0 <= i < j < fewer.len() implies (#[trigger] fewer[i]).at.0 < (#[trigger] fewer[j]).at.0 by {
+                assert(run[i].at.0 < run[j].at.0);
+            }
+        }
+        let cut = every_instant_cuts_a_run(fewer, t);
+        assert forall|i: int| 0 <= i < cut implies (#[trigger] run[i]).at.0 <= t by { assert(run[i] == fewer[i]); }
+        assert forall|i: int| cut <= i < run.len() implies (#[trigger] run[i]).at.0 > t by {
+            if i < fewer.len() { assert(run[i] == fewer[i]); }
+        }
+        cut
+    }
+}
+
+/// The answer of a scan bounds the quantity at every instant of its range, whatever lies past the end.
+pub(super) proof fn no_instant_stands_higher(scan: Scan, run: Seq<Point>, rest: Seq<Point>, t: u64)
+    requires
+        scan.passed(run), in_order(run + rest), forall|i: int| 0 <= i < rest.len() ==> scan.is_past((#[trigger] rest[i]).at),
+        scan.from.0 <= t, !scan.is_past(At(t)),
+    ensures quantity(run + rest, t) <= scan.answers(),
+{
+    let both = run + rest;
+    assert(in_order(run)) by {
+        assert forall|i: int, j: int| 0 <= i < j < run.len() implies (#[trigger] run[i]).at.0 < (#[trigger] run[j]).at.0 by {
+            assert(both[i] == run[i] && both[j] == run[j]);
+        }
+    }
+    quantity_joined(run, rest, t);
+    assert(cuts(rest, t, 0));
+    quantity_is_net(rest, t, 0);
+    assert(changes(rest).take(0) =~= Seq::<int>::empty());
+    let n = every_instant_cuts_a_run(run, t);
+    quantity_is_net(run, t, n);
+    let cut = choose|cut: int| #[trigger] cuts(run, scan.from.0, cut) && (scan.high_is_none() <==> cut == run.len())
+        && peaks(run, cut, scan.answers());
+    if n < cut { assert(run[n].at.0 <= scan.from.0); }
+    assert(net(changes(run).take(n)) <= scan.answers());
+}
+
+/// The quantity reaches the answer at an instant of the range, so no write is refused below it.
+pub(super) proof fn an_instant_stands_as_high(scan: Scan, run: Seq<Point>) -> (t: u64)
+    requires scan.passed(run), in_order(run), !scan.is_past(scan.from),
+    ensures scan.from.0 <= t, !scan.is_past(At(t)), quantity(run, t) == scan.answers(),
+{
+    let cut = choose|cut: int| #[trigger] cuts(run, scan.from.0, cut) && (scan.high_is_none() <==> cut == run.len())
+        && peaks(run, cut, scan.answers());
+    let n = choose|n: int| cut <= n <= run.len() && net(#[trigger] changes(run).take(n)) == scan.answers();
+    let t = if n > cut { run[n - 1].at.0 } else { scan.from.0 };
+    assert(cuts(run, t, n)) by {
+        assert forall|i: int| 0 <= i < n implies (#[trigger] run[i]).at.0 <= t by {
+            if n > cut && i < n - 1 { assert(run[i].at.0 < run[n - 1].at.0); }
+        }
+        assert forall|i: int| n <= i < run.len() implies (#[trigger] run[i]).at.0 > t by {
+            if n > cut { assert(run[n - 1].at.0 < run[i].at.0); }
+        }
+    }
+    quantity_is_net(run, t, n);
+    t
+}
+
+/// A scan of a list answers the greatest quantity at an instant of its range.
+pub(super) proof fn scanned(scan: Scan, list: Seq<Point>)
+    requires
+        in_order(list), !scan.is_past(scan.from),
+        exists|n: int| 0 <= n <= list.len() && #[trigger] scan.passed(Seq::<Point>::empty() + list.take(n)) && scan.stops(list, n),
+    ensures greatest(list, scan.from, scan.to, scan.answers()),
+{
+    let n = choose|n: int| 0 <= n <= list.len() && #[trigger] scan.passed(Seq::<Point>::empty() + list.take(n)) && scan.stops(list, n);
+    let (run, rest) = (Seq::<Point>::empty() + list.take(n), list.skip(n));
+    assert(run =~= list.take(n));
+    assert(run + rest =~= list);
+    assert forall|i: int| 0 <= i < rest.len() implies scan.is_past((#[trigger] rest[i]).at) by { assert(rest[i] == list[n + i]); }
+    assert forall|t: u64| inside(scan.from, scan.to, t) implies #[trigger] quantity(list, t) <= scan.answers() by {
+        no_instant_stands_higher(scan, run, rest, t);
+    }
+    let t = an_instant_stands_as_high(scan, run);
+    quantity_joined(run, rest, t);
+    assert(cuts(rest, t, 0));
+    quantity_is_net(rest, t, 0);
+    assert(changes(rest).take(0) =~= Seq::<int>::empty());
+    assert(quantity(list, t) == scan.answers() && inside(scan.from, scan.to, t));
+}
+
 /// What a point moves, wherever it stands in the run.
 proof fn quantity_moved(left: Seq<Point>, held: Seq<Point>, kept: Seq<Point>, right: Seq<Point>, point: Point)
     requires forall|t: u64| #[trigger] quantity(kept, t) == quantity(held, t) + quantity(seq![point], t),
@@ -314,9 +426,7 @@ impl Scan {
     /// Passes the points of a leaf up to the end of the range.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         final(self).from == old(self).from, final(self).to == old(self).to,
-        out is Ok ==> forall|run: Seq<Point>| #[trigger] old(self).passed(run) && in_order(run + points@) ==>
-            exists|n: int| 0 <= n <= points@.len() && #[trigger] final(self).passed(run + points@.take(n))
-                && final(self).stops(points@, n),
+        out is Ok ==> old(self).reached(*final(self), points@),
     ))]
     pub(super) fn leaf(&mut self, points: &[Point]) -> Result<(), Overflow> {
         #[cfg(verus_keep_ghost)]
@@ -403,6 +513,9 @@ impl Scan {
         &&& canonical(final(points)@)
         &&& forall|t: u64| #[trigger] quantity(final(points)@, t)
             == quantity(old(points)@, t) + if point.at.0 <= t { point.change as int } else { 0 }
+        &&& final(points)@.len() + 1 >= old(points)@.len()
+        &&& forall|first: At, last: At| #[trigger] within(old(points)@, first, last) && first.0 <= point.at.0 <= last.0
+            ==> within(final(points)@, first, last)
     },
 ))]
 pub(super) fn merge(points: &mut Vec<Point>, point: Point) -> Result<(), Overflow> {
@@ -467,6 +580,23 @@ pub(super) fn merge(points: &mut Vec<Point>, point: Point) -> Result<(), Overflo
             }
             assert forall|t: u64| #[trigger] quantity(seq![point], t) == quantity(none, t) + quantity(seq![point], t) by {}
             quantity_moved(left, none, seq![point], right, point);
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|first: At, last: At| #[trigger] within(before, first, last) && first.0 <= point.at.0 <= last.0
+            implies within(points@, first, last) by {
+            assert forall|i: int| 0 <= i < points@.len() implies first.0 <= (#[trigger] points@[i]).at.0 <= last.0 by {
+                if i < at {
+                    assert(points@[i] == before[i]);
+                } else if points@.len() < before.len() {
+                    assert(points@[i] == before[i + 1]);
+                } else if i > at {
+                    assert(points@[i] == before[i - (points@.len() - before.len())]);
+                } else {
+                    assert(points@[i].at == point.at);
+                }
+            }
         }
     }
     Ok(())

@@ -14,10 +14,11 @@
     "proof::scan::Scan::leaf": "rust/crates/typed/src/bound/timeline/scan.rs",
     "proof::scan::Scan::answer": "rust/crates/typed/src/bound/timeline/scan.rs",
     "proof::scan::merge": "rust/crates/typed/src/bound/timeline/scan.rs",
-    "proof::laws::no_instant_stands_higher": "verification/verus/timeline_scan/laws.rs",
-    "proof::laws::an_instant_stands_as_high": "verification/verus/timeline_scan/laws.rs",
+    "proof::scan::no_instant_stands_higher": "rust/crates/typed/src/bound/timeline/scan.rs",
+    "proof::scan::an_instant_stands_as_high": "rust/crates/typed/src/bound/timeline/scan.rs",
     "proof::laws::an_admitted_rise_passes_nowhere": "verification/verus/timeline_scan/laws.rs",
-    "proof::laws::a_released_slice_leaves_nothing": "verification/verus/timeline_scan/laws.rs"
+    "proof::laws::a_released_slice_leaves_nothing": "verification/verus/timeline_scan/laws.rs",
+    "proof::scan::scanned": "rust/crates/typed/src/bound/timeline/scan.rs"
   },
   "controls": {
     "a_scan_starts_above_nothing": {
@@ -189,7 +190,7 @@
           "category": "assertion failed"
         },
         {
-          "file": "verification/verus/timeline_scan/laws.rs",
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
           "function": "no_instant_stands_higher",
           "category": "assertion failed"
         }
@@ -211,7 +212,7 @@
           "category": "assertion failed"
         },
         {
-          "file": "verification/verus/timeline_scan/laws.rs",
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
           "function": "an_instant_stands_as_high",
           "category": "postcondition not satisfied"
         }
@@ -227,6 +228,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "scanned",
+          "category": "assertion failed"
+        },
         {
           "file": "verification/verus/timeline_scan/laws.rs",
           "function": "an_admitted_rise_passes_nowhere",
