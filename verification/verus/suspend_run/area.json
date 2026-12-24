@@ -123,6 +123,106 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_head_is_parked_before_its_writer_is_known": {
+      "defect": "The run parks the head without seating the writer that the park needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspend_run.rs",
+          "find": "Next::Ask(Act::Sign { at }, SuspendRun { stage: Stage::Signing { at } })",
+          "replace": "Next::Ask(Act::Park { over: at }, SuspendRun { stage: Stage::Parking { seated: false } })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspend_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_act_changes_the_head_in_place": {
+      "defect": "The model lets another act end a suspension under the same version.",
+      "mutate": [
+        {
+          "file": "verification/verus/suspend_run/laws.rs",
+          "find": "Reaches::Another { under } => Head { version: next, under },",
+          "replace": "Reaches::Another { under } => Head { version: head.version, under },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/suspend_run/laws.rs",
+          "function": "a_version_holds_one_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_standing_fence_is_told_as_unconfirmed": {
+      "defect": "The contract and the step fail a Suspend whose fence stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspend_run.rs",
+          "find": "                (Stage::Reading { .. }, Told::Seen(Some(fence))) =>\n                    out == Next::<Act, SuspendRun<F>, Result<C, Unfinished<F>>>::Done(Ok(fence)),",
+          "replace": "                (Stage::Reading { seated }, Told::Seen(Some(_))) => out == gives_up::<C, F>(seated, Unfinished::Unconfirmed),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspend_run.rs",
+          "find": "(Stage::Reading { .. }, Told::Seen(Some(fence))) => Next::Done(Ok(fence)),",
+          "replace": "(Stage::Reading { seated }, Told::Seen(Some(_))) => give_up(seated, Unfinished::Unconfirmed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/suspend_run/laws.rs",
+          "function": "a_repeat_is_told_the_fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_is_hidden_by_the_release": {
+      "defect": "The contract and the step give the writer up and do not tell why.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspend_run.rs",
+          "find": "(Stage::GivingUp { why }, _) => out == Next::<Act, SuspendRun<F>, Result<C, Unfinished<F>>>::Done(Err(why)),",
+          "replace": "(Stage::GivingUp { .. }, _) => out == Next::<Act, SuspendRun<F>, Result<C, Unfinished<F>>>::Done(Err(Unfinished::Unsettled)),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspend_run.rs",
+          "find": "(Stage::GivingUp { why }, _) => Next::Done(Err(why)),",
+          "replace": "(Stage::GivingUp { .. }, _) => Next::Done(Err(Unfinished::Unsettled)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/suspend_run/laws.rs",
+          "function": "a_failure_lets_the_writer_go_and_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_of_another_act_may_be_parked": {
+      "defect": "The contract and the step give up a writer that this act did not seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspend_run.rs",
+          "find": "(Stage::Parking { seated }, Told::Failed(why)) => out == gives_up::<C, F>(seated, Unfinished::Failed(why)),",
+          "replace": "(Stage::Parking { .. }, Told::Failed(why)) => out == gives_up::<C, F>(true, Unfinished::Failed(why)),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/suspend_run.rs",
+          "find": "(Stage::Parking { seated }, Told::Failed(why)) => give_up(seated, Unfinished::Failed(why)),",
+          "replace": "(Stage::Parking { .. }, Told::Failed(why)) => give_up(true, Unfinished::Failed(why)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/suspend_run/laws.rs",
+          "function": "a_writer_of_another_act_is_left_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -8660,3 +8660,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Open: an ended issuer runs no pass, so a debt after the last word is settled only by the end of the relative.
 - **Controls that break the laws on births, fences and endings (cell, 2026-12-25, by reading).** 38 new negative controls, so that every contract of these areas has one that breaks it. A control for a law of a plan changes the contract of the step together with its body, because the law sees only the contract. The controls name each function that has to fail, and that list was found by reading.
   Owes the areas `bind_run`, `standing_step`, `discard_run`, `drop_run`, `end_run`, `expire_run`, `lose_run` and `loss_run` with all their controls. No shipped code changed.
+- **Controls that break the laws on a Move, a clearance, a Resume and a Suspend (cell, 2026-12-25, by reading).** 22 new negative controls, made in the same way as those on births, fences and endings.
+  Owes the areas `adopt_run`, `clear_run`, `resume_run`, `retire_run` and `suspend_run` with all their controls. No shipped code changed.

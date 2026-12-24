@@ -122,6 +122,121 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_writer_is_asked_for_before_the_clearance": {
+      "defect": "The run asks for a writer while the incident still marks the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "Next::Ask(Act::Bound { at }, ClearRun { stage: Stage::Bounding { at } })",
+          "replace": "Next::Ask(Act::Wake, ClearRun { stage: Stage::Waking })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_act_marks_the_head_in_place": {
+      "defect": "The model lets another act change the mark under the same version.",
+      "mutate": [
+        {
+          "file": "verification/verus/clear_run/laws.rs",
+          "find": "Reaches::Another { mark } => Head { version: next, mark },",
+          "replace": "Reaches::Another { mark } => Head { version: head.version, mark },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/clear_run/laws.rs",
+          "function": "a_version_holds_one_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_successor_is_not_installed": {
+      "defect": "The contract and the step go from the recorded bound to the clearance without the successor of the held batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "                (Stage::Verifying { through }, Told::Verified { version }) =>\n                    out == next::<F>(Act::Install { over: version, through }, Stage::Installing { through }),",
+          "replace": "                (Stage::Verifying { through }, Told::Verified { version }) =>\n                    out == next::<F>(Act::Confirm { at: version, through }, Stage::Confirming { at: version, through }),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "Next::Ask(Act::Install { over: version, through }, ClearRun { stage: Stage::Installing { through } }),",
+          "replace": "Next::Ask(Act::Confirm { at: version, through }, ClearRun { stage: Stage::Confirming { at: version, through } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/clear_run/laws.rs",
+          "function": "a_repeat_ends_as_cleared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wake_without_an_answer_counts_as_done": {
+      "defect": "The contract and the step tell a success after a wake that got no answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "            told is Failed ==> stops(out),\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "                _ => stops(out),\n",
+          "replace": "                (Stage::Waking, Told::Failed(_)) => true,\n                _ => stops(out),\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(",
+          "replace": "            (Stage::Waking, Told::Failed(_)) => Next::Done(Ok(())),\n            (_, Told::Failed(why)) => Next::Done("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/clear_run/laws.rs",
+          "function": "a_failed_act_ends_the_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_standing_is_cleared": {
+      "defect": "The contract and the step clear a head of the same version without asking whose incident marks it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "if version == at && same {\n                    out ==",
+          "replace": "if version == at {\n                    out =="
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "find": "if version == at && same {\n                Next::Ask(",
+          "replace": "if version == at {\n                Next::Ask("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/clear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/clear_run/laws.rs",
+          "function": "a_head_that_changed_keeps_its_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -137,6 +137,99 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_head_is_asked_for_a_release_that_nobody_sent": {
+      "defect": "The run begins with the question that follows a release.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "find": "Next::Ask(Act::Read, RetireRun { stage: Stage::Reading })",
+          "replace": "Next::Ask(Act::Look, RetireRun { stage: Stage::Reading })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeat_may_fail_after_the_release": {
+      "defect": "The contract and the step fail a repeat that finds the Move off the head, so the source is never marked.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "find": "(Stage::Reading, Told::Unselected) => out == done::<H, N, F>(),",
+          "replace": "(Stage::Reading, Told::Unselected) => stops(out),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "find": "(Stage::Reading, Told::Unselected) => Next::Done(Ok(())),",
+          "replace": "(Stage::Reading, Told::Unselected) => Next::Done(Err(Unfinished::Unsettled)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retire_run/laws.rs",
+          "function": "a_repeat_after_the_release_removes_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_release_may_be_told_as_not_done": {
+      "defect": "The contract and the step say \"not done\" of a release that got no answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "find": "\n                    Act::Look, RetireRun { stage: Stage::Looking(Unfinished::Failed(why)) }),",
+          "replace": "\n                    Act::Look, RetireRun { stage: Stage::Looking(Unfinished::NotDone(why)) }),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "find": "Next::Ask(Act::Look, RetireRun { stage: Stage::Looking(Unfinished::Failed(why)) }),",
+          "replace": "Next::Ask(Act::Look, RetireRun { stage: Stage::Looking(Unfinished::NotDone(why)) }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/retire_run/laws.rs",
+          "function": "a_release_without_an_answer_is_read_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_dues_may_go_before_the_adoption": {
+      "defect": "The contract and the step remove the dues of the source while the destination has not adopted the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "find": "MoveStep::Fenced => stops(out),",
+          "replace": "MoveStep::Fenced => true,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "find": "MoveStep::Fenced => Next::Done(Err(Unfinished::Early)),",
+          "replace": "MoveStep::Fenced => Next::Ask(Act::Clear(head), RetireRun { stage: Stage::Clearing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/retire_run/laws.rs",
+          "function": "a_fenced_head_loses_no_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
