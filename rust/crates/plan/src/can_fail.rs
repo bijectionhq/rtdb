@@ -7,7 +7,7 @@ use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp};
 ///
 /// Memory that runs out and a query that is cancelled are no failure of a row. A function and a cast say for themselves that
 /// they have a value for every argument ([`rtdb_lang::ComputeDispatch::is_total`], [`rtdb_lang::CastPlan::is_total_for`]).
-pub(crate) fn infallible(expression: &Expr) -> bool {
+pub fn infallible(expression: &Expr) -> bool {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match expression {
         Expr::Literal(_) | Expr::Column { .. } | Expr::Parameter { .. } | Expr::Correlated { .. } | Expr::DurationLiteral(_) => true,
         Expr::List(items) | Expr::Coalesce(items) => items.iter().all(infallible),

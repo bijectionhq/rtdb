@@ -3,8 +3,9 @@ use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_value::error::Result;
-use crate::{expression_execution::ExpressionExecution, expressions::BatchExpressions, invalid};
-use rtdb_columnar::ColumnBatch;
+use crate::{expression_execution::ExpressionExecution, expressions::project_batch, invalid};
+use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch, poll_nested_batch};
+use rtdb_value::{error::Anomaly, value::Value};
 use crate::keys::{KeyHash, Key, KeyWork};
 
 pub(crate) fn hash_join_row(
@@ -83,6 +84,10 @@ impl JoinLayout {
         self._reservation = reservation;
         Ok(())
     }
+    /// The equalities whose operands are keys.
+    pub(crate) fn key_condition(&self) -> Option<Expr> {
+        self.comparisons.iter().take(self.left.key_count()).cloned().reduce(|first, second| Expr::binary(BinaryOp::And, first, second))
+    }
     pub fn into_reservation(self) -> Arc<MemoryReservation> { self._reservation }
 }
 
@@ -98,23 +103,80 @@ impl JoinInput {
         self.schema = Schema::new(fields)?;
         Ok(())
     }
-    pub fn project_batches(&self, input: rtdb_columnar::BoxBatchCursor, execution: &ExpressionExecution) -> Result<rtdb_columnar::BoxBatchCursor> {
-        if self.expressions.is_empty() { return Ok(input); }
-        let projections = self.original.fields().iter().map(Field::expression).chain(self.expressions.iter().cloned()).collect();
-        Ok(Box::new(BatchExpressions::new(input, self.original.clone(), projections, execution.clone())?.validating_input(true)))
+    /// The rows of this side with its keys. `alone` says that the other side has no row, so no key is asked for.
+    pub(crate) fn project_batches(&self, input: BoxBatchCursor, execution: &ExpressionExecution, alone: bool) -> Result<KeyedBatches> {
+        let bind = |keys: &mut dyn Iterator<Item = Expr>| self.original.fields().iter().map(Field::expression).chain(keys)
+            .map(|expression| rtdb_eval::Program::bind_builtin(&expression, &self.original)).collect::<Result<Vec<_>>>();
+        // `project_keys` admits a key that can fail only as the whole condition.
+        let can_fail = !self.expressions.iter().all(rtdb_plan::infallible);
+        let absent = if can_fail { bind(&mut self.expressions.iter().map(|_| Expr::Literal(Value::Null)))? } else { Vec::new() };
+        let keys = if self.expressions.is_empty() { Vec::new() } else { bind(&mut self.expressions.iter().cloned())? };
+        Ok(KeyedBatches { input, keys, absent, can_fail, alone, execution: execution.clone() })
     }
 
     pub fn key_count(&self) -> usize { self.key_positions.len() }
     pub fn key_positions(&self) -> &[usize] { &self.key_positions }
 }
 
+/// One side of a join, each row with its keys.
+///
+/// The condition is asked only for a pair of rows. A key that can fail is the whole condition, so its failure is that of the
+/// query as soon as the other side has a row: that pair exists, and its condition needs the key. While the other side has
+/// none, no pair exists and the failure is nobody's. So [`KeyedBatches::next_held`] hands a failure to the join, which
+/// raises it when it has seen a row of the other side.
+pub(crate) struct KeyedBatches {
+    input: BoxBatchCursor,
+    keys: Vec<rtdb_eval::Program>,
+    /// NULL for each key.
+    absent: Vec<rtdb_eval::Program>,
+    can_fail: bool,
+    alone: bool,
+    execution: ExpressionExecution,
+}
+
+impl KeyedBatches {
+    /// The next batch, with the first failure of a key. The batch that failed and those after it have NULL for each key: the
+    /// caller must raise the failure unless the other side has no row.
+    pub(crate) async fn next_held(&mut self) -> Result<Option<(ColumnBatch, Option<Anomaly>)>> {
+        let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
+        if self.keys.is_empty() { return Ok(Some((batch, None))); }
+        let context = &self.execution.context;
+        context.check_cancelled()?;
+        batch.validate_readable(context.as_ref())?;
+        let mut held = None;
+        if !(self.can_fail && self.alone) {
+            match project_batch(&self.keys, 0, &self.execution, &batch) {
+                Ok(keyed) => return Ok(Some((keyed, None))),
+                Err(error) if !self.can_fail => return Err(error),
+                Err(error) => { self.alone = true; held = Some(error); }
+            }
+        }
+        Ok(Some((project_batch(&self.absent, 0, &self.execution, &batch)?, held)))
+    }
+}
+
+#[async_trait::async_trait]
+impl BatchCursor for KeyedBatches {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        match self.next_held().await? {
+            Some((_, Some(error))) => Err(error),
+            keyed => Ok(keyed.map(|(batch, _)| batch)),
+        }
+    }
+}
+
+/// Makes each equality between the sides a key, and leaves the rest as conditions of a pair. An equality whose operands can
+/// fail is a key only where it is the whole condition ([`KeyedBatches`]): beside another condition, a pair that the other
+/// one leaves out must not fail.
 fn project_keys(condition: Expr, left: &mut InputBuilder<'_>, right: &mut InputBuilder<'_>, next_id: &mut Option<u32>) -> Result<Vec<Expr>> {
-    fn collect(condition: Expr, left: &mut InputBuilder<'_>, right: &mut InputBuilder<'_>, next_id: &mut Option<u32>, keys: &mut Vec<Expr>, predicates: &mut Vec<Expr>) -> Result<()> {
+    fn collect(condition: Expr, whole: bool, left: &mut InputBuilder<'_>, right: &mut InputBuilder<'_>, next_id: &mut Option<u32>, keys: &mut Vec<Expr>, predicates: &mut Vec<Expr>) -> Result<()> {
         match condition {
-            Expr::Binary { op: BinaryOp::And, left: first, right: second } => { collect(*first, left, right, next_id, keys, predicates)?; collect(*second, left, right, next_id, keys, predicates)?; }
+            Expr::Binary { op: BinaryOp::And, left: first, right: second } => { collect(*first, false, left, right, next_id, keys, predicates)?; collect(*second, false, left, right, next_id, keys, predicates)?; }
             mut condition => {
                 let mut key = false;
-                if let Expr::Binary { op: BinaryOp::Eq, left: first, right: second } = &mut condition {
+                if let Expr::Binary { op: BinaryOp::Eq, left: first, right: second } = &mut condition
+                    && (whole || rtdb_plan::infallible(first) && rtdb_plan::infallible(second))
+                {
                     if belongs_to(first, left.original) && belongs_to(second, right.original) {
                         left.key(first, next_id)?; right.key(second, next_id)?; key = true;
                     } else if belongs_to(first, right.original) && belongs_to(second, left.original) {
@@ -127,7 +189,7 @@ fn project_keys(condition: Expr, left: &mut InputBuilder<'_>, right: &mut InputB
         Ok(())
     }
     let mut keys = Vec::new(); let mut predicates = Vec::new();
-    collect(condition, left, right, next_id, &mut keys, &mut predicates)?;
+    collect(condition, true, left, right, next_id, &mut keys, &mut predicates)?;
     if let Some(theta) = predicates.into_iter().reduce(|first,second|Expr::binary(BinaryOp::And,first,second)) { keys.push(theta); }
     Ok(keys)
 }
@@ -157,7 +219,7 @@ fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_LAYO
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+    use rtdb_value::logical::{LogicalType, ScalarType};
 
     fn input(id: u32) -> Relation {
         Relation::empty(Schema::new(vec![Field { id: ColumnId(id), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) }]).unwrap())
@@ -166,8 +228,7 @@ mod tests {
     #[test]
     fn computed_equi_operands_are_cached_per_occurrence_and_replaced_with_columns() {
         let left = input(0); let right = input(1);
-        let random = Expr::call(rtdb_plan::ScalarId::Random, Vec::new()).unwrap();
-        let computed = Expr::binary(BinaryOp::Add, left.schema().fields()[0].expression(), random);
+        let computed = Expr::Coalesce(vec![left.schema().fields()[0].expression(), Expr::Literal(Value::I64(0))]);
         let equality = Expr::binary(BinaryOp::Eq, computed.clone(), right.schema().fields()[0].expression());
         let memory = MemoryBudget::new(1 << 24);
         let layout = JoinLayout::new(&left, &right, Some(&Expr::binary(BinaryOp::And, equality.clone(), equality)), &memory).unwrap();
@@ -179,6 +240,22 @@ mod tests {
             assert!(matches!(expression.as_ref(), Expr::Binary { op: BinaryOp::Eq, left, right } if matches!(left.as_ref(), Expr::Column { id, .. } if *id == expected) && matches!(right.as_ref(), Expr::Column { id: ColumnId(1), .. })));
         }
         drop(layout); assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn an_equality_that_can_fail_is_a_key_only_as_the_whole_condition() {
+        let left = input(0); let right = input(1);
+        let (first, second) = (left.schema().fields()[0].expression(), right.schema().fields()[0].expression());
+        let sum = Expr::binary(BinaryOp::Add, first.clone(), Expr::Literal(Value::I64(1)));
+        let fails = Expr::binary(BinaryOp::Eq, sum.clone(), second.clone());
+        let memory = MemoryBudget::new(1 << 24);
+        let layout = JoinLayout::new(&left, &right, Some(&fails), &memory).unwrap();
+        assert_eq!((layout.left.key_count(), layout.left.expressions.as_slice()), (1, [sum].as_slice()));
+        let beside = Expr::binary(BinaryOp::And, fails.clone(), Expr::binary(BinaryOp::Eq, first, second));
+        let layout = JoinLayout::new(&left, &right, Some(&beside), &memory).unwrap();
+        assert_eq!(layout.left.key_count(), 1);
+        assert!(layout.left.expressions.is_empty());
+        assert_eq!(layout.comparisons.last(), Some(&fails));
     }
 
     #[test]

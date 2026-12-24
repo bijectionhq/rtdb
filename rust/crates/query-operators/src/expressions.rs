@@ -414,43 +414,46 @@ impl BatchCursor for BatchExpressions {
         if self.validate_input {
             batch.validate_readable(self.execution.context.as_ref())?;
         }
-        let memory = self.execution.context.memory();
-        let width = self.expressions.len();
-        let base = projection_page_bytes(width)?;
-        let mut reservation = memory.reserve(base)?;
-        let _owner_slots = memory.reserve(
-            width
-                .checked_mul(size_of::<Option<Arc<MemoryReservation>>>())
-                .ok_or_else(size_error)?,
-        )?;
-        let mut owners = Vec::with_capacity(width);
-        let mut columns = Vec::with_capacity(width);
-        for (index, program) in self.programs.iter().enumerate() {
-            let (column, owner) = if index < self.passthrough {
-                crate::column_at(&batch, index)?.duplicate_for_projection(batch.column_reservation(index), memory)?
-            } else {
-                let projected = match project_bound_column(program.root(), &batch, memory)? {
-                    Some(projected) => projected,
-                    None => self.execution.eval_program_column(program, &batch)?,
-                };
-                if !copies_input(program.root())
-                    && let Column::Arrow { field, array, .. } = &projected.0
-                {
-                    rtdb_columnar::validate_projected_decimals(field, array.as_ref())?;
-                }
-                projected
-            };
-            columns.push(column);
-            owners.push(Some(owner));
-        }
-        let len = batch.len;
-        drop(batch);
-        finish_expression_page(columns, owners, len, base, reservation, memory).map(Some)
+        project_batch(&self.programs, self.passthrough, &self.execution, &batch).map(Some)
     }
 
     fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
         crate::cursors::projected_bound(self.input.as_ref(), self.preserving_remaining)
     }
+}
+
+/// `batch` with a column for each of `programs`. The first `passthrough` columns are those of `batch`.
+pub(crate) fn project_batch(programs: &[Program], passthrough: usize, execution: &ExpressionExecution, batch: &ColumnBatch) -> Result<ColumnBatch> {
+    let memory = execution.context.memory();
+    let width = programs.len();
+    let base = projection_page_bytes(width)?;
+    let reservation = memory.reserve(base)?;
+    let _owner_slots = memory.reserve(
+        width
+            .checked_mul(size_of::<Option<Arc<MemoryReservation>>>())
+            .ok_or_else(size_error)?,
+    )?;
+    let mut owners = Vec::with_capacity(width);
+    let mut columns = Vec::with_capacity(width);
+    for (index, program) in programs.iter().enumerate() {
+        let (column, owner) = if index < passthrough {
+            crate::column_at(batch, index)?.duplicate_for_projection(batch.column_reservation(index), memory)?
+        } else {
+            let projected = match project_bound_column(program.root(), batch, memory)? {
+                Some(projected) => projected,
+                None => execution.eval_program_column(program, batch)?,
+            };
+            if !copies_input(program.root())
+                && let Column::Arrow { field, array, .. } = &projected.0
+            {
+                rtdb_columnar::validate_projected_decimals(field, array.as_ref())?;
+            }
+            projected
+        };
+        columns.push(column);
+        owners.push(Some(owner));
+    }
+    finish_expression_page(columns, owners, batch.len, base, reservation, memory)
 }
 
 type ProjectedColumn = (Column, Arc<MemoryReservation>);

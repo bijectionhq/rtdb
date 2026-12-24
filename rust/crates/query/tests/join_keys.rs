@@ -96,7 +96,7 @@ fn numbers(id: u32, name: &str, values: &[i64]) -> Arc<Relation> {
 }
 fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Expr) -> PreparedQuery {
     let schema = match kind {
-        JoinKind::Left => left.schema().concat(&right.schema().nullable().unwrap()).unwrap(),
+        JoinKind::Left | JoinKind::Single => left.schema().concat(&right.schema().nullable().unwrap()).unwrap(),
         JoinKind::Right => left.schema().nullable().unwrap().concat(right.schema()).unwrap(),
         JoinKind::Full => left.schema().nullable().unwrap().concat(&right.schema().nullable().unwrap()).unwrap(),
         JoinKind::Semi | JoinKind::Anti => left.schema().clone(),
@@ -113,6 +113,55 @@ async fn collect(query: &PreparedQuery, context: &Arc<QueryContext>) -> Result<V
         }
     }
     Ok(rows)
+}
+
+/// `values`, of which the plan does not say how many `kept` leaves.
+fn kept(id: u32, values: &[i64], kept: bool) -> Arc<Relation> {
+    let input = numbers(id, "v", values);
+    let limit = Expr::Literal(Value::I64(if kept { i64::MIN } else { i64::MAX }));
+    let predicate = Expr::binary(BinaryOp::Gt, input.schema().fields()[0].expression(), limit);
+    Arc::new(input.filter(predicate).unwrap())
+}
+
+#[tokio::test]
+async fn a_key_that_fails_fails_the_join_only_when_the_other_side_has_a_row() {
+    let column = |input: &Arc<Relation>| input.schema().fields()[0].expression();
+    let inverse = |input: &Arc<Relation>| Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), column(input));
+    // The rows of each kind when only the left side has rows, and when only the right side has.
+    for (kind, of_left, of_right) in [
+        (JoinKind::Inner, 0, 0), (JoinKind::Left, 3, 0), (JoinKind::Right, 0, 3), (JoinKind::Full, 3, 3),
+        (JoinKind::Semi, 0, 0), (JoinKind::Anti, 3, 0), (JoinKind::Single, 3, 0),
+    ] {
+        // The second limit makes a build side of three rows spill.
+        for join_build_rows in [i64::MAX, 1] {
+            for (left_fails, rows) in [(true, of_left), (false, of_right)] {
+                let context = join_context(&CancellationToken::new(), join_build_rows);
+                let plan = |other: bool| {
+                    let left = kept(0, &[1, 0, 1], left_fails || other);
+                    let right = kept(1, &[1, 0, 1], !left_fails || other);
+                    let condition = if left_fails { Expr::binary(BinaryOp::Eq, inverse(&left), column(&right)) }
+                        else { Expr::binary(BinaryOp::Eq, column(&left), inverse(&right)) };
+                    join(left, right, kind, condition)
+                };
+                assert_eq!(collect(&plan(false), &context).await.unwrap().len(), rows, "{kind:?} {left_fails} {join_build_rows}");
+                assert!(collect(&plan(true), &context).await.is_err(), "{kind:?} {left_fails} {join_build_rows}");
+                support::assert_spill_released(|| context.spill_bytes()).await;
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_condition_that_fails_is_asked_only_for_the_pairs_of_the_other_key() {
+    let (left, right) = (kept(0, &[0, 1], true), kept(1, &[1], true));
+    let [first, second] = [&left, &right].map(|input| input.schema().fields()[0].expression());
+    let inverse = Expr::binary(BinaryOp::Divide, Expr::Literal(Value::I64(1)), first.clone());
+    let condition = Expr::binary(BinaryOp::And, Expr::binary(BinaryOp::Eq, first, second.clone()), Expr::binary(BinaryOp::Eq, inverse, second));
+    for join_build_rows in [i64::MAX, 0] {
+        let context = join_context(&CancellationToken::new(), join_build_rows);
+        let rows = collect(&join(left.clone(), right.clone(), JoinKind::Inner, condition.clone()), &context).await.unwrap();
+        assert_eq!(rows, [[Value::I64(1), Value::I64(1)]]);
+    }
 }
 
 #[tokio::test]

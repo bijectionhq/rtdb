@@ -229,9 +229,30 @@ impl ProbeInput {
         self.open_with(pushdowns).await
     }
 
+    /// This input, which has no row, for a join whose key failed with `error` on the other side. With a row, `error` is the
+    /// failure of the join, because the pair of the two rows needs the key.
+    async fn without_rows_or(self, error: rtdb_value::error::Anomaly) -> Result<Self> {
+        let (runtime, shape) = (Arc::clone(&self.runtime), self.shape);
+        if let Some(BatchInput { batches: mut input, .. }) = self.open().await? {
+            while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
+                if batch.len > 0 { return Err(error); }
+            }
+        } else {
+            return Err(crate::join_spill::layout_error());
+        }
+        Ok(Self::new(runtime, shape, None, |_| Box::pin(async { Ok(Some(Box::new(NoBatches) as BoxBatchCursor)) })))
+    }
+
     async fn open_with(self, pushdowns: Option<Arc<Pushdowns>>) -> Result<Option<BatchInput>> {
         Ok((self.open)(pushdowns).await?.map(|batches| BatchInput { batches, shape: self.shape }))
     }
+}
+
+struct NoBatches;
+
+#[async_trait::async_trait]
+impl BatchCursor for NoBatches {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { Ok(None) }
 }
 
 enum State {
@@ -475,14 +496,15 @@ impl Spec {
         Ok(value)
     }
 
-    async fn build(&mut self, build: BoxBatchCursor, probe: ProbeInput, layout: JoinLayout) -> Result<State> {
-        let mut build = layout.left.project_batches(build, &self.execution)?;
+    async fn build(&mut self, build: BoxBatchCursor, mut probe: ProbeInput, layout: JoinLayout) -> Result<State> {
+        let mut build = layout.left.project_batches(build, &self.execution, false)?;
         let memory = Arc::clone(self.work.memory());
         let threshold = self.work.join_build_rows();
         let mut batches = PaidVec::new(&memory);
         let mut rows = 0usize;
-        while let Some(batch) = poll_nested_batch(build.as_mut()).await? {
+        while let Some((batch, failed)) = build.next_held().await? {
             self.work.check_cancelled()?;
+            if let Some(error) = failed { probe = probe.without_rows_or(error).await?; }
             batch.validate_readable(self.work.as_ref())?;
             rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
             batches.push(batch)?;
@@ -493,7 +515,7 @@ impl Spec {
         let mut table = self.table(batches, rows)?;
         // A filter of the build keys is a conjunct of the condition on the probe side, which is the left one when swapped.
         let blooms = rtdb_plan::condition_moves(self.kind, self.swapped);
-        let mut filters = PushdownBuilder::new(layout.condition.as_ref(), &layout.left.schema, &layout.right.original,
+        let mut filters = PushdownBuilder::new(layout.key_condition().as_ref(), &layout.left.schema, &layout.right.original,
             probe.runtime.relation(), i64::try_from(rows).map_err(|_| size_error())?, blooms, self.work.as_ref())?;
         if blooms {
             for batch in &table.batches {
@@ -516,7 +538,7 @@ impl Spec {
         }
         Ok(State::Probe {
             table,
-            probe: layout.right.project_batches(probe_batches, &self.execution)?,
+            probe: Box::new(layout.right.project_batches(probe_batches, &self.execution, rows == 0)?),
             pending: VecDeque::new(),
             pending_reservation: None,
         })
@@ -611,12 +633,13 @@ impl Spec {
     }
 
     async fn spill_arrow(
-        &mut self, held: PaidVec<ColumnBatch>, mut rest: BoxBatchCursor, probe: ProbeInput, layout: &JoinLayout,
+        &mut self, held: PaidVec<ColumnBatch>, mut rest: crate::join_key::KeyedBatches, mut probe: ProbeInput, layout: &JoinLayout,
     ) -> Result<DiskJoin> {
         let context = self.work.as_ref();
         let mut build = BlockWriter::new(&layout.left.schema, context).await?;
         for batch in held { build.append(batch, context).await?; }
-        while let Some(batch) = poll_nested_batch(rest.as_mut()).await? {
+        while let Some((batch, failed)) = rest.next_held().await? {
+            if let Some(error) = failed { probe = probe.without_rows_or(error).await?; }
             batch.validate_readable(context)?;
             build.append(batch, context).await?;
         }
@@ -627,9 +650,10 @@ impl Spec {
         let Some(BatchInput { batches: input, .. }) = probe.open().await? else {
             return Err(crate::join_spill::layout_error());
         };
-        let mut input = layout.right.project_batches(input, &self.execution)?;
+        // The build side has more rows than fit, so a key that fails here has a pair.
+        let mut input = layout.right.project_batches(input, &self.execution, false)?;
         let mut probe = BlockWriter::new(&layout.right.schema, context).await?;
-        while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
+        while let Some(batch) = input.next_batch().await? {
             batch.validate_readable(context)?;
             probe.append(batch, context).await?;
         }
