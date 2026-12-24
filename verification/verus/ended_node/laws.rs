@@ -45,7 +45,7 @@ fn an_unknown_answer_leaves_the_row(stage: Stage) -> (out: Turn)
 
 /// An open claim leaves the served log open, whether its end comes later or can't be found out.
 fn an_open_claim_leaves_the_log_open(later: bool) -> (out: Turn)
-    ensures out is Done, out->Done_0 is Err,
+    ensures out matches Next::Done(end) && end is Err,
 {
     let run = SettleNode { stage: Stage::Settling, given_up: false };
     run.on(if later { Told::Waiting } else { Told::Undecided })
