@@ -10049,3 +10049,12 @@ rust/crates/typed/src/changes/feed_end.rs	feed_end	verus	keep	r-w1-core	Why a fe
 rust/crates/typed/src/changes/delivery.rs	feed_end	verus	keep	r-w1-core	Shared input of feed_end	design	active
 rust/crates/typed/src/changes/erase_notice.rs	feed_end	verus	keep	r-w1-core	Shared input of feed_end	design	active
 rust/crates/typed/src/changes/past_restore.rs	feed_end	verus	keep	r-w1-core	Shared input of feed_end	design	active
+rust/crates/cell/src/lifecycle/end_run.rs	end_run	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active
+rust/crates/cell/src/lifecycle/pool_heads.rs	end_run	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active
+rust/crates/effects/src/plan/contract.rs	end_run	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active
+verification/verus/end_run/area.json	-	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active
+verification/verus/end_run/area.json	end_run	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active
+verification/verus/end_run/laws.rs	-	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active
+verification/verus/end_run/laws.rs	end_run	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active
+verification/verus/end_run/proof.rs	-	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active
+verification/verus/end_run/proof.rs	end_run	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active

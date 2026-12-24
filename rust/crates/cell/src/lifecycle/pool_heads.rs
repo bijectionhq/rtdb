@@ -14,6 +14,7 @@
 //! create-only [`TerminalSealEvidenceRecord`](rtdb_cell_records::records::TerminalSealEvidenceRecord) written
 //! before the `End` that references it.
 
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -22,6 +23,7 @@ use logkeeper_contract::{
     RetireUnbornOutcome, SealSends, SealSettlement, Sealed, SegmentGenesis, SegmentRef, UnknownCause, Versioned, WriteError,
 };
 use rtdb_cell_records::standing::errors::STANDING_STATE;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_erasure::{drop_fence_step, drop_writer_step};
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::terminal_memo::TerminalMemo;
@@ -36,6 +38,7 @@ use super::acts::{DropEvidence, SealOutcome, Unsealed};
 use super::incident::excludes_dispute;
 use super::ledger_loss::LedgerReads;
 use super::desk::DropScope;
+use super::end_run::{self, Settlement};
 use super::move_fence::MoveFence;
 use super::succession::{EndRoute, MoveStep, end_route};
 use crate::PoolLogs;
@@ -44,7 +47,7 @@ use rtdb_cell_records::records::{ControlRecords, ForkDiscard, QuarantineEvidence
 use rtdb_cell_records::standing::{Standing, TerminalDecision};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
-const SEAL_ATTEMPTS: usize = 3;
+const SEAL_ATTEMPTS: u64 = 3;
 
 /// How many head revisions one incident report is judged against before its caller must report it again.
 const INCIDENT_ATTEMPTS: usize = 8;
@@ -405,6 +408,16 @@ fn require_held_selection(
     Ok(())
 }
 
+/// One End seal: the seal of `db` from `expected` to `next`, which selects `envelope`.
+struct EndSeal<'a> {
+    log: &'a DatabaseLog,
+    db: Db,
+    expected: HeadVersion,
+    next: Next,
+    envelope: Bytes,
+    held: Option<BatchSeal>,
+}
+
 /// The `End` seal of `db` from `expected` to `next`, selecting the prepared `envelope` in the same register CAS: the one
 /// settlement of an End seal's outcome, for drops, terminal decisions, splits and declared losses alike.
 ///
@@ -422,69 +435,94 @@ fn require_held_selection(
 /// - any other `Moved`, and `Reprepare`, prove that this act never landed over `expected` (an End admits no later
 ///   write), answered `HeadMoved` with the observed head.
 ///
+/// [`end_run`] decides what follows each answer.
 /// A head or selection that cannot be read, a `Superseded` answer (never given for an End) and sends exhausted without
 /// a settlement leave the outcome unknown: [`end_unsettled`] or [`terminal_unsettled`], never a refusal.
 pub(in crate::lifecycle) async fn seal_end(
     log: &DatabaseLog, db: Db, expected: HeadVersion, next: Next, envelope: Bytes, held: Option<BatchSeal>,
 ) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
-    let mut sends = SealSends::default();
-    let mut unanswered = None;
-    for _ in 0..SEAL_ATTEMPTS {
-        let send = async {
-            match held {
-                Some(batch) => log.seal_held_terminal_at(expected, batch, envelope.clone()).await,
-                None => log.seal_terminal_at(expected, next.clone(), envelope.clone()).await,
-            }
-        };
-        let unsettled = match sends.send(send).await {
-            Ok(Ok(Sealed::Settled(head))) => {
-                if let Some(batch) = held {
-                    rtdb_log::checked_head(log, &head.value)?;
-                    require_held_selection(&log.db, &head, &envelope, batch)?;
-                }
-                return Ok(Ok(head));
-            }
-            Ok(Ok(Sealed::Hot { .. })) => {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head"));
-            }
-            Ok(Err(refusal @ (Refusal::HeadMoved { .. } | Refusal::Ended { .. }))) => WriteError::Definite(refusal),
-            Ok(Err(refusal)) => return Ok(Err(refusal)),
-            Err(unsettled) => unsettled,
-        };
-        let observed = log.observe_head().await.map_err(|_| end_unsettled(db, &next, Some(&unsettled)))?;
-        rtdb_log::checked_head(log, &observed.head.value)?;
-        let ended_next = matches!(&observed.head.value, Head::End { .. })
-            && follows(observed.head.version.0, expected.0);
-        match next.settle_unknown(expected, &observed.head, observed.last_seal) {
-            SealSettlement::Resend | SealSettlement::Stale => {
-                tracing::debug!(target: "rtdb_multi::cell", %db, sent = ?unsettled,
-                    "An End seal's outcome is unsettled and the head read decides nothing; sealing again");
-                unanswered = Some(unsettled);
-            }
-            SealSettlement::Landed | SealSettlement::Moved if ended_next => {
-                let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
-                let selected = scope.read_control_record(&log.db, &observed.head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-                    .await.map_err(|_| terminal_unsettled())?;
-                if selected == envelope {
-                    if let Some(batch) = held {
-                        require_held_selection(&log.db, &observed.head, &selected, batch)?;
-                    }
-                    return Ok(Ok(observed.head));
-                }
-                return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
-            }
-            SealSettlement::Reprepare | SealSettlement::Moved => {
-                return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) }));
-            }
-            SealSettlement::Landed | SealSettlement::Superseded => return Err(seal_unsettled(db)),
-        }
+    let seal = &EndSeal { log, db, expected, next, envelope, held };
+    let port = |(act, mut sends): (end_run::Act<Versioned<Head>>, SealSends)| async move {
+        let told = end_act(seal, act, &mut sends).await.unwrap_or_else(end_run::Told::Failed);
+        Ok::<_, Infallible>((told, sends))
+    };
+    let Ok((end, _)) = drive(lent(end_run::begin::<_, Refusal, WriteError, Anomaly>(SEAL_ATTEMPTS - 1), SealSends::default()), port).await;
+    match end {
+        Ok(head) => Ok(Ok(head)),
+        Err(end_run::Unfinished::Refused(refusal)) => Ok(Err(refusal)),
+        Err(end_run::Unfinished::Passed(head)) => Ok(Err(Refusal::HeadMoved { current: Box::new(head) })),
+        Err(end_run::Unfinished::Unsettled(sent)) => Err(end_unsettled(db, &seal.next, &sent)),
+        Err(end_run::Unfinished::Unclear | end_run::Unfinished::Mixed) => Err(seal_unsettled(db)),
+        Err(end_run::Unfinished::Failed(error)) => Err(error),
     }
-    Err(end_unsettled(db, &next, unanswered.as_ref()))
+}
+
+/// Carries out one act of an End seal. `sends` keeps every send of the envelope, so a refusal counts only while none of them
+/// was unknown.
+async fn end_act(
+    seal: &EndSeal<'_>, act: end_run::Act<Versioned<Head>>, sends: &mut SealSends,
+) -> Result<end_run::Told<Versioned<Head>, Refusal, WriteError, Anomaly>> {
+    use end_run::{Act, Told};
+    let EndSeal { log, db, expected, next, envelope, held } = seal;
+    let expected = *expected;
+    Ok(match act {
+        Act::Send => {
+            let send = async {
+                match *held {
+                    Some(batch) => log.seal_held_terminal_at(expected, batch, envelope.clone()).await,
+                    None => log.seal_terminal_at(expected, next.clone(), envelope.clone()).await,
+                }
+            };
+            let unsettled = match sends.send(send).await {
+                Ok(Ok(Sealed::Settled(head))) => {
+                    if let Some(batch) = *held {
+                        rtdb_log::checked_head(log, &head.value)?;
+                        require_held_selection(&log.db, &head, envelope, batch)?;
+                    }
+                    return Ok(Told::Sealed(head));
+                }
+                Ok(Ok(Sealed::Hot { .. })) => {
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head"));
+                }
+                Ok(Err(refusal @ (Refusal::HeadMoved { .. } | Refusal::Ended { .. }))) => WriteError::Definite(refusal),
+                Ok(Err(refusal)) => return Ok(Told::Refused(refusal)),
+                Err(unsettled) => unsettled,
+            };
+            tracing::debug!(target: "rtdb_multi::cell", %db, sent = ?unsettled,
+                "An End seal's outcome is unsettled, and the head is read for it");
+            Told::Unsettled(unsettled)
+        }
+        Act::Look => {
+            let Ok(observed) = log.observe_head().await else { return Ok(Told::Silent) };
+            rtdb_log::checked_head(log, &observed.head.value)?;
+            let ended_next = matches!(&observed.head.value, Head::End { .. })
+                && follows(observed.head.version.0, expected.0);
+            let says = match next.settle_unknown(expected, &observed.head, observed.last_seal) {
+                SealSettlement::Landed => Settlement::Landed,
+                SealSettlement::Moved => Settlement::Moved,
+                SealSettlement::Resend => Settlement::Resend,
+                SealSettlement::Reprepare => Settlement::Reprepare,
+                SealSettlement::Stale => Settlement::Stale,
+                SealSettlement::Superseded => Settlement::Superseded,
+            };
+            Told::Seen { says, ended_next, head: observed.head }
+        }
+        Act::Select(head) => {
+            let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
+            let selected = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
+                .await.map_err(|_| terminal_unsettled())?;
+            let same = selected == *envelope;
+            if same && let Some(batch) = *held {
+                require_held_selection(&log.db, &head, &selected, batch)?;
+            }
+            Told::Selected { same, head }
+        }
+    })
 }
 
 /// An End seal that no read settled, after its last send. A declared loss that ended because keepers gave no answer says so.
-fn end_unsettled(db: Db, next: &Next, sent: Option<&WriteError>) -> Anomaly {
-    let keepers = matches!(sent, Some(WriteError::Unknown(unknown)) if matches!(unknown.cause, UnknownCause::Keepers));
+fn end_unsettled(db: Db, next: &Next, sent: &WriteError) -> Anomaly {
+    let keepers = matches!(sent, WriteError::Unknown(unknown) if matches!(unknown.cause, UnknownCause::Keepers));
     match next {
         Next::End(Ending::Lost { .. }) if keepers => crate::decide::loss_unanswered(db),
         _ => seal_unsettled(db),
@@ -1313,10 +1351,9 @@ mod tests {
             evidence: logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Bytes::new() }, durable: None, successor: None,
         });
         let sent = WriteError::unknown(UnknownCause::Keepers);
-        assert_eq!(end_unsettled(db, &lost, Some(&sent)).message, crate::decide::loss_unanswered(db).message);
+        assert_eq!(end_unsettled(db, &lost, &sent).message, crate::decide::loss_unanswered(db).message);
         let register = WriteError::unknown(UnknownCause::Register);
-        assert_eq!(end_unsettled(db, &lost, Some(&register)).message, seal_unsettled(db).message);
-        assert_eq!(end_unsettled(db, &lost, None).message, seal_unsettled(db).message);
+        assert_eq!(end_unsettled(db, &lost, &register).message, seal_unsettled(db).message);
     }
 
     fn suspended() -> Standing {

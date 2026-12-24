@@ -775,6 +775,18 @@ class ProtocolsShellTests(ShellCase):
              "false { return Err(terminal_unsettled()); }"),
             ("terminal-disposal", "proven database disposal clears unselected staging and retains the End's evidence",
              "selected.as_ref().is_none_or(|selected| selected.as_str() != key)", "true"),
+            ("seal-evidence", "an unknown exact End only replays its own selected envelope",
+             "let same = selected == *envelope;", "let same = true;"),
+            ("seal-evidence", "an unknown exact End only replays its own selected envelope",
+             "SealSettlement::Stale => Settlement::Stale,", "SealSettlement::Stale => Settlement::Reprepare,"),
+            ("seal-evidence", "an unknown exact End only replays its own selected envelope",
+             "                && follows(observed.head.version.0, expected.0);", "                && true;"),
+            ("seal-evidence", "a held win opens the same incident and batch before returning",
+             "require_held_selection(&log.db, &head, envelope, batch)?;", ""),
+            ("seal-evidence", "a refused resend after an unknown End send is settled by the head",
+             "Refusal::HeadMoved { .. } | Refusal::Ended { .. }))) => WriteError", "Refusal::HeadMoved { .. }))) => WriteError"),
+            ("seal-evidence", "a refused resend after an unknown End send is settled by the head",
+             "end_act(seal, act, &mut sends)", "end_act(seal, act, &mut SealSends::default())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
