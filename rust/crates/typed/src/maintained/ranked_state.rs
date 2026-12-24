@@ -180,8 +180,9 @@ impl JoinKeyColumn {
             Self::Field(name) | Self::NullableField { name, .. } => match row.columns.get(name) {
                 None | Some(Value::Null) => return Ok(None),
                 Some(Value::Utf8(text)) if *target == Self::Utf8Id => {
+                    // No row has such an identity, so the text finds no partner, as a null finds none.
                     if !(1..=MAX_KEY_BYTES).contains(&text.len()) {
-                        return Err(invalid);
+                        return Ok(None);
                     }
                     Value::Id(text.as_bytes().to_vec())
                 }
@@ -6039,7 +6040,7 @@ mod tests {
         assert_eq!(entries[1].0.row.columns["merchant"], Value::Null);
         assert!(entries[1].0.row.columns.contains_key("null_fields"));
         let mut bad = product("c");
-        bad.columns.insert("merchant".into(), Value::Utf8("é".repeat(MAX_KEY_BYTES / 2 + 1)));
+        bad.columns.insert("merchant".into(), Value::Binary(b"seller".to_vec()));
         assert_eq!(state.step_page(&clear_page(vec![RankedChangeEvent::Put {
             table: table("products"), before: vec![], after: RankedEntry { row: bad, origin: origin(3) },
         }])), RankedStateStep::NeedsRefill(RefillReason::InvalidJoinKey));
@@ -6047,6 +6048,10 @@ mod tests {
         assert_eq!(state.retained_bytes(), 0);
         let partner = seller_partner();
         let mut row = product("d");
+        for text in [String::new(), "é".repeat(MAX_KEY_BYTES / 2 + 1)] {
+            row.columns.insert("merchant".into(), Value::Utf8(text));
+            assert_eq!(partner.left_key(&table("products"), &row), Ok(None));
+        }
         for value in [Value::Binary(b"a".to_vec()), Value::Id(b"a".to_vec()), Value::Int64(1)] {
             row.columns.insert("merchant".into(), value);
             assert_eq!(partner.left_key(&table("products"), &row), Err(RefillReason::InvalidJoinKey));

@@ -253,6 +253,29 @@ impl<C> ScalarExpr<C> {
         }
     }
 
+    /// Whether the expression has a value for whatever its columns hold.
+    fn never_fails(&self) -> bool {
+        match self {
+            Self::Column(_) | Self::Literal(_) => true,
+            Self::Apply { op: ScalarOp::Coalesce, args } => !args.is_empty() && args.iter().all(Self::never_fails),
+            Self::Case { branches, otherwise } => otherwise.never_fails()
+                && branches.iter().all(|branch| branch.condition.never_fails_as_truth() && branch.value.never_fails()),
+            _ => self.never_fails_as_truth(),
+        }
+    }
+
+    /// Whether the expression is true, false or unknown for whatever its columns hold.
+    pub(super) fn never_fails_as_truth(&self) -> bool {
+        match self {
+            Self::Literal(value) => matches!(value, Value::Bool(_) | Value::Null),
+            Self::Apply { op: ScalarOp::IsNull, args } => matches!(args.as_slice(), [arg] if arg.never_fails()),
+            Self::Apply { op: ScalarOp::Not, args } => matches!(args.as_slice(), [arg] if arg.never_fails_as_truth()),
+            Self::Apply { op: ScalarOp::And | ScalarOp::Or, args } =>
+                !args.is_empty() && args.iter().all(Self::never_fails_as_truth),
+            _ => false,
+        }
+    }
+
     /// Every column the expression references, with repeats.
     pub fn columns(&self) -> Vec<&C> {
         let mut out = Vec::new();

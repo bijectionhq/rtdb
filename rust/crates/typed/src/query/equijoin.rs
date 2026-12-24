@@ -474,7 +474,7 @@ impl JoinReduction {
             let index = JoinMatches::new(left_keys, right_keys, scratch_bytes);
             let mut enumerated = 0;
             if let Some(on_pred) = self.on_predicate.as_ref() {
-                let can_fail = on_pred.is_fallible();
+                let can_fail = !on_pred.never_fails();
                 for (ordinal, &left_row) in left_rows.iter().enumerate() {
                     let run = index.run(ordinal);
                     let mut matched_any = false;
@@ -579,7 +579,7 @@ impl JoinReduction {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join run"));
         }
         let mut folded = 0usize;
-        let can_fail = self.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible);
+        let can_fail = self.on_predicate.as_ref().is_some_and(|on| !on.never_fails());
         for (&row, matched) in left.iter().zip(matched) {
             for partner in partners {
                 if !reads_on(self.mode, *matched, can_fail) { break; }
@@ -921,7 +921,7 @@ impl MaterializedRight {
         }
         let stale = |_: StalePosition| Anomaly::from_code(INVALID_PREDICATE, "Stale join position");
         let mut page = PairPage::starting(from, left_rows.len(), limit).map_err(stale)?;
-        let can_fail = on_predicate.is_some_and(TuplePredicate::is_fallible);
+        let can_fail = on_predicate.is_some_and(|on| !on.never_fails());
         for (ordinal, left_row) in left_rows.iter().enumerate().skip(from.left) {
             let range = if self.unkeyed {
                 0..self.rows.len()
@@ -960,7 +960,7 @@ impl MaterializedRight {
         }
         let existence = !shows_right(reduction.mode);
         let has_on = reduction.on_predicate.is_some();
-        let can_fail = reduction.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible);
+        let can_fail = reduction.on_predicate.as_ref().is_some_and(|on| !on.never_fails());
         let mut total = 0usize;
         for (idx, &row) in left_rows.iter().enumerate() {
             let slice = if self.unkeyed {

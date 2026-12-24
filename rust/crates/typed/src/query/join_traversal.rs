@@ -963,7 +963,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                 }
 
                 let left_row = entry(level.tuples.rows(), st.ordinal)?;
-                let can_fail = step.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible);
+                let can_fail = step.on_predicate.as_ref().is_some_and(|on| !on.never_fails());
                 let mut settled_ordinal = false;
                 let mut split_mid_page = false;
 
@@ -1088,7 +1088,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                                 consumer,
                                 consumer_budget,
                             )?;
-                            let can_fail = step.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible);
+                            let can_fail = step.on_predicate.as_ref().is_some_and(|on| !on.never_fails());
                             let ended = done || (existence && active.matched.iter().all(|&m| !reads_on(step.mode, m, can_fail)));
                             (fold, ended)
                         } else {
@@ -1450,7 +1450,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                             level.keys.get(..end).ok_or_else(|| invalid("Missing join window"))?;
 
                         if let Some(on_pred) = step.on_predicate.as_ref() {
-                            let can_fail = on_pred.is_fallible();
+                            let can_fail = !on_pred.never_fails();
                             let mut scratch_admission = account.scoped_admission();
                             let left_rows = level.tuples.rows();
                             let receipt = with_scratch(
@@ -1614,7 +1614,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                     return Ok(None);
                 }
                 let existence = !shows_right(step.mode);
-                let can_fail = step.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible);
+                let can_fail = step.on_predicate.as_ref().is_some_and(|on| !on.never_fails());
                 let mut pairs_this_step = 0usize;
 
                 while *next_ordinal < slots && pairs_this_step < SIDE_LIMIT {
@@ -1881,7 +1881,7 @@ fn fold_terminal_window<K: Ord>(
         let index = JoinMatches::new(left_keys, right_keys, scratch_bytes);
         let mut enumerated = 0usize;
         if let Some(on_pred) = on_predicate {
-            let can_fail = on_pred.is_fallible();
+            let can_fail = !on_pred.never_fails();
             for (ordinal, &left_row) in left_rows.iter().enumerate() {
                 let run = index.run(ordinal);
                 let mut matched_any = false;
@@ -2026,7 +2026,7 @@ fn fold_terminal_run_matched(
         return Err(invalid("Invalid terminal filtered equality join run"));
     }
     let mut folded = 0usize;
-    let can_fail = on_predicate.is_some_and(TuplePredicate::is_fallible);
+    let can_fail = on_predicate.is_some_and(|on| !on.never_fails());
     for (&row, matched) in left.iter().zip(matched) {
         if reads_on(mode, *matched, can_fail) {
             for partner in partners {
@@ -2771,6 +2771,83 @@ mod tests {
             assert_eq!(groups, [Group { key: vec![Value::Int64(expected_b)], measures: vec![Value::Int64(1)] }]);
         }
         assert_eq!(account.charged(), 0);
+    }
+
+    /// An ON that fails for one partner fails the query, before a match or behind it. The partners arrive in one page or one
+    /// at a time, by batches or by runs, at the last step or before another one.
+    #[test]
+    fn an_on_that_fails_behind_a_match_fails_every_route() {
+        let sum = TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::Gt,
+            args: vec![
+                ScalarExpr::Apply { op: ScalarOp::Add, args: vec![col_expr(0, "n"), col_expr(1, "m")] },
+                ScalarExpr::Literal(Value::Int64(0)),
+            ],
+        });
+        // No type is known here, so a comparison of an integer with a float is met only at its row.
+        let kinds = TuplePredicate::Any(vec![
+            TuplePredicate::Expr(ScalarExpr::Apply { op: ScalarOp::IsNull, args: vec![col_expr(1, "m")] }),
+            TuplePredicate::Compare {
+                left: TupleColumn { relation: 0, field: "n".into() },
+                op: Compare::Lt,
+                right: Operand::Column(TupleColumn { relation: 1, field: "m".into() }),
+            },
+        ]);
+        let (int, float) = (Value::Int64, Value::Float64(crate::model::F64(1.5)));
+        let cases = [
+            (&sum, [int(1), int(i64::MAX)], true),
+            (&sum, [int(i64::MAX), int(1)], true),
+            (&sum, [int(1), int(2)], false),
+            (&kinds, [Value::Null, float.clone()], true),
+            (&kinds, [float, Value::Null], true),
+            (&kinds, [Value::Null, int(2)], false),
+        ];
+        let base = vec![row(&[("k", text("k")), ("n", Value::Int64(1))])];
+        let key = || JoinKey::new(vec![text("k")]).unwrap();
+        let exprs = [col_expr(0, "k")];
+        let stages = [TuplePredicate::All(vec![]), TuplePredicate::All(vec![]), TuplePredicate::All(vec![])];
+        let account = Account::new(4 << 20);
+        for mode in [Mode::Inner, Mode::Left, Mode::Semi, Mode::Anti] {
+            for (on, partners, fails) in &cases {
+                let entries: Vec<_> = partners.iter().map(|m| (key(), row(&[("m", m.clone())]))).collect();
+                // A batch of one row can't settle a key of two, so the key is read as a run.
+                for (batch, run) in [(SIDE_LIMIT, SIDE_LIMIT), (1, SIDE_LIMIT), (1, 1)] {
+                    for more in [false, true] {
+                        let mut steps = vec![TraversalStepSpec {
+                            step: 0, mode, left_exprs: &exprs, equality: KeyEquality::Standard,
+                            require_present: None, on_predicate: Some(*on),
+                            partner: StepPartner::Table(table_partner(true, 1)),
+                        }];
+                        if more {
+                            steps.push(TraversalStepSpec {
+                                step: 1, mode: Mode::Left, left_exprs: &exprs, equality: KeyEquality::Standard,
+                                require_present: None, on_predicate: None,
+                                partner: StepPartner::Table(table_partner(true, 1)),
+                            });
+                        }
+                        let mut tables = vec![
+                            Some(MockTable::new(entries.clone()).with_limits(batch, run)),
+                            Some(MockTable::new(vec![])),
+                        ];
+                        let answer = run_agg(
+                            base.clone(),
+                            TraversalPlan { steps, stages: &stages[..if more { 3 } else { 2 }] },
+                            &mut tables, vec![], vec![ComputedMeasure::Count], 16, &account,
+                        );
+                        let at = format!("{mode:?} {partners:?} batch {batch} run {run} more {more}");
+                        if *fails {
+                            assert!(answer.is_err(), "{at}");
+                        } else {
+                            let rows = match mode { Mode::Inner | Mode::Left => 2, Mode::Semi => 1, Mode::Anti => 0 };
+                            let groups = answer.unwrap().0;
+                            let counted = groups.first().map_or(Value::Int64(0), |group| group.measures[0].clone());
+                            assert_eq!(counted, Value::Int64(rows), "{at}");
+                        }
+                        assert_eq!(account.charged(), 0, "{at}");
+                    }
+                }
+            }
+        }
     }
 
     /// Cross-lane 01 x 05 overflow counterexample (`C01-1` / `C05-5`):

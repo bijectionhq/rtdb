@@ -80,6 +80,18 @@ impl<C> TuplePredicate<C> {
             Self::Not(term) => term.is_fallible(),
         }
     }
+
+    /// Whether no tuple makes the predicate fail, whatever values its columns hold. Unlike [`Self::is_fallible`] it takes
+    /// nothing from the caller about types, so a comparison is never safe: it refuses two values of different kinds.
+    pub(crate) fn never_fails(&self) -> bool {
+        match self {
+            Self::Compare { .. } => false,
+            Self::Expr(expr) => expr.never_fails_as_truth(),
+            Self::All(terms) | Self::Any(terms) => terms.iter().all(Self::never_fails),
+            Self::Not(term) => term.never_fails(),
+        }
+    }
+
     /// Every column the predicate names, with repeats.
     pub fn columns(&self) -> Vec<&C> {
         match self {
@@ -295,6 +307,10 @@ mod tests {
             args: vec![ScalarExpr::Column(1)],
         });
         assert!(!safe_cmp.is_fallible());
+        assert!(!safe_cmp.never_fails(), "the values can be of two kinds");
+        assert!(TuplePredicate::All(vec![safe_expr.clone()]).never_fails());
+        assert!(!TuplePredicate::Any(vec![safe_expr.clone(), safe_cmp.clone()]).never_fails());
+        assert!(!TuplePredicate::Expr(ScalarExpr::Column(1)).never_fails(), "the column can hold a number");
         assert!(!safe_expr.is_fallible());
         assert!(!TuplePredicate::All(vec![safe_cmp.clone(), safe_expr.clone()]).is_fallible());
         assert!(!TuplePredicate::Any(vec![safe_cmp.clone(), safe_expr.clone()]).is_fallible());

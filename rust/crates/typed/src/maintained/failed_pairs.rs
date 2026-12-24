@@ -14,6 +14,7 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct FailedPairs {
     weight: i128,
+    /// Why the last pair failed. Any reason refuses the view alike.
     why: Refusal,
 }
 
