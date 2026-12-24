@@ -57,7 +57,6 @@ self_describing_skips=(
   # A row-deadline timer is JSON alone: an invitation's payload and the fired index's register envelope.
   'rust/crates/row-deadlines/src/lib.rs:(target|escrow)'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|includes_expired|nullness|offset|ordered_top_k|score)'
-  # The lineage manifest is encoded as its own JSON object.
   # The binary record writes a receipt through `record_receipt`, which leaves this out.
   'rust/crates/tx/src/transact.rs:adapter'
   'rust/crates/tx/src/transact/receipts.rs:(installed|receipt_namespace|workload|workload_digest)'

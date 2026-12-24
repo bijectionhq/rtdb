@@ -14,7 +14,7 @@ use vstd::prelude::*;
 /// What became of the birth of a database, decided once. An attempt whose request has no known outcome may still store
 /// the birth object, so a lookup of that object alone settles nothing. Both answers are written to this one register.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Fate {
     /// An attempt may still bear the database.
     Open,

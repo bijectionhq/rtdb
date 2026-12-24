@@ -10510,3 +10510,18 @@ verification/verus/join_runs/laws.rs	-	verus	keep	r-w1-core	The four ways to joi
 verification/verus/join_runs/laws.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
 verification/verus/join_runs/proof.rs	-	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
 verification/verus/join_runs/proof.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active
+rust/crates/lineage/src/lineage/body/stored.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+rust/crates/value/src/big_endian.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+rust/crates/value/src/framing.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+rust/crates/value/src/record_field.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+rust/crates/value/src/codec.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+verification/verus/lineage_body/area.json	-	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+verification/verus/lineage_body/area.json	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+verification/verus/lineage_body/laws.rs	-	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+verification/verus/lineage_body/laws.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+verification/verus/lineage_body/proof.rs	-	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+verification/verus/lineage_body/proof.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+rust/crates/codec-derive/Cargo.toml	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+rust/crates/codec-derive/src/lib.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+rust/crates/lineage/src/lineage.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
+rust/crates/lineage/src/lineage/body.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active

@@ -1,0 +1,136 @@
+{
+  "summary": "The body of a lineage manifest. What was written reads back field by field, two manifests never share their bytes, and every other byte string is refused: one without a write, with an edge out of order or named twice, or with a byte too many or missing.",
+  "caller_sources": [
+    "rust/crates/lineage/src/lineage/body.rs",
+    "rust/crates/lineage/src/lineage.rs"
+  ],
+  "macros": [
+    "codec-derive"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "stored",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::stored::Body::is_whole": "rust/crates/lineage/src/lineage/body/stored.rs",
+    "proof::stored::Body::written": "rust/crates/lineage/src/lineage/body/stored.rs",
+    "proof::stored::Body::read": "rust/crates/lineage/src/lineage/body/stored.rs",
+    "proof::stored::same_edges": "rust/crates/lineage/src/lineage/body/stored.rs",
+    "proof::stored::same_fields": "rust/crates/lineage/src/lineage/body/stored.rs",
+    "proof::laws::a_written_manifest_reads_back": "verification/verus/lineage_body/laws.rs",
+    "proof::laws::one_image_is_of_one_manifest": "verification/verus/lineage_body/laws.rs",
+    "proof::laws::a_manifest_without_a_write_is_refused": "verification/verus/lineage_body/laws.rs",
+    "proof::laws::an_edge_out_of_order_is_refused": "verification/verus/lineage_body/laws.rs"
+  },
+  "controls": {
+    "a_manifest_without_a_write_is_whole": {
+      "defect": "Two writes of one lineage have the same bytes, and a stale read passes for the current one.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "find": "        if self.write == 0 { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "function": "is_whole",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_child_has_two_edges": {
+      "defect": "One child stands twice, the map keeps the last edge, and the roots that the first one pins are collected.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "find": "if self.edges[next - 1].child >= self.edges[next].child {",
+          "replace": "if self.edges[next - 1].child > self.edges[next].child {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "function": "is_whole",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "only_the_first_pair_is_compared": {
+      "defect": "Edges behind the second one stand in any order, and one lineage has many forms.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "find": "            next += 1;\n        }\n        true\n",
+          "replace": "            break;\n        }\n        true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_manifest_that_no_reader_takes_is_written": {
+      "defect": "A manifest is stored that every later read refuses, and its family can neither fork nor be collected.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "find": "        if !self.is_whole() { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "function": "written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_manifest_with_any_edges_is_read": {
+      "defect": "A manifest with an edge twice is read as another lineage.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "find": "        if !body.is_whole() {\n",
+          "replace": "        if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_manifest_is_read": {
+      "defect": "Every manifest is refused as malformed.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "find": "        Some(body)\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/body/stored.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

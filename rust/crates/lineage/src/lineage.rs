@@ -22,6 +22,7 @@ use rtdb_value::{lapse::WitnessedLower, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod body;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod chain;
 mod child_edit_run;
@@ -44,7 +45,7 @@ use membership::{Bearing, Beginning, Ending, Fate, Founding, Membership, Spendin
 /// successor that never wakes beside the one a later declaration made.
 pub type LossLinks = BTreeSet<(Uuid, Uuid)>;
 
-const FORMAT: u8 = 9;
+const FORMAT: u8 = 10;
 const CHILDREN: &str = "children";
 const DISPOSING_CHILDREN: &str = "disposing-children";
 const LOSSES: &str = "losses";
@@ -52,7 +53,7 @@ const LOSSES: &str = "losses";
 const DEFAULT_BIRTH_EDGE_MICROS: i64 = 300_000_000;
 
 /// Durable ownership of an open fork edge on `parent`'s lineage manifest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EdgeOwner {
     /// A birth preparation attempt: owned until explicit settlement or keeper-witnessed lapse of `expires_at` (micros).
     BirthAttempt { attempt: Uuid, expires_at: i64 },
@@ -60,7 +61,7 @@ pub enum EdgeOwner {
 
 /// One fork edge: when the fork opened it, the parent's newest root then, the roots the fork has read since, each
 /// as its position and top-page digest, and its durable owner. No root read yet is a pending edge.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkEdge {
     pub opened: i64,
     pub newest: Option<(u64, [u8; 32])>,
@@ -68,7 +69,6 @@ pub struct ForkEdge {
     pub owner: EdgeOwner,
     /// The child succeeds the parent after a declared loss. The operator's retry bears the same id however late it comes, so
     /// no deadline refuses this birth: it ends when the child is borne or its id is spent.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub loss: bool,
 }
 
@@ -184,9 +184,8 @@ impl Parent {
     fn is_birth(self, other: Self) -> bool { Self { t_birth_hi: other.t_birth_hi, ..self } == other }
 }
 
-/// One database's manifest.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// One database's manifest. [`body`] writes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lineage {
     /// The database this one was forked from, and how.
     pub born_of: Option<Parent>,
@@ -195,13 +194,10 @@ pub struct Lineage {
     child_edit: Option<ChildEdit>,
     unlinked: bool,
     /// The last unlink of this database that found something linked to it ([`spend_unheld`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     unlink_refused: Option<Uuid>,
     /// No edge opens, and only a child whose edge is open still joins ([`close_to_readers`]). It never opens again.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     closed: bool,
     /// What became of this database's own birth ([`settle_birth`], [`confirm_birth`]).
-    #[serde(default, skip_serializing_if = "is_open")]
     birth: Fate,
 }
 
@@ -278,14 +274,14 @@ impl Lineage {
     pub fn birth_admitted(&self) -> bool { self.membership().bears() && !self.birth_refused() }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ChildEdit {
     id: Uuid,
     child: Uuid,
     change: ChildChange,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ChildChange { Link(Parent), Unlink }
 
 fn manifest(database: Uuid) -> Manifest {
@@ -351,29 +347,12 @@ impl Manifest {
     }
 }
 
-#[derive(Serialize)]
-struct EncodedManifest<'a> {
-    write: Uuid,
-    lineage: &'a Lineage,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DecodedManifest {
-    write: Uuid,
-    lineage: Lineage,
-}
-
 fn malformed() -> Anomaly { Anomaly::from_code(crate::errors::LINEAGE_MANIFEST, "A lineage manifest is malformed") }
 
 fn decode(bytes: Option<&bytes::Bytes>) -> Result<Lineage> {
     let Some(bytes) = bytes else { return Ok(Lineage::default()) };
-    let body = unframed(bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A lineage manifest")?;
-    let decoded: DecodedManifest = serde_json::from_slice(body).map_err(|_| malformed())?;
-    if decoded.write.is_nil() {
-        return Err(malformed());
-    }
-    Ok(decoded.lineage)
+    let stored = unframed(bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A lineage manifest")?;
+    body::read(stored).ok_or_else(malformed)
 }
 
 fn fresh_uuid(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Uuid> {
@@ -381,8 +360,8 @@ fn fresh_uuid(entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Uuid
 }
 
 fn encode(entropy: &dyn logkeeper_contract::effects::Entropy, lineage: &Lineage) -> Result<bytes::Bytes> {
-    let envelope = EncodedManifest { write: fresh_uuid(entropy)?, lineage };
-    Ok(framed(FORMAT, &serde_json::to_vec(&envelope).map_err(|_| malformed())?))
+    let written = body::written(fresh_uuid(entropy)?, lineage).ok_or_else(malformed)?;
+    Ok(framed(FORMAT, &written))
 }
 
 /// The key `parent`'s manifest names its fork edge to `child` by, the one form every edge is opened, rooted and closed
@@ -1973,14 +1952,13 @@ mod tests {
     }
 
     #[test]
-    fn lineage_manifest_format_five_is_refused() {
-        let old_body = serde_json::to_vec(&Lineage::default()).unwrap();
-        assert_eq!(decode(Some(&framed(5, &old_body))).unwrap_err().code, crate::errors::LINEAGE_MANIFEST_FORMAT);
-        assert_eq!(decode(Some(&framed(6, &old_body))).unwrap_err().code, crate::errors::LINEAGE_MANIFEST_FORMAT);
-        let nil_write = serde_json::to_vec(&EncodedManifest { write: Uuid::nil(), lineage: &Lineage::default() }).unwrap();
-        assert_eq!(decode(Some(&framed(FORMAT, &nil_write))).unwrap_err().code, crate::errors::LINEAGE_MANIFEST);
+    fn a_lineage_manifest_of_an_earlier_format_is_refused() {
         let valid = encode(rtdb_effects::system::entropy().as_ref(), &Lineage::default()).unwrap();
         assert_eq!(decode(Some(&valid)).unwrap(), Lineage::default());
+        for format in 0..FORMAT {
+            assert_eq!(decode(Some(&framed(format, &valid[1..]))).unwrap_err().code, crate::errors::LINEAGE_MANIFEST_FORMAT);
+        }
+        assert_eq!(decode(Some(&framed(FORMAT, br#"{"write":1,"lineage":{}}"#))).unwrap_err().code, crate::errors::LINEAGE_MANIFEST);
     }
 
     fn lower(micros: i64) -> WitnessedLower { WitnessedLower::from_persisted_widened(Timestamp(micros)) }
