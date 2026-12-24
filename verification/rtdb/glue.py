@@ -31,6 +31,9 @@ A file that holds a lock and the wake that a change under it owes counts in one 
 whole file is that text, so nothing else can take the lock, set the flag or skip the wake. Not shown:
 that a waiter asks for its wake before it looks, and that a guard is dropped at all.
 
+A file named `timed.rs` counts in one shape too, `TIMED`: a state that changes only by a step under its
+lock, at the time read there. Only two clocks are taken, since another trait's `now` could be anything.
+
 One body with a `match` counts too, under its own basis: a table that gives each variant its
 own text, no two alike. The source shows all that there is to say about it, so it needs no
 proof. `BodyReader.names_each_case` is the whole rule.
@@ -52,6 +55,8 @@ COVERED = ("verified", "linked", "glue")
 BASIS = "mechanical: no branch, calls only covered code"
 NAMES_BASIS = "mechanical: names each case, no two alike"
 LOCKED_BASIS = "mechanical: a lock whose guard gives back the wake that it owes"
+TIMED_BASIS = ("mechanical: one step under a lock, at the time read there; not which step the caller names, "
+               "nor that no caller keeps the time")
 HELD_GUARD = "holds a guard across an await"
 SECOND_WRITE = "makes a second durable write"
 STEPS_PROVED = "; its steps are proved"
@@ -170,6 +175,26 @@ impl Drop for $owed<'_> { fn $free(&mut self) { if self.due { self.$wake.notify_
 """
 LOCKED_USES = {"use std::ops::{Deref, DerefMut};", "use parking_lot::{Mutex, MutexGuard};",
                "use tokio::sync::{Notify, futures::Notified};"}
+
+# A state that changes only by a step under its lock, and each step has the time that was read under that lock.
+TIMED = """
+$shown struct $timed<S> { state: Mutex<S>, clock: Arc<dyn $clock>, }
+impl<S> $timed<S> {
+    $shown fn new(state: S, clock: Arc<dyn $clock>) -> Self { Self { state: Mutex::new(state), clock } }
+    $shown fn $step<R>(&self, step: impl FnOnce(&mut S, $now) -> R) -> R {
+        let mut state = self.state.lock();
+        let now = self.clock.now();
+        step(&mut state, now)
+    }
+}
+"""
+# The two clocks whose `now` is known, each with where its file may stand and all that the file may import.
+TIMED_CLOCKS = {
+    ("LeaseClock", "Duration"): ("keyhome/src/", {
+        "use std::{sync::Arc, time::Duration};", "use parking_lot::Mutex;", "use crate::LeaseClock;"}),
+    ("Monotonic", "Tick"): ("", {
+        "use std::sync::Arc;", "use parking_lot::Mutex;", "use logkeeper_contract::effects::{Monotonic, Tick};"}),
+}
 RUST_WORD = re.compile(r"//[^\n]*|'\w+|->|::|\$?\w+|\S")
 
 
@@ -178,9 +203,9 @@ def rust_words(text: str) -> list[tuple[str, int]]:
     return [(found[0], found.start()) for found in RUST_WORD.finditer(text) if not found[0].startswith("//")]
 
 
-def locked_shape() -> re.Pattern:
+def whole_shape(form: str) -> re.Pattern:
     out, seen = [], set()
-    for word, _ in rust_words(LOCKED):
+    for word, _ in rust_words(form):
         name = word[1:]
         if word == "$shown":
             out.append(r"(?:pub (?:\( (?:super|crate) \) )?)?")
@@ -194,29 +219,43 @@ def locked_shape() -> re.Pattern:
     return re.compile("".join(out).replace(", \\} ", "(?:, )?\\} "))
 
 
-LOCKED_SHAPE = locked_shape()
+LOCKED_SHAPE, TIMED_SHAPE = whole_shape(LOCKED), whole_shape(TIMED)
+
+
+def spelled(uses) -> set[str]:
+    return {" ".join(word for word, _ in rust_words(use)) for use in uses}
+
+
+def whole_file(text: str, shape: re.Pattern):
+    """The `use` lines of a file, the match of `shape` with all the rest, and the line of a place in that match."""
+    words = rust_words(text)
+    last = max((at for at, (word, _) in enumerate(words) if word == "use"), default=-1)
+    body = next((at + 1 for at in range(last, len(words)) if words[at][0] == ";"), len(words)) if last >= 0 else 0
+    joined, starts = "", {}
+    for word, at in words[body:]:
+        starts[len(joined)] = at
+        joined += word + " "
+    uses = [line.strip() + " ;" for line in " ".join(word for word, _ in words[:body]).split(" ;") if line.strip()]
+    return set(uses), shape.fullmatch(joined), lambda at: text.count("\n", 0, starts[at]) + 1
 
 
 def locked(text: str) -> set[tuple[int, str]]:
     """The (line, name) of the functions of `LOCKED` that no other rule covers, when the whole file is that text."""
-    words = rust_words(text)
-    last = max((at for at, (word, _) in enumerate(words) if word == "use"), default=-1)
-    body = next((at + 1 for at in range(last, len(words)) if words[at][0] == ";"), len(words)) if last >= 0 else 0
-    joined, starts = "", []
-    for word, at in words[body:]:
-        starts.append((len(joined), at))
-        joined += word + " "
-    shape = LOCKED_SHAPE.fullmatch(joined)
-    if shape is None:
-        return set()
-    spelled = {" ".join(word for word, _ in rust_words(use)) for use in LOCKED_USES}
-    uses = {line + " ;" for line in " ".join(word for word, _ in words[:body]).split(" ;") if line.strip()}
-    others = {use.strip() for use in uses} - spelled
-    if spelled - {use.strip() for use in uses} or len(others) != 1 or not re.fullmatch(
+    uses, shape, line = whole_file(text, LOCKED_SHAPE)
+    others = uses - spelled(LOCKED_USES)
+    if shape is None or spelled(LOCKED_USES) - uses or len(others) != 1 or not re.fullmatch(
             rf"use (?:super|crate)(?: :: \w+)* :: {shape['held']} ;", *others):
         return set()
-    where = dict(starts)
-    return {(text.count("\n", 0, where[shape.start(name)]) + 1, shape[name]) for name in ("take", "wait", "free")}
+    return {(line(shape.start(name)), shape[name]) for name in ("take", "wait", "free")}
+
+
+def timed(path: str, text: str) -> set[tuple[int, str]]:
+    """The (line, name) of the step of `TIMED`, when the whole file is that text over one of its two clocks."""
+    uses, shape, line = whole_file(text, TIMED_SHAPE)
+    folder, wanted = TIMED_CLOCKS.get((shape["clock"], shape["now"]), ("", None)) if shape else ("", None)
+    if wanted is None or uses != spelled(wanted) or not path.startswith(folder):
+        return set()
+    return {(line(shape.start("step")), shape["step"])}
 
 
 class Scope:
@@ -1866,11 +1905,12 @@ def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None, i
     named = {id(fn): fn for fns in index.fns.values() for fn in fns}
     shapes: dict[str, set] = {}
     for r, (reason, needs, table, groups, order) in zip(wanted.values(), judged):
-        if reason is not None and Path(r["path"]).stem == "locked":
+        if reason is not None and (stem := Path(r["path"]).stem) in ("locked", "timed"):
             if r["path"] not in shapes:
-                shapes[r["path"]] = locked((root / r["path"]).read_text(encoding="utf-8"))
+                text = (root / r["path"]).read_text(encoding="utf-8")
+                shapes[r["path"]] = locked(text) if stem == "locked" else timed(r["path"], text)
             if (r["line"], r["name"]) in shapes[r["path"]]:
-                reason, tables[id(r)] = None, LOCKED_BASIS
+                reason, tables[id(r)] = None, LOCKED_BASIS if stem == "locked" else TIMED_BASIS
         # Until `settle` says otherwise.
         r["reason"] = reason
         if reason is None:

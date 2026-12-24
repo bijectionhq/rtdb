@@ -65,6 +65,29 @@ class Branches(unittest.TestCase):
         self.counts(0, "impl From<A> for B { } f()")
 
 
+    def test_a_planted_bug_alone_is_skipped_and_nothing_beside_it(self):
+        planted = 'logkeeper_contract::planted!("a_bug")'
+        for skipped in (f"if {planted} {{ if x {{ return Ok(()); }} }} f()", f"let a = if {planted} {{ None }} else {{ g()? }}; f(a)"):
+            self.counts(0, skipped)
+        self.counts(1, f"if {planted} {{ None }} else {{ if b {{ c() }} }}")
+        for counted in (f"if !{planted} {{ f() }}", f"if ({planted}) {{ f() }}", f"if {planted} == b {{ f() }}",
+                        'if fault_sites::planted!("a_bug") { f() }', 'if planted!("a_bug") { f() }',
+                        'if logkeeper_contract::buggify!("a_site") { f() }', "if logkeeper_contract::planted!(name) { f() }"):
+            self.counts(1, counted)
+        self.counts(2, f"if {planted} && b {{ f() }}")
+        self.counts(2, f"if a {{ f() }} else if {planted} {{ g() }}")
+
+    def test_the_macro_must_be_the_literal_false(self):
+        head = '#[cfg(not(feature = "buggify"))]\n#[macro_export]\nmacro_rules! planted {\n    ($name:literal) => {\n        '
+        source = head + ("false\n    };\n}\n#[cfg(feature = \"buggify\")]\n#[macro_export]\nmacro_rules! planted {\n"
+                         "    ($name:literal) => { $crate::fault_sites::planted!($name) };\n}\n")
+        self.assertTrue(shell_audit.planted_is_false(source))
+        for changed in (source.replace(head + "false", head + "true"), source.replace(head + "false", head + "armed()"),
+                        source.replace(head, head.replace("not(feature", "not(target_os")),
+                        source + "\nmacro_rules! planted { () => { true } }"):
+            self.assertFalse(shell_audit.planted_is_false(changed))
+
+
 class OtherMeasures(unittest.TestCase):
     def test_what_may_drop_an_error(self):
         for body in ("a.unwrap_or(b)", "a.unwrap_or_default()", "a.unwrap_or_else(|_| b)", "a.ok()", "let _ = a();",
