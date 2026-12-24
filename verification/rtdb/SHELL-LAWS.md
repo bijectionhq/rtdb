@@ -2988,7 +2988,7 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | Prior law | What enforces it now |
 | --- | --- |
 | `reservation-order`: the reservation is judged on the authority's own clock, the check ends the lapsed turns first, the deadline only shortens the turn | The same three laws, over `redeem_local_conflict` and `check_local_turn`. |
-| `reservation-order`: a turn is judged on the wall clock, which the keepers' time vouches for, floored at their bound | `The reservation clock applies the keeper lower bound`, over `reservation_now`. |
+| `reservation-order`: a turn is stored and judged on the wall clock, which the keepers' time vouches for, floored at their bound | `The reservation clock applies the keeper lower bound`, over `reservation_now`, and the rule of an N = 1 reservation, over `vouch_for_wall`. |
 | `reservation-order`: the authority's verbs name no instant, and the base binding supplies the writer's own book | Retired with the trait and its port. |
 | `reservation-order`: a ticket of the succeeded database names the successor and the cut | The same law. The lineage of the head names the predecessor, so no opener has to. |
 | `database-runtime`: the aligned bundle invokes aligned turn admission directly | Retired with `WritePipeline::turns`. |

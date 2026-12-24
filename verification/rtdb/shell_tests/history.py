@@ -1402,7 +1402,7 @@ class HistoryShellTests(ShellCase):
             ("an open candidate cannot authorize itself",
              "edge.roots.contains(&target)", "edge.pinned().any(|root| *root == target)"),
             ("the cold fork pins and rechecks its registered image before installing the catalog",
-             "registered.pin_fork(self.database.store.as_ref(), child, self.database.options.wall.now().as_micros()).await?;",
+             "registered.pin_fork(self.database.store.as_ref(), child, now.0).await?;",
              "let _ = registered;"),
         ):
             shell = "registered-retained-roots" if law.startswith("the cold fork") else "retained-root-after-purge"

@@ -72,7 +72,12 @@ pub struct WitnessedTime {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoldedWitness {
     pub through: Lsn,
+    /// Holds the lower bound alone. No reader gets an upper one.
     pub(crate) fact: DurableTimeFact,
+    /// The latest instant that a reading of the round allows, which the stored entry names. One fast keeper sets it as far
+    /// ahead as it likes, so nothing decides by it and only [`Self::wire_bounds`] tells it. A judgement that needs an upper
+    /// end asks for a round, which holds it to a limit ([`crate::DatabaseLog::take_round`]).
+    stored_upper_us: Option<i64>,
 }
 
 impl FoldedWitness {
@@ -92,7 +97,7 @@ impl FoldedWitness {
     /// Wire pair `(safe_lower_us, safe_upper_us)` persisted in `RTE\x04` or `RTZ\x04`. `None` where no upper bound is known,
     /// which the entry format cannot say.
     pub const fn wire_bounds(&self) -> Option<(i64, i64)> {
-        match self.fact.safe_upper_us() {
+        match self.stored_upper_us {
             Some(hi) => Some((self.fact.safe_lower_us(), hi)),
             None => None,
         }
@@ -101,7 +106,7 @@ impl FoldedWitness {
     /// Widens raw pre-sync or fresh keeper `stamps` ONCE using each stamp's
     /// authenticated signed `clock_bounds` joined with the `bounds` floor into
     /// a Tier 3 [`FoldedWitness`].
-    #[allow(clippy::expect_used, reason = "The bounds are a union of valid bounds or the valid floor, and `raised` never goes below `safe_lo`.")]
+    #[allow(clippy::expect_used, reason = "The bounds are a union of valid bounds or the valid floor.")]
     pub(crate) fn from_stamps_with_bounds(
         through: Lsn,
         stamps: &Stamps,
@@ -132,20 +137,20 @@ impl FoldedWitness {
             .fold(safe_lo, |held, &(at_us, signed)| {
                 witness_step::raised(held, at_us, signed.union(floor).map_or(u64::MAX, |bounds| bounds.max_behind_us))
             });
-        let fact = DurableTimeFact::from_persisted(safe_lo, Some(safe_hi), effective)
-            .expect("validated bounds with safe_lo <= safe_hi");
-        Self { through, fact }
+        let fact = DurableTimeFact::from_persisted(safe_lo, None, effective).expect("the bounds are valid");
+        Self { through, fact, stored_upper_us: Some(safe_hi) }
     }
 
     /// Restores a previously widened `RTE\x04` or `RTZ\x04` persisted entry without re-widening.
     pub(crate) fn from_persisted(through: Lsn, safe_lower_us: i64, safe_upper_us: i64) -> Option<Self> {
-        let fact = DurableTimeFact::from_persisted(safe_lower_us, Some(safe_upper_us), ClockBounds::DEFAULT)?;
-        Some(Self { through, fact })
+        if safe_upper_us < safe_lower_us { return None; }
+        let fact = DurableTimeFact::from_persisted(safe_lower_us, None, ClockBounds::DEFAULT)?;
+        Some(Self { through, fact, stored_upper_us: Some(safe_upper_us) })
     }
 
     /// Constructs a folded witness from an authenticated idle Beacon's already-widened lower bound.
     pub(crate) fn from_idle_lower(through: Lsn, safe_lower: SafeLowerBound) -> Self {
-        Self { through, fact: DurableTimeFact::from_safe_lower(safe_lower) }
+        Self { through, fact: DurableTimeFact::from_safe_lower(safe_lower), stored_upper_us: None }
     }
 }
 
@@ -428,7 +433,7 @@ mod tests {
         let latest = time.latest().unwrap();
         assert!(latest.is_online());
         assert_eq!(latest.safe_lower().as_micros(), 8_500_000);
-        assert_eq!(latest.durable_fact().safe_upper_us(), Some(10_800_000));
+        assert_eq!(latest.durable_fact().safe_upper_us(), None, "one fast keeper decides it, so no reader gets it");
     }
 
     #[test]
@@ -437,8 +442,10 @@ mod tests {
         let bounds = ClockBounds::EXACT;
         time.witnessed(Lsn(4), test_stamps(Lsn(4), 2_000, 2_200), 1, bounds);
         time.witnessed(Lsn(5), test_stamps(Lsn(5), 900, 1_300), 1, bounds);
-        let fact = time.latest().unwrap().durable_fact();
-        assert_eq!((fact.safe_lower_us(), fact.safe_upper_us()), (2_000, Some(2_000)));
+        let latest = time.latest().unwrap();
+        assert_eq!(latest.safe_lower().as_micros(), 2_000);
+        let raw = latest.online_raw().unwrap();
+        assert!(raw.lo <= raw.hi);
     }
 
     #[test]

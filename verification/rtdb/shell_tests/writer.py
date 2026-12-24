@@ -51,7 +51,7 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "exact-before-fence", "a round becomes a time only within reach",
-            "return Err(Anomaly::from_code(crate::errors::BEYOND_REACH,", ("drop(Anomaly::from_code(crate::errors::BEYOND_REACH,",),
+            ".map_err(|beyond| Anomaly::from_code(crate::errors::BEYOND_REACH, beyond.told()))?;", (".ok();",),
         )
         self.check_rejected_replacements(
             "n1-idle-floor", "append lower bounds are group minima and fold monotonically",
@@ -2195,6 +2195,8 @@ class WriterShellTests(ShellCase):
              ".is_ok_and(|footprint| !footprint.is_empty())", (".is_ok()",)),
             ("an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)",
              "let now = self.reservation_now();\n        let mut turns", ("let now = deadline;\n        let mut turns",)),
+            ("an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)",
+             "self.vouch_for_wall().await?;\n        let now", ("let now",)),
             ("The reservation clock applies the keeper lower bound",
              "seat.lapse_time(wall).max(lower)", ("Timestamp(wall).max(lower)", "seat.lapse_time(wall)")),
             ("an N = 1 check judges the attempt on the authority's own clock after ending the lapsed turns (SHARD-v2 R40)",

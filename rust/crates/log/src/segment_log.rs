@@ -295,7 +295,8 @@ impl SeatedLog {
     }
 
     /// The time by which a lapse here is judged, where this host's wall clock reads `wall_us`: the wall, or the keepers' last
-    /// lower end and the wait since then where the wall lies more than the limit past it. No commit time follows from it.
+    /// lower end and the shortest wait since then where the wall lies before it or more than the limit past it. Before the
+    /// first round of the process it is the least time, which ends nothing. No commit time follows from it.
     pub fn lapse_time(&self, wall_us: i64) -> rtdb_value::timestamp::Timestamp {
         rtdb_value::timestamp::Timestamp(self.log.vouched(wall_us))
     }

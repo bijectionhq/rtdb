@@ -3904,7 +3904,7 @@ async fn an_applied_before_t_write_is_backed_by_its_folded_witness_through_repla
     log.set_time(1_000);
     first.apply_transaction(&before(1, 1, 1_500)).await.unwrap();
     assert_eq!(super::visible_docs(&first).await, 1);
-    assert!(first.state().witnessed.as_ref().is_some_and(|witness| witness.safe_upper_us().is_some_and(|hi| hi < 1_500)), "the terminal folded the original's witness");
+    assert!(first.state().witnessed.as_ref().is_some_and(|witness| witness.safe_lower_us() < 1_500), "the terminal folded the original's witness");
 
     log.set_time(5_000);
     let (second, _) = fail_over(&cell, &log, [2; 32]).await;

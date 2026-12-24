@@ -629,7 +629,8 @@ impl Forks<'_> {
         &mut self, registered: RegisteredRetainedRoot, child: Uuid, from: ForkFrom, ceiling: Option<Version>,
     ) -> Result<PinnedFork> {
         let (_, source) = registered.image(self.database.store.as_ref()).await?;
-        let (owner, registered) = registered.pin_fork(self.database.store.as_ref(), child, self.database.options.wall.now().as_micros()).await?;
+        let now = self.database.stored_now().await?;
+        let (owner, registered) = registered.pin_fork(self.database.store.as_ref(), child, now.0).await?;
         // Once the edge is recorded, disposal will see it before removing a reachable page.
         // A disposal that already passed its last reachability check has written the tombstone.
         let store = self.database.store.as_ref();

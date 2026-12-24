@@ -495,6 +495,8 @@ class LogShellTests(ShellCase):
             ("the last segment of a lost log goes only once its loss is settled",
              "            LostLog::Held if kept => {\n                records.retire_below_lost(log, &released, lost).await?;\n                Ok(false)\n            }\n", ""),
             ("the last segment of a lost log goes only once its loss is settled",
+             "self.time.wall_time(self.storage.options().wall.now().as_micros()).await?.0;", "self.storage.options().wall.now().as_micros();"),
+            ("the last segment of a lost log goes only once its loss is settled",
              "if !records.loss_leaves_objects(&holds).await? && log.lost", "if log.lost"),
             ("the last segment of a lost log goes only once its loss is settled",
              "            && !self.leaves_root_past(lost.db(), holds.end_at).await?\n", ""),

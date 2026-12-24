@@ -439,6 +439,14 @@ impl KeeperTime {
             .ok_or_else(|| unwitnessed("the stamp round no longer covers this opening and policy"))
     }
 
+    /// The time to store or to judge a wait by, where this host's wall clock reads `wall_us`: that reading, if the last round
+    /// vouches for it. Else it asks the keepers first, and a wall that is still too far from their time gives way to the
+    /// instant that has passed for certain. So a wrong clock moves nothing by more than the limit of a round.
+    pub async fn wall_time(&self, wall_us: i64) -> Result<Timestamp> {
+        if !self.log.reaches(wall_us) { self.witness_scope().await?; }
+        Ok(Timestamp(self.log.vouched(wall_us)))
+    }
+
     /// Asks the cell clock for a fresh deadline sample, independent of any writer's segment.
     pub async fn witness_scope(&self) -> Result<Witnessed> {
         self.witness_scope_for_policy(self.log.policy_floor()).await
@@ -531,18 +539,16 @@ impl crate::DatabaseLog {
         if let Some(gap) = self.wall_gap.as_deref() {
             let now = self.monotonic.through_suspend().ok_or_else(|| unwitnessed("the clock that counts a suspend is gone"))?;
             let told = round.as_ref().ok().map(|round| round.online_bounds());
-            if let witness_step::Taken::Beyond { .. } = gap.take(told, now, self.clock_bounds().max_rate_ppm) {
-                return Err(Anomaly::from_code(crate::errors::BEYOND_REACH,
-                    "The keepers agree on a time that no right clock can tell. Compare the clocks of the keepers and of this node"));
-            }
+            gap.take(told, now, self.clock_bounds().max_rate_ppm)
+                .map_err(|beyond| Anomaly::from_code(crate::errors::BEYOND_REACH, beyond.told()))?;
         }
         let round = round.map_err(unwitnessed)?;
         self.observe_clock_bounds(round.signed_bounds());
         Ok(round)
     }
 
-    /// Whether an append may take a time that this host's clock proposes. A process that measures its wall clock holds it to
-    /// the limit of a round.
+    /// Whether a time that this host's clock proposes may be stored. A process that measures its wall clock holds it to the
+    /// limit of a round.
     pub(crate) fn reaches(&self, at_us: i64) -> bool {
         self.wall_gap.as_deref().is_none_or(|gap| {
             gap.reaches(at_us, self.monotonic.through_suspend(), self.clock_bounds().max_rate_ppm)

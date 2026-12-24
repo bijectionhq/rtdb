@@ -1034,6 +1034,16 @@ impl WriterCore {
         self.seat.fresh.as_ref().map(|fresh| rtdb_log::KeeperTime::new(fresh.log()))
     }
 
+    /// The time that a deadline stored here counts from: this host's wall clock, held to the keepers' time
+    /// ([`rtdb_log::KeeperTime::wall_time`]). A database with no log of its own has only its wall.
+    async fn stored_now(&self) -> Result<Timestamp> {
+        let wall = self.options.wall.now().as_micros();
+        match self.keeper_time_source() {
+            Some(keepers) => keepers.wall_time(wall).await,
+            None => Ok(Timestamp(wall)),
+        }
+    }
+
     /// Keeper-witnessed time, asked after this call began: an after-T judgement needs `lower() >= T`, a before-T one
     /// `upper() < T`.
     pub async fn keeper_time(&self) -> Result<rtdb_log::Witnessed> {

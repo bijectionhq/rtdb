@@ -5,11 +5,15 @@ use std::{sync::{Arc, atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering}}, tim
 
 use logkeeper_contract::{OnlineBounds, effects::WallClock};
 
-use crate::signed_time::witness_step::{self, Taken};
+use crate::signed_time::witness_step::{self, Taken, Waited};
 
 /// The most that a time may lie past the last known instant: the step that a keeper's own clock may take between two
 /// signatures, and that Logkeeper allows between the answers of one round.
 pub(crate) const TIME_LIMIT_US: u64 = logkeeper_contract::MAX_WITNESS_STEP.as_micros() as u64;
+
+/// A round that may be older than this vouches for no time that this host proposes. So a process that writes asks the keepers
+/// at least once an hour, for all its databases together, and that one group of writes takes one more round trip.
+const ROUND_AGE_US: u64 = 3_600_000_000;
 
 /// No round was measured yet.
 const UNREAD: i64 = -1;
@@ -36,11 +40,33 @@ struct Known {
 }
 
 impl Known {
-    /// The instant that has passed by `now`. The wait is taken at the most that this host's clock rate allows, so a slow one
-    /// refuses no true time.
-    fn carried(self, now: Duration, rate_ppm: u32) -> i64 {
-        let waited = u64::try_from(now.saturating_sub(self.since).as_micros()).unwrap_or(u64::MAX);
-        witness_step::carried(self.at_us, logkeeper_contract::rate_max_elapsed_us(waited, rate_ppm).unwrap_or(u64::MAX))
+    /// The time that has passed by `now`, for every rate that this host's clock may run at.
+    fn waited(self, now: Duration, rate_ppm: u32) -> Waited {
+        let counted = u64::try_from(now.saturating_sub(self.since).as_micros()).unwrap_or(u64::MAX);
+        Waited {
+            least: logkeeper_contract::rate_min_elapsed_us(counted, rate_ppm).unwrap_or(0),
+            most: logkeeper_contract::rate_max_elapsed_us(counted, rate_ppm).unwrap_or(u64::MAX),
+        }
+    }
+}
+
+/// A round told a time that lies past `reach`, so no time is taken from it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Beyond {
+    pub(crate) reach: i64,
+    /// No round of this process came before it, so it was held against this node's own clock alone.
+    pub(crate) first: bool,
+}
+
+impl Beyond {
+    pub(crate) const fn told(self) -> &'static str {
+        if self.first {
+            "The keepers tell a time more than ten minutes past this node's own clock. No earlier round of this process says \
+             which is right, and one node with a slow clock is likelier than two such keepers. Check this node's clock first"
+        } else {
+            "The keepers agree on a time more than ten minutes past both the last round and this node's clock. \
+             Compare the clocks of the keepers and of this node"
+        }
     }
 }
 
@@ -59,46 +85,46 @@ impl WallGap {
         }
     }
 
-    /// Whether the upper end `told` of a verified round may become a commit time at `now`. The first round of a process is held
-    /// against this host's wall clock, each later one against the round before it and the wait since then.
-    pub(crate) fn take(&self, told: Option<OnlineBounds>, now: Duration, rate_ppm: u32) -> Taken {
+    /// Refuses a verified round whose upper end `told` may not become a commit time at `now`. The round is held against the
+    /// round before it and the longest wait since then, or against this host's wall clock where that reads later. A round that
+    /// told no time passes here, and the caller has its refusal.
+    pub(crate) fn take(&self, told: Option<OnlineBounds>, now: Duration, rate_ppm: u32) -> Result<(), Beyond> {
         let mut known = self.known.lock();
-        let passed = known.map_or_else(|| self.wall.now().as_micros(), |known| known.carried(now, rate_ppm));
-        let taken = witness_step::taken(told.map(|round| round.latest_begin_us()), passed, TIME_LIMIT_US);
-        match (taken, told) {
+        let (first, wall_us) = (known.is_none(), self.wall.now().as_micros());
+        let reference = witness_step::reference(known.map(|known| (known.at_us, known.waited(now, rate_ppm))), wall_us);
+        match (witness_step::taken(told.map(|round| round.latest_begin_us()), reference, TIME_LIMIT_US), told) {
             (Taken::Time, Some(round)) => {
                 *known = Some(Known { at_us: round.earliest_end_us(), since: now });
                 self.refusing.store(false, Ordering::Relaxed);
             }
             // The callers ask again, so only the first refusal of a run is logged.
-            (Taken::Beyond { .. }, Some(_)) if self.refusing.swap(true, Ordering::Relaxed) => {
-                self.beyond_reach.fetch_add(1, Ordering::Relaxed);
-            }
             (Taken::Beyond { reach }, Some(round)) => {
                 self.beyond_reach.fetch_add(1, Ordering::Relaxed);
-                tracing::error!(target: "rtdb::incident", code = crate::errors::BEYOND_REACH.name,
-                    told_us = round.latest_begin_us(), reach_us = reach, first = known.is_none(),
-                    "The keepers agree on a time that no right clock can tell. No time is taken from them. \
-                     Compare the clocks of the keepers and of this node");
+                let beyond = Beyond { reach, first };
+                if !self.refusing.swap(true, Ordering::Relaxed) {
+                    tracing::error!(target: "rtdb::incident", code = crate::errors::BEYOND_REACH.name,
+                        told_us = round.latest_begin_us(), reach_us = reach, node_us = wall_us, first,
+                        "{}. No time is taken from them", beyond.told());
+                }
+                return Err(beyond);
             }
             _ => {}
         }
-        taken
+        Ok(())
     }
 
-    /// Whether an append may take the time `at_us`, which this host's own clock proposes, at `now`. Before the first round of
-    /// the process nothing vouches for that clock.
+    /// Whether a time `at_us` that this host's own clock proposes at `now` may be stored. Before the first round of the
+    /// process, and once the last one is an hour old, nothing vouches for that clock.
     pub(crate) fn reaches(&self, at_us: i64, now: Option<Duration>, rate_ppm: u32) -> bool {
         let (Some(known), Some(now)) = (*self.known.lock(), now) else { return false };
-        matches!(witness_step::taken(Some(at_us), known.carried(now, rate_ppm), TIME_LIMIT_US), Taken::Time)
+        witness_step::in_reach(at_us, known.at_us, known.waited(now, rate_ppm), TIME_LIMIT_US, ROUND_AGE_US)
     }
 
-    /// The time that ends a turn, where this host's wall clock reads `wall_us` at `now`: the wall while it lies within reach
-    /// of the last known instant, and that instant after it left. Before the first round of the process nothing contradicts
-    /// the wall, so it counts.
+    /// The time that ends a turn, where this host's wall clock reads `wall_us` at `now`: the wall within reach of the last
+    /// round, and else the instant that has passed for certain. Before the first round of the process no time has.
     pub(crate) fn vouched(&self, wall_us: i64, now: Option<Duration>, rate_ppm: u32) -> i64 {
-        let (Some(known), Some(now)) = (*self.known.lock(), now) else { return wall_us };
-        witness_step::vouched(wall_us, known.carried(now, rate_ppm), TIME_LIMIT_US)
+        let (Some(known), Some(now)) = (*self.known.lock(), now) else { return i64::MIN };
+        witness_step::vouched(wall_us, known.at_us, known.waited(now, rate_ppm), TIME_LIMIT_US)
     }
 
     /// How many rounds told a time beyond reach.
@@ -160,12 +186,12 @@ mod tests {
         let gap = WallGap::new(rtdb_effects::manual::FixedWall::at_micros(START));
         let at = Duration::from_secs;
         assert!(!gap.reaches(START, Some(at(1)), 0), "no round vouches for this host's clock yet");
-        assert_eq!(gap.vouched(START + YEARS, Some(at(1)), 0), START + YEARS, "and none contradicts it");
+        assert_eq!(gap.vouched(START, Some(at(1)), 0), i64::MIN, "so it ends no turn");
 
         // Two keepers agree on a time years ahead, before any round of this process and after one.
-        assert_eq!(gap.take(Some(round(START + YEARS)), at(1), 0), Taken::Beyond { reach: START + LIMIT });
-        assert_eq!(gap.take(Some(round(START)), at(1), 0), Taken::Time);
-        assert_eq!(gap.take(Some(round(START + YEARS)), at(2), 0), Taken::Beyond { reach: START + 1_000_000 + LIMIT });
+        assert_eq!(gap.take(Some(round(START + YEARS)), at(1), 0), Err(Beyond { reach: START + LIMIT, first: true }));
+        assert_eq!(gap.take(Some(round(START)), at(1), 0), Ok(()));
+        assert_eq!(gap.take(Some(round(START + YEARS)), at(2), 0), Err(Beyond { reach: START + 1_000_000 + LIMIT, first: false }));
         assert_eq!(gap.beyond_reach(), 2);
 
         // This host's own clock is held to the same limit, and time that passed counts.
@@ -173,14 +199,39 @@ mod tests {
         assert!(!gap.reaches(START + 1_000_001 + LIMIT, Some(at(2)), 0));
         assert!(!gap.reaches(START, None, 0));
 
+        // A host clock that may run fast moves the limit nowhere.
+        assert!(!gap.reaches(START + 1_000_000 + LIMIT, Some(at(2)), 5_000));
+
         // A turn ends by the wall within the limit, and by the keepers' instant once the wall left it.
         assert_eq!(gap.vouched(START + 1_000_000 + LIMIT, Some(at(2)), 0), START + 1_000_000 + LIMIT);
         assert_eq!(gap.vouched(START + YEARS, Some(at(2)), 0), START + 1_000_000);
-        assert_eq!(gap.take(Some(round(START + 86_400_000_000)), at(86_401), 0), Taken::Time);
+        assert_eq!(gap.vouched(START - YEARS, Some(at(2)), 0), START + 1_000_000);
+
+        // After an hour the last round vouches for no time of this host, until the next one.
+        assert!(gap.reaches(START, Some(at(3_601)), 0));
+        assert!(!gap.reaches(START, Some(at(3_602)), 0));
+        assert_eq!(gap.take(Some(round(START + 86_400_000_000)), at(86_401), 0), Ok(()));
+        assert!(gap.reaches(START, Some(at(86_402)), 0));
 
         // A refused round tells nothing and is no incident.
-        assert_eq!(gap.take(None, at(86_401), 0), Taken::Unknown);
+        assert_eq!(gap.take(None, at(86_401), 0), Ok(()));
         assert_eq!(gap.beyond_reach(), 2);
+    }
+
+    /// A virtual machine that its host stopped counts none of the pause.
+    #[test]
+    fn a_pause_that_no_clock_counts_locks_no_time_out() {
+        const DAY: i64 = 86_400_000_000;
+        let wall = Arc::new(AtomicI64::new(DAY));
+        let gap = WallGap::new(rtdb_effects::manual::SharedWall::over(Arc::clone(&wall)));
+        let now = Duration::from_secs(1);
+        assert_eq!(gap.take(Some(round(DAY)), now, 0), Ok(()));
+
+        // The day after, before the time service set the wall again, and after it did.
+        assert!(gap.take(Some(round(2 * DAY)), now, 0).is_err());
+        wall.store(2 * DAY, Ordering::Relaxed);
+        assert_eq!(gap.take(Some(round(2 * DAY)), now, 0), Ok(()));
+        assert!(gap.reaches(2 * DAY, Some(now), 0));
     }
 
     #[test]

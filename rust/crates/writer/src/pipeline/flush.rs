@@ -1207,6 +1207,7 @@ impl FlushWriter<'_> {
         }
         let mut flushed = self.flush_as(writer_epoch, Trigger::Policy).await?;
         // With no write to flush, only a catalog root drops the footprint of a lapsed turn.
+        if flushed.is_none() { self.database.ask_for_turn_time().await; }
         if flushed.is_none() && self.database.root_holds_lapsed_turn()? {
             if self.database.leaves_lapses() {
                 self.database.report_lapse_left();

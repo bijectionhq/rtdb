@@ -3529,7 +3529,8 @@ impl Reclamation<'_> {
     async fn keeps_loss(
         &self, records: &CollectionRecords<'_>, log: &DatabaseLog, head: &Versioned<Head>, lost: rtdb_log::lost_end::LostEnd,
     ) -> Result<bool> {
-        let now = self.storage.options().wall.now().as_micros();
+        // The start of the wait is stored, and the alert after a day counts from it.
+        let now = self.time.wall_time(self.storage.options().wall.now().as_micros()).await?.0;
         let holds = match records.recorded_loss(lost).await? {
             Some(holds) => holds,
             None => records.open_loss_holds(lost, log.loss_line(head).await?, now).await?,

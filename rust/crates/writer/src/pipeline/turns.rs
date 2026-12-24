@@ -91,6 +91,7 @@ impl super::WriterCore {
         }
 
         let limits = self.reservation_limits().await?.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
+        self.vouch_for_wall().await?;
         let now = self.reservation_now();
         let mut turns: Vec<_> = reservations.lapsed_turns(now, incarnation).collect();
         // The end of every lapsed turn is recorded before the grant, so that a later writer whose clock reads less counts none
@@ -161,6 +162,7 @@ impl super::WriterCore {
     /// keys, and an erase does not edit it: the turn has to leave (spec/erasure.allium `PurgeWaitsForTurns`). A writer that
     /// [leaves lapses](super::WriterCore::leaves_lapses) reports them instead.
     pub(super) async fn record_lapsed_turns(&mut self, writer: super::AppendAuthority) -> Result<()> {
+        self.ask_for_turn_time().await;
         let head = self.applied_head()?;
         let turns: Vec<_> = head.meta.reservation_register().lapsed_turns(self.reservation_now(), head.incarnation()).collect();
         if !turns.is_empty() && self.leaves_lapses() {
@@ -237,8 +239,24 @@ impl super::WriterCore {
         Ok(())
     }
 
+    /// Asks the keepers for their time where the last round does not vouch for this host's wall clock: before a turn is
+    /// stored, whose end a wrong wall would set wrongly for every later writer too ([`rtdb_log::KeeperTime::wall_time`]).
+    async fn vouch_for_wall(&self) -> Result<()> {
+        let Some(seat) = self.db_log.seat() else { return Ok(()) };
+        rtdb_log::KeeperTime::new(&seat.log).wall_time(self.options.wall.now().as_micros()).await.map(drop)
+    }
+
+    /// The same for a writer that looks for turns that ended, if it stores any. Without an answer no turn ends that the last
+    /// known time leaves live, and a later look finds it.
+    pub(super) async fn ask_for_turn_time(&self) {
+        let stored = self.applied_head().is_ok_and(|head| head.meta.reservation_register().reservations().next().is_some());
+        if stored && let Err(error) = self.vouch_for_wall().await {
+            tracing::debug!(database = %self.options.database, code = %error.code.name, "No keeper time to end turns by");
+        }
+    }
+
     /// The time that ends the turns of this writer: this host's wall clock, floored at the keepers' bound. A wall that lies
-    /// too far past the keepers' time ends none ([`rtdb_log::SeatedLog::lapse_time`]).
+    /// too far from the keepers' time gives way to theirs ([`rtdb_log::SeatedLog::lapse_time`]).
     pub(super) fn reservation_now(&self) -> Timestamp {
         let wall = self.options.wall.now().as_micros();
         let Some(seat) = self.db_log.seat() else { return Timestamp(wall) };

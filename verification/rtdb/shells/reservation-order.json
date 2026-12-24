@@ -249,7 +249,7 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)": "let now = self\\.reservation_now\\(\\);[\\s\\S]*?let reservations = judged\\.reservation_register\\(\\);\\s*let mut book = reservations\\.reopen_local_book\\(now, incarnation\\)\\?;",
+        "an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)": "self\\.vouch_for_wall\\(\\)\\.await\\?;\\s*let now = self\\.reservation_now\\(\\);[\\s\\S]*?let reservations = judged\\.reservation_register\\(\\);\\s*let mut book = reservations\\.reopen_local_book\\(now, incarnation\\)\\?;",
         "an N = 1 check judges the attempt on the authority's own clock after ending the lapsed turns (SHARD-v2 R40)": "let mut book = head\\.meta\\.reservation_register\\(\\)\\.reopen_local_book\\(now, incarnation\\)\\?;[\\s\\S]*?let own = book\\.admit\\(basis\\.database_id\\(\\), \\*principal, turn\\.attempt\\.as_ref\\(\\), now\\)",
         "a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)": "book\\.reserve\\(basis\\.database_id\\(\\), incarnation, conflict, now, deadline, limits\\.turn_limits\\(\\)\\)"
       }
@@ -482,7 +482,7 @@
       ],
       "require": {
         "Redemption records the lapsed turns before its grant": "let mut turns: Vec<_> = reservations\\.lapsed_turns\\(now, incarnation\\)\\.collect\\(\\);[\\s\\S]*?let ends = lapses::ends\\(turns\\.len\\(\\), self\\.write_view\\(\\)\\.burst_capacity\\(\\)\\);\\s*let unrecorded = turns\\.split_off\\(ends\\.ahead\\);\\s*for turns in turns\\.chunks\\(ends\\.group\\) \\{\\s*let writer = self\\.authority\\(\\)\\?;\\s*self\\.writes\\(\\)\\.append_group\\(writer, turns\\.iter\\(\\)\\.copied\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\)\\)\\.await\\?;\\s*\\}\\s*if !ends\\.grant \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_tx::errors::RESERVATION_LAPSES,[^;]*;\\s*\\}\\s*let head = self\\.applied_head\\(\\)\\?;\\s*let mut records: Vec<_> = unrecorded\\.into_iter\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\);",
-        "Every stored turn that ended is recorded, however many": "let\\s+turns:\\s+Vec<_>\\s+=\\s+head\\.meta\\.reservation_register\\(\\)\\.lapsed_turns\\(self\\.reservation_now\\(\\),\\s+head\\.incarnation\\(\\)\\)\\.collect\\(\\);\\s+if\\s+!turns\\.is_empty\\(\\)\\s+&&\\s+self\\.leaves_lapses\\(\\)\\s+\\{\\s+self\\.report_lapse_left\\(\\);\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+group\\s+=\\s+self\\.write_view\\(\\)\\.burst_capacity\\(\\)\\.max\\(1\\);\\s+for\\s+turns\\s+in\\s+turns\\.chunks\\(group\\)\\s+\\{\\s+self\\.writes\\(\\)\\.append_group\\(writer,\\s+turns\\.iter\\(\\)\\.copied\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\)\\)\\.await\\?;\\s+\\}"
+        "Every stored turn that ended is recorded, however many": "self\\.ask_for_turn_time\\(\\)\\.await;\\s+let\\s+head\\s+=\\s+self\\.applied_head\\(\\)\\?;\\s+let\\s+turns:\\s+Vec<_>\\s+=\\s+head\\.meta\\.reservation_register\\(\\)\\.lapsed_turns\\(self\\.reservation_now\\(\\),\\s+head\\.incarnation\\(\\)\\)\\.collect\\(\\);\\s+if\\s+!turns\\.is_empty\\(\\)\\s+&&\\s+self\\.leaves_lapses\\(\\)\\s+\\{\\s+self\\.report_lapse_left\\(\\);\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+group\\s+=\\s+self\\.write_view\\(\\)\\.burst_capacity\\(\\)\\.max\\(1\\);\\s+for\\s+turns\\s+in\\s+turns\\.chunks\\(group\\)\\s+\\{\\s+self\\.writes\\(\\)\\.append_group\\(writer,\\s+turns\\.iter\\(\\)\\.copied\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\)\\)\\.await\\?;\\s+\\}"
       }
     },
     {

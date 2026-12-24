@@ -11,8 +11,8 @@
 //!
 //! A time that becomes a commit time has a second law, since what is stored never falls again: with at most one wrong clock,
 //! the keepers' or this host's, it lies no further past the true time than what the keepers signed and one limit allow. A
-//! round's upper end and the ceiling of an append are both held to it (`taken`), from the last instant that is known to have
-//! passed (`carried`). The offset of this host's clock is learned from appends and refusals under the same limit
+//! round's upper end and the ceiling of an append are both held to it (`taken`, `in_reach`), from the last instant that is known to have
+//! passed (`reference`, `carried`). The offset of this host's clock is learned from appends and refusals under the same limit
 //! (`shown`, `learned`).
 //!
 //! `verification/verus/witness_floor` mounts this file. Lean `RecordedTime.keeperAdvance` is the rule of `floor` and
@@ -172,13 +172,58 @@ pub fn taken(told: Option<i64>, now: i64, most: u64) -> Taken {
     }
 }
 
-/// The time that ends what lapses here, where this host's wall clock reads `wall` and the instant `passed` is known to have
-/// passed: the wall, or `passed` where the wall lies more than `most` beyond it. An end that is told too late only waits.
+/// How long ago an instant was read, by this host's clock that counts through a suspend: the least and the most time that
+/// can have passed, since that clock may run fast or slow.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Waited {
+    pub least: u64,
+    pub most: u64,
+}
+
+/// The instant that a round is held against, where the last round read `last` and this host's wall clock reads `wall`: the
+/// later of the two. A pause that no clock of this host counts leaves the first too early for good, and the wall is set again
+/// after it. So a time that lies too far needs wrong keepers and a wrong wall together.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if wall <= later(passed as int, most as int) { wall } else { passed },
+    ensures out == match last {
+        None => wall as int,
+        Some((at, waited)) => if later(at as int, waited.most as int) >= wall {
+            later(at as int, waited.most as int)
+        } else {
+            wall as int
+        },
+    },
 ))]
-pub fn vouched(wall: i64, passed: i64, most: u64) -> i64 {
-    if wall <= carried(passed, most) { wall } else { passed }
+pub fn reference(last: Option<(i64, Waited)>, wall: i64) -> i64 {
+    match last {
+        None => wall,
+        Some((at, waited)) => {
+            let passed = carried(at, waited.most);
+            if passed >= wall { passed } else { wall }
+        }
+    }
+}
+
+/// Whether this host's own clock may propose the time `at`, where the last round read `known`. The shortest wait counts, so a
+/// host clock that runs fast moves the limit nowhere. A round that may be older than `old` vouches for nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (waited.most <= old && at <= later(later(known as int, waited.least as int), most as int)),
+))]
+pub fn in_reach(at: i64, known: i64, waited: Waited, most: u64, old: u64) -> bool {
+    waited.most <= old && at <= carried(carried(known, waited.least), most)
+}
+
+/// The time that ends what lapses here, where this host's wall clock reads `wall` and the last round read `known`: the wall,
+/// or the instant that has passed for certain where the wall lies before it or more than `most` beyond it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures ({
+        let passed = later(known as int, waited.least as int);
+        out == if passed <= wall && wall <= later(passed, most as int) { wall as int } else { passed }
+    }),
+))]
+pub fn vouched(wall: i64, known: i64, waited: Waited, most: u64) -> i64 {
+    let passed = carried(known, waited.least);
+    if passed <= wall && wall <= carried(passed, most) { wall } else { passed }
 }
 
 /// How far the keepers' clocks are ahead of this host's, which read `local`, after an append that they accepted with the
@@ -235,11 +280,28 @@ mod tests {
     }
 
     #[test]
-    fn a_wall_past_the_limit_ends_nothing() {
-        assert_eq!(vouched(LIMIT as i64 + 7, 7, LIMIT), LIMIT as i64 + 7);
-        assert_eq!(vouched(LIMIT as i64 + 8, 7, LIMIT), 7);
-        assert_eq!(vouched(YEAR, 7, LIMIT), 7);
-        assert_eq!(vouched(3, 7, LIMIT), 3);
+    fn the_wall_ends_a_lapse_only_near_the_known_instant() {
+        let waited = Waited { least: 2, most: 4 };
+        assert_eq!(vouched(LIMIT as i64 + 7, 5, waited, LIMIT), LIMIT as i64 + 7);
+        assert_eq!(vouched(LIMIT as i64 + 8, 5, waited, LIMIT), 7);
+        assert_eq!(vouched(YEAR, 5, waited, LIMIT), 7);
+        assert_eq!(vouched(3, 5, waited, LIMIT), 7);
+    }
+
+    #[test]
+    fn a_round_is_held_against_the_later_clock() {
+        let waited = Waited { least: 2, most: 4 };
+        assert_eq!(reference(None, 3), 3);
+        assert_eq!(reference(Some((5, waited)), 3), 9);
+        assert_eq!(reference(Some((5, waited)), YEAR), YEAR);
+    }
+
+    #[test]
+    fn a_host_proposes_by_the_shortest_wait_and_never_on_an_old_round() {
+        let waited = Waited { least: 2, most: 4 };
+        assert!(in_reach(LIMIT as i64 + 7, 5, waited, LIMIT, 4));
+        assert!(!in_reach(LIMIT as i64 + 8, 5, waited, LIMIT, 4));
+        assert!(!in_reach(5, 5, waited, LIMIT, 3));
     }
 
     #[test]

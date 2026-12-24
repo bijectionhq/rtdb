@@ -1,5 +1,7 @@
 // What a run of appends keeps of its keepers' readings (`rtdb_log::signed_time::WitnessedTime`).
-use crate::witness_step::{Taken, beyond, bounds, carried, enclosing, floor, joined, latest, learned, offset_of, raised, shown, taken, vouched};
+use crate::witness_step::{
+    Taken, Waited, beyond, bounds, enclosing, floor, in_reach, joined, latest, learned, offset_of, raised, reference, shown, taken, vouched,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -47,35 +49,49 @@ pub fn a_met_round_is_no_tighter_than_its_evidence(
     (lower, enclosing(lower, round.1))
 }
 
-/// A time that a writer takes lies no more than the limit past the true time, whoever told it and however wrong their clocks
-/// are: what was known to have passed did pass, and the clock that measured the wait since then ran no faster than the time.
-/// Its own error is the premise's, so it adds to the limit.
+/// A time that a writer takes from the keepers lies no more than the limit past the true time or past this host's wall clock,
+/// so a far one needs wrong keepers and a wrong wall together. `drift` is what the longest wait may add to the true time.
+/// And a wall that is set right again takes every true time, whatever the last round and the wait since then say. So a pause
+/// that this host counted nowhere locks no writer out.
 pub fn no_time_is_taken_far_past_the_true_one(
-    told: Option<i64>, known: i64, passed: u64, most: u64, Ghost(truth): Ghost<int>,
+    told: Option<i64>, last: Option<(i64, Waited)>, wall: i64, most: u64, Ghost(truth): Ghost<int>, Ghost(drift): Ghost<int>,
 ) -> (out: Option<i64>)
-    requires known + passed <= truth,
+    requires last matches Some((at, waited)) ==> at + waited.most <= truth + drift,
     ensures
-        out matches Some(at) ==> told == Some(at) && at <= truth + most,
-        told matches Some(at) ==> at <= known + passed + most && at < i64::MAX ==> out == Some(at),
+        out matches Some(at) ==> told == Some(at) && (at <= truth + drift + most || at <= wall + most),
+        told matches Some(at) ==> at <= wall + most ==> out == Some(at),
 {
-    match taken(told, carried(known, passed), most) {
+    match taken(told, reference(last, wall), most) {
         Taken::Time => told,
         Taken::Unknown => None,
         Taken::Beyond { .. } => None,
     }
 }
 
-/// No turn is ended more than the limit before its lapse, however far ahead this host's wall clock is, and within the limit
-/// the wall decides alone.
+/// A time that this host's own clock proposes lies no more than the limit past the true time, also where the clock that
+/// counts the wait runs as fast as its rate allows, and a round of more than `old` ago vouches for none.
+pub fn no_host_proposes_a_far_time(
+    at: i64, known: i64, waited: Waited, most: u64, old: u64, Ghost(truth): Ghost<int>,
+) -> (out: bool)
+    requires known + waited.least <= truth,
+    ensures
+        out ==> at <= truth + most && waited.most <= old,
+        waited.most <= old && at <= known + waited.least + most ==> out,
+{
+    in_reach(at, known, waited, most, old)
+}
+
+/// No turn is ended more than the limit before its lapse, however far ahead this host's wall clock is, and none stands past
+/// the instant that has passed for certain, however far behind it is.
 pub fn no_wrong_wall_ends_a_live_turn(
-    wall: i64, known: i64, passed: u64, most: u64, lapse: i64, Ghost(truth): Ghost<int>,
+    wall: i64, known: i64, waited: Waited, most: u64, lapse: i64, Ghost(truth): Ghost<int>,
 ) -> (ended: bool)
-    requires known + passed <= truth,
+    requires known + waited.least <= truth,
     ensures
         ended ==> lapse <= truth + most,
-        wall <= known + passed && known + passed <= i64::MAX ==> ended == (wall >= lapse),
+        lapse <= known + waited.least ==> ended,
 {
-    vouched(wall, carried(known, passed), most) >= lapse
+    vouched(wall, known, waited, most) >= lapse
 }
 
 /// One wrong keeper opens no far ceiling. The least reading of a quorum and the wall that a quorum passed are both at or
