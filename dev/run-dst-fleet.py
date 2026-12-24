@@ -42,7 +42,6 @@ DST_SEED_RE = re.compile(r"\bRTDB_DST_SEED=(\d+)\b")
 DST_MASK_RE = re.compile(r"\bRTDB_DST_MASK=([^\s]+)")
 ADAPTIVE_RE = re.compile(r"\bRTDB_SIM_ADAPTIVE_STEPS=([^\s]+)")
 SANCOV_WRAPPER = ROOT / "dev" / "sancov-rustc-wrapper.sh"
-DEFAULT_SCCACHE_HEALTH_TIMEOUT_SECS = 3.0
 MACOS_HOMEBREW_LD64_LLD = "/opt/homebrew/bin/ld64.lld"
 SANCOV_RUSTFLAGS = (
     "-C", "passes=sancov-module",
@@ -200,81 +199,6 @@ def apply_sccache_env(env: dict[str, str], *, use_sccache: bool) -> None:
         env["CARGO_INCREMENTAL"] = "0"
 
 
-def _probe_sccache(wrapper: str, env: dict[str, str], timeout_secs: float) -> bool:
-    try:
-        proc = subprocess.run(
-            [wrapper, "--show-stats"],
-            cwd=ROOT,
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=timeout_secs,
-            check=False,
-        )
-        return proc.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
-def ensure_sccache_healthy(
-    env: dict[str, str],
-    *,
-    timeout_secs: float = DEFAULT_SCCACHE_HEALTH_TIMEOUT_SECS,
-    platform: str | None = None,
-) -> bool:
-    """Verify sccache responds within `timeout_secs`, auto-heal once, or bypass RUSTC_WRAPPER cleanly."""
-    wrapper = env.get("RUSTC_WRAPPER", "").strip()
-    if "sccache" not in os.path.basename(wrapper):
-        return True
-    if _probe_sccache(wrapper, env, timeout_secs):
-        return True
-
-    plat = sys.platform if platform is None else platform
-    if plat == "darwin":
-        launchctl = shutil.which("launchctl")
-        if launchctl:
-            try:
-                subprocess.run(
-                    [launchctl, "kickstart", "-k", f"gui/{os.getuid()}/com.bijection.sccache"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=timeout_secs,
-                    check=False,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                pass
-        if _probe_sccache(wrapper, env, timeout_secs):
-            print("[dst-fleet] auto-healed com.bijection.sccache via launchctl kickstart", flush=True)
-            return True
-
-    for flag in ("--stop-server", "--start-server"):
-        try:
-            subprocess.run(
-                [wrapper, flag],
-                cwd=ROOT,
-                env=env,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=timeout_secs,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-
-    if _probe_sccache(wrapper, env, timeout_secs):
-        print("[dst-fleet] auto-healed sccache via server restart", flush=True)
-        return True
-
-    print(
-        f"[dst-fleet] warning: sccache ({wrapper}) failed {timeout_secs:.1f}s healthcheck after auto-heal; "
-        "bypassing RUSTC_WRAPPER",
-        file=sys.stderr,
-        flush=True,
-    )
-    env["RUSTC_WRAPPER"] = ""
-    return False
-
-
 def _s3_bin_cache_config(env: dict[str, str]):
     if env.get("RTDB_DST_NO_BIN_CACHE") == "1":
         return None
@@ -425,7 +349,6 @@ def build_test_binaries(
     if sys.platform == "darwin":
         env.setdefault("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
     apply_sccache_env(env, use_sccache=use_sccache)
-    ensure_sccache_healthy(env)
     apply_sancov_env(env, sancov=sancov)
     if use_fast_linker:
         linker = apply_fast_linker_env(env)

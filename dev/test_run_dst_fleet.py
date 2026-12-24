@@ -68,7 +68,6 @@ class FleetTests(unittest.TestCase):
                                           ({"RUSTC_WRAPPER": ""}, True, "")]:
             with patch.dict(os.environ, initial, clear=True), \
                     patch.object(fleet.shutil, "which", return_value="/bin/sccache"), \
-                    patch.object(fleet, "ensure_sccache_healthy", return_value=True), \
                     patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
                 run.return_value.returncode = 0
                 run.return_value.stdout = json.dumps(artifact)
@@ -89,7 +88,6 @@ class FleetTests(unittest.TestCase):
         }
         with patch.dict(os.environ, passthrough, clear=True), \
                 patch.object(fleet.shutil, "which", return_value="/bin/sccache"), \
-                patch.object(fleet, "ensure_sccache_healthy", return_value=True), \
                 patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
             run.return_value.returncode = 0
             run.return_value.stdout = json.dumps(artifact)
@@ -177,7 +175,6 @@ class FleetTests(unittest.TestCase):
         artifact = {"reason": "compiler-artifact", "target": {"name": "sim_tree"}, "executable": "/sim_tree"}
         with patch.dict(os.environ, {}, clear=True), \
                 patch.object(fleet.shutil, "which", side_effect=lambda name: "/opt/homebrew/bin/sccache" if name == "sccache" else None), \
-                patch.object(fleet, "ensure_sccache_healthy", return_value=True), \
                 patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
             run.return_value.returncode = 0
             run.return_value.stdout = json.dumps(artifact)
@@ -199,39 +196,6 @@ class FleetTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
             entry = fleet.summarize_suite(suite, [failure], profile="dst", sancov=True)
         self.assertIn("-p rtdb-sim --test sim_tree", entry["receipt"]["failures"][0]["command"])
-
-    def test_sccache_healthcheck_auto_heal_and_bypass(self):
-        # Healthy sccache stays active.
-        env_ok = {"RUSTC_WRAPPER": "/opt/homebrew/bin/sccache"}
-        with patch.object(fleet, "_probe_sccache", return_value=True):
-            self.assertTrue(fleet.ensure_sccache_healthy(env_ok, timeout_secs=3.0, platform="darwin"))
-        self.assertEqual(env_ok["RUSTC_WRAPPER"], "/opt/homebrew/bin/sccache")
-
-        # Wedged sccache auto-heals via launchctl kickstart on macOS.
-        env_kick = {"RUSTC_WRAPPER": "/opt/homebrew/bin/sccache"}
-        with patch.object(fleet, "_probe_sccache", side_effect=[False, True]), \
-                patch.object(fleet.shutil, "which", return_value="/bin/launchctl"), \
-                patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
-            self.assertTrue(fleet.ensure_sccache_healthy(env_kick, timeout_secs=3.0, platform="darwin"))
-            kick_cmd = run.call_args.args[0]
-            self.assertEqual(kick_cmd[:3], ["/bin/launchctl", "kickstart", "-k"])
-            self.assertTrue(kick_cmd[3].endswith("/com.bijection.sccache"))
-        self.assertEqual(env_kick["RUSTC_WRAPPER"], "/opt/homebrew/bin/sccache")
-
-        # Permanently wedged sccache cleanly bypasses RUSTC_WRAPPER="".
-        env_dead = {"RUSTC_WRAPPER": "/usr/bin/sccache"}
-        with patch.object(fleet, "_probe_sccache", return_value=False), \
-                patch.object(fleet.subprocess, "run") as run, redirect_stderr(io.StringIO()) as err:
-            self.assertFalse(fleet.ensure_sccache_healthy(env_dead, timeout_secs=3.0, platform="linux"))
-            self.assertEqual([c.args[0][1] for c in run.call_args_list], ["--stop-server", "--start-server"])
-        self.assertEqual(env_dead["RUSTC_WRAPPER"], "")
-        self.assertIn("bypassing RUSTC_WRAPPER", err.getvalue())
-
-        # Non-sccache wrappers are untouched.
-        env_other = {"RUSTC_WRAPPER": "/usr/bin/custom-wrapper"}
-        with patch.object(fleet, "_probe_sccache") as probe:
-            self.assertTrue(fleet.ensure_sccache_healthy(env_other))
-            probe.assert_not_called()
 
     def test_fast_linker_autodetection_and_override(self):
         env_linux = {}
