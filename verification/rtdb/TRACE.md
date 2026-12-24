@@ -857,7 +857,7 @@ The table says what is registered. A run record says what passed.
 | [`byte_budget`](../verus/byte_budget/area.json) | 24 | 21 | `rust/crates/budget/src/memory/overdraft.rs`, `rust/crates/typed/src/maintained/byte_sums.rs`, `rust/crates/typed/src/workspace/meter.rs` |
 | [`byte_difference`](../verus/byte_difference/area.json) | 1 | 3 | `rust/crates/value/src/byte_difference.rs` |
 | [`byte_fields`](../verus/byte_fields/area.json) | 20 | 12 | `rust/crates/value/src/field.rs` |
-| [`byte_keys`](../verus/byte_keys/area.json) | 9 | 4 | `rust/crates/value/src/byte_order_keys.rs` |
+| [`byte_keys`](../verus/byte_keys/area.json) | 9 | 3 | `rust/crates/value/src/byte_order_keys.rs`, `rust/crates/value/src/lex_native.rs` |
 | [`byte_sum`](../verus/byte_sum/area.json) | 8 | 6 | `rust/crates/value/src/byte_sum.rs` |
 | [`cadence`](../verus/cadence/area.json) | 3 | 2 | `rust/crates/cell/src/passes/cadence.rs` |
 | [`canonical_codec`](../verus/canonical_codec/area.json) | 17 | 7 | `rust/crates/value/src/codec.rs` |
@@ -1035,7 +1035,7 @@ The table says what is registered. A run record says what passed.
 | [`key_answer`](../verus/key_answer/area.json) | 4 | 2 | `rust/crates/cell/src/lifecycle/key_answer.rs` |
 | [`key_order`](../verus/key_order/area.json) | 3 | 3 | `rust/crates/value/src/key_order.rs` |
 | [`key_purpose`](../verus/key_purpose/area.json) | 3 | 2 | `rust/crates/query-operators/src/keys/purpose.rs` |
-| [`key_span`](../verus/key_span/area.json) | 11 | 7 | `rust/crates/value/src/index_key/span.rs`, `rust/crates/value/src/lex_native.rs` |
+| [`key_span`](../verus/key_span/area.json) | 10 | 7 | `rust/crates/value/src/index_key/span.rs`, `rust/crates/value/src/lex_native.rs` |
 | [`key_state`](../verus/key_state/area.json) | 21 | 10 | `rust/crates/keys/src/family_head/recovery/settlement.rs`, `rust/crates/keys/src/key_state.rs`, `rust/crates/seal/src/chunk_nonce.rs`, `rust/crates/value/src/big_endian.rs` |
 | [`keyed_row`](../verus/keyed_row/area.json) | 4 | 3 | `rust/crates/tx/src/transact/keyed_row.rs` |
 | [`keyring_commit`](../verus/keyring_commit/area.json) | 6 | 3 | `rust/crates/keys/src/keyrings/keyring/commit_step.rs` |
@@ -4063,10 +4063,8 @@ None of them is mounted by a flagship area (`retained_watch_ack`, `reclaim_kerne
 
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
-| The library compares slices item by item, and a proper prefix is less | `rust/crates/value/src/lex_native.rs`, mounted by the areas that walk keys | Accepted: documented by the standard library. That this is the byte order of `lex` is proved. |
-| The library compares two byte strings (`[u8]`, `[u8; N]`, `Vec<u8>`) lexicographically: the first different byte decides, and a proper prefix is less | the axiom `byte_strings_compare_lexicographically` of `rust/crates/value/src/byte_order_keys.rs`, mounted by `byte_keys` | Accepted: documented by the standard library, read in the source of Rust 1.100.0, and a test compares the order with `lex::compare`. That the order is lawful is proved. It overlaps for `u8` with the two rows on slices and on arrays, which state what a call returns and not the order that a map needs. For slices they agree: `bytes_in_order` of `lex_native.rs` and the law `the_two_statements_about_slices_agree`. For arrays no law ties them. The order of texts would follow from this one if the library's comparison of `str` by its bytes were stated instead. That is not done. |
+| The library compares two byte strings (`[u8]`, `[u8; N]`, `Vec<u8>`) lexicographically: the first different byte decides, and a proper prefix is less | the axiom `byte_strings_compare_lexicographically` of `rust/crates/value/src/byte_order_keys.rs`, mounted by `byte_keys`, by the areas that walk keys with `lex_native.rs`, by `trie_leaf_merge` and by `trie_insert` | Accepted: documented by the standard library, read in the source of Rust 1.100.0, and a test compares the order with `lex::compare`. That the order is lawful is proved. It is the only statement about the comparison of slices and arrays: `lex_native::compare` and `compare_row_keys` are proved from it. The order of texts would follow from this one if the library's comparison of `str` by its bytes were stated instead. That is not done. |
 | The library compares `String` and `str` lexicographically by their bytes | the axiom `texts_compare_by_their_bytes` of `rust/crates/value/src/text_order.rs`, mounted by `text_lookup`, `page_reach`, `entry`, `own_cut`, `adapter_submit_judge`, `domain_epoch`, `epoch_mask` | Accepted: documented by the standard library, and a test compares the order with `lex::compare`. That the order is lawful, and that `String` borrowed as `str` keeps it, is proved. |
-| The library compares arrays item by item | `verification/verus/trie_leaf_merge/laws.rs` | Accepted: documented by the standard library. |
 | `u128::from_be_bytes` gives the number that the bytes spell, the first highest | `rust/crates/format/src/iid_native.rs`, mounted by `iid_block` and `iid_bounds` | Accepted: documented by the standard library. That the numbers order as the bytes do is proved. |
 | `review` returns, and it changes nothing but the pending shards and the hints | `rust/crates/cell-due/src/due_runner/director.rs`, area `due_director` | Accepted: it has no contract, so the proof takes nothing from its result, and its signature lends the held shards for reading alone. That it lists the right shards is not proved. `verification/tla/Director` and the unit tests run it. |
 | A whole number of `num_bigint` is a number, and its bit length, shift, comparison and conversion from `u128` are exact | `verification/verus/exact_sum/wide.rs` for `rust/crates/value/src/exact_sum/wide.rs` | Accepted: the library's arithmetic. Each function is one call. |

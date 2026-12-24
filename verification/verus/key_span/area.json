@@ -31,8 +31,7 @@
     "proof::span::ends_nest": "rust/crates/value/src/index_key/span.rs",
     "proof::laws::a_closed_range_holds_nothing": "verification/verus/key_span/laws.rs",
     "proof::laws::a_walk_stops_past_the_last_key": "verification/verus/key_span/laws.rs",
-    "proof::lex_native::compare": "rust/crates/value/src/lex_native.rs",
-    "proof::lex_native::bytes_in_order": "rust/crates/value/src/lex_native.rs"
+    "proof::lex_native::compare": "rust/crates/value/src/lex_native.rs"
   },
   "controls": {
     "an_intersection_starts_at_the_earlier_start": {

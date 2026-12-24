@@ -5,8 +5,7 @@
 //! [`byte_strings_are_ordered`]. A key type of our own that compares by its bytes calls [`lawful_by`]. A function that
 //! compares two keys itself takes [`crate::lex::compare`] or [`crate::lex_native::compare`] and needs nothing from here.
 //!
-//! `verification/verus/byte_keys` mounts this file. There `the_two_statements_about_slices_agree` ties the sentence to the
-//! one that [`crate::lex_native`] trusts about the same comparison.
+//! `verification/verus/byte_keys` mounts this file.
 
 #![allow(unexpected_cfgs)]
 

@@ -1222,7 +1222,7 @@ What the claim still takes on trust:
 - the shell does what each step says: it takes the least live key, nominates every admitted key of the page it reads, and resolves the first settled candidates;
 - a live run yields its keys in order, and one key has one IID, which the point route derives;
 - a membership block names every IID on its page, and a page that a zone map skips holds nothing the query admits;
-- the library orders byte slices as the verified order does ([`lex_native`](../../rust/crates/value/src/lex_native.rs));
+- the library orders byte slices as the verified order does ([`byte_order_keys`](../../rust/crates/value/src/byte_order_keys.rs));
 - the planner reads each conjunct on an id as the comparison it states;
 - resolving a key hands the timeline every version its shown slices depend on, newest first, and each version's header says what the version stored;
 - Arrow's file decoder returns the cells that the writer encoded, from bytes that the page's digest settles ([the behaviours relied on](../../verification/rtdb/TRACE.md#a-served-page-is-the-fold-at-its-cut), Lean `RTDB.Read.ValueColumns`, Verus `event_page` and `value_columns`);

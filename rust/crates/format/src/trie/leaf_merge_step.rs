@@ -155,6 +155,7 @@ pub(crate) fn compare_row_keys(
 ) -> Ordering {
     #[cfg(verus_keep_ghost)]
     proof! {
+        rtdb_value::byte_order_keys::byte_strings_compare_lexicographically::<16>();
         super::laws::rank_is_unsigned_iid_then_descending_index(left_iid@, right_iid@, left_row, right_row);
     }
     match left_iid.cmp(right_iid) {

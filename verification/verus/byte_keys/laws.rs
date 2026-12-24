@@ -1,21 +1,9 @@
-use crate::byte_order_keys::{arrays_are_ordered, byte_strings_are_ordered, byte_strings_compare_lexicographically};
-use crate::lex::order;
-use crate::lex_native::{bytes_in_order, item_order};
+use crate::byte_order_keys::{arrays_are_ordered, byte_strings_are_ordered};
 use crate::lookup::at;
 use std::collections::BTreeMap;
-use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::cmp::OrdSpec};
+use vstd::{laws_cmp::obeys_cmp, prelude::*};
 
 verus! {
-
-// LAW: the two trusted statements about the comparison of slices say the same of bytes: what `lex_native` states of a call
-// of `<[T] as Ord>::cmp`, item by item, is what `byte_order_keys` states of the order of `[u8]`.
-pub proof fn the_two_statements_about_slices_agree(a: &[u8], b: &[u8])
-    ensures item_order(a@, b@) == <[u8] as OrdSpec>::cmp_spec(a, b),
-{
-    byte_strings_compare_lexicographically::<0>();
-    bytes_in_order(a@, b@);
-    order(a@, b@);
-}
 
 // LAW: a map that was given one digest answers its value under that digest, and nothing under any other.
 pub fn one_array_is_found_and_no_other(held: [u8; 32], value: u64, key: &[u8; 32]) -> (out: Option<u64>)

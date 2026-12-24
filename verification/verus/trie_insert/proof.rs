@@ -1,5 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/value/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
+
 #[path = "../../../rust/crates/format/src/trie/insert_step.rs"]
 mod insert_step;
 #[path = "../../../rust/crates/format/src/trie/leaf_merge_step.rs"]
