@@ -172,7 +172,7 @@ pub(super) proof fn one_entry(a: Entry, b: Entry, x: Seq<u8>, y: Seq<u8>)
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Entry {
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + entry_bytes(self)))]
-    pub fn write(self, out: &mut Vec<u8>) {
+    pub(super) fn write(self, out: &mut Vec<u8>) {
         field::put_u32(out, self.page);
         field::put_u16(out, self.patch);
         field::put_u32(out, self.patch_page);
@@ -186,7 +186,7 @@ impl Entry {
         out matches Err(why) ==> why is Truncated && old(input).rest().len() < 10
             && final(input).rest() == old(input).rest(),
     ))]
-    pub fn read(input: &mut Reader<'_>) -> Result<Self, Misread> {
+    pub(super) fn read(input: &mut Reader<'_>) -> Result<Self, Misread> {
         let mut ahead = *input;
         #[cfg(verus_keep_ghost)]
         proof! { numbers_have_one_form(); }

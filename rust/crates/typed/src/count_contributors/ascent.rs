@@ -32,7 +32,7 @@ impl Ascent<'_> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Ascent<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.last() is None))]
-    pub fn new() -> Self { Self { last: None } }
+    pub(super) fn new() -> Self { Self { last: None } }
 
     /// The next key. `None` where the frame ends inside it, and where it does not come after the one before.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -42,7 +42,7 @@ impl<'a> Ascent<'a> {
             && (old(self).last() matches Some(last) ==> before(last, key@)),
         out is None ==> final(reader).rest() == old(reader).rest() && final(self).last() == old(self).last(),
     ))]
-    pub fn next(&mut self, reader: &mut Reader<'a>) -> Option<&'a [u8]> {
+    pub(super) fn next(&mut self, reader: &mut Reader<'a>) -> Option<&'a [u8]> {
         let mut ahead = *reader;
         let key = match ahead.prefixed64_be(usize::MAX) { Ok(key) => key, Err(_) => return None };
         if let Some(last) = self.last {
