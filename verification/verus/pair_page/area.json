@@ -215,8 +215,25 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/query/join_mode.rs",
-          "find": "{ !matched || shows_right(mode) }",
-          "replace": "{ !matched }"
+          "find": "{ !matched || shows_right(mode) || can_fail }",
+          "replace": "{ !matched || can_fail }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "function": "reads_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_partner_that_fails_is_not_asked": {
+      "defect": "A semi join stops at its first match although the condition can fail for a later partner. Whether the query fails depends on the order of the partners.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "find": "{ !matched || shows_right(mode) || can_fail }",
+          "replace": "{ !matched || shows_right(mode) }"
         }
       ],
       "expect": [

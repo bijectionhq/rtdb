@@ -8,6 +8,8 @@ mod byte_sums;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counts;
 pub mod coverage;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod failed_pairs;
 pub mod fused_top_k;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -76,6 +78,7 @@ pub use vector_top_k::{
     exact_cosine_distance, exact_vector_state, exact_vector_state_from_stored,
 };
 
+use failed_pairs::FailedPairs;
 use counts::{advance, checked_add_u64, checked_mul_u64, counted};
 use publication::{Move, Standing, Update, changes, staged};
 use signed384::Signed384;
@@ -323,7 +326,8 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
 
     /// Consolidate both sides of a batch and apply left changes before right changes
     /// while testing a cross-side `matches_pair(left, right)` predicate BEFORE
-    /// deciding `Inner`/`Left`/`Semi`/`Anti` matching.
+    /// deciding `Inner`/`Left`/`Semi`/`Anti` matching. A pair for which the predicate fails refuses the batch only where it
+    /// stands after both sides are applied.
     pub fn apply_batch_where(
         &mut self,
         left: impl IntoIterator<Item = (Option<K>, R, i64)>,
@@ -336,15 +340,17 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
         }
         let left = self.admit_side(Side::Left, left)?;
         let right = self.admit_side(Side::Right, right)?;
+        let mut failed = FailedPairs::none();
         for (key, row, delta) in left {
-            self.change_where(Side::Left, key, &row, delta, &mut matches_pair, &mut emit)?;
+            self.change_where(Side::Left, key, &row, delta, &mut matches_pair, &mut failed, &mut emit)?;
         }
         for (key, row, delta) in right {
-            self.change_where(Side::Right, key, &row, delta, &mut matches_pair, &mut emit)?;
+            self.change_where(Side::Right, key, &row, delta, &mut matches_pair, &mut failed, &mut emit)?;
         }
-        Ok(())
+        failed.settled()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn change_where(
         &mut self,
         side: Side,
@@ -352,6 +358,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
         row: &R,
         delta: i64,
         matches_pair: &mut impl FnMut(&R, &R) -> Result<bool, Refusal>,
+        failed: &mut FailedPairs,
         emit: &mut impl FnMut(Option<&R>, Option<&R>, i64) -> Result<(), Refusal>,
     ) -> Result<(), Refusal> {
         if delta == 0 {
@@ -382,7 +389,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                 if kind == Join::Inner {
                     if let Some(matches) = self.right.get(&key) {
                         for (peer, &count) in matches {
-                            if matches_pair(row, peer)? {
+                            if failed.judge(matches_pair(row, peer), count, delta)? {
                                 let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
                                 emit(Some(row), Some(peer), weight)?;
                             }
@@ -395,7 +402,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                     let mut matched: i64 = 0;
                     if let Some(matches) = self.right.get(&key) {
                         for (peer, &count) in matches {
-                            if matches_pair(row, peer)? {
+                            if failed.judge(matches_pair(row, peer), count, delta)? {
                                 matched = matched.checked_add(count).ok_or(Refusal::Overflow)?;
                                 if kind == Join::Left {
                                     let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
@@ -420,7 +427,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                     };
                     if kind == Join::Left && let Some(matches) = self.right.get(&key) {
                         for (peer, &count) in matches {
-                            if matches_pair(row, peer)? {
+                            if failed.judge(matches_pair(row, peer), count, delta)? {
                                 let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
                                 emit(Some(row), Some(peer), weight)?;
                             }
@@ -436,7 +443,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                         .ok_or(Refusal::InvalidMultiplicity)?;
                     if kind == Join::Left && let Some(matches) = self.right.get(&key) {
                         for (peer, &count) in matches {
-                            if matches_pair(row, peer)? {
+                            if failed.judge(matches_pair(row, peer), count, delta)? {
                                 let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
                                 emit(Some(row), Some(peer), weight)?;
                             }
@@ -465,7 +472,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                         None
                     };
                     for (peer, &l_count) in left_rows {
-                        if !matches_pair(peer, row)? {
+                        if !failed.judge(matches_pair(peer, row), l_count, delta)? {
                             continue;
                         }
                         if matches!(kind, Join::Inner | Join::Left) {
@@ -1958,6 +1965,21 @@ mod tests {
         assert_eq!(publication, Published::Restored(vec![(2, vec![Cell::Integer(42)], 1)]));
         assert!(!ov.is_withheld());
         assert_eq!(ov.live_groups_checked().unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_pair_that_fails_refuses_only_where_it_stands_after_the_commit() {
+        // The predicate fails for a pair whose sum is ten.
+        let truth = |l: &i32, r: &i32| if l + r == 10 { Err(Refusal::ByZero) } else { Ok(l + r > 0) };
+        for kind in [Join::Inner, Join::Left, Join::Semi, Join::Anti] {
+            let mut join = DeltaJoin::<i32, i32>::new(kind);
+            join.apply_batch_where([(Some(1), 1, 1)], [(Some(1), 5, 2)], truth, |_, _, _| Ok(())).unwrap();
+            // The new left row and the old right one never stand together.
+            let left = [(Some(1), 1, -1), (Some(1), 5, 1)];
+            join.apply_batch_where(left, [(Some(1), 5, -2), (Some(1), 6, 1)], truth, |_, _, _| Ok(())).unwrap();
+            // A failure counts beside a match too, whichever side brings it.
+            assert_eq!(join.apply_batch_where([], [(Some(1), 5, 1)], truth, |_, _, _| Ok(())), Err(Refusal::ByZero));
+        }
     }
 
     #[test]

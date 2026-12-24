@@ -16,7 +16,7 @@ use super::{
     equijoin::{
         self, Column, Fold, JoinKey, JoinReduction, JoinedRow, KeyEquality, KeyWithoutOrder, MAX_JOIN_KEYS,
         MaterializedRight, Mode, Receipt, Resume, SIDE_LIMIT, Side, alone_on_page, emissions, entry,
-        eval_on_pair, left_alone, shows_right,
+        eval_on_pair, left_alone, reads_on, shows_right,
     },
     join_chain::{MAX_RELATIONSHIPS, TupleColumn, Tuples, column},
     tuple_expr::{ScalarError, ScalarExpr},
@@ -963,6 +963,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                 }
 
                 let left_row = entry(level.tuples.rows(), st.ordinal)?;
+                let can_fail = step.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible);
                 let mut settled_ordinal = false;
                 let mut split_mid_page = false;
 
@@ -977,6 +978,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                     if !matched {
                         continue;
                     }
+                    let first = !st.matched_any;
                     st.matched_any = true;
                     match step.mode {
                         Mode::Inner | Mode::Left => {
@@ -1001,16 +1003,15 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                                 break;
                             }
                         },
-                        Mode::Semi => {
+                        Mode::Semi if first => {
                             st.pairs.push((st.ordinal, None));
                             st.progress.run_pairs += 1;
-                            settled_ordinal = true;
-                            break;
                         },
-                        Mode::Anti => {
-                            settled_ordinal = true;
-                            break;
-                        },
+                        Mode::Semi | Mode::Anti => {},
+                    }
+                    if !reads_on(step.mode, true, can_fail) {
+                        settled_ordinal = true;
+                        break;
                     }
                 }
                 drop(page_hold);
@@ -1087,7 +1088,8 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                                 consumer,
                                 consumer_budget,
                             )?;
-                            let ended = done || (existence && active.matched.iter().all(|&m| m));
+                            let can_fail = step.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible);
+                            let ended = done || (existence && active.matched.iter().all(|&m| !reads_on(step.mode, m, can_fail)));
                             (fold, ended)
                         } else {
                             let done = next.is_none() || (existence && found_len > 0);
@@ -1448,6 +1450,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                             level.keys.get(..end).ok_or_else(|| invalid("Missing join window"))?;
 
                         if let Some(on_pred) = step.on_predicate.as_ref() {
+                            let can_fail = on_pred.is_fallible();
                             let mut scratch_admission = account.scoped_admission();
                             let left_rows = level.tuples.rows();
                             let receipt = with_scratch(
@@ -1471,6 +1474,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                                             enumerated += 1;
                                             let row = entry(&batch.rows, r_slot)?;
                                             if eval_on_pair(on_pred, entry(left_rows, ord)?, row)? {
+                                                let first = !matched_here;
                                                 matched_here = true;
                                                 match step.mode {
                                                     Mode::Inner | Mode::Left => {
@@ -1486,13 +1490,11 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                                                             break;
                                                         }
                                                     },
-                                                    Mode::Semi => {
-                                                        pairs.push((ord, None));
-                                                        break;
-                                                    },
-                                                    Mode::Anti => break,
+                                                    Mode::Semi if first => pairs.push((ord, None)),
+                                                    Mode::Semi | Mode::Anti => {},
                                                 }
                                             }
+                                            if !reads_on(step.mode, matched_here, can_fail) { break; }
                                         }
                                         if let Some(raw_skip) = split_raw {
                                             *ordinal = ord;
@@ -1612,6 +1614,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                     return Ok(None);
                 }
                 let existence = !shows_right(step.mode);
+                let can_fail = step.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible);
                 let mut pairs_this_step = 0usize;
 
                 while *next_ordinal < slots && pairs_this_step < SIDE_LIMIT {
@@ -1669,7 +1672,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                     };
                     pairs_this_step += pairs;
                     *run_offset = end;
-                    if ended || (existence && *matched) {
+                    if ended || !reads_on(step.mode, *matched, can_fail) {
                         *next_ordinal += 1;
                         *run_offset = 0;
                         *matched = false;
@@ -1878,6 +1881,7 @@ fn fold_terminal_window<K: Ord>(
         let index = JoinMatches::new(left_keys, right_keys, scratch_bytes);
         let mut enumerated = 0usize;
         if let Some(on_pred) = on_predicate {
+            let can_fail = on_pred.is_fallible();
             for (ordinal, &left_row) in left_rows.iter().enumerate() {
                 let run = index.run(ordinal);
                 let mut matched_any = false;
@@ -1886,6 +1890,7 @@ fn fold_terminal_window<K: Ord>(
                     enumerated += 1;
                     let right_row = entry(right_rows, right_ord)?;
                     if eval_on_pair(on_pred, left_row, right_row)? {
+                        let first = !matched_any;
                         matched_any = true;
                         match mode {
                             Mode::Inner | Mode::Left => {
@@ -1902,7 +1907,7 @@ fn fold_terminal_window<K: Ord>(
                                     return Ok(Fold::OverBound);
                                 }
                             },
-                            Mode::Semi => {
+                            Mode::Semi if first => {
                                 if matches!(
                                     emit_terminal_pair(
                                         final_stage,
@@ -1915,11 +1920,11 @@ fn fold_terminal_window<K: Ord>(
                                 ) {
                                     return Ok(Fold::OverBound);
                                 }
-                                break;
                             },
-                            Mode::Anti => break,
+                            Mode::Semi | Mode::Anti => {},
                         }
                     }
+                    if !reads_on(mode, matched_any, can_fail) { break; }
                 }
                 if !matched_any && left_alone(mode, false) {
                     enumerated += 1;
@@ -2021,9 +2026,9 @@ fn fold_terminal_run_matched(
         return Err(invalid("Invalid terminal filtered equality join run"));
     }
     let mut folded = 0usize;
-    let existence = !shows_right(mode);
+    let can_fail = on_predicate.is_some_and(TuplePredicate::is_fallible);
     for (&row, matched) in left.iter().zip(matched) {
-        if !(existence && *matched) {
+        if reads_on(mode, *matched, can_fail) {
             for partner in partners {
                 folded += 1;
                 let ok = match on_predicate {
@@ -2031,6 +2036,7 @@ fn fold_terminal_run_matched(
                     None => true,
                 };
                 if ok {
+                    let first = !*matched;
                     *matched = true;
                     match mode {
                         Mode::Inner | Mode::Left => {
@@ -2047,18 +2053,18 @@ fn fold_terminal_run_matched(
                                 return Ok(Fold::OverBound);
                             }
                         },
-                        Mode::Semi => {
+                        Mode::Semi if first => {
                             if matches!(
                                 emit_terminal_pair(final_stage, row, None, consumer, budget)?,
                                 Fold::OverBound
                             ) {
                                 return Ok(Fold::OverBound);
                             }
-                            break;
                         },
-                        Mode::Anti => break,
+                        Mode::Semi | Mode::Anti => {},
                     }
                 }
+                if !reads_on(mode, *matched, can_fail) { break; }
             }
         }
         if ended && !*matched && left_alone(mode, false) {

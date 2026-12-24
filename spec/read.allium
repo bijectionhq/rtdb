@@ -2863,7 +2863,9 @@ entity ReadWithEpoch {
 -- Unkeyed (null) rows track multiplicity per side so invalid retractions refuse without emitting output.
 -- Standard join keys never match null or absent components, also where another component fails; a key without null whose component fails, or holds a vector, point, list, struct or geometry, fails the query, also where the other side has no row; null-safe keys match present nulls and honor require_present so absent outer-joined partners never fabricate matches when flattened.
 -- A join key fails by its own row here and by pairs of rows in SQL, because a live join keeps its answer up without a look at the other side.
--- Where the type of a column is known, a join on a type without an order is refused when it is planned or maintained, by the name of the column, and never at a row that is written later.
+-- Where the type of a column is known, a join on a type without an order is refused when it is planned, by the name of the column.
+-- A maintained join is refused when it is defined, also where the type of a key column is not named, and a ranked join also where its left column can hold a value that the partner's column cannot. So no row that is written later ends it by its type.
+-- A pair of rows with equal keys for which the ON condition fails fails the query, in every kind of join and in any order of the partners. A semi or anti join stops at its first match only where the condition cannot fail. A maintained join judges the pairs that stand after the whole commit.
 -- Only first and last matches switch outer padding and semi or anti membership.
 -- Multiway maintained relations compose up to seven join steps over bidirectional componentwise JoinKey indexes (1 to 8 keys, plain or computed left expressions), staging post-join tuple predicates through the shared join-chain staging rule so fallible predicates run only on net non-zero surviving tuples after all joins and consolidation.
 -- Maintained group dimensions and measures support computed scalar expressions, exact integer/floating sums via LinearSum, exact uniform-scale decimal sums with arbitrary signed retractions, and relation-order extrema.

@@ -1,0 +1,122 @@
+{
+  "summary": "The pairs of a live join for which its ON fails, over one commit. The join meets pairs that stand together neither before the commit nor after it, because it applies its left side first. The weights of such a pair cancel, so the commit is refused exactly where a failed pair stands after it.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::failed_pairs::FailedPairs::none": "rust/crates/typed/src/maintained/failed_pairs.rs",
+    "proof::failed_pairs::FailedPairs::judge": "rust/crates/typed/src/maintained/failed_pairs.rs",
+    "proof::failed_pairs::FailedPairs::settled": "rust/crates/typed/src/maintained/failed_pairs.rs",
+    "proof::laws::no_move_weighs_nothing": "verification/verus/failed_pairs/laws.rs",
+    "proof::laws::one_more_move": "verification/verus/failed_pairs/laws.rs",
+    "proof::laws::nothing_together_is_nothing_apart": "verification/verus/failed_pairs/laws.rs",
+    "proof::laws::a_commit_fails_where_a_failed_pair_stands": "verification/verus/failed_pairs/laws.rs"
+  },
+  "controls": {
+    "a_commit_starts_with_a_failure": {
+      "defect": "A commit begins as if a pair had failed before it, so every batch is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/failed_pairs.rs",
+          "find": "weight: 0, why",
+          "replace": "weight: 1, why"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/failed_pairs.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_pair_is_forgotten": {
+      "defect": "A pair whose ON fails counts as one that does not match, and the view shows an answer that a fresh read refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/failed_pairs.rs",
+          "find": "                        self.weight = weight;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/failed_pairs.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_pair_matches": {
+      "defect": "A pair whose ON fails joins its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/failed_pairs.rs",
+          "find": "                        Ok(false)\n",
+          "replace": "                        Ok(true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/failed_pairs.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_that_differs_matches": {
+      "defect": "A pair whose ON is false joins its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/failed_pairs.rs",
+          "find": "Ok(matches) => Ok(matches)",
+          "replace": "Ok(_) => Ok(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/failed_pairs.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_pair_that_left_refuses": {
+      "defect": "Only a weight above zero is seen, so a weight below it passes in silence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/failed_pairs.rs",
+          "find": "if self.weight == 0 {",
+          "replace": "if self.weight <= 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/failed_pairs.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_commit_never_fails": {
+      "defect": "The commit goes on whatever pair stands after it.",
+      "mutate": [
+        {
+          "file": "verification/verus/failed_pairs/laws.rs",
+          "find": "Some(failed.settled().is_ok())",
+          "replace": "Some(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/failed_pairs/laws.rs",
+          "function": "a_commit_fails_where_a_failed_pair_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

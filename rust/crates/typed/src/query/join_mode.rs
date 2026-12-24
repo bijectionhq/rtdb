@@ -74,9 +74,10 @@ pub const fn left_alone(mode: Mode, matched: bool) -> bool {
 }
 
 /// Whether another candidate partner can still change what a left row gives. After its first match a semi or an anti row is
-/// decided.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (right_shown(mode) || !matched)))]
-pub(crate) const fn reads_on(mode: Mode, matched: bool) -> bool { !matched || shows_right(mode) }
+/// decided. Where the condition of the join can fail for a pair, every pair is asked: one that fails fails the query, in
+/// whatever order the partners stand.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (right_shown(mode) || !matched || can_fail)))]
+pub(crate) const fn reads_on(mode: Mode, matched: bool, can_fail: bool) -> bool { !matched || shows_right(mode) || can_fail }
 
 /// Whether a page of one right run gives its left rows alone: the first match decides a semi join, and only the end of a run
 /// without a match decides a left or an anti join.

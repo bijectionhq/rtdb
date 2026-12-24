@@ -78,6 +78,11 @@ impl std::fmt::Display for KeyWithoutOrder {
 }
 
 impl KeyWithoutOrder {
+    /// Refuses `column` where nobody names its type. What is kept up can't wait for a row to tell it.
+    pub fn untyped(column: &str) -> Self {
+        Self { column: column.to_owned(), kind: "value of a type that is not known" }
+    }
+
     /// Refuses `column` as a join key where its type has no order. A kind is refused here exactly where [`has_order`] refuses
     /// its values.
     pub fn of_column(column: &str, ty: &ColumnType) -> Option<Self> {
@@ -469,6 +474,7 @@ impl JoinReduction {
             let index = JoinMatches::new(left_keys, right_keys, scratch_bytes);
             let mut enumerated = 0;
             if let Some(on_pred) = self.on_predicate.as_ref() {
+                let can_fail = on_pred.is_fallible();
                 for (ordinal, &left_row) in left_rows.iter().enumerate() {
                     let run = index.run(ordinal);
                     let mut matched_any = false;
@@ -477,6 +483,7 @@ impl JoinReduction {
                         enumerated += 1;
                         let right_row = entry(right_rows, right_ord)?;
                         if eval_on_pair(on_pred, left_row, right_row)? {
+                            let first = !matched_any;
                             matched_any = true;
                             match self.mode {
                                 Mode::Inner | Mode::Left => {
@@ -487,18 +494,18 @@ impl JoinReduction {
                                         return Ok(Fold::OverBound);
                                     }
                                 }
-                                Mode::Semi => {
+                                Mode::Semi if first => {
                                     if !fold_pair(
                                         &self.by, &self.measures, self.matching.as_ref(), &self.empty,
                                         &mut self.groups, self.limit, left_row, None, budget,
                                     )? {
                                         return Ok(Fold::OverBound);
                                     }
-                                    break;
                                 }
-                                Mode::Anti => break,
+                                Mode::Semi | Mode::Anti => {}
                             }
                         }
+                        if !reads_on(self.mode, matched_any, can_fail) { break; }
                     }
                     if !matched_any && left_alone(self.mode, false) {
                         enumerated += 1;
@@ -572,18 +579,20 @@ impl JoinReduction {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join run"));
         }
         let mut folded = 0usize;
+        let can_fail = self.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible);
         for (&row, matched) in left.iter().zip(matched) {
             for partner in partners {
-                if !reads_on(self.mode, *matched) { break; }
+                if !reads_on(self.mode, *matched, can_fail) { break; }
                 folded += 1;
                 let ok = match self.on_predicate.as_ref() {
                     Some(pred) => eval_on_pair(pred, row, partner)?,
                     None => true,
                 };
                 if !ok { continue; }
+                let first = !*matched;
                 *matched = true;
                 let shown = shows_right(self.mode);
-                if (shown || left_alone(self.mode, true)) && !self.pair(row, shown.then_some(partner), budget)? {
+                if (shown || (first && left_alone(self.mode, true))) && !self.pair(row, shown.then_some(partner), budget)? {
                     return Ok(Fold::OverBound);
                 }
             }
@@ -912,6 +921,7 @@ impl MaterializedRight {
         }
         let stale = |_: StalePosition| Anomaly::from_code(INVALID_PREDICATE, "Stale join position");
         let mut page = PairPage::starting(from, left_rows.len(), limit).map_err(stale)?;
+        let can_fail = on_predicate.is_some_and(TuplePredicate::is_fallible);
         for (ordinal, left_row) in left_rows.iter().enumerate().skip(from.left) {
             let range = if self.unkeyed {
                 0..self.rows.len()
@@ -928,9 +938,10 @@ impl MaterializedRight {
                     None => true,
                 };
                 if matched {
-                    matched_slots.push(slot);
-                    if !shows_right(mode) { break; }
+                    // A semi or an anti row is decided by its first match, and its later ones are only asked.
+                    if shows_right(mode) || matched_slots.is_empty() { matched_slots.push(slot); }
                 }
+                if !reads_on(mode, !matched_slots.is_empty(), can_fail) { break; }
             }
             let right = |nth: usize| if shows_right(mode) { matched_slots.get(nth).copied() } else { None };
             if !page.take(ordinal, emissions(mode, matched_slots.len()), right).map_err(stale)? { break; }
@@ -949,6 +960,7 @@ impl MaterializedRight {
         }
         let existence = !shows_right(reduction.mode);
         let has_on = reduction.on_predicate.is_some();
+        let can_fail = reduction.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible);
         let mut total = 0usize;
         for (idx, &row) in left_rows.iter().enumerate() {
             let slice = if self.unkeyed {
@@ -976,7 +988,7 @@ impl MaterializedRight {
                         Fold::OverBound => return Ok(Fold::OverBound),
                     }
                     before += chunk.len();
-                    if existence && matched[0] {
+                    if !reads_on(reduction.mode, matched[0], can_fail) {
                         break;
                     }
                 }
@@ -1745,6 +1757,47 @@ mod tests {
         assert_eq!(semi_red.finish_releasing(budget), vec![
             Group { key: vec![Value::Int64(1)], measures: vec![Value::Int64(1)] },
         ]);
+
+        // An ON that fails for one partner fails the query, before a match or behind it, by each way to read.
+        let sum = |fields: [&str; 2]| ScalarExpr::Apply {
+            op: ScalarOp::Add,
+            args: vec![
+                ScalarExpr::Column(Column { side: Side::Left, name: fields[0].into() }),
+                ScalarExpr::Column(Column { side: Side::Right, name: fields[1].into() }),
+            ],
+        };
+        let failing: TuplePredicate<Column> = TuplePredicate::Expr(ScalarExpr::Apply {
+            op: ScalarOp::Gt, args: vec![sum(["n", "m"]), ScalarExpr::Literal(Value::Int64(0))],
+        });
+        let one = BTreeMap::from([("n".to_string(), Value::Int64(1))]);
+        let partner = |m| BTreeMap::from([("m".to_string(), Value::Int64(m))]);
+        for mode in [Mode::Inner, Mode::Left, Mode::Semi, Mode::Anti] {
+            for (partners, fails) in [
+                (vec![partner(1), partner(i64::MAX)], true),
+                (vec![partner(i64::MAX), partner(1)], true),
+                (vec![partner(1), partner(2)], false),
+            ] {
+                let budget = &mut Workspace::default();
+                let reduction = || JoinReduction::new_expr(mode, vec![], vec![ComputedMeasure::Count], 16).unwrap()
+                    .on_predicate(failing.clone()).unwrap();
+                let keys = [Some(1)];
+                let run = reduction().run_matched(&[&one], &partners, &mut [false], true, budget);
+                assert_eq!(run.is_err(), fails, "{mode:?}");
+                let window = reduction().window((&keys, &[&one]), (&[Some(1), Some(1)], &partners), 1 << 20, budget);
+                assert_eq!(window.is_err(), fails, "{mode:?}");
+                let right = MaterializedRight::new_unkeyed(partners.clone(), 64, budget).unwrap();
+                let mut folded = reduction();
+                assert_eq!(right.fold_into(&mut folded, &[], &[&one], budget).is_err(), fails, "{mode:?}");
+                if !fails {
+                    let rows = match mode { Mode::Inner | Mode::Left => 2, Mode::Semi => 1, Mode::Anti => 0 };
+                    let groups = folded.finish_releasing(budget);
+                    let counted = groups.first().map_or(0, |group| match group.measures[..] { [Value::Int64(n)] => n, _ => -1 });
+                    assert_eq!(counted, rows, "{mode:?}");
+                }
+                let page = right.page_pairs_filtered(mode, &[], std::slice::from_ref(&one), Some(&failing), Resume::default(), 8);
+                assert_eq!(page.is_err(), fails, "{mode:?}");
+            }
+        }
 
         // Mode::Anti via unkeyed MaterializedRight (pure theta join): only id=2 survives.
         let unkeyed = MaterializedRight::new_unkeyed(right_rows.clone(), 64, budget).unwrap();

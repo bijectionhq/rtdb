@@ -19,7 +19,7 @@ use std::sync::Arc;
 use crate::{
     filter::{Column, Filter, Keyset, OrderKey, Predicate, ValidSelect, check_order, collect_filter_fields},
     index_projection::projection as index_projection_of,
-    model::{F32, F64, MAX_ANSWER_ROWS, MAX_FILTER_TERMS, MAX_KEY_BYTES, Row, TableDef, TableName, TextAnalyzer, ValidTime, Value},
+    model::{ColumnType, F32, F64, MAX_ANSWER_ROWS, MAX_FILTER_TERMS, MAX_KEY_BYTES, Row, TableDef, TableName, TextAnalyzer, ValidTime, Value},
     query::{
         MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, Nearness, Projection, Query, Rank, RankedCursor,
         RankedPage, Shape, SpatialArea, SpatialRowScorer, Staged, VectorServed,
@@ -1508,13 +1508,16 @@ impl RankedSeedSession {
         self.retained_bytes = 0;
     }
 
-    /// Ingest the partner `Shape::Describe` answer for a `Joined` watch.
+    /// Ingest the partner `Shape::Describe` answer for a `Joined` watch. `left` holds the definitions of the left tables at the
+    /// same cut. A join whose left column can hold a value that the partner's column can't is refused here, and so is one whose
+    /// left column has no definition: no row that is written later ends the watch by its type.
     pub fn ingest_describe(
         &mut self,
         leg_index: usize,
         described: &Described,
+        left: &[&TableDef],
     ) -> Result<(), RefillReason> {
-        if let Err(reason) = ingest_describe_inner(&self.spec, &mut self.legs, leg_index, described) {
+        if let Err(reason) = ingest_describe_inner(&self.spec, &mut self.legs, leg_index, described, left) {
             self.clear();
             return Err(reason);
         }
@@ -2634,11 +2637,49 @@ fn build_partner_seed_predicate(
     Some(predicate)
 }
 
+/// Whether a column of the type `held` has no value outside the type `ty`.
+fn holds_all(ty: &ColumnType, held: &ColumnType) -> bool {
+    match (ty, held) {
+        (ColumnType::Decimal { precision, scale }, ColumnType::Decimal { precision: narrow, scale: same }) =>
+            scale == same && narrow <= precision,
+        _ => ty == held,
+    }
+}
+
+/// Refuses a join whose columns could give a key that no partner is found by, or none that has an order.
+fn check_key_types(partner: &JoinedPartnerSpec, right: &TableDef, left: &[&TableDef]) -> Result<(), RefillReason> {
+    let invalid = RefillReason::InvalidJoinKey;
+    // A place joins any key that has an order.
+    let probed = match &partner.right_key_column {
+        JoinKeyColumn::Id => Some(ColumnType::Id),
+        JoinKeyColumn::Utf8Id => Some(ColumnType::Utf8),
+        JoinKeyColumn::Place => None,
+        JoinKeyColumn::Field(name) | JoinKeyColumn::NullableField { name, .. } =>
+            Some(right.column(name).ok_or(invalid)?.ty.clone()),
+    };
+    for (table, column) in &partner.left_key_columns {
+        let held = match column {
+            JoinKeyColumn::Id => ColumnType::Id,
+            JoinKeyColumn::Utf8Id => ColumnType::Utf8,
+            JoinKeyColumn::Place => ColumnType::Binary,
+            JoinKeyColumn::Field(name) | JoinKeyColumn::NullableField { name, .. } =>
+                left.iter().find(|def| def.table == *table).and_then(|def| def.column(name)).ok_or(invalid)?.ty.clone(),
+        };
+        if [Some(&held), probed.as_ref()].into_iter().flatten().any(|ty| KeyWithoutOrder::of_column("", ty).is_some())
+            || probed.as_ref().is_some_and(|ty| !holds_all(ty, &held))
+        {
+            return Err(invalid);
+        }
+    }
+    Ok(())
+}
+
 fn ingest_describe_inner(
     spec: &RankedStateSpec,
     legs: &mut [SeedLegState],
     leg_index: usize,
     described: &Described,
+    left: &[&TableDef],
 ) -> Result<(), RefillReason> {
     if leg_index >= legs.len() || legs.iter().take(leg_index).any(|l| !l.is_done()) {
         return Err(RefillReason::InvalidSeed);
@@ -2660,18 +2701,7 @@ fn ingest_describe_inner(
     if partner.right_key_column.fields().any(|name| described.def.column(name).is_none()) {
         return Err(RefillReason::IndexVersionChanged);
     }
-    if partner.left_key_columns.values().any(|column| *column == JoinKeyColumn::Utf8Id)
-        && let Some(name) = partner.right_key_column.declared_field()
-        && !described.def.column(name).is_some_and(|field| field.ty == crate::model::ColumnType::Utf8)
-    {
-        return Err(RefillReason::InvalidJoinKey);
-    }
-    // A type whose values have no order is no join key. Told here, no row that is written later can end the view.
-    if partner.right_key_column.declared_field().and_then(|name| described.def.column(name))
-        .is_some_and(|field| KeyWithoutOrder::of_column(&field.name, &field.ty).is_some())
-    {
-        return Err(RefillReason::InvalidJoinKey);
-    }
+    check_key_types(partner, &described.def, left)?;
     if let Some(SeedLegState::PartnerRows { fetch_projection, .. }) = after_describe.first()
         && (check_order(&partner.right_order, &described.def).is_err()
             || fetch_projection.check(&described.def).is_err())
@@ -4928,8 +4958,8 @@ mod tests {
             place_by: None,
             domain: None,
         };
-        session
-            .ingest_describe(
+        describe(
+                &mut session,
                 1,
                 &Described {
                     def: partner_def.clone(),
@@ -4987,8 +5017,8 @@ mod tests {
                 }),
             )
             .unwrap();
-        session2
-            .ingest_describe(
+        describe(
+                &mut session2,
                 1,
                 &Described {
                     def: partner_def,
@@ -5630,6 +5660,49 @@ mod tests {
         assert!(state.snapshot_bytes_checked().unwrap() >= 4096);
     }
 
+    /// Describes the partner beside left tables whose key columns have its type.
+    fn describe(session: &mut RankedSeedSession, leg: usize, described: &Described) -> Result<(), RefillReason> {
+        let RankedStateSpec::Joined { partner, .. } = &session.spec else { panic!("no join to describe") };
+        let ty = match &partner.right_key_column {
+            JoinKeyColumn::Id => ColumnType::Id,
+            JoinKeyColumn::Utf8Id | JoinKeyColumn::Place => ColumnType::Utf8,
+            JoinKeyColumn::Field(name) | JoinKeyColumn::NullableField { name, .. } =>
+                described.def.column(name).map_or(ColumnType::Utf8, |field| field.ty.clone()),
+        };
+        let left: Vec<_> = partner.left_key_columns.iter().map(|(table, column)| left_def(table, column, ty.clone())).collect();
+        session.ingest_describe(leg, described, &left.iter().collect::<Vec<_>>())
+    }
+
+    fn left_def(name: &TableName, key: &JoinKeyColumn, ty: ColumnType) -> TableDef {
+        let columns = key.declared_field().map(|field| ColumnDef { name: field.into(), ty, nullable: true, backfill: None });
+        TableDef { table: name.clone(), columns: columns.into_iter().collect(), ..seller_description("left").def }
+    }
+
+    #[test]
+    fn a_left_column_that_could_end_the_join_is_refused_when_it_is_described() {
+        let decimal = |precision, scale| ColumnType::decimal(precision, scale).unwrap();
+        let list = ColumnType::List(Box::new(ColumnType::Utf8));
+        let mut partner = seller_partner();
+        partner.right_key_column = JoinKeyColumn::Field("reference".into());
+        let (name, key) = (table("products"), JoinKeyColumn::Field("owner".into()));
+        partner.left_key_columns = [(name.clone(), key.clone())].into();
+        let mut right = seller_description("sellers").def;
+        for (ty, held, stands) in [
+            (ColumnType::Utf8, ColumnType::Utf8, true),
+            (ColumnType::Utf8, list.clone(), false),
+            (list.clone(), list, false),
+            (ColumnType::Utf8, ColumnType::Int64, false),
+            (decimal(12, 2), decimal(10, 2), true),
+            (decimal(10, 2), decimal(12, 2), false),
+            (decimal(12, 2), decimal(12, 3), false),
+        ] {
+            right.columns[0].ty = ty.clone();
+            let left = left_def(&name, &key, held.clone());
+            assert_eq!(check_key_types(&partner, &right, &[&left]).is_ok(), stands, "{ty:?} {held:?}");
+        }
+        assert_eq!(check_key_types(&partner, &right, &[]), Err(RefillReason::InvalidJoinKey), "no definition");
+    }
+
     fn seller_description(name: &str) -> Described {
         Described {
             def: TableDef {
@@ -5753,7 +5826,7 @@ mod tests {
             let mut session = RankedSeedSession::new(spec.clone(), 1 << 20).unwrap();
             session.ingest_ranked_page(0, vector_page(key, pos), Some(exact_report(1))).unwrap();
             session.ingest_ranked_page(1, text_page.clone(), None).unwrap();
-            session.ingest_describe(2, &seller_description("sellers")).unwrap();
+            describe(&mut session, 2, &seller_description("sellers")).unwrap();
             session
         };
         let mut cancelled = seed(&spec, "é", 1);
@@ -5907,24 +5980,24 @@ mod tests {
         let mut wrong_schema = seed(row().id, None);
         let mut binary = seller_description("products");
         binary.def.columns[0].ty = ColumnType::Binary;
-        assert_eq!(wrong_schema.ingest_describe(1, &binary), Err(RefillReason::InvalidJoinKey));
+        assert_eq!(describe(&mut wrong_schema, 1, &binary), Err(RefillReason::InvalidJoinKey));
         let mut listed = seller_description("products");
         listed.def.columns[0].ty = ColumnType::List(Box::new(ColumnType::Utf8));
-        assert_eq!(seed(row().id, None).ingest_describe(1, &listed), Err(RefillReason::InvalidJoinKey));
+        assert_eq!(describe(&mut seed(row().id, None), 1, &listed), Err(RefillReason::InvalidJoinKey));
         let mut bad = seed(vec![0xff], None);
         let description = seller_description("products");
-        assert_eq!(bad.ingest_describe(1, &description), Err(RefillReason::InvalidJoinKey));
+        assert_eq!(describe(&mut bad, 1, &description), Err(RefillReason::InvalidJoinKey));
         assert_eq!(bad.buffered_bytes(), Ok(0));
         let key = Value::Utf8("é".into());
         for (reference, pos) in [(Some(key.clone()), 9), (None, 8), (Some(Value::Null), 8)] {
             let mut session = seed(row().id, reference);
-            session.ingest_describe(1, &description).unwrap();
+            describe(&mut session, 1, &description).unwrap();
             assert_eq!(session.ingest_partner_rows(2, vec![(row(), origin(pos))], None, |_| true),
                 Err(RefillReason::FusedRankShift));
             assert_eq!(session.buffered_bytes(), Ok(0));
         }
         let mut session = seed(row().id, Some(key.clone()));
-        session.ingest_describe(1, &description).unwrap();
+        describe(&mut session, 1, &description).unwrap();
         let RankedSeedStep::Read { query, .. } = session.next_step() else { panic!() };
         assert_eq!(query.predicate.filter, Some(Filter::In {
             column: Column::Field("reference".into()), values: vec![key],
@@ -5955,7 +6028,7 @@ mod tests {
             rows: vec![((product("a"), origin(1)), F64(0.0)), ((explicit, origin(1)), F64(0.0))],
             resume: None, meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
         }, Some(exact_report(2))).unwrap();
-        seed.ingest_describe(1, &seller_description("sellers")).unwrap();
+        describe(&mut seed, 1, &seller_description("sellers")).unwrap();
         assert_eq!(seed.next_step(), RankedSeedStep::Ready);
         let mut state = seed.finish().unwrap();
         let RankedSnapshot::Joined { pairs, omitted, left, .. } = state.snapshot_answer() else { panic!() };
@@ -6005,7 +6078,7 @@ mod tests {
             seed.ingest_ranked_page(index, page(0..RANKED_PAGE_LIMIT, Some(cursor)), served).unwrap();
             seed.ingest_ranked_page(index, page(RANKED_PAGE_LIMIT..RANKED_PAGE_LIMIT + 1, None), served).unwrap();
         }
-        seed.ingest_describe(2, &seller_description("sellers")).unwrap();
+        describe(&mut seed, 2, &seller_description("sellers")).unwrap();
         let RankedSeedStep::Read { query, .. } = seed.next_step() else { panic!() };
         assert_eq!(query.predicate.filter, Some(Filter::In {
             column: Column::Id, values: vec![Value::Id(b"a".to_vec())],
@@ -6140,7 +6213,7 @@ mod tests {
             footprint: ReadFootprint::from(&left_leg.predicate),
             meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
         }, Some(vec_served)).unwrap();
-        prefix.ingest_describe(1, &described).unwrap();
+        describe(&mut prefix, 1, &described).unwrap();
         let RankedSeedStep::Read { query, .. } = prefix.next_step() else { panic!("partner probe") };
         let seller = &sources[&table("heads")];
         assert_eq!(seller.coverage, pred("heads", &["p1"], None));
@@ -6192,7 +6265,7 @@ mod tests {
             sess.next_step(),
             RankedSeedStep::Read { leg_index: 1, kind: RankedSeedReadKind::PartnerDescribe, .. }
         ));
-        sess.ingest_describe(1, &described).unwrap();
+        describe(&mut sess, 1, &described).unwrap();
         // Step 2: PartnerRows (ordered ascending: p_row2 seq=10 before p_row1 seq=20!).
         assert!(matches!(
             sess.next_step(),
@@ -6354,7 +6427,7 @@ mod tests {
             footprint: ReadFootprint::from(&left_leg.predicate),
             meta: Some(RankedPageMeta { index_version: ver(1, 1), text_served: None }),
         }, Some(vec_served)).unwrap();
-        refused.ingest_describe(1, &described).unwrap();
+        describe(&mut refused, 1, &described).unwrap();
         assert!(refused.estimated_finish_bytes().unwrap() >= 8192);
         let mut grants = Vec::new();
         // Duplicate would be InvalidSeed if the second row passed admission.
@@ -6384,7 +6457,7 @@ mod tests {
                 Some(vec_served),
             )
             .unwrap();
-        sess_ovf.ingest_describe(1, &described).unwrap();
+        describe(&mut sess_ovf, 1, &described).unwrap();
         let before_partner_rows_bytes = sess_ovf.retained_bytes();
         assert!(sess_ovf.suggested_page_bytes(2, 1 << 20) > 0);
         assert!(sess_ovf.estimated_finish_bytes().unwrap() > 0);
@@ -6485,7 +6558,7 @@ mod tests {
                     added: BTreeMap::new(),
                     staged: Vec::new(),
                 };
-                assert_eq!(session.ingest_describe(1, &described), answer, "scale {scale}");
+                assert_eq!(describe(&mut session, 1, &described), answer, "scale {scale}");
             }
         }
     }
@@ -6571,7 +6644,7 @@ mod tests {
                 Some(vec_served),
             )
             .unwrap();
-        sess_place.ingest_describe(1, &described).unwrap();
+        describe(&mut sess_place, 1, &described).unwrap();
         assert_eq!(sess_place.next_step(), RankedSeedStep::Ready);
         let state_place = sess_place.finish().unwrap();
         assert!(!state_place.is_partner_complete());
@@ -6627,7 +6700,7 @@ mod tests {
                 Some(vec_served),
             )
             .unwrap();
-        sess_full.ingest_describe(1, &described).unwrap();
+        describe(&mut sess_full, 1, &described).unwrap();
         assert_eq!(sess_full.next_step(), RankedSeedStep::Ready);
         let state_full = sess_full.finish().unwrap();
         assert!(!state_full.is_partner_complete());

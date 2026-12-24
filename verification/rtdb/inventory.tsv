@@ -10707,3 +10707,12 @@ verification/verus/decimal_shape/area.json	-	verus	keep	r-w4-query	The type of a
 verification/verus/decimal_shape/area.json	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
 verification/verus/decimal_shape/proof.rs	-	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
 verification/verus/decimal_shape/proof.rs	decimal_shape	verus	keep	r-w4-query	The type of a sum, a product and a quotient of decimals has room for each digit it promises (decimal_shape)	design	active
+rust/crates/typed/src/maintained/counts.rs	failed_pairs	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	design	active
+rust/crates/typed/src/maintained/failed_pairs.rs	failed_pairs	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	design	active
+rust/crates/typed/src/maintained.rs	failed_pairs	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	inferred	active
+verification/verus/failed_pairs/area.json	-	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	design	active
+verification/verus/failed_pairs/area.json	failed_pairs	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	design	active
+verification/verus/failed_pairs/laws.rs	-	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	design	active
+verification/verus/failed_pairs/laws.rs	failed_pairs	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	design	active
+verification/verus/failed_pairs/proof.rs	-	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	design	active
+verification/verus/failed_pairs/proof.rs	failed_pairs	verus	keep	r-w1-core	The pairs of a live join for which its ON fails, over one commit (failed_pairs)	design	active

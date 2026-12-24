@@ -1017,7 +1017,7 @@ pub struct RelationNodeSpec {
     pub inputs: Vec<RelationInputSpec>,
 }
 
-/// The type of a column of a leaf source, where it is known.
+/// The type of a column of a leaf source. A join on a column without one is refused.
 pub type SourceTypes<'a> = dyn Fn(usize, &str) -> Option<ColumnType> + 'a;
 
 /// Why a [`MaintainedTree`] is not defined.
@@ -1047,7 +1047,10 @@ impl RelationInputSpec {
     /// What stands against `field` of this input as a join key.
     fn without_order(&self, field: &str, types: &SourceTypes<'_>) -> Option<KeyWithoutOrder> {
         match self {
-            Self::Leaf { source_id } => KeyWithoutOrder::of_column(field, &types(*source_id, field)?),
+            Self::Leaf { source_id } => match types(*source_id, field) {
+                Some(ty) => KeyWithoutOrder::of_column(field, &ty),
+                None => Some(KeyWithoutOrder::untyped(field)),
+            },
             Self::Intermediate(inter) => inter.without_order(field, types),
         }
     }
@@ -1063,10 +1066,12 @@ impl IntermediateSpec {
                     _ => None,
                 });
                 let constant = extend.get(field).cloned().map(ScalarExpr::Literal);
-                dimensions.chain(extrema).find(|(name, _)| name.as_str() == field).map(|(_, expr)| expr)
-                    .or(constant.as_ref())
-                    .and_then(|expr| node.key_without_order(expr, types))
-                    .map(|key| KeyWithoutOrder { column: field.to_owned(), ..key })
+                match dimensions.chain(extrema).find(|(name, _)| name.as_str() == field).map(|(_, expr)| expr).or(constant.as_ref()) {
+                    Some(expr) => node.key_without_order(expr, types).map(|key| KeyWithoutOrder { column: field.to_owned(), ..key }),
+                    // Every other measure is a number.
+                    None if measure_names.iter().any(|name| name == field) => None,
+                    None => Some(KeyWithoutOrder::untyped(field)),
+                }
             },
             Self::UnionAll { branches, .. } => branches.iter().find_map(|branch| branch.without_order(field, types)),
         }
@@ -1483,8 +1488,8 @@ pub struct MaintainedTree {
 
 impl MaintainedTree {
     /// Construct and validate a [`MaintainedTree`] whose leaf inputs form the
-    /// contiguous source range `0..source_count`. `types` gives the type of a source's column where it is known. A join on
-    /// a column without an order is refused here, by its name, and not at the first row that holds such a value.
+    /// contiguous source range `0..source_count`. `types` gives the type of a source's column. A join on a column whose
+    /// type has no order, or is not named, is refused here, and not at the first row that holds such a value.
     pub fn new(root_spec: RelationNodeSpec, max_bytes: u64, types: &SourceTypes<'_>) -> Result<Self, Undefined> {
         root_spec.check_keys(types, 0)?;
         let mut seen_sources = BTreeSet::new();
@@ -1509,7 +1514,7 @@ impl MaintainedTree {
         let inputs = (0..=spec.steps.len())
             .map(|source_id| RelationInputSpec::Leaf { source_id })
             .collect();
-        Self::new(RelationNodeSpec { spec, inputs }, max_bytes, &|_, _| None)
+        Self::new(RelationNodeSpec { spec, inputs }, max_bytes, &|_, _| Some(ColumnType::Utf8))
     }
 
     /// Declare the seeded partner scope (`Complete` or `ProbedKeys`) for the
@@ -2207,7 +2212,7 @@ mod tests {
                 RelationInputSpec::Intermediate(right_payments),
             ],
         };
-        let mut tree = MaintainedTree::new(root_spec, OPERATOR_STATE_BYTES, &|_, _| None).unwrap();
+        let mut tree = MaintainedTree::new(root_spec, OPERATOR_STATE_BYTES, &|_, _| Some(ColumnType::Utf8)).unwrap();
 
         // Seed: 2 duplicate orders_a for "c1" (copies=2), 1 orders_b for "c1", 2 payments for "c1" (30+20=50).
         let mut seed = RelationBatch::new();
@@ -2362,6 +2367,11 @@ mod tests {
         assert_eq!((key.column.as_str(), key.kind), ("tags", "list"));
         let Some(Undefined::Key(key)) = define(on("name"), vec![leaf(0), leaf(1)]) else { panic!("a point is a key") };
         assert_eq!((key.column.as_str(), key.kind), ("b", "point"));
+        let nameless = RelationNodeSpec { spec: on("name"), inputs: vec![leaf(0), leaf(1)] };
+        let Err(Undefined::Key(key)) = MaintainedTree::new(nameless, OPERATOR_STATE_BYTES, &|_, _| None) else {
+            panic!("a key without a type is taken in silence")
+        };
+        assert_eq!((key.column.as_str(), key.kind), ("name", "value of a type that is not known"));
         assert!(define(on("name"), vec![leaf(0), leaf(2)]).is_some_and(|refused| refused == Refusal::InvalidPlan.into()),
             "the sources have a gap, and the keys stand");
 
@@ -2477,7 +2487,7 @@ mod tests {
                 })],
             },
             OPERATOR_STATE_BYTES,
-            &|_, _| None,
+            &|_, _| Some(ColumnType::Utf8),
         )
         .unwrap();
         assert_eq!(
@@ -3010,7 +3020,7 @@ mod tests {
                 max_rows: 16,
             })],
         };
-        let mut nested_tree = MaintainedTree::new(nested_root, OPERATOR_STATE_BYTES, &|_, _| None).unwrap();
+        let mut nested_tree = MaintainedTree::new(nested_root, OPERATOR_STATE_BYTES, &|_, _| Some(ColumnType::Utf8)).unwrap();
         let mut ov = RelationBatch::new();
         ov.change(0, row(&[("id", text("1")), ("g", text("g1")), ("n", Value::Int64(i64::MAX))]), 1).unwrap();
         ov.change(0, row(&[("id", text("2")), ("g", text("g1")), ("n", Value::Int64(1))]), 1).unwrap();
@@ -3132,7 +3142,7 @@ mod tests {
                 max_rows: 200,
             })],
         };
-        let mut tree = MaintainedTree::new(root_spec, OPERATOR_STATE_BYTES, &|_, _| None).unwrap();
+        let mut tree = MaintainedTree::new(root_spec, OPERATOR_STATE_BYTES, &|_, _| Some(ColumnType::Utf8)).unwrap();
         let a1 = row(&[("id", text("a1")), ("tag", text("red"))]);
         let a2 = row(&[("id", text("a2")), ("tag", text("red"))]);
         let b1 = row(&[("id", text("b1")), ("tag", Value::Null)]);
