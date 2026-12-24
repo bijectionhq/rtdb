@@ -46,6 +46,9 @@ pub async fn prefetch_from(
         ReadKey::Count { range, .. } => range.valid_at(),
         _ => None,
     }).fold(valid_from, Timestamp::min);
+    // This reader hides no row of an earlier table of a name, so it takes no `showing_from`. An erase by unit finds its rows
+    // through `Keys` and `Carriers`: the postings and the versions from before a drop stay stored, and an earlier instant
+    // still shows them. If either read began at the table's generation, the erase would leave them and still commit.
     let reader = Reader::new(head, storage, at, memory)?.from_valid(valid_from);
     let has_keys = !keys.is_empty();
     let mut charge = Charge { admission, bytes: 0 };
