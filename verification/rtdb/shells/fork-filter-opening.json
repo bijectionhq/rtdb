@@ -149,7 +149,7 @@
         "rust/crates/history/src/fork_filter.rs"
       ],
       "require": {
-        "fork filter enforces sorted disjoint non-adjacent entries and canonical bytes": "if\\s+self\\.entries\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?for\\s+entry\\s+in\\s+\\&self\\.entries\\s+\\{\\s+entry\\.check\\(\\)\\?;\\s+\\}\\s+if\\s+!self\\.entries\\.is_sorted_by\\(\\|left, right\\| left < right\\)\\s+\\{[\\s\\S]*?if\\s+!disjoint\\s+\\{[\\s\\S]*?if\\s+filter\\.split_bytes\\(\\)\\?\\.as_slice\\(\\)\\s+!=\\s+bytes\\s+\\{"
+        "fork filter enforces sorted disjoint non-adjacent entries and canonical bytes": "if\\s+self\\.entries\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?while\\s+at\\s+<\\s+self\\.entries\\.len\\(\\)\\s+\\{\\s+self\\.entries\\[at\\]\\.check\\(\\)\\?;\\s+at\\s+\\+=\\s+1;\\s+\\}[\\s\\S]*?if\\s+self\\.entries\\[next\\s+-\\s+1\\]\\s+>=\\s+self\\.entries\\[next\\]\\s+\\{[\\s\\S]*?if\\s+!are_disjoint\\(self\\.entries\\.as_slice\\(\\)\\)\\s+\\{[\\s\\S]*?if\\s+filter\\.split_bytes\\(\\)\\?\\.as_slice\\(\\)\\s+!=\\s+bytes\\s+\\{"
       }
     },
     {

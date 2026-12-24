@@ -3,8 +3,6 @@
 
 use std::collections::BTreeSet;
 
-use serde::{Deserialize, Serialize};
-
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
@@ -13,10 +11,13 @@ pub use key::{row_key_into, split_key};
 #[cfg(verus_keep_ghost)]
 pub use key::row_key_spec;
 
-/// The family a place belongs to: its bytes up to the member separator, a zero byte.
-pub fn family_of(place: &[u8]) -> &[u8] {
-    place.split(|byte| *byte == 0).next().unwrap_or(place)
-}
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selector;
+
+pub use selector::{MAX_SELECTOR_PLACES, Selector, family_of};
+#[cfg(verus_keep_ghost)]
+pub use selector::{in_family, one_family};
 
 /// The storage key of the row `id` at `place`: a row's identity is its place and its id, so the same id at two places
 /// names two rows. The key is the place's length (two bytes, big-endian), the place, then the id.
@@ -65,50 +66,12 @@ pub fn places_of_ranges(ranges: &[(Vec<u8>, Option<Vec<u8>>)]) -> Option<BTreeSe
     Some(places)
 }
 
-/// The most explicit places one selector names.
-pub const MAX_SELECTOR_PLACES: usize = 64;
-
-/// The places of one table a census group or a fork filter entry selects: a set of explicit places, or one place
-/// family, which matches every place whose bytes up to the member separator ([`family_of`]) are the family.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Selector {
-    Places(BTreeSet<Vec<u8>>),
-    Family(Vec<u8>),
-}
-
 impl Selector {
-    /// Refuses an empty or oversized place set, a place or family no storage key can hold, and a family holding the
-    /// member separator, which no place's family can equal.
-    pub fn check(&self) -> Result<(), &'static str> {
-        let keyable = |bytes: &[u8]| bytes.len() <= usize::from(u16::MAX);
-        match self {
-            Self::Places(places) if places.is_empty() || places.len() > MAX_SELECTOR_PLACES => {
-                Err("A selector names between one and 64 places")
-            }
-            Self::Places(places) if !places.iter().all(|place| keyable(place)) => Err("A selected place is too long"),
-            Self::Family(family) if !keyable(family) => Err("A selected family is too long"),
-            Self::Family(family) if family.contains(&0) => Err("A family holds no member separator"),
-            _ => Ok(()),
-        }
-    }
-
     /// Whether `place` is one of the selected places or a member of the selected family.
     pub fn admits(&self, place: &[u8]) -> bool {
         match self {
             Self::Places(places) => places.contains(place),
             Self::Family(family) => family_of(place) == family.as_slice(),
-        }
-    }
-
-    /// Whether some place is admitted by both selectors.
-    pub fn overlaps(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Places(left), Self::Places(right)) => !left.is_disjoint(right),
-            (Self::Places(places), Self::Family(family)) | (Self::Family(family), Self::Places(places)) => {
-                places.iter().any(|place| family_of(place) == family.as_slice())
-            }
-            (Self::Family(left), Self::Family(right)) => left == right,
         }
     }
 

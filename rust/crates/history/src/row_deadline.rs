@@ -5,8 +5,13 @@ pub mod ended_slot;
 pub mod removal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod restored_wake;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod role;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
+
+pub use role::valid_role;
 
 use std::{collections::{BTreeMap, btree_map::Entry}, convert::Infallible, ops::Range};
 
@@ -15,11 +20,6 @@ use sha2::{Digest as _, Sha256};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-
-pub fn valid_role(role: &str) -> bool {
-    (1..=64).contains(&role.len())
-        && role.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-}
 
 pub const MAX_ROW_DEADLINES: usize = 8;
 /// The fired deadline page a zero request is given.

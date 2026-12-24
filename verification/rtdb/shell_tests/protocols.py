@@ -1293,7 +1293,7 @@ class ProtocolsShellTests(ShellCase):
             ("the pool feed roundtrips the ordered split digests",
              "filter_digest: Bytes::copy_from_slice(digest),", "filter_digest: Bytes::new(),"),
             ("fork filter enforces sorted disjoint non-adjacent entries and canonical bytes",
-             "is_sorted_by(|left, right| left < right)", "is_sorted_by(|left, right| left <= right)"),
+             "self.entries[next - 1] >= self.entries[next]", "self.entries[next - 1] > self.entries[next]"),
             ("cell admission bounds the entry count",
              "if filter.entries().len() > MAX_FORK_FILTER_ENTRIES {", "if false {"),
             ("an index entry goes with the row it names",

@@ -6,6 +6,8 @@ use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex::{before, order, shared, smaller, transitive};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::lawful_keys::one_table;
 use rtdb_value::lex_native::compare;
 use rtdb_value::place::{Selector, split_key};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
@@ -155,36 +157,153 @@ impl ForkIdRange {
 /// The rows of one table at the places a selector admits, with ids in an optional range (`None` is every id).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub struct ForkFilterEntry {
     pub table: TableRef,
     pub selector: Selector,
     pub ids: Option<ForkIdRange>,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
 impl ForkFilterEntry {
+    /// What the standard library keeps of every set that it makes.
+    pub open spec fn kept(self) -> bool { self.selector.kept() }
+
+    /// It names a table, places that a row can have, and a range that holds an id.
+    pub open spec fn lawful(self) -> bool {
+        &&& self.table.schema@.len() > 0 && self.table.table@.len() > 0
+        &&& self.selector.lawful()
+        &&& self.ids matches Some(ids) ==> ids.holds(ids.start@)
+    }
+
+    /// The row of `table` at `place` with the id `id` is selected.
+    pub open spec fn selects(self, table: TableRef, place: Seq<u8>, id: Seq<u8>) -> bool {
+        &&& one_table(self.table, table)
+        &&& self.selector.admitted(place)
+        &&& self.ids matches Some(ids) ==> ids.holds(id)
+    }
+
+    /// No row is selected by both.
+    pub open spec fn apart_from(self, other: Self) -> bool {
+        forall|table: TableRef, place: Seq<u8>, id: Seq<u8>|
+            !(#[trigger] self.selects(table, place, id) && #[trigger] other.selects(table, place, id))
+    }
+}
+
+/// No row is selected by two of the entries.
+pub open spec fn all_apart(entries: Seq<ForkFilterEntry>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < entries.len() ==> (#[trigger] entries[i]).apart_from(#[trigger] entries[j])
+}
+
+pub open spec fn all_kept(entries: Seq<ForkFilterEntry>) -> bool {
+    forall|i: int| 0 <= i < entries.len() ==> (#[trigger] entries[i]).kept()
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ForkFilterEntry {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Ok(entry) ==> entry.table == table && entry.selector == selector && entry.ids == ids,
+        out matches Ok(entry) ==> entry.kept() ==> entry.lawful(),
+        out matches Err(refusal) ==> refusal.raised_by(crate::errors::FORK_RANGE),
+    ))]
     pub fn new(table: TableRef, selector: Selector, ids: Option<ForkIdRange>) -> Result<Self> {
         let entry = Self { table, selector, ids };
         entry.check()?;
         Ok(entry)
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.kept() ==> (out is Ok <==> self.lawful()),
+        out matches Err(refusal) ==> refusal.raised_by(crate::errors::FORK_RANGE),
+    ))]
     pub fn check(&self) -> Result<()> {
         if self.table.schema.is_empty() || self.table.table.is_empty() {
             return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "A fork filter entry must name a table"));
         }
-        self.selector.check().map_err(|message| Anomaly::from_code(crate::errors::FORK_RANGE, message))?;
-        self.ids.as_ref().map_or(Ok(()), ForkIdRange::check)
+        if let Err(message) = self.selector.check() {
+            return Err(Anomaly::from_code(crate::errors::FORK_RANGE, message));
+        }
+        match &self.ids {
+            Some(ids) => ids.check(),
+            None => Ok(()),
+        }
     }
 
     /// Whether every row of a place this entry selects is selected.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.ids matches Some(ids) ==> forall|id: Seq<u8>| #[trigger] ids.holds(id)),
+    ))]
     fn selects_whole_places(&self) -> bool {
-        self.ids.as_ref().is_none_or(ForkIdRange::holds_every_id)
+        match &self.ids {
+            Some(ids) => ids.holds_every_id(),
+            None => true,
+        }
     }
 
+    /// Whether this entry and a later one of its table select disjoint rows. With one selector their id ranges leave a gap,
+    /// and with two selectors they share no place.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.kept() && next.kept() && out ==> self.apart_from(*next)))]
+    fn leaves_room_for(&self, next: &Self) -> bool {
+        if next.selector == self.selector {
+            match (&self.ids, &next.ids) {
+                (Some(ids), Some(later)) => ids.precedes(later),
+                _ => false,
+            }
+        } else {
+            !self.selector.overlaps(&next.selector)
+        }
+    }
+}
+
+impl ForkFilterEntry {
     /// Whether the row of `table` at place `place` with id `id` is selected.
     pub fn admits(&self, table: &TableRef, place: &[u8], id: &[u8]) -> bool {
         self.table == *table && self.selector.admits(place) && self.ids.as_ref().is_none_or(|ids| ids.contains(id))
     }
+}
+
+/// Whether no two entries of one table select a common row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures all_kept(entries@) && out ==> all_apart(entries@)))]
+fn are_disjoint(entries: &[ForkFilterEntry]) -> bool {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= entries@.len(),
+            all_kept(entries@) ==> forall|i: int, j: int| 0 <= i < at && i < j < entries@.len() ==>
+                (#[trigger] entries@[i]).apart_from(#[trigger] entries@[j]),
+        decreases entries@.len() - at,
+    ))]
+    while at < entries.len() {
+        let entry = &entries[at];
+        let mut later = at + 1;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at < later <= entries@.len(),
+                *entry == entries@[at as int],
+                all_kept(entries@) ==> forall|j: int| at < j < later ==> entry.apart_from(#[trigger] entries@[j]),
+            decreases entries@.len() - later,
+        ))]
+        while later < entries.len() {
+            let other = &entries[later];
+            if other.table == entry.table && !entry.leaves_room_for(other) {
+                return false;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if all_kept(entries@) {
+                    assert(entries@[at as int].kept() && entries@[later as int].kept());
+                    assert(entry.apart_from(*other));
+                }
+            }
+            later += 1;
+        }
+        at += 1;
+    }
+    true
 }
 
 /// Rows selected from the parent when preparing a filtered fork: a non-empty set of entries in canonical sorted order,
@@ -192,6 +311,7 @@ impl ForkFilterEntry {
 /// sorted id ranges that neither overlap nor touch; entries of one table with different selectors admit no common place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawForkFilter")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub struct ForkFilter {
     entries: Vec<ForkFilterEntry>,
 }
@@ -212,6 +332,71 @@ impl TryFrom<RawForkFilter> for ForkFilter {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl ForkFilter {
+    pub closed spec fn listed(self) -> Seq<ForkFilterEntry> { self.entries@ }
+
+    /// It has an entry, each entry is lawful, and no row is selected twice.
+    pub open spec fn lawful(self) -> bool {
+        &&& self.listed().len() > 0
+        &&& forall|i: int| 0 <= i < self.listed().len() ==> (#[trigger] self.listed()[i]).lawful()
+        &&& all_apart(self.listed())
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ForkFilter {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.listed()))]
+    pub fn entries(&self) -> &[ForkFilterEntry] {
+        self.entries.as_slice()
+    }
+
+    /// Refuses a filter without an entry, an unlawful entry, entries out of order and two entries that share a row or touch.
+    /// The proof covers all but the order, of which a derived comparison says nothing.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        all_kept(self.listed()) && out is Ok ==> self.lawful(),
+        out matches Err(refusal) ==> refusal.raised_by(crate::errors::FORK_RANGE),
+    ))]
+    pub fn check(&self) -> Result<()> {
+        if self.entries.is_empty() {
+            return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "A fork filter requires at least one entry"));
+        }
+        let mut at = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= self.entries@.len(),
+                all_kept(self.entries@) ==> forall|i: int| 0 <= i < at ==> (#[trigger] self.entries@[i]).lawful(),
+            decreases self.entries@.len() - at,
+        ))]
+        while at < self.entries.len() {
+            self.entries[at].check()?;
+            at += 1;
+        }
+        let mut next = 1;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant 1 <= next, next <= self.entries@.len() || next == 1,
+            decreases self.entries@.len() - next,
+        ))]
+        while next < self.entries.len() {
+            if self.entries[next - 1] >= self.entries[next] {
+                return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "Fork filter entries must be sorted and distinct"));
+            }
+            next += 1;
+        }
+        if !are_disjoint(self.entries.as_slice()) {
+            return Err(Anomaly::from_code(
+                crate::errors::FORK_RANGE,
+                "Fork filter entries of one table must select disjoint, non-adjacent rows",
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl ForkFilter {
     /// The filter of `entries` in canonical sorted order.
     pub fn new(mut entries: Vec<ForkFilterEntry>) -> Result<Self> {
@@ -224,38 +409,6 @@ impl ForkFilter {
     /// The filter of every row of `table` at a member place of `family`.
     pub fn family(table: TableRef, family: &[u8]) -> Result<Self> {
         Self::new(vec![ForkFilterEntry::new(table, Selector::Family(family.to_vec()), None)?])
-    }
-
-    pub fn entries(&self) -> &[ForkFilterEntry] {
-        &self.entries
-    }
-
-    pub fn check(&self) -> Result<()> {
-        if self.entries.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "A fork filter requires at least one entry"));
-        }
-        for entry in &self.entries {
-            entry.check()?;
-        }
-        if !self.entries.is_sorted_by(|left, right| left < right) {
-            return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "Fork filter entries must be sorted and distinct"));
-        }
-        for (index, entry) in self.entries.iter().enumerate() {
-            for other in self.entries.iter().skip(index + 1).take_while(|other| other.table == entry.table) {
-                let disjoint = if other.selector == entry.selector {
-                    entry.ids.as_ref().zip(other.ids.as_ref()).is_some_and(|(ids, next)| ids.precedes(next))
-                } else {
-                    !entry.selector.overlaps(&other.selector)
-                };
-                if !disjoint {
-                    return Err(Anomaly::from_code(
-                        crate::errors::FORK_RANGE,
-                        "Fork filter entries of one table must select disjoint, non-adjacent rows",
-                    ));
-                }
-            }
-        }
-        Ok(())
     }
 
     /// Canonical bytes of a fork selection for its digest and opening: compact JSON of the sorted entries.

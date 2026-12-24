@@ -905,7 +905,12 @@
         "rtdb_value::word_bits::same_value": "rust/crates/value/src/word_bits.rs",
         "rtdb_value::zone::FixedOffset::from_seconds": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::FixedOffset::seconds": "rust/crates/value/src/zone.rs",
-        "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs"
+        "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs",
+        "rtdb_value::place::selector::Selector::check": "rust/crates/value/src/place/selector.rs",
+        "rtdb_value::place::selector::Selector::overlaps": "rust/crates/value/src/place/selector.rs",
+        "rtdb_value::place::selector::family_of": "rust/crates/value/src/place/selector.rs",
+        "rtdb_value::place::selector::has_a_member": "rust/crates/value/src/place/selector.rs",
+        "rtdb_value::place::selector::share_a_place": "rust/crates/value/src/place/selector.rs"
       },
       "controls": {
         "calendar_from_epoch_day_refuses_as_overflow": {
@@ -1045,6 +1050,24 @@
           "file": "rust/crates/value/src/zone.rs",
           "find": "pub fn seconds(self) -> i32 { self.0 }",
           "replace": "pub fn seconds(self) -> i32 { 0 }"
+        },
+        "a_member_of_the_family_is_no_overlap": {
+          "function": "rtdb_value::place::selector::Selector::overlaps",
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "let out = has_a_member(right, family.as_slice());",
+          "replace": "let out = false;"
+        },
+        "a_place_is_its_own_family": {
+          "function": "rtdb_value::place::selector::family_of",
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "    }\n    family\n}",
+          "replace": "    }\n    place\n}"
+        },
+        "sixty_five_places_pass": {
+          "function": "rtdb_value::place::selector::Selector::check",
+          "file": "rust/crates/value/src/place/selector.rs",
+          "find": "count > MAX_SELECTOR_PLACES",
+          "replace": "count > MAX_SELECTOR_PLACES + 1"
         }
       }
     },
@@ -1563,7 +1586,16 @@
         "rtdb_history::succession::Succession::takes_over": "rust/crates/history/src/succession.rs",
         "rtdb_history::succession::Timers::with": "rust/crates/history/src/succession.rs",
         "rtdb_history::succession::inherit": "rust/crates/history/src/succession.rs",
-        "rtdb_history::succession::timers": "rust/crates/history/src/succession.rs"
+        "rtdb_history::succession::timers": "rust/crates/history/src/succession.rs",
+        "rtdb_history::change_positions::prefix::Prefix::widest": "rust/crates/history/src/change_positions/prefix.rs",
+        "rtdb_history::fork_filter::ForkFilter::check": "rust/crates/history/src/fork_filter.rs",
+        "rtdb_history::fork_filter::ForkFilter::entries": "rust/crates/history/src/fork_filter.rs",
+        "rtdb_history::fork_filter::ForkFilterEntry::check": "rust/crates/history/src/fork_filter.rs",
+        "rtdb_history::fork_filter::ForkFilterEntry::leaves_room_for": "rust/crates/history/src/fork_filter.rs",
+        "rtdb_history::fork_filter::ForkFilterEntry::new": "rust/crates/history/src/fork_filter.rs",
+        "rtdb_history::fork_filter::ForkFilterEntry::selects_whole_places": "rust/crates/history/src/fork_filter.rs",
+        "rtdb_history::fork_filter::are_disjoint": "rust/crates/history/src/fork_filter.rs",
+        "rtdb_history::row_deadline::role::valid_role": "rust/crates/history/src/row_deadline/role.rs"
       },
       "areas_only": [
         "rust/crates/history/src/frame_header/coordinates.rs",
@@ -1697,6 +1729,36 @@
           "file": "rust/crates/history/src/fork_filter.rs",
           "find": "            Some(end) => matches!(compare(id, end.as_slice()), Ordering::Less),",
           "replace": "            Some(end) => !matches!(compare(id, end.as_slice()), Ordering::Greater),"
+        },
+        "a_filter_without_an_entry_passes": {
+          "function": "rtdb_history::fork_filter::ForkFilter::check",
+          "file": "rust/crates/history/src/fork_filter.rs",
+          "find": "if self.entries.is_empty() {",
+          "replace": "if false {"
+        },
+        "a_role_of_65_bytes_passes": {
+          "function": "rtdb_history::row_deadline::role::valid_role",
+          "file": "rust/crates/history/src/row_deadline/role.rs",
+          "find": "bytes.len() > 64",
+          "replace": "bytes.len() > 65"
+        },
+        "a_walk_goes_on_inside_its_block": {
+          "function": "rtdb_history::change_positions::prefix::Prefix::widest",
+          "file": "rust/crates/history/src/change_positions/prefix.rs",
+          "find": "start + places))",
+          "replace": "start + 1))"
+        },
+        "an_entry_without_a_table_passes": {
+          "function": "rtdb_history::fork_filter::ForkFilterEntry::check",
+          "file": "rust/crates/history/src/fork_filter.rs",
+          "find": "self.table.schema.is_empty() || self.table.table.is_empty()",
+          "replace": "self.table.schema.is_empty()"
+        },
+        "entries_of_one_place_leave_room": {
+          "function": "rtdb_history::fork_filter::ForkFilterEntry::leaves_room_for",
+          "file": "rust/crates/history/src/fork_filter.rs",
+          "find": "!self.selector.overlaps(&next.selector)",
+          "replace": "true"
         }
       }
     }

@@ -3,7 +3,12 @@
 use std::{cmp::Reverse, collections::BinaryHeap, ops::Bound};
 
 use imbl::OrdMap;
-use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
+use rtdb_domain::cell::KeyHashRange;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod prefix;
+
+use prefix::Prefix;
 
 /// An owner's payload-free postings for one key in one table and logical place.
 /// A point is stored at each of its nine radix-16 prefixes, in original receipt order.
@@ -76,12 +81,6 @@ impl<P: Copy + Ord> HashRangeIndex<P> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-struct Prefix {
-    start: u32,
-    suffix_bits: u32,
-}
-
 impl Prefix {
     fn of(hash: u32) -> impl Iterator<Item = Self> {
         (0..=u32::BITS).step_by(4).map(move |suffix_bits| Self {
@@ -93,12 +92,8 @@ impl Prefix {
     fn cover(range: KeyHashRange) -> impl Iterator<Item = Self> {
         let mut start = u64::from(range.start());
         std::iter::from_fn(move || {
-            if start == range.end() { return None; }
-            let aligned = start.trailing_zeros().min(PLACE_CELLS.ilog2());
-            let fits = (range.end() - start).ilog2();
-            let suffix_bits = (aligned.min(fits) / 4) * 4;
-            let prefix = Self { start: start as u32, suffix_bits };
-            start += 1 << suffix_bits;
+            let (prefix, next) = Prefix::widest(start, range.end())?;
+            start = next;
             Some(prefix)
         })
     }
@@ -139,6 +134,8 @@ impl<I: Iterator<Item = P>, P: Copy + Ord> Iterator for PostingMerge<I, P> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_domain::cell::PLACE_CELLS;
+
     use super::*;
 
     #[test]

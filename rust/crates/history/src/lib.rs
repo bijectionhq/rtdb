@@ -15,6 +15,7 @@ mod entry;
 pub mod erasure_time;
 pub mod errors;
 pub mod fence_evidence;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod fork_filter;
 pub mod frame_facts;
 pub mod frame_header;
