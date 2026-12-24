@@ -27,6 +27,7 @@ pub mod node_heads;
 pub mod placed_caller;
 pub(crate) mod placed_step;
 pub mod placement;
+mod place_run;
 pub mod pool_heads;
 pub mod quarantine_bound;
 pub mod fork_list_step;

@@ -40,6 +40,7 @@ use super::ledger_loss::LedgerReads;
 use super::desk::DropScope;
 use super::end_run::{self, Settlement};
 use super::move_fence::MoveFence;
+use super::place_run::{self, At};
 use super::succession::{EndRoute, MoveStep, end_route};
 use crate::PoolLogs;
 use crate::decide::QuietWindow;
@@ -367,6 +368,21 @@ fn order_may_precede_commits(
         && (tail.is_some() || committed.sealed_at != committed.writer_epoch)
 }
 
+/// A Drop that was judged over the head in `committed`, for the acts that end it there.
+#[derive(Clone, Copy)]
+struct JudgedDrop<'a> {
+    log: &'a DatabaseLog,
+    db: Db,
+    committed: &'a Committed,
+    unparkable: Option<Unparkable>,
+    /// The incident that the quarantine of a `Hot` head names.
+    incident: Option<&'a QuarantineEvidenceRecord>,
+    evidence: &'a DropEvidence,
+}
+
+/// The held batch of an incident as it was signed, and as it reads.
+type HeldBatch = (Vec<u8>, BatchSeal);
+
 /// The batch `held` encodes, if a keeper quorum corroborates it as a bound of `genesis`'s segment.
 async fn corroborated_batch(log: &DatabaseLog, genesis: &SegmentGenesis, held: &[u8]) -> Option<BatchSeal> {
     let batch = BatchSeal::decode(held)?;
@@ -386,6 +402,36 @@ async fn fenced_tail(log: &DatabaseLog, db: Db, segment: &SegmentRef) -> Result<
         .filter(|batch| batch.last == end && batch.chain == chain)
         .ok_or_else(|| log_error(Refusal::Busy))?;
     Ok((end, Some(batch)))
+}
+
+/// Fences the disputed segment of a quarantined database, so nothing more commits, and answers that it is empty or which
+/// batches may be its last one.
+///
+/// The batches are only guesses. At any time at most one batch has a quorum of the fenced keepers, and it follows every
+/// acknowledged record: two quorums share a keeper, and no keeper replaces a record. No record is opened, and no root is
+/// built from this history.
+async fn disputed_tails(
+    log: &DatabaseLog, db: Db, genesis: &SegmentGenesis, incident: &QuarantineEvidenceRecord,
+) -> Result<place_run::Told<HeldBatch, BatchSeal, SealOutcome, Anomaly>> {
+    let segment = SegmentRef::new(genesis.clone());
+    let empty = match log.maintenance.fence(&segment).await {
+        Ok(certificate) => {
+            rtdb_log::fenced_end(log.verifier.as_ref(), &segment, certificate)?.0 == genesis.predecessor_end()
+        }
+        // The keepers disagree about the last position, or one of them cannot take the longest history. A quorum
+        // may still hold one batch.
+        Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::InvalidFence | Refusal::Equivocated { .. })) => false,
+        Err(WriteError::Definite(refusal)) => return Err(super::seats::seat_refused(db, refusal)),
+    };
+    if empty { return Ok(place_run::Told::Bare); }
+    let latest = log.segments.latest_seal(&segment).await.ok().flatten();
+    // Neither batch of an incident of an earlier segment is signed for this one.
+    let disputed = [incident.held.as_deref(), Some(incident.sent.as_slice())].map(|seal| {
+        seal.and_then(BatchSeal::decode)
+            .filter(|batch| batch.previous_last < batch.last && segment.signed(batch) && latest != Some(*batch))
+    });
+    // The plan tries the last one first: the newest seal, then the sent batch, then the held one.
+    Ok(place_run::Told::Guesses(disputed.into_iter().chain([latest]).flatten().collect()))
 }
 
 fn seal_bytes(batch: BatchSeal) -> Vec<u8> {
@@ -830,6 +876,7 @@ impl PoolHeads {
     /// at the incident's held batch if a keeper quorum corroborates it on the current segment, else at the end the
     /// keepers' fence recovers. So a quarantined database can always be dropped once its keepers answer, also when a
     /// successor replaced the disputed segment, no quorum holds the held batch, or no operator can name the database.
+    /// [`place_run`] decides which of these ends is sent, and when another one may be.
     ///
     /// `ledgers` are judged here, on the head that the End compares.
     pub(super) async fn drop_selected(
@@ -843,95 +890,90 @@ impl PoolHeads {
         let route = end_route(
             crate::decide::stage(&committed.head.value), matches!(&selected, DropScope::Quarantined { .. }), unparkable.is_some(),
         );
-        let (through, prepared, bound) = match (route, &committed.head.value, selected) {
-            (EndRoute::Parked, _, _) => {
-                let through = committed.head.value.recorded();
-                (through, PreparedTerminal::Drop { predecessor: version, database: db, cut: through.0, over_restore: None, evidence }, None)
-            }
+        let (incident, held) = match (route, &committed.head.value, &selected) {
             (EndRoute::Disputed, Head::Hot { genesis, .. }, DropScope::Quarantined { evidence_digest, .. }) => {
-                let incident = self.records.read_quarantine_evidence(&self.cell, db, &evidence_digest).await?;
+                let incident = self.records.read_quarantine_evidence(&self.cell, db, evidence_digest).await?;
                 if genesis.db != log.db {
                     return Err(head_moved(db, "the disputed segment is in another pool"));
                 }
                 let named = matches!(&evidence, DropEvidence::Named { .. });
-                let held = incident.held.as_ref().filter(|_| named && genesis.bytes() == incident.genesis).cloned();
-                let corroborated = match held {
-                    Some(held) => corroborated_batch(&log, genesis, &held).await.map(|batch| (held, batch)),
-                    None => None,
-                };
-                let Some((held, batch)) = corroborated else {
-                    return self.drop_disputed(db, &committed, genesis, incident, evidence).await;
-                };
-                (batch.last, PreparedTerminal::HeldDrop { predecessor: version, held, sent: incident.sent, evidence }, Some(batch))
+                let held = incident.held.is_some() && named && genesis.bytes() == incident.genesis;
+                (Some(incident), held)
             }
-            (EndRoute::LastHot, Head::Hot { genesis, .. }, _) => {
-                let (through, batch) = fenced_tail(&log, db, &SegmentRef::new(genesis.clone())).await?;
-                if order_may_precede_commits(&committed, unparkable, &evidence, batch.as_ref()) {
-                    return Err(self.order_precedes_commits(db, committed.writer_epoch));
-                }
-                let held = batch.map(seal_bytes);
-                (through, PreparedTerminal::HotDrop { predecessor: version, database: db, cut: through.0, held, incident: None, evidence }, batch)
-            }
-            _ => return Err(not_parked(db)),
+            _ => (None, false),
         };
-        let envelope = encode_terminal(&prepared)?;
-        let ended = self.seal(db, committed.head.version, rtdb_log::terminal::drop_seal(through), envelope, bound).await?;
-        Ok(SealOutcome::Sealed { version: ended.version.0, lsn: through.0, writer_epoch: committed.writer_epoch })
+        let judged = JudgedDrop { log: &log, db, committed: &committed, unparkable, incident: incident.as_ref(), evidence: &evidence };
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.place_act(judged, act).await.unwrap_or_else(place_run::Told::Failed))
+        };
+        let Ok(end) = drive(place_run::begin(route, held), port).await;
+        end.map_err(|unfinished| match unfinished {
+            place_run::Unfinished::NotParked => not_parked(db),
+            place_run::Unfinished::Late => self.order_precedes_commits(db, committed.writer_epoch),
+            place_run::Unfinished::NoQuorum => Anomaly::from_code(rtdb_log::errors::REFUSED_UNAVAILABLE, format!(
+                "{db}: no quorum of fenced keepers was seen to hold one last batch of its disputed segment; the Drop can be retried")),
+            place_run::Unfinished::Unsettled => seal_unsettled(db),
+            place_run::Unfinished::Failed(error) => error,
+        })
     }
 
-    /// Drops a quarantined database whose current segment has no corroborated held batch. The keepers fence that segment
-    /// first, so nothing more commits. The End then names the empty segment, or a batch that a quorum of fenced keepers
-    /// holds as its last.
-    ///
-    /// The batches tried here are only guesses: Logkeeper counts the fenced keepers itself and refuses `InvalidFence`
-    /// before the head changes ([`DatabaseLog::seal_held_terminal_at`]). At any time at most one batch has that
-    /// quorum, and it follows every acknowledged record: two quorums share a keeper, and no keeper replaces a record.
-    /// Without one the Drop is refused and can be retried. No record is opened, and no root is built from this history.
-    async fn drop_disputed(
-        &self, db: Db, committed: &Committed, genesis: &SegmentGenesis, incident: QuarantineEvidenceRecord, evidence: DropEvidence,
-    ) -> Result<SealOutcome> {
-        let log = self.log(db);
-        let segment = SegmentRef::new(genesis.clone());
-        let empty = match log.maintenance.fence(&segment).await {
-            Ok(certificate) => {
-                rtdb_log::fenced_end(log.verifier.as_ref(), &segment, certificate)?.0 == genesis.predecessor_end()
+    /// Carries out one act of the Drop in `judged`. An error says nothing of whether a write landed.
+    async fn place_act(
+        &self, judged: JudgedDrop<'_>, act: place_run::Act<HeldBatch, BatchSeal>,
+    ) -> Result<place_run::Told<HeldBatch, BatchSeal, SealOutcome, Anomaly>> {
+        let JudgedDrop { log, db, committed, unparkable, incident, evidence } = judged;
+        match (act, &committed.head.value, incident) {
+            (place_run::Act::End(At::Recorded), head, _) => {
+                let through = head.recorded();
+                let prepared = PreparedTerminal::Drop {
+                    predecessor: committed.version(), database: db, cut: through.0, over_restore: None, evidence: evidence.clone(),
+                };
+                self.end_dropped(judged, through, prepared, None).await
             }
-            // The keepers disagree about the last position, or one of them cannot take the longest history. A quorum
-            // may still hold one batch.
-            Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::InvalidFence | Refusal::Equivocated { .. })) => false,
-            Err(WriteError::Definite(refusal)) => return Err(super::seats::seat_refused(db, refusal)),
-        };
-        let tails: Vec<Option<BatchSeal>> = if empty {
-            vec![None]
-        } else {
-            let latest = log.segments.latest_seal(&segment).await.ok().flatten();
-            // Neither batch of an incident of an earlier segment is signed for this one.
-            let disputed = [Some(incident.sent.as_slice()), incident.held.as_deref()].map(|seal| {
-                seal.and_then(BatchSeal::decode)
-                    .filter(|batch| batch.previous_last < batch.last && segment.signed(batch) && latest != Some(*batch))
-            });
-            [latest].into_iter().chain(disputed).flatten().map(Some).collect()
-        };
-        for batch in tails {
-            let through = batch.map_or(genesis.predecessor_end(), |batch| batch.last);
-            let envelope = encode_terminal(&PreparedTerminal::HotDrop {
-                predecessor: committed.version(), database: db, cut: through.0,
-                held: batch.map(seal_bytes), incident: Some(Box::new(incident.clone())), evidence: evidence.clone(),
-            })?;
-            let next = rtdb_log::terminal::drop_seal(through);
-            match seal_end(&log, db, committed.head.version, next, envelope, batch).await? {
-                Ok(ended) => {
-                    return Ok(SealOutcome::Sealed { version: ended.version.0, lsn: through.0, writer_epoch: committed.writer_epoch });
-                }
-                Err(Refusal::InvalidFence) if batch.is_some() => {}
-                Err(Refusal::HeadMoved { .. }) => {
-                    return Err(head_moved(db, "another seal won, or the predecessor no longer admits the End"));
-                }
-                Err(refusal) => return Err(log_error(refusal)),
+            (place_run::Act::Corroborate, Head::Hot { genesis, .. }, Some(QuarantineEvidenceRecord { held: Some(held), .. })) => {
+                let batch = corroborated_batch(log, genesis, held).await;
+                Ok(place_run::Told::Corroborated(batch.map(|batch| (held.clone(), batch))))
             }
+            (place_run::Act::Dispute, Head::Hot { genesis, .. }, Some(incident)) => disputed_tails(log, db, genesis, incident).await,
+            (place_run::Act::Fence, Head::Hot { genesis, .. }, _) => {
+                let (_, tail) = fenced_tail(log, db, &SegmentRef::new(genesis.clone())).await?;
+                let late = order_may_precede_commits(committed, unparkable, evidence, tail.as_ref());
+                Ok(place_run::Told::Fenced { tail, late })
+            }
+            (place_run::Act::End(At::Held((held, batch))), _, Some(incident)) => {
+                let prepared = PreparedTerminal::HeldDrop {
+                    predecessor: committed.version(), held, sent: incident.sent.clone(), evidence: evidence.clone(),
+                };
+                self.end_dropped(judged, batch.last, prepared, Some(batch)).await
+            }
+            (place_run::Act::End(At::Fenced(tail) | At::Disputed(tail)), Head::Hot { genesis, .. }, incident) => {
+                let through = tail.map_or(genesis.predecessor_end(), |batch| batch.last);
+                let prepared = PreparedTerminal::HotDrop {
+                    predecessor: committed.version(), database: db, cut: through.0, held: tail.map(seal_bytes),
+                    incident: incident.cloned().map(Box::new), evidence: evidence.clone(),
+                };
+                self.end_dropped(judged, through, prepared, tail).await
+            }
+            _ => Err(not_parked(db)),
         }
-        Err(Anomaly::from_code(rtdb_log::errors::REFUSED_UNAVAILABLE,
-            format!("{db}: no quorum of fenced keepers was seen to hold one last batch of its disputed segment; the Drop can be retried")))
+    }
+
+    /// Sends the End of `prepared` at `through`. Logkeeper counts the fenced keepers of `bound` itself and refuses
+    /// `InvalidFence` before the head changes ([`DatabaseLog::seal_held_terminal_at`]).
+    async fn end_dropped(
+        &self, judged: JudgedDrop<'_>, through: Lsn, prepared: PreparedTerminal, bound: Option<BatchSeal>,
+    ) -> Result<place_run::Told<HeldBatch, BatchSeal, SealOutcome, Anomaly>> {
+        let JudgedDrop { log, db, committed, .. } = judged;
+        let guessed = bound.is_some() && matches!(&prepared, PreparedTerminal::HotDrop { incident: Some(_), .. });
+        let envelope = encode_terminal(&prepared)?;
+        let next = rtdb_log::terminal::drop_seal(through);
+        match seal_end(log, db, committed.head.version, next, envelope, bound).await? {
+            Ok(ended) => Ok(place_run::Told::Ended(
+                SealOutcome::Sealed { version: ended.version.0, lsn: through.0, writer_epoch: committed.writer_epoch })),
+            Err(Refusal::InvalidFence) if guessed => Ok(place_run::Told::NotLast),
+            Err(Refusal::HeadMoved { .. }) => Err(head_moved(db, "another seal won, or the predecessor no longer admits the End")),
+            Err(refusal) => Err(log_error(refusal)),
+        }
     }
 
     /// `(version, position, standing)` of `db`'s committed head; an unborn database answers the

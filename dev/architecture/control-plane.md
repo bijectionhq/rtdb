@@ -2209,7 +2209,7 @@ A second replacement, even with identical standing, invalidates that decision.
 Drop has its own selected envelope over a parked predecessor.
 An incident can record no held seal, because no keeper returned one.
 Such an incident cannot be cleared, and it can be dropped.
-`PoolHeads::drop_disputed` fences the segment, then asks Logkeeper to end it empty or at a batch that a fenced quorum holds as its last.
+`disputed_tails` fences the segment. The Drop then asks Logkeeper to end it empty or at a batch that a fenced quorum holds as its last.
 Logkeeper counts those keepers itself, so a wrong guess is refused before the head changes.
 No record is opened and no root is built from the disputed history.
 If no batch has that quorum the Drop is refused and can be retried.

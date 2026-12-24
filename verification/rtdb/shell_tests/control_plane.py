@@ -2963,8 +2963,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "drop-deadline", "Drop selects its evidence at the exact keeper predecessor",
-            "predecessor: version, database: db, cut: through.0, over_restore: None, evidence },",
-            ("predecessor: version + 1, database: db, cut: through.0, over_restore: None, evidence },",),
+            "predecessor: committed.version(), database: db, cut: through.0, over_restore: None, evidence: evidence.clone(),",
+            ("predecessor: committed.version() + 1, database: db, cut: through.0, over_restore: None, evidence: evidence.clone(),",),
         )
         self.check_rejected_replacements(
             "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
@@ -4684,8 +4684,13 @@ class ControlPlaneShellTests(ShellCase):
             ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
              "?.0 == genesis.predecessor_end()", ("?.0 >= genesis.predecessor_end()",)),
             ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
-             "match seal_end(&log, db, committed.head.version, next, envelope, batch).await? {",
-             ("match seal_end(&log, db, committed.head.version, next, envelope, None).await? {",)),
+             "match seal_end(log, db, committed.head.version, next, envelope, bound).await? {",
+             ("match seal_end(log, db, committed.head.version, next, envelope, None).await? {",)),
+            ("a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies",
+             "Err(Refusal::InvalidFence) if guessed => Ok(place_run::Told::NotLast),",
+             ("Err(_) if guessed => Ok(place_run::Told::NotLast),",)),
+            ("an undisputed Drop from Hot fences the segment and is admitted only where no writer can park",
+             "let late = order_may_precede_commits(committed, unparkable, evidence, tail.as_ref());", ("let late = false;",)),
             ("the terminal ending passes the requested position to the versioned seal",
              "expected_end: through,\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",
              ("expected_end: Lsn(0),\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",)),

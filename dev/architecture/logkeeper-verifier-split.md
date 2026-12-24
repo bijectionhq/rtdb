@@ -47,7 +47,7 @@ Paths are below `rust/crates`.
 | `log/src/seat.rs` (`send_on`), `writer/src/pipeline/restore.rs` (`land`) | `Appended::verify` and `resolve_verified`: the binding of the standing segment, and the votes of this reply | both, and Logkeeper separates them: pass the full verifier |
 | `log/src/seat.rs` (`install_settled`, `settlement_agrees`) | Installed cuts and the settlement of an append | KEPT |
 | `log/src/database_scope.rs` (`fenced_end`, `kept_fenced_end`) | A fence that was just asked for, and one that is carried | FRESH, and KEPT. **Look** 2 |
-| `log/src/database_scope.rs` (`restore_end`), `log/src/parked_root.rs` (`RecoveredEnd::of`), `writer/src/pipeline/adapter_submit.rs` (`adapter_handoff`), `writer/src/pipeline/park.rs`, `cell/src/lifecycle/pool_heads.rs` (`fenced_tail`, `drop_disputed`) | The fence that we asked for one line earlier, through `fenced_end` | FRESH. The binding of the segment is KEPT |
+| `log/src/database_scope.rs` (`restore_end`), `log/src/parked_root.rs` (`RecoveredEnd::of`), `writer/src/pipeline/adapter_submit.rs` (`adapter_handoff`), `writer/src/pipeline/park.rs`, `cell/src/lifecycle/pool_heads.rs` (`fenced_tail`, `disputed_tails`) | The fence that we asked for one line earlier, through `fenced_end` | FRESH. The binding of the segment is KEPT |
 | `log/src/recovery_history/segments.rs` (`ship_predecessor`), called from `writer/src/pipeline/writer.rs` | The fence that the installed successor carries, through `kept_fenced_end` | KEPT. **Look** 2 |
 | `log/src/database_scope.rs` (`checked_quorum_fence`) | The binding of the segment, then the fence that keepers just answered | KEPT, then FRESH. **Look** 2 |
 | `log/src/parked_root.rs` (`keep_end`) | The fence of this restore, inside a checkpoint | FRESH. **Look** 3 |
