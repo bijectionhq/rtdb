@@ -30,6 +30,7 @@
     "proof::hidden::commit_version": "rust/crates/fold-persisted/src/census/hidden.rs",
     "proof::hidden::hidden_by_drop": "rust/crates/fold-persisted/src/census/hidden.rs",
     "proof::shown::ShownRows::admits": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
+    "proof::shown::ShownRows::all_since": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
     "proof::caps::one_more": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
     "proof::caps::Caps::split": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
     "proof::caps::Caps::all": "rust/crates/fold-persisted/src/history/lineage/caps.rs",
@@ -342,6 +343,23 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
           "function": "see",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_index_answers_for_an_earlier_table": {
+      "defect": "`ShownRows::all_since` takes the rows from before the generation as present in the index.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
+          "find": "line.dropped || generation <= line.generation",
+          "replace": "line.dropped || line.generation <= generation"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
+          "function": "all_since",
           "category": "postcondition not satisfied"
         }
       ]
