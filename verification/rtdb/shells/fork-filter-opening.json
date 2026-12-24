@@ -211,7 +211,7 @@
         "rust/crates/history/src/lineage.rs"
       ],
       "require": {
-        "an opening must recompute the signed filter digest": "pub\\s+fn\\s+verifies\\(\\&self,\\s+digest:\\s+FilterDigest\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+Ok\\(digest\\s+==\\s+FilterDigest\\(fork_filter_digest\\(\\&self\\.salt,\\s+\\&self\\.filter\\)\\?\\)\\)\\s+\\}"
+        "an opening must recompute the signed filter digest": "pub\\s+fn\\s+verifies\\(\\&self,\\s+digest:\\s+FilterDigest\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+Ok\\(digest\\s+==\\s+self\\.digest\\(\\)\\?\\)\\s+\\}\\s+fn\\s+digest\\(\\&self\\)\\s+\\->\\s+Result<FilterDigest>\\s+\\{\\s+Ok\\(FilterDigest\\(fork_filter_digest\\(\\&self\\.salt,\\s+\\&self\\.filter\\)\\?\\)\\)\\s+\\}"
       }
     },
     {

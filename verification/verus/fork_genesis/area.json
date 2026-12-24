@@ -1,0 +1,210 @@
+{
+  "summary": "Which catalog a child may start on. The parent signed a cut, and the genesis entry of the child names a catalog and shows a filter: a cap at another time, a filter that was not signed, a signed filter that is not shown and a catalog of an import are each refused. That a digest names one filter is the hash's promise, not this area's.",
+  "caller_sources": [
+    "rust/crates/history/src/lineage.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fork_genesis::ForkGenesis::origin": "rust/crates/history/src/lineage/fork_genesis.rs",
+    "proof::fork_genesis::ForkGenesis::catalog": "rust/crates/history/src/lineage/fork_genesis.rs",
+    "proof::fork_genesis::ForkGenesis::parent": "rust/crates/history/src/lineage/fork_genesis.rs",
+    "proof::fork_genesis::ForkGenesis::selected_version": "rust/crates/history/src/lineage/fork_genesis.rs",
+    "proof::fork_genesis::ForkGenesis::filter": "rust/crates/history/src/lineage/fork_genesis.rs",
+    "proof::fork_genesis::ForkGenesis::check": "rust/crates/history/src/lineage/fork_genesis.rs",
+    "proof::laws::no_other_time_is_read": "verification/verus/fork_genesis/laws.rs",
+    "proof::laws::a_filter_is_shown_where_one_was_signed": "verification/verus/fork_genesis/laws.rs",
+    "proof::laws::no_catalog_without_a_signed_cut": "verification/verus/fork_genesis/laws.rs",
+    "proof::laws::the_genesis_names_the_signed_cut": "verification/verus/fork_genesis/laws.rs"
+  },
+  "controls": {
+    "another_cap_passes": {
+      "defect": "A child reads its parent at a time that the parent did not sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "if !agrees { return Err(super::unsigned_cap()); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cap_without_a_time_passes": {
+      "defect": "The parent had made no decision, and the catalog still names a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "None => false };",
+          "replace": "None => true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_filter_opens": {
+      "defect": "The entry shows a filter that the parent did not sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "let same = signed.0 == shown.0;",
+          "replace": "let same = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hidden_filter_passes": {
+      "defect": "The parent signed a filter, and the entry does not show it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "            _ => false,",
+          "replace": "            _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_import_has_a_catalog": {
+      "defect": "An imported database starts on a catalog that nothing signed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "if origin.imported_root().is_some() { return Err(super::imported_catalog()); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_genesis_reads_another_catalog": {
+      "defect": "The genesis names other keys than the entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "Ok(Self { origin, catalog, point })",
+          "replace": "Ok(Self { origin, catalog: ForkCatalog { cap_time: None, ..catalog }, point })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_parent_is_named": {
+      "defect": "The genesis names the child as its own parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "{ self.point.cut.basis.database }",
+          "replace": "{ self.origin.child() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_version_is_named": {
+      "defect": "Replay compares the opened fold with a version of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "{ self.point.cut.basis.version }",
+          "replace": "{ Version(self.catalog.through.0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "selected_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_filter_is_named": {
+      "defect": "The genesis hides the filter that the parent signed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "{ self.point.filter }",
+          "replace": "{ None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "filter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_birth_is_named": {
+      "defect": "The genesis answers with a birth of the parent in place of the child.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "pub fn origin(self) -> ForkedBirth { self.origin }",
+          "replace": "pub fn origin(self) -> ForkedBirth {\n        let from = super::birth::ForkOrigin::Branch { from: self.point };\n        match ForkedBirth::new(self.parent(), from, self.origin.terms()) { Ok(other) => other, Err(_) => self.origin }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_catalog_is_read": {
+      "defect": "A reader opens a catalog other than the checked one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "ensures out == self.reads()))]\n    pub fn catalog(self) -> ForkCatalog { self.catalog }",
+          "replace": "ensures out == self.reads()))]\n    pub fn catalog(self) -> ForkCatalog { ForkCatalog { cap_time: None, ..self.catalog } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

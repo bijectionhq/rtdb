@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/lineage.rs"
-      ],
-      "require": {
-        "genesis requires the signed filter opening": "let\\s+point\\s+=\\s+origin\\.point\\(\\)\\.ok_or_else\\(\\|\\|\\s+invalid\\(\"A fork catalog requires a signed parent cut\"\\)\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?if catalog\\.cap_time\\.is_some_and\\(\\|cap\\| Some\\(cap\\) != point\\.time_micros\\(\\)\\)\\s*\\{\\s*return Err\\(invalid\\(\"The fork cut time disagrees with the pinned catalog cap\"\\)\\);\\s*\\}\\s*let opens_filter = match \\(point\\.filter, opening\\) \\{\\s*\\(None, None\\) => true,\\s*\\(Some\\(digest\\), Some\\(opening\\)\\) => opening\\.verifies\\(digest\\)\\?,\\s*_ => false,\\s*\\};\\s*if !opens_filter \\{\\s*return Err\\(invalid\\(\"The fork entry does not open its signed filter digest\"\\)\\);\\s*\\}\\s*Ok\\(Self \\{ origin, catalog, point \\}\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/history/src/lineage/birth.rs"
       ],
       "require": {
@@ -257,6 +249,22 @@
       ],
       "require": {
         "the opened decision is the one the verified header signs": "Ok\\(\\(signed,\\s+opening\\.opening\\(\\)\\.header\\.decision_digest\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/lineage/fork_genesis.rs"
+      ],
+      "require": {
+        "genesis requires the signed filter opening": "if\\s+!agrees\\s+\\{\\s+return\\s+Err\\(super::unsigned_cap\\(\\)\\);\\s+\\}[\\s\\S]*?\\(Some\\(signed\\),\\s+Some\\(shown\\)\\)\\s+=>\\s+\\{\\s+let\\s+same\\s+=\\s+signed\\.0\\s+==\\s+shown\\.0;[\\s\\S]*?if\\s+!opened\\s+\\{\\s+return\\s+Err\\(super::unopened_filter\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/lineage.rs"
+      ],
+      "require": {
+        "a decoded genesis shows the digest of the filter that its entry carries": "let\\s+genesis\\s+=\\s+Self::check\\(origin,\\s+catalog,\\s+shown\\(opening\\.as_ref\\(\\)\\)\\?\\)\\?;"
       }
     }
   ]

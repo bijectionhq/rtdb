@@ -2574,13 +2574,11 @@ class HistoryShellTests(ShellCase):
     def test_fork_genesis_rejects_an_opening_from_another_filter_or_salt(self):
         self.check_rejected_replacements(
             "frame-commitment", "genesis requires the signed filter opening",
-            "(Some(digest), Some(opening)) => opening.verifies(digest)?,",
-            ("(Some(_), Some(_)) => true,",),
+            "let same = signed.0 == shown.0;", ("let same = true;",),
         )
         self.check_rejected_replacements(
             "frame-commitment", "genesis requires the signed filter opening",
-            "if catalog.cap_time.is_some_and(|cap| Some(cap) != point.time_micros()) {",
-            ("if false {",),
+            "if !agrees { return Err(super::unsigned_cap()); }", ("",),
         )
         self.check_rejected_replacements(
             "frame-commitment", "the decrypted fork filter must open the header commitment",

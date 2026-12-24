@@ -7,6 +7,7 @@ use vstd::prelude::*;
 mod birth;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod birth_image;
+mod fork_genesis;
 pub mod fork_pins;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_wire;
@@ -19,6 +20,7 @@ mod statement;
 mod statement_text;
 
 pub use birth::{Birth, DatabaseClass, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+pub use fork_genesis::{ForkCatalog, ForkGenesis};
 pub use imported::Imported;
 pub use audience::Audience;
 pub use statement::{AudienceDigest, BirthStatement, BirthTerms};
@@ -75,8 +77,10 @@ pub struct ForkFilterOpening {
 
 impl ForkFilterOpening {
     pub fn verifies(&self, digest: FilterDigest) -> Result<bool> {
-        Ok(digest == FilterDigest(fork_filter_digest(&self.salt, &self.filter)?))
+        Ok(digest == self.digest()?)
     }
+
+    fn digest(&self) -> Result<FilterDigest> { Ok(FilterDigest(fork_filter_digest(&self.salt, &self.filter)?)) }
 }
 
 impl Schema for ForkFilterOpening {
@@ -92,13 +96,6 @@ impl Schema for ForkFilterOpening {
             .map_err(|error| invalid(format!("A fork-filter opening does not decode: {error}")))?;
         Ok(Self { salt: opening.salt, filter: ForkFilter::from_split_bytes(opening.filter)? })
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ForkCatalog {
-    pub through: Lsn,
-    pub root: [u8; 32],
-    pub cap_time: Option<i64>,
 }
 
 impl Schema for ForkCatalog {
@@ -186,27 +183,9 @@ impl Schema for ForkMaterialized {
     }
 }
 
-/// The signed origin and the catalog pinned by its genesis entry.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ForkGenesis {
-    origin: ForkedBirth,
-    catalog: ForkCatalog,
-    point: ForkPoint,
-}
-
 impl ForkGenesis {
-    pub fn origin(self) -> ForkedBirth { self.origin }
-
-    pub fn catalog(self) -> ForkCatalog { self.catalog }
-
-    pub fn parent(self) -> DatabaseId { self.point.cut.basis.database }
-
-    pub fn selected_version(self) -> Version { self.point.cut.basis.version() }
-
-    pub fn filter(self) -> Option<FilterDigest> { self.point.filter }
-
     pub fn encode(origin: ForkedBirth, catalog: ForkCatalog, opening: Option<&ForkFilterOpening>) -> Result<(Self, Entry)> {
-        let genesis = Self::check(origin, catalog, opening)?;
+        let genesis = Self::check(origin, catalog, shown(opening)?)?;
         let mut sections = vec![Framed::encode(&catalog)?];
         if let Some(opening) = opening {
             sections.push(Framed::encode(opening)?);
@@ -220,30 +199,20 @@ impl ForkGenesis {
         if body.sections().len() != 1 + usize::from(opening.is_some()) {
             return Err(invalid("A fork genesis contains an unexpected section"));
         }
-        let genesis = Self::check(origin, catalog, opening.as_ref())?;
+        let genesis = Self::check(origin, catalog, shown(opening.as_ref())?)?;
         Ok((genesis, opening))
     }
-
-    fn check(origin: ForkedBirth, catalog: ForkCatalog, opening: Option<&ForkFilterOpening>) -> Result<Self> {
-        if origin.imported_root().is_some() {
-            return Err(invalid("An imported genesis cannot carry a fork catalog"));
-        }
-        let point = origin.point().ok_or_else(|| invalid("A fork catalog requires a signed parent cut"))?;
-        // The catalog's LSN addresses the image. Replay checks the selected version against the opened fold.
-        if catalog.cap_time.is_some_and(|cap| Some(cap) != point.time_micros()) {
-            return Err(invalid("The fork cut time disagrees with the pinned catalog cap"));
-        }
-        let opens_filter = match (point.filter, opening) {
-            (None, None) => true,
-            (Some(digest), Some(opening)) => opening.verifies(digest)?,
-            _ => false,
-        };
-        if !opens_filter {
-            return Err(invalid("The fork entry does not open its signed filter digest"));
-        }
-        Ok(Self { origin, catalog, point })
-    }
 }
+
+fn shown(opening: Option<&ForkFilterOpening>) -> Result<Option<FilterDigest>> { opening.map(ForkFilterOpening::digest).transpose() }
+
+fn imported_catalog() -> Anomaly { invalid("An imported genesis cannot carry a fork catalog") }
+
+fn unsigned_cut() -> Anomaly { invalid("A fork catalog requires a signed parent cut") }
+
+fn unsigned_cap() -> Anomaly { invalid("The fork cut time disagrees with the pinned catalog cap") }
+
+fn unopened_filter() -> Anomaly { invalid("The fork entry does not open its signed filter digest") }
 
 pub fn fork_filter_salt(record_salt: &[u8; 32]) -> [u8; 32] {
     hash(b"rtdb/fork-filter-salt/v1\0", &[record_salt])
