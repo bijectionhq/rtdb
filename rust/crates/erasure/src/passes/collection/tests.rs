@@ -4318,6 +4318,71 @@ mod erase_retirement {
         assert_eq!(erase_ledger::written_entry(&cell.store, DOMAIN, DATABASE, position).await.unwrap_err().code,
             rtdb_erase_ledger::errors::ERASE_RETIRED);
     }
+
+    /// Answers that one database has a deadline of a row that the erase named.
+    struct DeadlineIn(Arc<Mutex<Option<Uuid>>>);
+
+    #[async_trait::async_trait]
+    impl crate::DeadlineCopies for DeadlineIn {
+        async fn clear_ended(
+            &self, _: &str, _: Uuid, _: Option<&rtdb_log::DatabaseLog>,
+            _: rtdb_log::deadline::CopyBasis<&rtdb_keys::lineage::ErasedPlaces>,
+        ) -> rtdb_value::error::Result<rtdb_log::deadline::ReviewedCopies> {
+            Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() })
+        }
+
+        async fn holds_deadline_of(
+            &self, _: &str, log: &rtdb_log::DatabaseLog, erased: &rtdb_keys::lineage::ErasedRows,
+        ) -> rtdb_value::error::Result<bool> {
+            assert!(!erased.is_empty());
+            Ok(*self.0.lock().unwrap() == Some(log.database()))
+        }
+    }
+
+    /// The deadline is one of the fork's, so the review asks every database of the family. Everything else that the entry
+    /// waits for is done, as in the test before. (Unrun.)
+    #[tokio::test]
+    async fn an_entry_stays_while_a_database_of_the_family_has_a_deadline_of_a_row_that_the_erase_named() {
+        use rtdb_fold_core::erasure::EraseMark;
+        use rtdb_value::id::{Iid, TableRef};
+
+        let (mut cell, ledger, writer) = retirement_fixture();
+        let holder = Arc::new(Mutex::new(Some(CHILD)));
+        cell.erasure = cell.erasure.with_deadline_copies(Some(Arc::new(DeadlineIn(Arc::clone(&holder)))));
+        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None).await.unwrap();
+        cell.create(CHILD).await;
+        let position = 8;
+        let versions = [(TableRef::new("app", "rows"), Iid([4; 16]), EraseMark { time: Timestamp(5), version: 4, ordinal: 0 })];
+        ledger.write_with_kept_totals(&writer, OwedEntry {
+            held_losses: Default::default(), requested_at: None, after: None, erase_ordinals: Default::default(),
+            position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &versions, places: &BTreeSet::new(), units: &[[1; 32]],
+            resolves: &[], rows_owed: false, part_of: None, scope: SCOPE.to_vec(),
+            inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
+        }, BTreeSet::new(), Default::default(), None).await.unwrap();
+        ledger.publish_and_mark(position, None, erase_ledger::Issued {
+            held_losses: &Default::default(), requested_at: None, time: ERASED, ordinals: &BTreeSet::new(), units: &[[1; 32]],
+            resolves: &[], rows_owed: false, part_of: None, rows: erase_ledger::Rows { versions: &versions, ..erase_ledger::Rows::NONE },
+        }).await.unwrap();
+        let archive = cell.erasure.purge_archive().unwrap();
+        let settled = observed_receipt(&cell, position).await;
+        let committed = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, position).await.unwrap();
+        archive.prepare(DATABASE, position, &committed, settled).await.unwrap();
+        archive.publish(DATABASE, position, &committed).await.unwrap();
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        record_child_clear(&cell, position, 25).await;
+        end_images(&cell, DATABASE, position).await;
+        end_images(&cell, CHILD, 1).await;
+
+        let reclamation = cell.reclamation(DATABASE);
+        for member in [CHILD, DATABASE] {
+            *holder.lock().unwrap() = Some(member);
+            assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().pending, 1, "{member}");
+            assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+        }
+        *holder.lock().unwrap() = None;
+        assert_eq!(reclamation.retire_erases(DATABASE).await.unwrap().deleted, 1);
+        assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, position);
+    }
 }
 
 #[test]

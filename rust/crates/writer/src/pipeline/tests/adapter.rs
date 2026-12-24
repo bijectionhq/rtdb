@@ -7003,6 +7003,66 @@ async fn a_restore_to_the_cut_before_a_covering_put_is_refused_after_a_compactio
     }
 }
 
+/// The row shows nothing at the erase: its slice ended, and the one with the unit begins later. The fork's mask takes that
+/// one. The deadline goes with the last version of the row, and stays while the ended slice still stands. (Unrun.)
+#[tokio::test(start_paused = true)]
+async fn a_mask_that_takes_a_later_slice_ends_the_deadline_only_with_the_last_version_of_its_row() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_history::row_deadline::{Edit, RowAddress};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::Db;
+
+    for stands in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        let parent_epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+        let mut definition = adapter_definition();
+        definition.valid_mode = (true).into();
+        let within = |put, from, to| {
+            let adapter::Mutation::Put { table, mut row } = put else { unreachable!() };
+            row.valid_from = Some(adapter::Instant::At(from));
+            row.valid_to = Some(adapter::Instant::At(to));
+            adapter::Mutation::Put { table, row }
+        };
+        let ended = if stands { put_value(b"seat", b"now") } else { put_unit(b"seat", b"now", UNIT) };
+        let steps = [
+            (10_000, vec![adapter::Mutation::Define(definition), within(ended, 0, 45_000)]),
+            (20_000, vec![within(put_unit(b"seat", b"later", UNIT), 50_000, 80_000)]),
+        ];
+        for (step, (time, mutations)) in steps.into_iter().enumerate() {
+            cell.at(time);
+            let request = submission(&cell, &parent, step as u128 + 1, vec![], mutations);
+            let written = submit(&mut parent, parent_epoch, request).await;
+            assert!(matches!(written.adapter, Some(Evidence::Applied { .. })), "{written:?}");
+        }
+
+        let (mut child, epoch) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Head).await;
+        child.options.due_reporter = Some(Arc::new(SilentTimers));
+        let row_key = deadline_key(b"seat");
+        let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
+        let arm = adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+            address: adapter::RowDeadlineAddress { key: row_key, role: "expire".into() },
+            edit: Edit::Set { at_micros: 900_000 },
+        });
+        let armed = submission(&cell, &child, 3, vec![], vec![arm]);
+        let armed = submit(&mut child, epoch, armed).await;
+        assert!(matches!(armed.adapter, Some(Evidence::Applied { .. })), "{armed:?}");
+        end_idle_hold(&child).await;
+
+        cell.at(47_000);
+        let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut parent, parent_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        while child.apply_lineage_masks().await.unwrap() {}
+
+        let log = cell.logs.observer(CHILD);
+        let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap() else { panic!("an open head") };
+        let index = RowDeadlineIndex::new(child.options.row_deadline_store.as_ref().unwrap(), &child.options.memory, log.db.cell.as_str(), Db(CHILD));
+        assert_eq!(index.slots(roots, &row).await.unwrap().armed().count(), usize::from(stands), "a version still stands: {stands}");
+    }
+}
+
 /// The record of a restore and its rewound row deadlines settle together, so a writer lost right after the record leaves
 /// no deadline of the undone history armed.
 #[tokio::test]
