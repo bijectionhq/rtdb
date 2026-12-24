@@ -1,10 +1,10 @@
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use minicbor::{Decoder, Encoder};
+use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_domain::names::{CellName, RootId};
 use serde::{Deserialize, Serialize};
 
-use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule, written, MAX_KEYS};
+use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule, MAX_KEYS};
 
 /// An in-band rotation of one root of the cell's grant root set, signed under the root's current rule: every pool of
 /// the cell adopts it.
@@ -83,30 +83,24 @@ impl Signable for RotationStatement {
     const MAX_PAYLOAD_BYTES: usize = 16 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut bytes = Encoder::new(Vec::new());
-        written(bytes
-            .array(5)
-            .and_then(|e| {
-                e.str(self.cell.as_str())?
-                    .str(self.root_id.as_str())?
-                    .u64(self.from_version)
-            }));
-        written(encode_ceiling(&mut bytes, &self.ceiling));
-        written(encode_rule(&mut bytes, &self.rule));
-        bytes.into_writer()
+        let mut bytes = Writer::new();
+        bytes.array(5).str(self.cell.as_str()).str(self.root_id.as_str()).u64(self.from_version);
+        encode_ceiling(&mut bytes, &self.ceiling);
+        encode_rule(&mut bytes, &self.rule);
+        bytes.finish()
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(5) {
+        let mut decoder = Reader::new(bytes);
+        if decoder.array()? != 5 {
             return None;
         }
-        let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
-        let root_id = RootId::try_from(decoder.str().ok()?.to_owned()).ok()?;
-        let from_version = decoder.u64().ok()?;
+        let cell = CellName::try_from(decoder.str()?.to_owned()).ok()?;
+        let root_id = RootId::try_from(decoder.str()?.to_owned()).ok()?;
+        let from_version = decoder.u64()?;
         let ceiling = decode_ceiling(&mut decoder)?;
         let rule = decode_rule(&mut decoder)?;
-        if decoder.position() != bytes.len() || from_version == 0 || !ceiling.valid() {
+        if !decoder.finished() || from_version == 0 || !ceiling.valid() {
             return None;
         }
         Some(Self { cell, root_id, from_version, ceiling, rule })
@@ -120,17 +114,17 @@ mod wire_ceiling {
     use super::*;
 
     pub(super) fn serialize<S: Serializer>(ceiling: &RootCeiling, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut bytes = Encoder::new(Vec::new());
-        written(encode_ceiling(&mut bytes, ceiling));
-        serializer.serialize_str(&URL_SAFE_NO_PAD.encode(bytes.into_writer()))
+        let mut bytes = Writer::new();
+        encode_ceiling(&mut bytes, ceiling);
+        serializer.serialize_str(&URL_SAFE_NO_PAD.encode(bytes.finish()))
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<RootCeiling, D::Error> {
         let encoded = String::deserialize(deserializer)?;
         let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(D::Error::custom)?;
-        let mut decoder = Decoder::new(&bytes);
+        let mut decoder = Reader::new(&bytes);
         let ceiling = decode_ceiling(&mut decoder).ok_or_else(|| D::Error::custom("Invalid rotation ceiling"))?;
-        if decoder.position() != bytes.len() {
+        if !decoder.finished() {
             return Err(D::Error::custom("Trailing rotation ceiling bytes"));
         }
         Ok(ceiling)

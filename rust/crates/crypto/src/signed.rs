@@ -1,12 +1,11 @@
 use std::marker::PhantomData;
 
-use minicbor::{Decoder, Encoder, data::Tag};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{PublicKey, SignatureAlgorithm, Signer, sign::p256_der_to_raw};
+use crate::{PublicKey, SignatureAlgorithm, Signer, cbor::{Reader, Writer}, sign::p256_der_to_raw};
 pub use crate::signing_domain::SigningDomain;
 
-const SIGN1: Tag = Tag::new(18);
+const SIGN1: u64 = 18;
 const COSE_ES256: i32 = -7;
 const COSE_EDDSA: i32 = -8;
 const MAX_ENVELOPE_OVERHEAD: usize = 256;
@@ -115,11 +114,11 @@ impl<T: Signable> Signed<T> {
 
     /// Attaches the shared canonical payload so ordinary signature verification can check it.
     pub fn attach(value: &T, detached: &[u8]) -> Result<Self> {
-        let mut decoder = Decoder::new(detached);
+        let mut decoder = Reader::new(detached);
         let header = read_header(&mut decoder).ok_or_else(invalid)?;
-        decoder.null().map_err(|_| invalid())?;
+        decoder.null().ok_or_else(invalid)?;
         let signature = read_signature(&mut decoder).ok_or_else(invalid)?;
-        if decoder.position() != detached.len() || detached != encode_envelope(header, None, signature) {
+        if !decoder.finished() || detached != encode_envelope(header, None, signature) {
             return Err(invalid());
         }
         let payload = value.encode_cbor();
@@ -179,11 +178,11 @@ impl<T: Signable> Signed<T> {
     }
 
     fn parts(&self) -> Option<(&[u8], &[u8], &[u8; 64])> {
-        let mut decoder = Decoder::new(&self.bytes);
+        let mut decoder = Reader::new(&self.bytes);
         let header = read_header(&mut decoder)?;
-        let payload = decoder.bytes().ok()?;
+        let payload = decoder.bytes()?;
         let signature = read_signature(&mut decoder)?;
-        (decoder.position() == self.bytes.len() && payload.len() <= T::MAX_PAYLOAD_BYTES)
+        (decoder.finished() && payload.len() <= T::MAX_PAYLOAD_BYTES)
             .then_some((header, payload, signature))
     }
 }
@@ -195,66 +194,57 @@ impl<T: Signable> PartialEq for Signed<T> {
 }
 
 impl<T: Signable> Eq for Signed<T> {}
-
-#[allow(clippy::expect_used, reason = "A `Vec` takes every write, and these fields have no encoder that can fail.")]
 fn protected(algorithm: SignatureAlgorithm, domain: SigningDomain) -> Vec<u8> {
     let alg = match algorithm {
         SignatureAlgorithm::EcdsaP256Sha256 => COSE_ES256,
         SignatureAlgorithm::Ed25519 => COSE_EDDSA,
     };
-    let mut buffer = Encoder::new(Vec::new());
-    buffer.map(2).and_then(|b| b.u8(1)?.i32(alg)?.u8(3)?.str(domain.as_str())).expect("Vec write");
-    buffer.into_writer()
+    let mut buffer = Writer::new();
+    buffer.map(2).u8(1).i32(alg).u8(3).str(domain.as_str());
+    buffer.finish()
 }
 
 fn protected_algorithm(header: &[u8]) -> Option<SignatureAlgorithm> {
-    let mut decoder = Decoder::new(header);
-    if decoder.map().ok()? != Some(2) || decoder.u8().ok()? != 1 {
+    let mut decoder = Reader::new(header);
+    if decoder.map()? != 2 || decoder.u8()? != 1 {
         return None;
     }
-    match decoder.i32().ok()? {
+    match decoder.i32()? {
         COSE_ES256 => Some(SignatureAlgorithm::EcdsaP256Sha256),
         COSE_EDDSA => Some(SignatureAlgorithm::Ed25519),
         _ => None,
     }
 }
 
-fn read_header<'a>(decoder: &mut Decoder<'a>) -> Option<&'a [u8]> {
-    if decoder.tag().ok()? != SIGN1 || decoder.array().ok()? != Some(4) {
+fn read_header<'a>(decoder: &mut Reader<'a>) -> Option<&'a [u8]> {
+    if decoder.tag()? != SIGN1 || decoder.array()? != 4 {
         return None;
     }
-    let header = decoder.bytes().ok()?;
-    (decoder.map().ok()? == Some(0)).then_some(header)
+    let header = decoder.bytes()?;
+    (decoder.map()? == 0).then_some(header)
 }
 
-fn read_signature<'a>(decoder: &mut Decoder<'a>) -> Option<&'a [u8; 64]> {
-    decoder.bytes().ok()?.try_into().ok()
+fn read_signature<'a>(decoder: &mut Reader<'a>) -> Option<&'a [u8; 64]> {
+    decoder.bytes()?.try_into().ok()
 }
 
 fn envelope(header: &[u8], payload: &[u8], signature: &[u8; 64]) -> Vec<u8> {
     encode_envelope(header, Some(payload), signature)
 }
-
-#[allow(clippy::expect_used, reason = "A `Vec` takes every write, and these fields have no encoder that can fail.")]
 fn encode_envelope(header: &[u8], payload: Option<&[u8]>, signature: &[u8; 64]) -> Vec<u8> {
-    let mut buffer = Encoder::new(Vec::new());
-    buffer.tag(SIGN1).and_then(|b| {
-        b.array(4)?.bytes(header)?.map(0)?;
-        match payload {
-            Some(payload) => b.bytes(payload)?,
-            None => b.null()?,
-        };
-        b.bytes(signature)
-    }).expect("Vec write");
-    buffer.into_writer()
+    let mut buffer = Writer::new();
+    buffer.tag(SIGN1).array(4).bytes(header).map(0);
+    match payload {
+        Some(payload) => buffer.bytes(payload),
+        None => buffer.null(),
+    };
+    buffer.bytes(signature);
+    buffer.finish()
 }
-
-#[allow(clippy::expect_used, reason = "A `Vec` takes every write, and these fields have no encoder that can fail.")]
 fn signature_structure(header: &[u8], payload: &[u8]) -> Vec<u8> {
-    let mut buffer = Encoder::new(Vec::new());
-    buffer.array(4).and_then(|b| b.str("Signature1")?.bytes(header)?.bytes(&[])?.bytes(payload))
-        .expect("Vec write");
-    buffer.into_writer()
+    let mut buffer = Writer::new();
+    buffer.array(4).str("Signature1").bytes(header).bytes(&[]).bytes(payload);
+    buffer.finish()
 }
 
 pub(crate) fn invalid() -> Anomaly {
@@ -299,13 +289,13 @@ mod tests {
         const MAX_PAYLOAD_BYTES: usize = 2;
 
         fn encode_cbor(&self) -> Vec<u8> {
-            let mut buffer = Encoder::new(Vec::new());
-            buffer.u8(self.0).unwrap();
-            buffer.into_writer()
+            let mut buffer = Writer::new();
+            buffer.u8(self.0);
+            buffer.finish()
         }
 
         fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-            Decoder::new(bytes).u8().ok().map(Self)
+            Reader::new(bytes).u8().map(Self)
         }
     }
 

@@ -11,7 +11,7 @@
 //! [`ClockBounds`]. Configured-principal routes leave `seal` empty.
 
 use bytes::Bytes;
-use minicbor::{Decoder, data::Type};
+use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::{
@@ -51,42 +51,41 @@ impl Signable for ClockBoundsSeal {
 
     fn encode_cbor(&self) -> Vec<u8> {
         super::cbor(|b| {
-            b.array(9)?
-                .u64(self.activation)?
-                .str(&self.cell)?
-                .str(&self.pool)?
-                .bytes(&self.database_id)?
-                .u64(self.cut_position)?;
+            b.array(9)
+                .u64(self.activation)
+                .str(&self.cell)
+                .str(&self.pool)
+                .bytes(&self.database_id)
+                .u64(self.cut_position);
             match self.cut_time_micros {
-                Some(micros) => b.i64(micros)?,
-                None => b.null()?,
+                Some(micros) => b.i64(micros),
+                None => b.null(),
             };
-            b.u64(self.max_behind_us)?
-                .u64(self.max_ahead_us)?
+            b.u64(self.max_behind_us)
+                .u64(self.max_ahead_us)
                 .u32(self.max_rate_ppm)
         })
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(9) {
+        let mut decoder = Reader::new(bytes);
+        if decoder.array()? != 9 {
             return None;
         }
-        let activation = decoder.u64().ok()?;
-        let cell = decoder.str().ok()?.to_owned();
-        let pool = decoder.str().ok()?.to_owned();
-        let database_id: [u8; 16] = decoder.bytes().ok()?.try_into().ok()?;
-        let cut_position = decoder.u64().ok()?;
-        let cut_time_micros = if decoder.datatype().ok()? == Type::Null {
-            decoder.null().ok()?;
+        let activation = decoder.u64()?;
+        let cell = decoder.str()?.to_owned();
+        let pool = decoder.str()?.to_owned();
+        let database_id: [u8; 16] = decoder.bytes()?.try_into().ok()?;
+        let cut_position = decoder.u64()?;
+        let cut_time_micros = if decoder.absent()? {
             None
         } else {
-            Some(decoder.i64().ok()?)
+            Some(decoder.i64()?)
         };
-        let max_behind_us = decoder.u64().ok()?;
-        let max_ahead_us = decoder.u64().ok()?;
-        let max_rate_ppm = decoder.u32().ok()?;
-        (decoder.position() == bytes.len()).then_some(Self {
+        let max_behind_us = decoder.u64()?;
+        let max_ahead_us = decoder.u64()?;
+        let max_rate_ppm = decoder.u32()?;
+        decoder.finished().then_some(Self {
             activation,
             cell,
             pool,

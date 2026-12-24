@@ -367,12 +367,12 @@ fn a_threshold_rule_is_valid_by_construction_and_canonical() {
     let invalid = serde_json::json!({"kind": "threshold", "k": 3, "keys": [k1.public_key(), k2.public_key()]});
     assert!(serde_json::from_value::<RootRule>(invalid).is_err());
 
-    let mut encoder = Encoder::new(Vec::new());
-    encode_rule(&mut encoder, &rule).unwrap();
-    assert_eq!(decode_rule(&mut Decoder::new(&encoder.into_writer())), Some(rule));
-    let mut one_key = Encoder::new(Vec::new());
-    one_key.array(3).unwrap().u8(1).unwrap().u64(1).unwrap().array(1).unwrap().bytes(k1.public_key().spki()).unwrap();
-    assert!(decode_rule(&mut Decoder::new(&one_key.into_writer())).is_none());
+    let mut encoder = Writer::new();
+    encode_rule(&mut encoder, &rule);
+    assert_eq!(decode_rule(&mut Reader::new(&encoder.finish())), Some(rule));
+    let mut one_key = Writer::new();
+    one_key.array(3).u8(1).u64(1).array(1).bytes(k1.public_key().spki());
+    assert!(decode_rule(&mut Reader::new(&one_key.finish())).is_none());
 }
 
 #[test]
@@ -385,19 +385,19 @@ fn a_single_root_admits_exactly_its_one_signature_in_the_single_key_encoding() {
     let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, signed.clone()).unwrap();
     assert_eq!(chain.verify(&in_pool(&roots), SUBJECT_KEY, Timestamp(10)).unwrap(), leaf);
 
-    let mut expected = Encoder::new(Vec::new());
-    expected.array(5).unwrap().str("cell").unwrap();
-    encode_root_ref(&mut expected, &leaf.root).unwrap();
-    expected.u64(1).unwrap().array(0).unwrap().bytes(signed.as_bytes()).unwrap();
-    assert_eq!(chain.encode_cbor(), expected.into_writer());
+    let mut expected = Writer::new();
+    expected.array(5).str("cell");
+    encode_root_ref(&mut expected, &leaf.root);
+    expected.u64(1).array(0).bytes(signed.as_bytes());
+    assert_eq!(chain.encode_cbor(), expected.finish());
 
     let two = root_signed_leaf(&leaf, &[&k1, &k2]).unwrap();
     assert!(two.verify(&in_pool(&roots), SUBJECT_KEY, Timestamp(10)).is_err());
-    let mut one_in_an_array = Encoder::new(Vec::new());
-    one_in_an_array.array(5).unwrap().str("cell").unwrap();
-    encode_root_ref(&mut one_in_an_array, &leaf.root).unwrap();
-    one_in_an_array.u64(1).unwrap().array(0).unwrap().array(1).unwrap().bytes(signed.as_bytes()).unwrap();
-    assert!(Chain::decode_cbor(&one_in_an_array.into_writer()).is_err());
+    let mut one_in_an_array = Writer::new();
+    one_in_an_array.array(5).str("cell");
+    encode_root_ref(&mut one_in_an_array, &leaf.root);
+    one_in_an_array.u64(1).array(0).array(1).bytes(signed.as_bytes());
+    assert!(Chain::decode_cbor(&one_in_an_array.finish()).is_err());
 }
 
 #[test]
@@ -534,11 +534,11 @@ fn prefix_refuses_noncanonical_empty_and_oversized_encodings() {
     trailing.push(0);
     assert!(Prefix::decode_cbor(&trailing).is_err());
 
-    let mut empty = Encoder::new(Vec::new());
-    empty.array(4).unwrap();
+    let mut empty = Writer::new();
+    empty.array(4);
     Coordinates::new(cell(), root.clone(), 1).unwrap().encode(&mut empty);
-    empty.array(0).unwrap();
-    assert!(Prefix::decode_cbor(&empty.into_writer()).is_err());
+    empty.array(0);
+    assert!(Prefix::decode_cbor(&empty.finish()).is_err());
     assert!(Prefix::decode_cbor(&vec![0; MAX_CHAIN_BYTES + 1]).is_err());
     assert!(Prefix::new(cell(), root.clone(), 0, signed.clone()).is_err());
     assert!(Prefix::new(cell(), RootRef::PoolSigner { pool: pool() }, 1, signed.clone()).is_err());
@@ -632,14 +632,14 @@ fn capability_v3_matches_golden_vectors_and_rejects_v2_signatures() {
 #[test]
 fn root_ceiling_recognizes_live_rights_and_refuses_retired_bits() {
     let ceiling = RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights: RightSet::ALL };
-    let mut encoder = Encoder::new(Vec::new());
-    encode_ceiling(&mut encoder, &ceiling).unwrap();
-    let bytes = encoder.into_writer();
+    let mut encoder = Writer::new();
+    encode_ceiling(&mut encoder, &ceiling);
+    let bytes = encoder.finish();
     assert_eq!(bytes, [0x84, 1, 0x81, 0, 0x81, 0, 0x18, 0x7f]);
-    assert_eq!(decode_ceiling(&mut Decoder::new(&bytes)), Some(ceiling));
-    assert_eq!(decode_ceiling(&mut Decoder::new(&[0x82, 0x81, 0, 0x18, 0x7f])), None);
-    assert_eq!(decode_ceiling(&mut Decoder::new(&[0x84, 1, 0x81, 0, 0x81, 0, 0x18, 0x80])), None);
-    assert_eq!(decode_ceiling(&mut Decoder::new(&[0x84, 1, 0x81, 0, 0x81, 0, 0x19, 0x01, 0x00])), None);
+    assert_eq!(decode_ceiling(&mut Reader::new(&bytes)), Some(ceiling));
+    assert_eq!(decode_ceiling(&mut Reader::new(&[0x82, 0x81, 0, 0x18, 0x7f])), None);
+    assert_eq!(decode_ceiling(&mut Reader::new(&[0x84, 1, 0x81, 0, 0x81, 0, 0x18, 0x80])), None);
+    assert_eq!(decode_ceiling(&mut Reader::new(&[0x84, 1, 0x81, 0, 0x81, 0, 0x19, 0x01, 0x00])), None);
 }
 
 #[test]
@@ -647,17 +647,17 @@ fn signed_pool_lists_require_nonempty_increasing_unique_names() {
     let b = PoolName::try_from("b".to_owned()).unwrap();
     let a = PoolName::try_from("a".to_owned()).unwrap();
     let canonical = PoolCeiling::Pools { pools: NonemptyPools::try_from(vec![b, a.clone()]).unwrap() };
-    let mut encoder = Encoder::new(Vec::new());
-    encode_pool_ceiling(&mut encoder, &canonical).unwrap();
-    let bytes = encoder.into_writer();
+    let mut encoder = Writer::new();
+    encode_pool_ceiling(&mut encoder, &canonical);
+    let bytes = encoder.finish();
     assert_eq!(bytes, [0x82, 1, 0x82, 0x61, b'a', 0x61, b'b']);
-    assert_eq!(decode_pool_ceiling(&mut Decoder::new(&bytes)), Some(canonical));
+    assert_eq!(decode_pool_ceiling(&mut Reader::new(&bytes)), Some(canonical));
     for rejected in [
         [0x82, 1, 0x82, 0x61, b'a', 0x61, b'a'].as_slice(),
         [0x82, 1, 0x82, 0x61, b'b', 0x61, b'a'].as_slice(),
         [0x82, 1, 0x80].as_slice(),
     ] {
-        assert_eq!(decode_pool_ceiling(&mut Decoder::new(rejected)), None);
+        assert_eq!(decode_pool_ceiling(&mut Reader::new(rejected)), None);
     }
     assert!(NonemptyPools::try_from(vec![a.clone(), a]).is_err());
 }

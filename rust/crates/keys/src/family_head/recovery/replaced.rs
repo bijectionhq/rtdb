@@ -10,10 +10,10 @@
 //! on a statement before it checked that signature ([`CheckedDestruction`]). The certified image of a replacement carries the
 //! statements of its Cell, and the Control that imports the image signs each again for its own Cell.
 
-use std::{convert::Infallible, num::NonZeroU64};
+use std::num::NonZeroU64;
 
 use async_trait::async_trait;
-use minicbor::{Decoder, Encoder, encode::Error};
+use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::{PublicKey, Signer, signed::{Signable, Signed, SigningDomain}};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -88,35 +88,32 @@ impl ReplacedRegions {
     fn distinct(&self) -> bool {
         self.0.iter().enumerate().all(|(at, lost)| self.0.iter().take(at).all(|held| held.loss != lost.loss && held.cell != lost.cell))
     }
-
-    #[allow(clippy::expect_used, reason = "A `Vec` takes every write, and a shortened payload must never be signed or stored.")]
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Encoder::new(Vec::new());
-        self.write(&mut out).expect("Vec write");
-        out.into_writer()
+        let mut out = Writer::new();
+        self.write(&mut out);
+        out.finish()
     }
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut input = Decoder::new(bytes);
-        Self::read(&mut input).filter(|_| input.position() == bytes.len())
+        let mut input = Reader::new(bytes);
+        Self::read(&mut input).filter(|_| input.finished())
     }
 
-    pub(super) fn write(&self, out: &mut Encoder<Vec<u8>>) -> std::result::Result<(), Error<Infallible>> {
-        out.array(self.0.len() as u64)?;
+    pub(super) fn write(&self, out: &mut Writer) {
+        out.array(self.0.len() as u64);
         for ReplacedRegion { cell, loss, region, since, images_end } in &self.0 {
-            out.array(5)?.str(cell)?.bytes(loss.as_bytes())?.str(region)?.i64(since.0)?.i64(images_end.0)?;
+            out.array(5).str(cell).bytes(loss.as_bytes()).str(region).i64(since.0).i64(images_end.0);
         }
-        Ok(())
     }
 
-    pub(super) fn read(input: &mut Decoder<'_>) -> Option<Self> {
+    pub(super) fn read(input: &mut Reader<'_>) -> Option<Self> {
         let regions = Self(list(input, |input| {
             array(input, 5)?;
-            let cell = input.str().ok()?.to_owned();
+            let cell = input.str()?.to_owned();
             let loss = uuid(input)?;
-            let region = input.str().ok()?.to_owned();
-            let since = Timestamp(input.i64().ok()?);
-            ReplacedRegion::new(&cell, loss, &region, since, Timestamp(input.i64().ok()?)).ok()
+            let region = input.str()?.to_owned();
+            let since = Timestamp(input.i64()?);
+            ReplacedRegion::new(&cell, loss, &region, since, Timestamp(input.i64()?)).ok()
         })?);
         regions.distinct().then_some(regions)
     }
@@ -167,26 +164,22 @@ impl DestroyedRegion {
         Ok(SignedDestroyedRegion { destroyed: self, signature, control })
     }
 
-    pub(super) fn write(&self, out: &mut Encoder<Vec<u8>>) -> std::result::Result<(), Error<Infallible>> {
-        out.array(5)?.str(&self.source_cell)?.bytes(self.loss.as_bytes())?.str(&self.replacement_cell)?.str(&self.statement)?;
+    pub(super) fn write(&self, out: &mut Writer) {
+        out.array(5).str(&self.source_cell).bytes(self.loss.as_bytes()).str(&self.replacement_cell).str(&self.statement);
         match &self.carried_from {
-            Some(cell) => out.str(cell)?,
-            None => out.null()?,
+            Some(cell) => out.str(cell),
+            None => out.null(),
         };
-        Ok(())
     }
 
-    pub(super) fn read(input: &mut Decoder<'_>) -> Option<Self> {
+    pub(super) fn read(input: &mut Reader<'_>) -> Option<Self> {
         array(input, 5)?;
         Some(Self {
-            source_cell: input.str().ok()?.to_owned(),
+            source_cell: input.str()?.to_owned(),
             loss: uuid(input)?,
-            replacement_cell: input.str().ok()?.to_owned(),
-            statement: input.str().ok()?.to_owned(),
-            carried_from: match input.datatype().ok()? {
-                minicbor::data::Type::Null => { input.null().ok()?; None }
-                _ => Some(input.str().ok()?.to_owned()),
-            },
+            replacement_cell: input.str()?.to_owned(),
+            statement: input.str()?.to_owned(),
+            carried_from: if input.absent()? { None } else { Some(input.str()?.to_owned()) },
         })
     }
 }
@@ -252,18 +245,16 @@ impl SignedDestroyedRegion {
 impl Signable for DestroyedRegion {
     const DOMAIN: SigningDomain = SigningDomain::DestroyedRegion;
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
-
-    #[allow(clippy::expect_used, reason = "A `Vec` takes every write, and a shortened payload must never be signed or stored.")]
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut out = Encoder::new(Vec::new());
-        self.write(&mut out).expect("Vec write");
-        out.into_writer()
+        let mut out = Writer::new();
+        self.write(&mut out);
+        out.finish()
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut input = Decoder::new(bytes);
+        let mut input = Reader::new(bytes);
         let destroyed = Self::read(&mut input)?;
-        (input.position() == bytes.len()).then_some(destroyed)
+        input.finished().then_some(destroyed)
     }
 }
 

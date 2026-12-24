@@ -10,7 +10,7 @@
 //! The statement does not expire: it is evidence for as long as the activation's key is known.
 
 use bytes::Bytes;
-use minicbor::Decoder;
+use rtdb_crypto::cbor::Reader;
 use prost::Message;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_history::certificate::Invalid;
@@ -53,16 +53,16 @@ impl Signable for AnswerClaim {
     const MAX_PAYLOAD_BYTES: usize = 256;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4)?.u64(self.activation)?.bytes(&self.scope)?.bytes(&self.subject)?.bytes(&self.content))
+        super::cbor(|b| b.array(4).u64(self.activation).bytes(&self.scope).bytes(&self.subject).bytes(&self.content))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(4) { return None; }
-        let activation = decoder.u64().ok()?;
-        let mut digest = || -> Option<[u8; 32]> { decoder.bytes().ok()?.try_into().ok() };
+        let mut decoder = Reader::new(bytes);
+        if decoder.array()? != 4 { return None; }
+        let activation = decoder.u64()?;
+        let mut digest = || -> Option<[u8; 32]> { decoder.bytes()?.try_into().ok() };
         let (scope, subject, content) = (digest()?, digest()?, digest()?);
-        (decoder.position() == bytes.len()).then_some(Self { activation, scope, subject, content })
+        decoder.finished().then_some(Self { activation, scope, subject, content })
     }
 }
 

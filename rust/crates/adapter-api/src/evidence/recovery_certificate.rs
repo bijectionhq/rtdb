@@ -9,6 +9,7 @@
 use std::{collections::BTreeMap, num::NonZeroU64};
 
 use bytes::Bytes;
+use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_crypto::PublicKey;
@@ -47,15 +48,15 @@ impl Signable for RegionalHead {
     const MAX_PAYLOAD_BYTES: usize = 64;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|out| out.array(2)?.u64(self.activation)?.bytes(&self.digest))
+        super::cbor(|out| out.array(2).u64(self.activation).bytes(&self.digest))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut input = minicbor::Decoder::new(bytes);
-        if input.array().ok()? != Some(2) { return None; }
-        let activation = input.u64().ok()?;
-        let digest = input.bytes().ok()?.try_into().ok()?;
-        (input.position() == bytes.len()).then_some(Self { activation, digest })
+        let mut input = Reader::new(bytes);
+        if input.array()? != 2 { return None; }
+        let activation = input.u64()?;
+        let digest = input.bytes()?.try_into().ok()?;
+        input.finished().then_some(Self { activation, digest })
     }
 }
 

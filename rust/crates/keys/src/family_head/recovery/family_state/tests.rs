@@ -108,10 +108,10 @@ fn a_family_erase_effect_round_trips_canonically_and_refuses_an_empty_or_unorder
     }
 
     // The same units in descending order are another encoding of the same set, and are refused.
-    let mut out = Encoder::new(Vec::new());
-    out.array(5).unwrap().str(ERASE_EFFECT_DOMAIN).unwrap().i64(10).unwrap().i64(20).unwrap().u64(5).unwrap()
-        .array(2).unwrap().bytes(&[2; 32]).unwrap().bytes(&[1; 32]).unwrap();
-    assert!(FamilyEraseEffect::decode(&out.into_writer()).is_err());
+    let mut out = Writer::new();
+    out.array(5).str(ERASE_EFFECT_DOMAIN).i64(10).i64(20).u64(5)
+        .array(2).bytes(&[2; 32]).bytes(&[1; 32]);
+    assert!(FamilyEraseEffect::decode(&out.finish()).is_err());
 }
 
 #[test]

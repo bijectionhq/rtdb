@@ -6,7 +6,7 @@
 //! No new key signs it.
 
 use bytes::Bytes;
-use minicbor::Decoder;
+use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
@@ -32,19 +32,19 @@ impl Signable for FloorsSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.floors))
+        super::cbor(|b| b.array(4).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.floors))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(4) {
+        let mut decoder = Reader::new(bytes);
+        if decoder.array()? != 4 {
             return None;
         }
-        let activation = decoder.u64().ok()?;
-        let cell = decoder.str().ok()?.to_owned();
-        let pool = decoder.str().ok()?.to_owned();
-        let floors = decoder.bytes().ok()?.try_into().ok()?;
-        (decoder.position() == bytes.len()).then_some(Self { activation, cell, pool, floors })
+        let activation = decoder.u64()?;
+        let cell = decoder.str()?.to_owned();
+        let pool = decoder.str()?.to_owned();
+        let floors = decoder.bytes()?.try_into().ok()?;
+        decoder.finished().then_some(Self { activation, cell, pool, floors })
     }
 }
 
@@ -151,19 +151,19 @@ impl Signable for RaiseSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.raised))
+        super::cbor(|b| b.array(4).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.raised))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(4) {
+        let mut decoder = Reader::new(bytes);
+        if decoder.array()? != 4 {
             return None;
         }
-        let activation = decoder.u64().ok()?;
-        let cell = decoder.str().ok()?.to_owned();
-        let pool = decoder.str().ok()?.to_owned();
-        let raised = decoder.bytes().ok()?.try_into().ok()?;
-        (decoder.position() == bytes.len()).then_some(Self { activation, cell, pool, raised })
+        let activation = decoder.u64()?;
+        let cell = decoder.str()?.to_owned();
+        let pool = decoder.str()?.to_owned();
+        let raised = decoder.bytes()?.try_into().ok()?;
+        decoder.finished().then_some(Self { activation, cell, pool, raised })
     }
 }
 
@@ -217,19 +217,19 @@ impl Signable for RetainedFloorSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.retained))
+        super::cbor(|b| b.array(4).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.retained))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(4) {
+        let mut decoder = Reader::new(bytes);
+        if decoder.array()? != 4 {
             return None;
         }
-        let activation = decoder.u64().ok()?;
-        let cell = decoder.str().ok()?.to_owned();
-        let pool = decoder.str().ok()?.to_owned();
-        let retained = decoder.bytes().ok()?.try_into().ok()?;
-        (decoder.position() == bytes.len()).then_some(Self { activation, cell, pool, retained })
+        let activation = decoder.u64()?;
+        let cell = decoder.str()?.to_owned();
+        let pool = decoder.str()?.to_owned();
+        let retained = decoder.bytes()?.try_into().ok()?;
+        decoder.finished().then_some(Self { activation, cell, pool, retained })
     }
 }
 

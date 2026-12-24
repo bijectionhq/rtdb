@@ -11,12 +11,12 @@
 //! A closure's effect is one family erase by unit ([`FamilyEraseEffect`]): what every other member of the family owes a
 //! resolution of its own history, and what a regional replacement applies before it serves.
 
-use std::{collections::BTreeSet, convert::Infallible, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use logkeeper_proto::{Bucket, Condition, RegisterError};
-use minicbor::{Decoder, Encoder, encode::Error};
+use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_value::{
     error::{Anomaly, Kind, NotFoundKind, Result},
     ordered_hex::hex_bytes,
@@ -45,8 +45,6 @@ const ERASE_EFFECT_DOMAIN: &str = "rtdb/recovery/family-erase/v1";
 const FOUNDING: &[u8] = b"rtdb.family-founding/v1\0";
 const ROOT: &str = "family/v1";
 
-type Cbor = Encoder<Vec<u8>>;
-
 /// The effect of one family closure: an erase by unit its issuer committed, as the issuer's erase ledger entry records
 /// it (`rtdb_erase_ledger::erase_ledger::Entry`). The issuer and its position are the closure link's.
 /// It carries what a member that never read the issuer's ledger needs to hold the closure and owe its resolution: the
@@ -64,16 +62,16 @@ pub struct FamilyEraseEffect {
 impl FamilyEraseEffect {
     pub fn encode(&self) -> Result<Vec<u8>> {
         self.check()?;
-        let mut out = Encoder::new(Vec::new());
-        self.write(&mut out).map_err(|_| fault("A family erase effect could not be encoded"))?;
-        Ok(out.into_writer())
+        let mut out = Writer::new();
+        self.write(&mut out);
+        Ok(out.finish())
     }
 
     /// The effect `bytes` encode, refusing any other bytes, so a closure's digest names exactly one erase.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut input = Decoder::new(bytes);
+        let mut input = Reader::new(bytes);
         let effect = Self::read(&mut input)
-            .filter(|_| input.position() == bytes.len())
+            .filter(|_| input.finished())
             .ok_or_else(|| fault("A family erase effect is not canonical"))?;
         effect.check()?;
         Ok(effect)
@@ -86,25 +84,24 @@ impl FamilyEraseEffect {
         Ok(())
     }
 
-    fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(5)?
-            .str(ERASE_EFFECT_DOMAIN)?
-            .i64(self.t_e.0)?
-            .i64(self.erase_by.0)?
-            .u64(self.inflight_micros)?
-            .array(self.units.len() as u64)?;
+    fn write(&self, out: &mut Writer) {
+        out.array(5)
+            .str(ERASE_EFFECT_DOMAIN)
+            .i64(self.t_e.0)
+            .i64(self.erase_by.0)
+            .u64(self.inflight_micros)
+            .array(self.units.len() as u64);
         for unit in &self.units {
-            out.bytes(unit)?;
+            out.bytes(unit);
         }
-        Ok(())
     }
 
-    fn read(input: &mut Decoder<'_>) -> Option<Self> {
+    fn read(input: &mut Reader<'_>) -> Option<Self> {
         array(input, 5)?;
-        (input.str().ok()? == ERASE_EFFECT_DOMAIN).then_some(())?;
-        let t_e = Timestamp(input.i64().ok()?);
-        let erase_by = Timestamp(input.i64().ok()?);
-        let inflight_micros = input.u64().ok()?;
+        (input.str()? == ERASE_EFFECT_DOMAIN).then_some(())?;
+        let t_e = Timestamp(input.i64()?);
+        let erase_by = Timestamp(input.i64()?);
+        let inflight_micros = input.u64()?;
         let units = list(input, fixed::<32>)?;
         // Canonical: strictly ascending, as the set keeps them.
         units.is_sorted_by(|a, b| a < b).then_some(())?;
@@ -140,43 +137,42 @@ impl FamilyClosure {
     }
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let mut out = Encoder::new(Vec::new());
-        write_closure(&mut out, self).map_err(|_| fault("A family closure could not be encoded"))?;
-        Ok(out.into_writer())
+        let mut out = Writer::new();
+        write_closure(&mut out, self);
+        Ok(out.finish())
     }
 
     fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut input = Decoder::new(bytes);
+        let mut input = Reader::new(bytes);
         let closure = (|| {
             array(&mut input, 2)?;
-            (input.str().ok()? == CLOSURE_DOMAIN).then_some(())?;
+            (input.str()? == CLOSURE_DOMAIN).then_some(())?;
             read_closure(&mut input)
         })()
-        .filter(|_| input.position() == bytes.len())
+        .filter(|_| input.finished())
         .ok_or_else(|| fault("A family closure is not canonical"))?;
         closure.check()?;
         Ok(closure)
     }
 }
 
-fn write_closure(out: &mut Cbor, closure: &FamilyClosure) -> std::result::Result<(), Error<Infallible>> {
-    out.array(2)?.str(CLOSURE_DOMAIN)?;
+fn write_closure(out: &mut Writer, closure: &FamilyClosure) {
+    out.array(2).str(CLOSURE_DOMAIN);
     write_link(out, closure)
 }
 
-fn write_link(out: &mut Cbor, closure: &FamilyClosure) -> std::result::Result<(), Error<Infallible>> {
+fn write_link(out: &mut Writer, closure: &FamilyClosure) {
     let before = closure.link.before;
-    out.array(3)?;
-    out.array(3)?.bytes(before.issuer.as_bytes())?.u64(before.position)?.bytes(&before.chain)?;
-    out.u64(closure.link.position)?.bytes(&closure.effect)?;
-    Ok(())
+    out.array(3);
+    out.array(3).bytes(before.issuer.as_bytes()).u64(before.position).bytes(&before.chain);
+    out.u64(closure.link.position).bytes(&closure.effect);
 }
 
-fn read_closure(input: &mut Decoder<'_>) -> Option<FamilyClosure> {
+fn read_closure(input: &mut Reader<'_>) -> Option<FamilyClosure> {
     array(input, 3)?;
     let before = decode_mark(input)?;
-    let position = input.u64().ok()?;
-    let effect = input.bytes().ok()?.to_vec();
+    let position = input.u64()?;
+    let effect = input.bytes()?.to_vec();
     Some(FamilyClosure { link: ClosureLink { before, position, effect: Sha256::digest(&effect).into() }, effect })
 }
 
@@ -279,15 +275,15 @@ impl FamilyState {
 
     pub fn encode(&self) -> Result<Vec<u8>> {
         self.check()?;
-        let mut out = Encoder::new(Vec::new());
-        self.write(&mut out).map_err(|_| fault("A family state could not be encoded"))?;
-        Ok(out.into_writer())
+        let mut out = Writer::new();
+        self.write(&mut out);
+        Ok(out.finish())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut input = Decoder::new(bytes);
+        let mut input = Reader::new(bytes);
         let state = Self::read(&mut input)
-            .filter(|_| input.position() == bytes.len())
+            .filter(|_| input.finished())
             .ok_or_else(|| fault("A family state is not canonical"))?;
         state.check()?;
         Ok(state)
@@ -313,35 +309,33 @@ impl FamilyState {
         }
     }
 
-    fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(5)?.str(STATE_DOMAIN)?.array(self.issuer_marks.len() as u64)?;
+    fn write(&self, out: &mut Writer) {
+        out.array(5).str(STATE_DOMAIN).array(self.issuer_marks.len() as u64);
         for mark in &self.issuer_marks {
-            out.array(3)?.bytes(mark.issuer.as_bytes())?.u64(mark.position)?.bytes(&mark.chain)?;
+            out.array(3).bytes(mark.issuer.as_bytes()).u64(mark.position).bytes(&mark.chain);
         }
-        out.array(self.retired_effects.len() as u64)?;
+        out.array(self.retired_effects.len() as u64);
         for effect in &self.retired_effects {
-            out.bytes(effect)?;
+            out.bytes(effect);
         }
-        out.array(self.closures.len() as u64)?;
+        out.array(self.closures.len() as u64);
         for closure in &self.closures {
-            write_link(out, closure)?;
+            write_link(out, closure);
         }
         match self.source_registration {
-            Some(digest) => out.bytes(&digest)?,
-            None => out.null()?,
+            Some(digest) => out.bytes(&digest),
+            None => out.null(),
         };
-        Ok(())
     }
 
-    fn read(input: &mut Decoder<'_>) -> Option<Self> {
+    fn read(input: &mut Reader<'_>) -> Option<Self> {
         array(input, 5)?;
-        (input.str().ok()? == STATE_DOMAIN).then_some(())?;
+        (input.str()? == STATE_DOMAIN).then_some(())?;
         Some(Self {
             issuer_marks: list(input, decode_mark)?,
             retired_effects: list(input, fixed::<32>)?,
             closures: list(input, read_closure)?,
-            source_registration: if input.datatype().ok()? == minicbor::data::Type::Null {
-                input.null().ok()?;
+            source_registration: if input.absent()? {
                 None
             } else {
                 Some(fixed::<32>(input)?)

@@ -1,6 +1,6 @@
 //! Pool authority for one delegated member read.
 
-use minicbor::Decoder;
+use rtdb_crypto::cbor::Reader;
 use prost::Message;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
@@ -23,21 +23,21 @@ impl Signable for Statement {
     const MAX_PAYLOAD_BYTES: usize = 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4)?.str(&self.cell)?.str(&self.pool)?.u64(self.activation)?.bytes(&self.digest))
+        super::cbor(|b| b.array(4).str(&self.cell).str(&self.pool).u64(self.activation).bytes(&self.digest))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(4) {
+        let mut decoder = Reader::new(bytes);
+        if decoder.array()? != 4 {
             return None;
         }
         let statement = Self {
-            cell: decoder.str().ok()?.into(),
-            pool: decoder.str().ok()?.into(),
-            activation: decoder.u64().ok()?,
-            digest: decoder.bytes().ok()?.try_into().ok()?,
+            cell: decoder.str()?.into(),
+            pool: decoder.str()?.into(),
+            activation: decoder.u64()?,
+            digest: decoder.bytes()?.try_into().ok()?,
         };
-        (decoder.position() == bytes.len()).then_some(statement)
+        decoder.finished().then_some(statement)
     }
 }
 

@@ -491,7 +491,7 @@ class StorageShellTests(ShellCase):
             ("every shipped image object draws its own salt, and an object without one does not open",
              "extent.encode(&ImageSalt::draw(entropy)?)?", "extent.encode(&salt)?"),
             ("every shipped image object draws its own salt, and an object without one does not open",
-             "(input.str().ok()? == SUFFIX_DOMAIN).then_some(())?;\n        ImageSalt::skip(input)?;", "(input.str().ok()? == SUFFIX_DOMAIN).then_some(())?;\n        let _: [u8; 32] = fixed(input)?;"),
+             "(input.str()? == SUFFIX_DOMAIN).then_some(())?;\n        ImageSalt::skip(input)?;", "(input.str()? == SUFFIX_DOMAIN).then_some(())?;\n        let _: [u8; 32] = fixed(input)?;"),
             ("every shipped image object draws its own salt, and an object without one does not open",
              "(salt != [0; 32]).then_some(Self(salt))", "Some(Self(salt))"),
             ("the relayed canonical seal distinguishes the logical cut from the keeper position",

@@ -1,6 +1,6 @@
 use std::num::NonZeroU64;
 
-use minicbor::Encoder;
+use rtdb_crypto::cbor::Writer;
 use rtdb_value::{error::Result};
 use rtdb_domain::{names::{CellName, PoolName}, tenant::{AccountIncarnation, TenantSelector}};
 use sha2::{Digest, Sha256};
@@ -53,21 +53,21 @@ pub fn candidate_for_capability(
     }
 
     let stable_key = capability.tenant_member_key().unwrap_or_else(|| capability.subject_key());
-    let mut source = Encoder::new(Vec::new());
-    build(source.array(3).and_then(|e| e.u8(2)).and_then(|e| e.bytes(&stable_key)));
-    build(encode_root_ref(&mut source, capability.root()));
+    let mut source = Writer::new();
+    source.array(3).u8(2).bytes(&stable_key);
+    encode_root_ref(&mut source, capability.root());
 
-    let mut coverage = Encoder::new(Vec::new());
-    build(coverage.array(3).and_then(|e| e.u8(1)));
-    build(encode_pool_ceiling(&mut coverage, &capability.leaf().pool_ceiling));
-    build(encode_coverage(&mut coverage, capability.coverage()));
+    let mut coverage = Writer::new();
+    coverage.array(3).u8(1);
+    encode_pool_ceiling(&mut coverage, &capability.leaf().pool_ceiling);
+    encode_coverage(&mut coverage, capability.coverage());
 
     let actor = account.map_or_else(
         || TenantSelector::CapabilityKey { cell: capability.cell().clone(), key_digest: stable_key },
         Account::selector,
     );
     let actor = actor::digest(Purpose::ReceiptCandidate, &actor);
-    Ok(address(epoch, birth, actor, source.into_writer(), coverage.into_writer()))
+    Ok(address(epoch, birth, actor, source.finish(), coverage.finish()))
 }
 
 pub fn candidate_for_configured(
@@ -76,18 +76,18 @@ pub fn candidate_for_configured(
 ) -> Result<ReceiptNamespace> {
     check_birth(&birth, Some(&account))?;
     if !raw_labels.valid() { return Err(invalid_grant()); }
-    let mut origin = Encoder::new(Vec::new());
+    let mut origin = Writer::new();
     let (kind, id) = match source {
         ConfiguredSource::Grant(id) => (0, id),
         ConfiguredSource::DevelopmentRule(id) => (1, id),
     };
-    build(origin.array(2).and_then(|e| e.u8(kind)).and_then(|e| e.bytes(&id)));
+    origin.array(2).u8(kind).bytes(&id);
 
-    let mut coverage = Encoder::new(Vec::new());
-    build(coverage.array(2).and_then(|e| e.u8(0)));
-    build(encode_label_coverage(&mut coverage, raw_labels));
+    let mut coverage = Writer::new();
+    coverage.array(2).u8(0);
+    encode_label_coverage(&mut coverage, raw_labels);
     let actor = actor::digest(Purpose::ReceiptCandidate, &account.selector());
-    Ok(address(epoch, birth, actor, origin.into_writer(), coverage.into_writer()))
+    Ok(address(epoch, birth, actor, origin.finish(), coverage.finish()))
 }
 
 fn check_birth(birth: &ExactBirth<'_>, account: Option<&Account<'_>>) -> Result<()> {
@@ -127,11 +127,6 @@ fn digest(domain: &[u8], bytes: &[u8]) -> [u8; 32] {
     hash.update([0]);
     hash.update(bytes);
     hash.finalize().into()
-}
-
-#[allow(clippy::expect_used, reason = "A vector takes every write. A name made of a part would join two owners.")]
-fn build<T>(encoded: std::result::Result<T, minicbor::encode::Error<std::convert::Infallible>>) {
-    encoded.expect("writing canonical CBOR into an in-memory vector is infallible");
 }
 
 #[cfg(test)]
