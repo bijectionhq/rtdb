@@ -272,10 +272,14 @@ impl DatabaseLog {
             Ok::<_, Stop>(match ask {
                 extent_read::Ask::End => extent_read::Told::Leads(self.end_link(head, at).await?),
                 extent_read::Ask::Below { segment } => extent_read::Told::Leads(self.link_below(&segment, at).await),
-                extent_read::Ask::Record => extent_read::Told::Record(
-                    self.installed_keepers().await.map_err(log_error)?.into_iter()
-                        .map(|keepers| extent_read::Kept { id: keepers.segment.0, keepers }).collect(),
-                ),
+                extent_read::Ask::Record => {
+                    // Without the head registers the record is empty and says nothing about the segments.
+                    if self.scoped_heads.is_none() { return Err(log_error(Refusal::InvalidBasis).into()); }
+                    extent_read::Told::Record(
+                        self.installed_keepers().await.map_err(log_error)?.into_iter()
+                            .map(|keepers| extent_read::Kept { id: keepers.segment.0, keepers }).collect(),
+                    )
+                }
                 extent_read::Ask::Open { kept } => extent_read::Told::Opened(self.open_recorded(kept.keepers).await?),
                 extent_read::Ask::Gone { kept: extent_read::Kept { keepers, .. }, from } => {
                     // The record doesn't say where a segment begins or ends. Its keepers are asked for all of it.
