@@ -19,7 +19,7 @@ PACKAGE = LINK.parent
 ROOT = PACKAGE.parent.parent
 MODULE = Path("RTDB/Link")
 sys.path.insert(0, str(PACKAGE))
-from proof_cache import CaseRecord, clone_tree, compute_key, host_platform_id, lean_closure, seed_lean_build  # noqa: E402
+from proof_cache import CaseRecord, clone_tree, compute_key, host_platform_id, lean_closure, restore_lean_build  # noqa: E402
 sys.path.append(str(LINK))
 from registry import load_specs  # noqa: E402
 
@@ -204,7 +204,7 @@ def prepare_package(package, selftest):
             if (source := PACKAGE / name).is_file():
                 shutil.copyfile(source, package / name)
         # Start from the checkout's build. Lake rebuilds whatever its traces show to be out of date.
-        seed_lean_build(PACKAGE, "rtdb")
+        restore_lean_build(PACKAGE, "rtdb")
         for name in ("build", "packages"):
             clone_tree(PACKAGE / ".lake" / name, package / ".lake" / name)
     else:

@@ -814,7 +814,7 @@ def package_lean_path(lean):
     lake = Path(lean).with_name("lake")
     env = os.environ.copy()
     env.pop("LEAN_PATH", None)
-    with cached_lean_build(package, "rtdb"):
+    with cached_lean_build(package, "rtdb", ["RTDB"]):
         subprocess.run([lake, "build", "RTDB"], cwd=package, env=env, check=True)
     return subprocess.check_output(
         [lake, "env", "printenv", "LEAN_PATH"], cwd=package, env=env, text=True,

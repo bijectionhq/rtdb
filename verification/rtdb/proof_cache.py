@@ -2,14 +2,18 @@
 """Content-addressed AWS S3 cache for Lean 4, Verus, TLA+ and Link proof runs.
 
 Reuses the shared sccache S3 bucket (`BIJECTION_PROOF_CACHE_BUCKET` or
-`SCCACHE_BUCKET`, else `DEFAULT_BUCKET`) under dedicated prefixes (`lean-v1/`, `verus-v1/`, `tla-v1/`,
-`link-v1/`). All operations are fail-open: missing credentials, offline runs,
+`SCCACHE_BUCKET`, else `DEFAULT_BUCKET`) under dedicated prefixes (`lean-v1/`,
+`verus-v1/`, `tla-v1/`, `link-v1/`). All operations are fail-open: missing credentials, offline runs,
 or S3 errors fall back to running the prover directly.
 
 JSON results also have a local disk tier, so a repeated run asks S3 nothing. A
 `CaseRecord` holds every passing case of one proof unit in one object: a unit
 with hundreds of controls costs one request, and an edited control misses alone.
 `BIJECTION_PROOF_CACHE_LOCAL_ONLY=1` leaves S3 out.
+
+Lean builds are not here but in Lake's own artifact cache, which every checkout
+of a machine shares. The service com.bijection.turbocache gives them to the other
+machines, and this file only tells Lake what the service has.
 
 `mirror_records` and `recorded` let a reader find the passes of every machine
 without the key, which can name a platform or a tool that this one lacks.
@@ -21,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 import configparser
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -35,12 +40,12 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 from threading import Lock, local
 import time
 from typing import Any
 import urllib.parse
+import urllib.request
 
 
 DEFAULT_REGION = "eu-north-1"
@@ -261,10 +266,6 @@ def _ask(cfg: CacheConfig, method: str, key: str, timeout: int, **files: Path) -
     return status
 
 
-def _s3_exists(cfg: CacheConfig, key: str) -> bool:
-    return _ask(cfg, "HEAD", key, 30) == 200
-
-
 def _s3_download(cfg: CacheConfig, key: str, dest: Path, timeout: int = DEFAULT_TIMEOUT_SECONDS) -> bool:
     dest.parent.mkdir(parents=True, exist_ok=True)
     return _ask(cfg, "GET", key, timeout, dest=dest) == 200
@@ -473,194 +474,210 @@ class CaseRecord:
             return True
 
 
-def _tar_dir(src_dir: Path, archive: Path) -> bool:
-    """Pack a directory under its own name. A worktree can hold it as a link, so the link is followed."""
-    if not src_dir.is_dir():
-        return False
-    tar_bin = shutil.which("tar")
-    if tar_bin:
-        try:
-            env = {**os.environ, "GZIP": "-1", "COPYFILE_DISABLE": "1"}
-            res = subprocess.run(
-                [tar_bin, "-C", str(src_dir.parent), "-czf", str(archive), f"{src_dir.name}/."],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                env=env,
-                timeout=300,
-                check=False,
-            )
-            if res.returncode == 0 and archive.is_file():
-                return True
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+LEAN_SERVICE = "http://127.0.0.1:4227/lean-v2"
+# The program that serves it to CI. A development Mac has it from Bijection's tools/caches/setup.
+LEAN_SERVICE_LINUX = "tools/turbocache-3/turbocache-linux-amd64"
+LEAN_SERVICE_LINUX_SHA256 = "13013f160733a2aad55c92d988ccd317077225cd93929d0a6f2d3be820ffc57c"
+LAKE_CONFIG = f"""\
+[[cache.service]]
+name = "bijection"
+kind = "s3"
+artifactEndpoint = "{LEAN_SERVICE}/artifacts"
+revisionEndpoint = "{LEAN_SERVICE}/index"
+"""
+LEAN_KEPT_DAYS = 7
+
+
+def _run_lake(lean_dir: Path, *args: str, timeout: int = 900) -> subprocess.CompletedProcess[str]:
+    """Run Lake for the cache. A failure costs work and never the answer of a build."""
+    lake = shutil.which("lake") or str(Path.home() / ".elan/bin/lake")
+    # The service signs the requests to S3. Lake only wants some key.
+    env = {**os.environ, "LAKE_CACHE_KEY": "local:local"}
+    env.pop("LEAN_PATH", None)
     try:
-        with tarfile.open(archive, "w:gz", compresslevel=1) as tf:
-            tf.add(src_dir.resolve(), arcname=src_dir.name)
-        return archive.is_file()
+        return subprocess.run(
+            [lake, *args], cwd=lean_dir, env=env, capture_output=True, text=True, timeout=timeout, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return subprocess.CompletedProcess(args, 1, "", str(error))
+
+
+def _lean_service_mode() -> str:
+    """READ_WRITE or READ_ONLY from the service of this machine, and "" from none."""
+    try:
+        with urllib.request.urlopen(f"{LEAN_SERVICE}/status", timeout=3) as answer:
+            return answer.read().decode().strip()
+    except OSError:
+        return ""
+
+
+def _start_ci_service(cfg: CacheConfig) -> None:
+    """Start the service on a CI runner, which has the credentials of its job."""
+    program = Path(tempfile.gettempdir()) / "bijection-turbocache"
+    if not _s3_download(cfg, LEAN_SERVICE_LINUX, program):
+        return
+    if hashlib.sha256(program.read_bytes()).hexdigest() != LEAN_SERVICE_LINUX_SHA256:
+        _warn("service", f"{LEAN_SERVICE_LINUX} has another digest than this file names")
+        return
+    program.chmod(0o755)
+    subprocess.Popen([program], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={
+        **os.environ, "TURBOCACHE_BUCKET": cfg.bucket, "TURBOCACHE_REGION": cfg.region,
+        "TURBOCACHE_RW_MODE": "READ_WRITE" if cfg.read_write else "READ_ONLY",
+    })
+    config = Path.home() / ".lake/config.toml"
+    if not config.exists():
+        config.parent.mkdir(exist_ok=True)
+        config.write_text(LAKE_CONFIG, encoding="utf-8")
+    for _ in range(20):
+        if _lean_service_mode():
+            return
+        time.sleep(0.25)
+
+
+def _lean_mode() -> str:
+    """How this run uses the shared Lean builds: READ_WRITE, READ_ONLY or "" for not at all."""
+    cfg = cache_config()
+    if cfg is None or not cfg.bucket:
+        return ""
+    if not _lean_service_mode() and os.environ.get("CI") and host_platform_id() == "linux-x86_64":
+        _start_ci_service(cfg)
+    mode = _lean_service_mode()
+    if not mode:
+        _warn("lean", "nothing serves Lean builds on port 4227, so they stay on this machine: "
+              "run tools/caches/setup of Bijection's main")
+    return mode if cfg.read_write else mode and "READ_ONLY"
+
+
+def _lean_scope(lean_dir: Path, package: str) -> str:
+    """Oleans depend on the platform and the toolchain, and Lake's digests are short."""
+    return "/".join(re.sub(r"[^A-Za-z0-9._-]", "_", part) for part in (host_platform_id(), _read_lean_version(lean_dir), package))
+
+
+def _pinned_lake_packages(lean_dir: Path) -> list[tuple[str, str]]:
+    manifest = _read_json(lean_dir / "lake-manifest.json") or {}
+    return [(str(package["name"]), str(package["rev"])) for package in manifest.get("packages") or []
+            if package.get("name") and package.get("rev")]
+
+
+def _unused_since(path: Path, days: int) -> bool:
+    try:
+        return time.time() - path.lstat().st_mtime > days * 86400
     except OSError:
         return False
 
 
-def _untar_into(archive: Path, parent_dir: Path) -> bool:
-    try:
-        parent_dir.mkdir(parents=True, exist_ok=True)
-        base = parent_dir.resolve()
-        tar_bin = shutil.which("tar")
-        if tar_bin:
-            listing = subprocess.run(
-                [tar_bin, "-tzf", str(archive)],
-                capture_output=True,
-                text=True,
-                timeout=120,
-                check=False,
-            )
-            if listing.returncode == 0:
-                safe = True
-                for line in listing.stdout.splitlines():
-                    if not line:
-                        continue
-                    target = (parent_dir / line).resolve()
-                    if not target.is_relative_to(base):
-                        safe = False
-                        break
-                if not safe:
-                    return False
-                res = subprocess.run(
-                    [tar_bin, "-C", str(parent_dir), "-xzf", str(archive)],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=300,
-                    check=False,
-                )
-                if res.returncode == 0:
-                    return True
-        with tarfile.open(archive, "r:gz") as tf:
-            for member in tf.getmembers():
-                target = (parent_dir / member.name).resolve()
-                if not target.is_relative_to(base):
-                    return False
-            tf.extractall(parent_dir)
-        return True
-    except (OSError, tarfile.TarError, subprocess.TimeoutExpired):
-        return False
+def seed_lean_packages(lean_dir: Path) -> bool:
+    """Give a checkout its pinned packages. True when it had none of them, or others.
 
-
-def _pinned_lake_packages(lean_dir: Path) -> list[tuple[str, str]]:
-    manifest = lean_dir / "lake-manifest.json"
-    if not manifest.is_file():
-        return []
-    try:
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
-    out: list[tuple[str, str]] = []
-    for pkg in data.get("packages") or []:
-        name = str(pkg.get("name") or "").strip()
-        rev = str(pkg.get("rev") or "").strip()
-        if name and rev:
-            out.append((name, rev))
-    return out
-
-
-def _sanitize_segment(value: str) -> str:
-    return "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in value)
-
-
-def restore_lean_build(
-    lean_dir: Path,
-    lean_version: str,
-    repo: str,
-    exact_key: str | None = None,
-) -> str | None:
-    """Seed `.lake/build` (and pinned dependency builds) from S3 before `lake build`.
-
-    Lake's own `.trace` hashes verify every `.olean` against current sources and
-    imports, so restoring a warm snapshot is sound and gives incremental builds
-    in cold worktrees and fresh CI runners.
+    A machine keeps one source tree of each revision. A checkout gets a copy
+    that shares its blocks, where Lake would fetch it again from GitHub.
     """
-    cfg = cache_config()
-    if cfg is None:
-        return None
-    arch = _sanitize_segment(host_platform_id())
-    ver = _sanitize_segment(lean_version)
-    repo_seg = _sanitize_segment(repo)
-
-    # 1. Restore pinned dependency package builds (e.g., rtdb, logkeeper inside bijection).
-    for pkg_name, rev in _pinned_lake_packages(lean_dir):
-        pkg_dir = lean_dir / ".lake" / "packages" / pkg_name
-        pkg_build = pkg_dir / ".lake" / "build"
-        if not pkg_dir.is_dir() or (pkg_build / "lib" / "lean").is_dir():
-            continue
-        pkg_key = f"lean-v1/pkg/{arch}/{ver}/{_sanitize_segment(pkg_name)}-{rev}.tar.gz"
-        with tempfile.TemporaryDirectory(prefix="lean-pkg-restore-") as tmp:
-            archive = Path(tmp) / "pkg.tar.gz"
-            if _s3_download(cfg, pkg_key, archive, timeout=180):
-                _untar_into(archive, pkg_dir / ".lake")
-
-    # 2. Restore local `.lake/build` if not already populated on disk.
-    local_build = lean_dir / ".lake" / "build"
-    if (local_build / "lib" / "lean").is_dir():
-        return None
-
-    candidates: list[tuple[str, str]] = []
-    if exact_key:
-        candidates.append(("exact", f"lean-v1/build/{arch}/{ver}/{repo_seg}/{exact_key}.tar.gz"))
-    candidates.append(("warm", f"lean-v1/warm/{arch}/{ver}/{repo_seg}/main.tar.gz"))
-
-    for kind, s3_key in candidates:
-        with tempfile.TemporaryDirectory(prefix="lean-build-restore-") as tmp:
-            archive = Path(tmp) / "build.tar.gz"
-            if _s3_download(cfg, s3_key, archive, timeout=240):
-                if _untar_into(archive, lean_dir / ".lake"):
-                    return kind
-    return None
-
-
-def store_lean_build(
-    lean_dir: Path,
-    lean_version: str,
-    repo: str,
-    exact_key: str | None = None,
-    *,
-    update_warm: bool = True,
-) -> bool:
-    """Upload `.lake/build` (and pinned dependency builds) to S3 in READ_WRITE mode."""
-    cfg = cache_config()
-    if cfg is None or not cfg.read_write:
+    pinned = _pinned_lake_packages(lean_dir)
+    pins = compute_key("lean-packages", {"packages": pinned})
+    stamp = lean_dir / ".lake/cached-pins"
+    if not pinned or (stamp.is_file() and stamp.read_text(encoding="utf-8") == pins):
         return False
-    arch = _sanitize_segment(host_platform_id())
-    ver = _sanitize_segment(lean_version)
-    repo_seg = _sanitize_segment(repo)
-
-    # 1. Upload pinned dependency builds once per (arch, lean_version, pkg, rev).
-    for pkg_name, rev in _pinned_lake_packages(lean_dir):
-        pkg_build = lean_dir / ".lake" / "packages" / pkg_name / ".lake" / "build"
-        if not (pkg_build / "lib" / "lean").is_dir():
+    kept = local_tier().with_name("lean-packages")
+    packages = lean_dir / ".lake/packages"
+    for name, rev in pinned:
+        if clone_tree(kept / f"{name}-{rev}", packages / name):
+            os.utime(kept / f"{name}-{rev}")
+    # Lake checks each revision, and fetches what is missing.
+    if _run_lake(lean_dir, "env", "true").returncode != 0:
+        return True
+    for name, rev in pinned:
+        target, copy = kept / f"{name}-{rev}", kept / f".{name}-{rev}.{os.getpid()}"
+        if target.exists() or not clone_tree(packages / name, copy):
             continue
-        pkg_key = f"lean-v1/pkg/{arch}/{ver}/{_sanitize_segment(pkg_name)}-{rev}.tar.gz"
-        if _s3_exists(cfg, pkg_key):
-            continue
-        with tempfile.TemporaryDirectory(prefix="lean-pkg-store-") as tmp:
-            archive = Path(tmp) / "pkg.tar.gz"
-            if _tar_dir(pkg_build, archive):
-                _s3_upload(cfg, archive, pkg_key, timeout=180)
+        # The builds of a package are in Lake's cache, so only its sources are kept.
+        for build in [copy / ".lake", *copy.glob("*/*/.lake")]:
+            shutil.rmtree(build, ignore_errors=True)
+        try:
+            copy.rename(target)
+        except OSError:
+            shutil.rmtree(copy, ignore_errors=True)
+    for old in kept.glob("*") if kept.is_dir() else ():
+        if _unused_since(old, 14):
+            shutil.rmtree(old, ignore_errors=True)
+    stamp.write_text(pins, encoding="utf-8")
+    return True
 
-    # 2. Upload `.lake/build` to exact key and warm snapshot.
-    local_build = lean_dir / ".lake" / "build"
-    if not (local_build / "lib" / "lean").is_dir():
+
+def restore_lean_build(lean_dir: Path, repo: str) -> bool:
+    """Tell Lake which module builds the shared cache has. It fetches one when a build needs it.
+
+    Lake names a build by the digest of its inputs, so an entry is never out of
+    date. True when the checkout had other packages before, or none.
+    """
+    if cache_config() is None:
         return False
-    uploaded = False
-    with tempfile.TemporaryDirectory(prefix="lean-build-store-") as tmp:
-        archive = Path(tmp) / "build.tar.gz"
-        if not _tar_dir(local_build, archive):
-            return False
-        if exact_key:
-            exact_s3 = f"lean-v1/build/{arch}/{ver}/{repo_seg}/{exact_key}.tar.gz"
-            uploaded = _s3_upload(cfg, archive, exact_s3, timeout=240) or uploaded
-        if update_warm:
-            warm_s3 = f"lean-v1/warm/{arch}/{ver}/{repo_seg}/main.tar.gz"
-            uploaded = _s3_upload(cfg, archive, warm_s3, timeout=240) or uploaded
-    return uploaded
+    new_packages = seed_lean_packages(lean_dir)
+    if _lean_mode():
+        names = [(repo, ())]
+        if new_packages:
+            names += [(name, (f"--package={name}",)) for name, _ in _pinned_lake_packages(lean_dir)]
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda entry: _run_lake(
+                lean_dir, "cache", "get", *entry[1], "--service=bijection", f"--scope={_lean_scope(lean_dir, entry[0])}",
+                "--mappings-only", "--force-download", "--max-revs=1",
+            ), names))
+    return new_packages
+
+
+def store_lean_build(lean_dir: Path, repo: str, targets: Iterable[str] = (), *, packages: bool = True) -> bool:
+    """Share the builds of `targets`, by default the default ones, and of the packages below them.
+
+    Call it after that build: Lake only lists here what it has.
+    """
+    _trim_lake_cache(lean_dir)
+    if _lean_mode() != "READ_WRITE":
+        return False
+    names: list[tuple[str, tuple[str, ...]]] = [(repo, ())]
+    if packages:
+        names += [(name, (f"--package={name}",)) for name, _ in _pinned_lake_packages(lean_dir)]
+    stored = False
+    with tempfile.TemporaryDirectory(prefix="lean-store-") as tmp:
+        built = Path(tmp) / "built.jsonl"
+        for name, package in names:
+            scope = _lean_scope(lean_dir, name)
+            built.unlink(missing_ok=True)
+            if _run_lake(lean_dir, "build", *targets, "-o", str(built), *package).returncode != 0 or not built.is_file():
+                return stored
+            version, *lines = built.read_text(encoding="utf-8").splitlines()
+            try:
+                with urllib.request.urlopen(f"{LEAN_SERVICE}/index/{scope}/all.jsonl", timeout=60) as answer:
+                    shared = set(answer.read().decode().splitlines())
+            except OSError:
+                shared = set()
+            new = [line for line in lines if line not in shared]
+            if not new:
+                continue
+            built.write_text("\n".join([version, *new, ""]), encoding="utf-8")
+            result = _run_lake(lean_dir, "cache", "put", str(built), *package, "--service=bijection", f"--scope={scope}")
+            if result.returncode != 0:
+                _warn("lean-store", f"Lean builds stay on this machine: {result.stderr.strip()[-300:]}")
+                return stored
+            print(f"[proof-cache] lean-store ({name}): {len(new)} module builds", flush=True)
+            stored = True
+    return stored
+
+
+def _trim_lake_cache(lean_dir: Path) -> None:
+    """Once a day, remove the builds that no checkout holds and that are a week old."""
+    directory = _run_lake(lean_dir, "env", "printenv", "LAKE_CACHE_DIR", timeout=60).stdout.strip()
+    if not directory:
+        return
+    stamp = Path(directory) / "trimmed"
+    if stamp.exists() and not _unused_since(stamp, 1):
+        return
+    try:
+        stamp.touch()
+        for artifact in os.scandir(Path(directory) / "artifacts"):
+            # A checkout holds an olean by a link to the same file.
+            if artifact.stat().st_nlink == 1 and _unused_since(Path(artifact.path), LEAN_KEPT_DAYS):
+                os.unlink(artifact.path)
+    except OSError:
+        return
 
 
 def clone_tree(source: Path, target: Path) -> bool:
@@ -676,27 +693,12 @@ def clone_tree(source: Path, target: Path) -> bool:
     return False
 
 
-def seed_lean_build(lean_dir: Path, repo: str) -> str | None:
-    """Restore the shared Lean build of `repo` into a package that has none."""
-    kind = restore_lean_build(lean_dir, _read_lean_version(lean_dir), repo)
-    if kind is not None:
-        print(f"[proof-cache] lean-restore ({repo}): {kind}", flush=True)
-    return kind
-
-
 @contextmanager
-def cached_lean_build(lean_dir: Path, repo: str) -> Iterator[None]:
-    """Seed `.lake/build` before a Lean build, and publish it when nothing could seed it.
-
-    Lake decides from its own traces what is still current, so an old snapshot
-    costs time and never a wrong answer. An ordinary incremental build uploads
-    nothing: the snapshot is large, and `lean-store` refreshes it from main.
-    """
-    present = (lean_dir / ".lake/build/lib/lean").is_dir()
-    kind = seed_lean_build(lean_dir, repo)
+def cached_lean_build(lean_dir: Path, repo: str, targets: Iterable[str] = ()) -> Iterator[None]:
+    """Use the shared Lean builds in a build of `targets`, and share what it adds."""
+    new_packages = restore_lean_build(lean_dir, repo)
     yield
-    if not present and kind is None and store_lean_build(lean_dir, _read_lean_version(lean_dir), repo):
-        print(f"[proof-cache] lean-store ({repo}): stored", flush=True)
+    store_lean_build(lean_dir, repo, targets, packages=new_packages)
 
 
 _LEAN_IMPORT_RE = re.compile(r"^\s*(?:(?:public|private|meta)\s+)*import\s+(?:all\s+)?(\S+)", re.MULTILINE)
@@ -816,9 +818,10 @@ def build_lean_modules(lean_dir: Path, repo: str, lake: str, patterns: list[str]
         sources.extend([module, *below] if module.is_file() else below)
     modules = [".".join(source.relative_to(lean_dir).with_suffix("").parts) for source in sources]
     try:
-        with cached_lean_build(lean_dir, repo):
-            # `+` names a module, so that a library of the same name is not meant.
-            subprocess.run([lake, "build", *(f"+{name}" for name in modules)], cwd=lean_dir, check=True)
+        # `+` names a module, so that a library of the same name is not meant.
+        targets = [f"+{name}" for name in modules]
+        with cached_lean_build(lean_dir, repo, targets):
+            subprocess.run([lake, "build", *targets], cwd=lean_dir, check=True)
     except subprocess.CalledProcessError as error:
         return error.returncode
     record_lean_pass(lean_dir, repo, modules)
@@ -839,8 +842,6 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name)
         p.add_argument("--lean-dir", type=Path, required=True)
         p.add_argument("--repo", required=True)
-        p.add_argument("--lean-version", default=None)
-        p.add_argument("--key", default=None)
     build = sub.add_parser("lean-build", help="build Lean modules and record the pass")
     build.add_argument("--lean-dir", type=Path, required=True)
     build.add_argument("--repo", required=True)
@@ -850,13 +851,10 @@ def main(argv: list[str] | None = None) -> int:
     lean_dir = args.lean_dir.resolve()
     if args.cmd == "lean-build":
         return build_lean_modules(lean_dir, args.repo, args.lake, args.modules)
-    lean_ver = args.lean_version or _read_lean_version(lean_dir)
     if args.cmd == "lean-restore":
-        kind = restore_lean_build(lean_dir, lean_ver, args.repo, exact_key=args.key)
-        print(f"[proof-cache] lean-restore ({args.repo}): {kind or 'miss'}", flush=True)
+        restore_lean_build(lean_dir, args.repo)
     else:
-        ok = store_lean_build(lean_dir, lean_ver, args.repo, exact_key=args.key)
-        print(f"[proof-cache] lean-store ({args.repo}): {'stored' if ok else 'skipped'}", flush=True)
+        store_lean_build(lean_dir, args.repo)
     return 0
 
 

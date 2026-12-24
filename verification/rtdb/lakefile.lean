@@ -3,6 +3,10 @@ open Lake DSL
 
 package rtdb where
   leanOptions := #[⟨`warningAsError, true⟩]
+  -- Every checkout of a machine shares its builds. The oleans are linked into
+  -- .lake/build, where the audits read them.
+  enableArtifactCache := true
+  restoreAllArtifacts := true
 
 require logkeeper from git "https://github.com/bijectionhq/logkeeper" @
   "190d512500875f2470757733f82949d56a1e33c1" / "verification/lean"

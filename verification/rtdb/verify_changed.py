@@ -121,7 +121,7 @@ def main():
     env = tool_environment()
 
     def verify_lean():
-        with cached_lean_build(HERE, "rtdb"):
+        with cached_lean_build(HERE, "rtdb", lean):
             command = guarded([env["RTDB_LAKE"], "build", *lean], env, heavy=Path(env["RTDB_HEAVY"]).is_file())
             subprocess.run(command, cwd=HERE, env=env, check=True)
             record_lean_pass(HERE, "rtdb", lean)
