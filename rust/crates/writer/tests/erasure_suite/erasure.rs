@@ -4696,6 +4696,66 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     );
 }
 
+/// Unrun. A database is dropped with a gap in its log while an instance of a legal hold of it stands in the slot. Part of its
+/// tail is lost for good, so the hold may have been told. It leaves the slot and stays on record through every pass
+/// without a ruling, and nothing is destroyed. The ruling releases it and lets the disposal go on.
+#[tokio::test]
+async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruling() {
+    use rtdb_erasure::{DropOrder, OrderedHolds};
+    use rtdb_format::log_record::scope::FreezeAttempt;
+    use rtdb_lineage::lineage::{
+        hold_fence::{HoldFence, HoldOpen}, lost_holds::LostHolds, owed_erase::OwedErase, unread::{UnreadableProof, UnreadableRange},
+    };
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let store = cell.store.as_ref();
+    rtdb_lineage::lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(put(1, 1, "kept")).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    writer.transact(put(2, 2, "kept too")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    let attempt = FreezeAttempt { coordinator: rtdb_value::coord::HOME_OWNER, epoch: 1, h: 0 };
+    let hold = HoldFence::hold(DATABASE, DATABASE, [1; 32], attempt, [(vec![1], [[7; 32]].into())].into());
+    assert!(matches!(hold.open_hold(store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_)));
+    let ended = cell.end(DATABASE).await;
+    let end = ended.end().0;
+    let storage = cell.erasure();
+    for (key, root) in rtdb_fold_persisted::durable_roots::root_objects(store, DATABASE).await.unwrap() {
+        if matches!(root, Ok(rtdb_fold_persisted::durable_roots::ColdRoot::Root(root)) if root.through.0 == end) { cell.lose(&key).await; }
+    }
+    let manifest = rtdb_blob::key::ObjectKey::new(format!(
+        "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE).unwrap(),
+    )).unwrap();
+    cell.plant(&manifest, sealing(&[])).await;
+    // No log of this suite loses a part for good, so the record that a pass writes about one is planted.
+    OwedErase {
+        database: DATABASE, end, erased_through: None, last_masking: end, named: Vec::new(), refusal: "planted".into(), relatives: Default::default(),
+        unreadable: vec![UnreadableRange { from: end, through: end, proof: UnreadableProof::KeyRetired { segment: Uuid::from_u128(9) } }],
+    }.record(store).await.unwrap();
+
+    let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
+    let log = cell.logs.observer(DATABASE);
+    for pass in 0..2 {
+        let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder::unknown()).await.unwrap_err();
+        assert_eq!(kept.code.name, "rtdb.reclaim/uncertified-coverage", "pass {pass}");
+        assert!(!HoldFence::stands(store, DATABASE, DATABASE).await.unwrap(), "the slot is free for the family");
+        let record = LostHolds::of(store, DATABASE).await.unwrap().unwrap();
+        assert!(record.told && !record.decided);
+        assert_eq!(record.waiting(), (1, 1), "pass {pass}");
+        assert!(!cell.storage.disposed(DATABASE).await.unwrap());
+    }
+
+    let ruled = DropOrder {
+        holds: OrderedHolds::Clear { decision: "none stands".into(), listed: Some(DATABASE.as_u128()), ended: None, writer_epoch: Some(1), ruling: None },
+        ..DropOrder::unknown()
+    };
+    collector.dispose_ordered(&cell.key_retirement, &log, ended, ruled).await.unwrap();
+    assert!(LostHolds::of(store, DATABASE).await.unwrap().is_none_or(|record| record.kept().next().is_none()));
+}
+
 /// An archive manifest that seals the inclusive generation ranges `packs`.
 fn sealing(packs: &[(u64, u64)]) -> bytes::Bytes {
     let mut bytes = b"RTDB-SEAL-INDEX\x03".to_vec();

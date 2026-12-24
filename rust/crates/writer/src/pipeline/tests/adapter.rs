@@ -10204,6 +10204,52 @@ async fn an_n1_hold_erase_publishes_through_its_own_instance() {
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }
 
+/// Unrun. The writer dies after its hold became the publication of the committed erase and before the entry of that erase is
+/// stored. The publication gates the descendants and names the units of the hold. The next writer stores the entry, frees the
+/// slot, and keeps the copy that the hold took. From then on the entry refuses the unit.
+#[tokio::test(start_paused = true)]
+async fn a_writer_that_dies_between_the_publication_of_its_hold_and_the_ledger_entry_is_finished_by_the_next() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_lineage::lineage::hold_fence::{FencePhase, SlotRecord};
+    use rtdb_value::{error::BusyKind, unit_digest::UnitDigest};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    assert!(!put_refused(&cell, &mut root, epoch, 1, b"before", UNIT).await);
+    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let entries = async || rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+
+    let (reached, stopped) = tokio::sync::oneshot::channel();
+    cell.faults.before_next_create("/erase-ledger/", async move {
+        let _ = reached.send(());
+        std::future::pending::<()>().await;
+    });
+    let erase = submission(&cell, &root, 2, vec![], vec![hold_unit_erase()]);
+    tokio::select! {
+        answer = root.writes().adapter_submit(epoch, PRINCIPAL, erase, DecisionVisibility::unrestricted()) => panic!("nothing stopped it: {answer:?}"),
+        reached = stopped => reached.unwrap(),
+    }
+    drop(root);
+
+    assert!(entries().await.is_empty());
+    let slot = SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap();
+    let [instance] = slot.instances.as_slice() else { panic!("one instance stands: {:?}", slot.instances) };
+    let FencePhase::Publishing { mark } = instance.phase else { panic!("the hold became a publication: {instance:?}") };
+    assert!(instance.is_of_hold());
+    assert_eq!(instance.hold_units(), [UnitDigest::of(UNIT).0].into());
+    let put = submission(&cell, &child, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
+    let gated = child.writes().adapter_submit(child_epoch, PRINCIPAL, put, DecisionVisibility::unrestricted()).await;
+    assert_eq!(gated.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced));
+
+    let next = cell.writer(DATABASE, 2).await;
+    assert_eq!(entries().await, [mark]);
+    assert!(SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap().instances.is_empty());
+    assert_eq!(legal_hold_sources(&next).await, [Value::Binary(b"before".to_vec())]);
+    tokio::time::sleep(child.options().hold_lease).await;
+    assert!(put_refused(&cell, &mut child, child_epoch, 2, b"late", UNIT).await);
+}
+
 /// The erase is stored when its apply fails, so the answer may not name another refusal, and the family stays gated.
 #[tokio::test]
 async fn a_hold_erase_that_landed_and_could_not_be_applied_is_answered_as_unknown_and_keeps_its_instance() {
