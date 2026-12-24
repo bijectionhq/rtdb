@@ -68,12 +68,14 @@ pub mod decimal20;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod ending;
 pub mod epoch_timestamp;
+// Before `epochs`, whose sets of names use the order of `DomainName`. Where nothing in a body names a specification,
+// Verus takes the functions in this order, and the methods of that type need its specifications first.
+pub mod domain;
 pub mod epochs;
 pub mod schema;
 pub mod diagnostics;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod division;
-pub mod domain;
 pub mod domain_hash;
 pub mod error;
 pub mod errors;
