@@ -58,7 +58,8 @@ impl FlushWriter<'_> {
             None => Arc::clone(rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog()),
         };
         let previous = RootBasis::predecessor(state).map(|(_, root)| root);
-        let upload_expires = self.database.flush_read().upload_lease_expires().await?;
+        let (now, upload_expires) = self.database.flush_read().upload_lease().await?;
+        self.database.tell_time_ahead(now)?;
         let publication = self.database.flush_read().publications_under_leased(writer_epoch, upload_expires)?.publication();
         let image = RootImage::write(&catalog, &since, end, &publication, &root_size::RootSize::of(self.database)).await?;
         let root_publish = image.publish(covered, told, end, &meta, &chain, reader_lease_floor, writer_history_floor)?;

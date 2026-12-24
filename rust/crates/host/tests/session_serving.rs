@@ -930,12 +930,12 @@ async fn a_historical_read_is_served_from_the_history_floor_on_and_refused_below
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
     clock.advance_to(20);
     let second = writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
+    clock.advance_to(30);
+    writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
     seat.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
     let floor = seat.maintenance().history_floor().await.unwrap();
-    assert!(first.system_time < floor && floor <= second.system_time, "the floor trails the root by the window");
-    clock.advance_to(30);
-    writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
+    assert!(first.system_time < floor && floor <= second.system_time, "the state that stood as the window opened is kept");
     clock.advance_to(40);
 
     let view = writer.query().admit(ReadSelector::exact(second.basis), now(), &cancellation).await.unwrap();
@@ -985,6 +985,8 @@ async fn a_later_page_below_a_raised_history_floor_is_refused_as_a_fresh_read_is
     };
     clock.advance_to(20);
     writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
+    clock.advance_to(30);
+    writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
     seat.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
     assert!(seat.maintenance().history_floor().await.unwrap() > first.system_time);
@@ -1079,10 +1081,10 @@ async fn both_heads_refuse_a_cut_below_the_history_floor_and_serve_one_above_it(
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
     clock.advance_to(20);
     let second = writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
-    seat.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
-    seat.maintenance().retained_root(None).await.unwrap();
     clock.advance_to(30);
     writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
+    seat.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
+    seat.maintenance().retained_root(None).await.unwrap();
 
     for reply in both_heads(&writer, ReadSelector::exact(first.basis)).await {
         let refused = admit_from(&writer, reply, ReadSelector::exact(first.basis)).await.err().unwrap();
@@ -5345,6 +5347,9 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
     let recent = submit_typed!(seat.handle(), epoch, 3, vec![note_write(b"recent", Some("three"))]);
     assert!(matches!(&recent.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })), "{:?}", recent.adapter);
+    // The state that stood as the window opened is kept, so the floor passes the restore only once this commit stands there.
+    clock.advance_to(20_000);
+    submit_typed!(seat.handle(), epoch, 4, vec![note_write(b"recent", Some("four"))]);
     seat.maintenance().set_history_window(std::time::Duration::from_micros(5)).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
     let expired = driver.adapter_changes(request(first.basis.position(), None), &cancel).await.unwrap();

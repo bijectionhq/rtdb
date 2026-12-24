@@ -68,6 +68,12 @@ pub open spec fn fenced(after: Option<u64>, fence: u64, raised: Option<u64>, ret
     if fence_stands(fence, raised, retired) && !(after is Some && after->0 <= fence) { Some(fence) } else { after }
 }
 
+/// Whether the commit that stood as the window opened keeps the floor at its time: the window alone would pass it, and the
+/// `floor` in force has not.
+pub open spec fn opening_held(floor: i64, opening: i64, recorded: Option<i64>) -> bool {
+    recorded matches Some(at) && floor <= at < opening
+}
+
 } // verus!
 
 /// The floor for a history readable from `readable` on, under `holds` and the floor that was `raised`.
@@ -134,6 +140,17 @@ pub fn fenced_lane(after: Option<u64>, fence: u64, raised: Option<u64>, retired:
     if unraised && !retired && lower { Some(fence) } else { after }
 }
 
+/// Whether the floor stays at `recorded`, the time of the commit that stood in the first moment after `opening`. The window
+/// alone would put the floor at `opening`. That commit made the state that every reader of the first moments of the window
+/// sees, however long before the window it was, so its state goes only when a later one stands there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == opening_held(floor, opening, recorded)))]
+pub fn holds_opening(floor: i64, opening: i64, recorded: Option<i64>) -> bool {
+    match recorded {
+        Some(at) => floor <= at && at < opening,
+        None => false,
+    }
+}
+
 /// Whether `position` lies past both births of the log: its `opening` version, and the last version that it inherited.
 /// Only such a position has a frame of this log to record.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == own(position, opening, inherited)))]
@@ -161,6 +178,14 @@ fn a_fence_holds_while_its_history_stands() {
     assert_eq!(fenced_lane(Some(5), 7, None, false), Some(5));
     assert_eq!(fenced_lane(Some(9), 7, Some(8), false), Some(9), "a raise of an earlier build past the fence left nothing to hold");
     assert_eq!(fenced_lane(None, 7, None, true), None);
+}
+
+#[test]
+fn the_commit_that_stood_as_the_window_opened_holds_the_floor() {
+    assert!(holds_opening(3, 100, Some(20)), "no commit between 20 and the opening, so its state is still read there");
+    assert!(!holds_opening(3, 100, Some(100)), "the window alone keeps it");
+    assert!(!holds_opening(30, 100, Some(20)), "a floor that passed it does not fall back");
+    assert!(!holds_opening(3, 100, None));
 }
 
 #[test]

@@ -63,6 +63,8 @@ pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal)
 pub const BOUNDARY_ROOT_PENDING: Code = Code::new("rtdb/boundary-root-pending", Kind::Unavailable(UnavailableKind::LogUnavailable));
 /// A sealed segment keeps failing to ship to recovery history. Its writer goes on trying.
 pub const RECOVERY_SHIP_STALLED: Code = Code::new("rtdb.writer/recovery-ship-stalled", Kind::Unavailable(UnavailableKind::Unavailable));
+/// The last commit of a database has a time that lies far ahead of the keepers' time. No request is refused with it.
+pub const COMMIT_TIME_AHEAD: Code = Code::new("rtdb.writer/commit-time-ahead", Kind::Fault(FaultKind::Internal));
 /// The evidence of a kept count was gone when a fork recorded an ancestor's erase. No request is refused with it.
 pub const KEPT_COUNT_LOST: Code = Code::new("rtdb.writer/kept-count-lost", Kind::NotFound(NotFoundKind::IncompleteHistory));
 /// The counts of a text index are larger than the first write of a fork or a restored database can record. No request is

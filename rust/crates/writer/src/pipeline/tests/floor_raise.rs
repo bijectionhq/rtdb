@@ -780,6 +780,41 @@ async fn a_raise_advances_the_restorable_floor_once() {
     assert!(!floors.has_changed().unwrap(), "a repeat raise advances nothing more");
 }
 
+/// Unrun. The first commit after a quiet time, or one whose time leaps ahead under wrong clocks, retires nothing that stood
+/// while the window was open. The state before it goes once a whole window has run past that commit.
+#[tokio::test]
+async fn the_state_before_a_leap_is_kept_until_a_window_has_passed_the_leap() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    const SECOND: i64 = 1_000_000;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_secs(60)).await.unwrap();
+    let write = async |writer: &mut WriterCore, key: u8, second: i64| {
+        cell.at(second * SECOND);
+        let receipt = writer.apply_transaction(&put(key, 1, "a state")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap();
+        receipt
+    };
+    let first = write(&mut writer, 1, 1).await;
+    let before = write(&mut writer, 2, 2).await;
+    let leap = write(&mut writer, 3, 100_000).await;
+    let after = write(&mut writer, 4, 100_001).await;
+
+    assert_eq!(writer.history_floor().unwrap(), before.system_time, "it stood until the leap");
+    assert!(writer.flush_read().compaction_horizon().unwrap() <= before.system_time, "a merge follows the same floor");
+    assert_eq!(cell.reader(DATABASE).await.history_floor().unwrap(), before.system_time, "and so does a follower");
+    assert!(refused_below_the_floor(&writer, &first), "it was replaced before the window opened");
+    assert!(!refused_below_the_floor(&writer, &before));
+    let between = Timestamp(50_000 * SECOND);
+    writer.forks().fork_root(CHILD, ForkFrom::AsOf(between)).await.expect("the database is still cut before the leap");
+
+    write(&mut writer, 5, 100_070).await;
+    assert_eq!(writer.history_floor().unwrap(), after.system_time, "this one stood as the window opened");
+    assert!(refused_below_the_floor(&writer, &before) && refused_below_the_floor(&writer, &leap));
+}
+
 /// The window ends an answer at the first collection after the head stopped reading its cut, and never before that.
 #[tokio::test]
 async fn the_history_window_ends_a_held_answer_once_the_head_refuses_its_cut() {

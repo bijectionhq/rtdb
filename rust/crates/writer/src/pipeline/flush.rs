@@ -876,6 +876,22 @@ impl WriterCore {
             database = %self.options.database, "A boundary root did not publish; the flush loop completes it");
     }
 
+    /// Tells an operator, once for each root, that the last commit has a time that the keepers' time `now` can't explain. The
+    /// history before that commit is kept for a window of the line that follows it, so a person has that long to cut there.
+    fn tell_time_ahead(&self, now: rtdb_log::Witnessed) -> Result<()> {
+        let cut = self.require_prefix()?.transactions.head().cut();
+        if !now.is_far_behind(cut.system_time) { return Ok(()); }
+        self.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::COMMIT_TIME_AHEAD_TOTAL, crate::errors::COMMIT_TIME_AHEAD.name,
+            format!("The commit at {} has the time {} us, and the keepers' time is at most {} us. Every later commit takes a later time still",
+                cut.basis.position(), cut.system_time.0, now.upper().0),
+        ).with_database(self.options.database.to_string()));
+        tracing::warn!(metric = crate::incidents::COMMIT_TIME_AHEAD_TOTAL, database = %self.options.database,
+            position = cut.basis.position(), commit_us = cut.system_time.0, keepers_us = now.upper().0,
+            "The commit times of a database lie in the future; stop its writes and see the RTDB monitoring guide");
+        Ok(())
+    }
+
     /// Intake may use this as a hint only. The settled writer selects again before acting.
     pub(super) fn flush_start(&self, state: &Committed, trigger: Trigger) -> Option<FlushStart> {
         if state.cut.is_some() {
@@ -1592,7 +1608,8 @@ impl FlushWriter<'_> {
     pub(super) async fn prepare_cut(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<Checkpoint> {
         self.database.flush_read().require_settled_root(writer_epoch)?;
         self.drop_inherited_sketches(writer_epoch).await?;
-        let upload_expires = self.database.flush_read().upload_lease_expires().await?;
+        let (now, upload_expires) = self.database.flush_read().upload_lease().await?;
+        self.database.tell_time_ahead(now)?;
         self.checkpoint(writer_epoch, cut, upload_expires).await
     }
 
@@ -2612,11 +2629,15 @@ impl FlushRead<'_> {
     /// When the claim of an upload begun now ends (`WRITER_UPLOAD_LEASE`), by keeper time.
     /// Without a keeper's answer the upload is refused. A claim with no end would hold an upload that nothing names, and
     /// every erase it could cover, for as long as this writer lives.
-    pub(crate) async fn upload_lease_expires(&self) -> Result<u64> {
+    pub(crate) async fn upload_lease_expires(&self) -> Result<u64> { Ok(self.upload_lease().await?.1) }
+
+    /// [`Self::upload_lease_expires`], with the answer of the keepers that it counts from.
+    async fn upload_lease(&self) -> Result<(rtdb_log::Witnessed, u64)> {
         let now = self.upload_time()?.witness_scope().await?;
         let deadline = rtdb_log::WitnessedDeadline::after(now, WRITER_UPLOAD_LEASE)?.as_micros();
-        u64::try_from(deadline).ok().filter(|expires| *expires > 0).ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH,
-            "Keeper time gives an upload no positive deadline"))
+        let expires = u64::try_from(deadline).ok().filter(|expires| *expires > 0).ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH,
+            "Keeper time gives an upload no positive deadline"))?;
+        Ok((now, expires))
     }
 
     /// Keeper time for an upload's claim. A restore or a boundary root is written with no writer seated, and asks the

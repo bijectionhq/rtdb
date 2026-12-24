@@ -255,6 +255,11 @@ groups:
         expr: increase(rtdb_recovery_ship_stalled_total{job="rtdb"}[15m]) > 0
         annotations:
           summary: A sealed log segment of a database keeps failing to ship to recovery history. Reads and writes go on. The log line names the database, the segment and the error
+      - alert: RtdbCommitTimeAhead
+        # Counted with each root, about once a minute while the database takes writes. A database that takes none is told of once.
+        expr: increase(rtdb_commit_time_ahead_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: The commit times of a database lie more than ten minutes ahead of the keepers' time, because clocks were wrong when it was written to. Stop its writes now. Its history before the first wrong commit is kept only until the commit times have moved on by one history window. The log line names the database and the commit, and the RTDB monitoring guide says under "A database whose commit times lie in the future" what to do
       - alert: RtdbErasureImagesHeldLate
         expr: increase(rtdb_erasure_images_held_late_total{job="rtdb"}[15m]) > 0
         annotations:

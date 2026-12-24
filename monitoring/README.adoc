@@ -443,6 +443,11 @@ RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposa
 What to do: tell the owner of the database that those totals are lower bounds. The parent's own totals are not affected. A fork that is opened soon after its parent's erase keeps the counts.
 |`RtdbKeptCountLost`
 
+|`rtdb_commit_time_ahead_total`
+|The last commit of a database has a time more than ten minutes past the keepers' time. Counted with each root, about once a minute while the database takes writes. The log line names the database, the position of its last commit and both times.
+What to do: stop its writes, and go on with the section "A database whose commit times lie in the future".
+|`RtdbCommitTimeAhead`
+
 |`rtdb_text_counts_outgrown_total`
 |The counts of a table's text indexes became larger than the first write after a fork or a restore may be able to record. Counted once for each table by each writer that writes to it. The database itself goes on, and nothing is lost.
 What to do: before somebody forks or restores this database to write there, plan to drop the text indexes of that table in the copy, because it takes no write to the table until then. Reads and searches of the copy work. The log line names the database, the table and the bytes. The size is that before compression, so a table whose rows share most of their words can be told of early.
@@ -474,6 +479,12 @@ An incident whose kind and code no process registered is counted in `rtdb_unregi
 == A database whose commit times lie in the future
 
 A commit time never falls. If a commit was stored with a time that lies far ahead, every later write takes a later time still, and an erase isn't purged before that time has come. One wrong clock can't cause this. Two wrong clocks at once can, and so could one clock before this release.
+
+*The history before the leap stays for one more window.* The history window counts in commit times, and the state that stood as the window opened is always kept. So after a commit whose time leaps ahead, the state right before it can be read, restored and cut until the commit times have moved on by one whole history window, seven days by default. Nothing has to be pinned for that. A pin set after the next root is refused. Erases mask and purge in this state as usual. `RtdbCommitTimeAhead` tells you that a database is in this case.
+This has two limits:
+
+* The commit times go on from the wrong time. If the database keeps taking writes, the hold ends after a whole window of them, so stop the writes.
+* A second leap by more than a window ends the hold as well. After the first one the node refuses a round of the keepers that is more than ten minutes ahead of the last, so only a node whose own clock is as wrong as the keepers' could add a second.
 
 *Today there is no way out by a fork.* A fork takes its first time from the newest root of its parent, also when it is cut below the wrong commit. So it starts in the future as well. Don't fork the database to repair it until a release note says that a fork takes its time from its cut. Do step 1 now, and keep the database and its holds as they are. The other steps are the plan for that release.
 

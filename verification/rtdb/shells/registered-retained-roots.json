@@ -259,7 +259,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "an upload that can hold a row is claimed to a keeper's deadline or refused": "async fn upload_lease_expires\\(&self\\) -> Result<u64> \\{\\s*let now = self\\.upload_time\\(\\)\\?\\.witness_scope\\(\\)\\.await\\?;\\s*let deadline = [^;]+WRITER_UPLOAD_LEASE\\)\\?\\.as_micros\\(\\);\\s*u64::try_from\\(deadline\\)\\.ok\\(\\)\\.filter\\(\\|expires\\| \\*expires > 0\\)\\.ok_or_else",
+        "an upload that can hold a row is claimed to a keeper's deadline or refused": "async fn upload_lease_expires\\(&self\\) -> Result<u64> \\{ Ok\\(self\\.upload_lease\\(\\)\\.await\\?\\.1\\) \\}[\\s\\S]*?async fn upload_lease\\(&self\\) -> Result<\\(rtdb_log::Witnessed, u64\\)> \\{\\s*let now = self\\.upload_time\\(\\)\\?\\.witness_scope\\(\\)\\.await\\?;\\s*let deadline = [^;]+WRITER_UPLOAD_LEASE\\)\\?\\.as_micros\\(\\);\\s*let expires = u64::try_from\\(deadline\\)\\.ok\\(\\)\\.filter\\(\\|expires\\| \\*expires > 0\\)\\.ok_or_else",
         "a resumed residual sweep stops at the end of its trim basis": "let\\s+drop_limit\\s+=\\s+self\\.basis\\.limit\\(database\\.drop_limit\\(\\)\\?\\);"
       }
     },

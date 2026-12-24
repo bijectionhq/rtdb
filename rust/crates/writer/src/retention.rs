@@ -12,7 +12,7 @@ use rtdb_value::{coord::{SuspensionFence, Version}, error::Result, timestamp::Ti
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod floor_step;
-use floor_step::{fenced_lane, kept_floor, lowest_lane, past_opening};
+use floor_step::{fenced_lane, holds_opening, kept_floor, lowest_lane, past_opening};
 
 /// One applied prefix and its logical-to-physical mapping for every history search.
 pub(crate) struct RetentionSnapshot {
@@ -50,9 +50,35 @@ impl RetentionSnapshot {
         Ok(fenced_lane(after.map(|after| after.0), at.0, raised, retired).map(Version))
     }
 
-    /// The lowest version that the reaction lane (`after`), the fence of a suspension or a linked fork child still needs, for a
-    /// floor through `through` under `window`. A child holds its birth cut while this database decided nothing after it
-    /// ([`lowest_lane`]), which is what a split needs whose children are not all born: each of them forks the one closing cut,
+    /// The version whose state stood as the window opened, where a floor at the `opening` would pass the commit that made it.
+    ///
+    /// The window promises every state that stood at some moment of it. After a quiet time longer than the window, the
+    /// state before the next commit is one of them, though its own commit is older. The same holds for a commit whose time
+    /// leaps ahead of the true one: the history before it stays for a whole window of the line that follows it.
+    async fn standing_at(&self, opening: Timestamp) -> Result<Option<Version>> {
+        let floor = self.head.catalog().fold().read_floor();
+        if opening <= floor { return Ok(None); }
+        let moment = Timestamp(opening.0.saturating_add(1));
+        let before = match first_surviving_version_at_or_after(&self.head, &self.buffers, moment).await? {
+            Some(next) => {
+                // A commit in the moment itself stands there.
+                if self.recorded_time(next).await? == Some(moment) { return Ok(None); }
+                let Some(before) = next.0.checked_sub(1) else { return Ok(None) };
+                Version(before)
+            }
+            None => self.head.cut().basis.version(),
+        };
+        // The versions right below a restore are undone, so the state before it is searched by its time.
+        let at = if self.head.meta.check_not_undone(before.0).is_ok() { before } else {
+            retention_version_at(&self.head, &self.buffers, moment).await?
+        };
+        let recorded = self.recorded_time(at).await?;
+        Ok(holds_opening(floor.0, opening.0, recorded.map(|time| time.0)).then_some(at))
+    }
+
+    /// The lowest version that the reaction lane (`after`), the fence of a suspension, a linked fork child or a reader at the
+    /// first moment of the window ([`Self::standing_at`]) still needs, for a floor through `through` under `window`. A child holds
+    /// its birth cut while this database decided nothing after it ([`lowest_lane`]), which is what a split needs whose children are not all born: each of them forks the one closing cut,
     /// and the parent records only its own expiry sweeps and publications past it. The hold ends with the child's disposal, or
     /// with the first decision after the cut, since the split can then no longer end this database there. A child keeps the
     /// files that it inherits by its own reference to their catalog, and never by this.
@@ -60,11 +86,18 @@ impl RetentionSnapshot {
     /// The children are read only where the window alone would pass the last decision. Up to there no such cut is lost.
     pub(crate) async fn held_lane(&self, after: Option<Version>, through: Timestamp, window: Duration) -> Result<Option<Version>> {
         let after = self.fenced(after)?;
+        let mut history = self.head.catalog().fold().clone();
+        history.fold_publish(through, window, None);
+        let opening = history.read_floor();
+        let after = match (after, self.standing_at(opening).await?) {
+            (Some(after), Some(standing)) => Some(after.min(standing)),
+            (after, standing) => after.or(standing),
+        };
         let decided = self.head.meta.decided_through();
-        if let Some(decided) = decided {
-            let mut history = self.head.catalog().fold().clone();
-            history.fold_publish(through, window, None);
-            if self.recorded_time(decided).await?.is_some_and(|time| time >= history.read_floor()) { return Ok(after); }
+        if let Some(decided) = decided
+            && self.recorded_time(decided).await?.is_some_and(|time| time >= opening)
+        {
+            return Ok(after);
         }
         let database = uuid::Uuid::from_bytes(self.head.cut().basis.database_id());
         let births = rtdb_lineage::lineage::birth_cuts(self.buffers.object_store().as_ref(), database).await?;

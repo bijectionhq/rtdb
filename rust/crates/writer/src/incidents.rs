@@ -109,8 +109,12 @@ pub const ROOT_PAGE_LARGE_TOTAL: &str = "rtdb_root_page_large_total";
 /// and at most one a minute for each such row. No read shows the row, and it stays stored.
 pub const ROW_EXPIRY_STUCK_TOTAL: &str = "rtdb_row_expiry_stuck_total";
 
+/// Roots of a database whose last commit has a time more than ten minutes past the keepers' time: one for each such root. A
+/// commit time never falls, so the count goes on with the writes until the keepers' time has caught up.
+pub const COMMIT_TIME_AHEAD_TOTAL: &str = "rtdb_commit_time_ahead_total";
+
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 30] = [
+pub const METRICS: [(&str, Code); 31] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (LOG_HISTORY_SPLIT_TOTAL, rtdb_log::errors::LOG_HISTORY_SPLIT),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
@@ -138,6 +142,7 @@ pub const METRICS: [(&str, Code); 30] = [
     (RECOVERY_SHIP_STALLED_TOTAL, crate::errors::RECOVERY_SHIP_STALLED),
     (KEPT_COUNT_LOST_TOTAL, crate::errors::KEPT_COUNT_LOST),
     (TEXT_COUNTS_OUTGROWN_TOTAL, crate::errors::TEXT_COUNTS_OUTGROWN),
+    (COMMIT_TIME_AHEAD_TOTAL, crate::errors::COMMIT_TIME_AHEAD),
     (ROOT_PAGE_LARGE_TOTAL, rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE),
     (ROW_EXPIRY_STUCK_TOTAL, rtdb_log::errors::RECORD_TOO_LARGE),
     (ROW_EXPIRY_STUCK_TOTAL, rtdb_budget::errors::READ_OVER_MEMORY),

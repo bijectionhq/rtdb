@@ -3250,6 +3250,12 @@ class HistoryShellTests(ShellCase):
             ("floor-raise", "a projected time floor uses the first surviving version from History",
              "first_surviving_version_at_or_after(head, &self.buffers, time).await?",
              ("Some(batch_written_at(head, &self.buffers, time).await?)",)),
+            ("floor-raise", "the version that stood as the window opened joins the holds of every floor",
+             "self.standing_at(opening).await?", ("None",)),
+            ("floor-raise", "the version that stood as the window opened joins the holds of every floor",
+             "Some(after.min(standing))", ("Some(after)", "Some(after.max(standing))")),
+            ("floor-raise", "the standing version is the one below the first commit after the opening moment",
+             "opening.0.saturating_add(1)", ("opening.0",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

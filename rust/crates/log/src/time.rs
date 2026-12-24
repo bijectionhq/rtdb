@@ -77,6 +77,12 @@ impl Witnessed {
         self.upper
     }
 
+    /// Whether `at` lies further ahead of this answer than a commit time may be when it is taken ([`crate::wall_gap::TIME_LIMIT_US`]).
+    /// A commit with such a time was signed under wrong clocks.
+    pub fn is_far_behind(self, at: Timestamp) -> bool {
+        i128::from(at.0) > i128::from(self.upper.0) + i128::from(crate::wall_gap::TIME_LIMIT_US)
+    }
+
     /// Already-widened Tier 2 [`SafeLowerBound`] (`<= t_end`).
     #[allow(clippy::expect_used, reason = "The only constructor refuses bounds that do not cover the policy, and only valid bounds cover one.")]
     pub const fn lower_bound(self) -> SafeLowerBound {
@@ -620,6 +626,16 @@ mod tests {
         assert_eq!(advance_retained(&mut retained, round(4, 20), policy), (9, 20));
         assert_eq!(advance_retained(&mut retained, round(15, 20), policy), (15, 20));
         assert_eq!(retained, Some((15, policy)));
+    }
+
+    #[test]
+    fn a_commit_time_is_far_ahead_past_the_limit_of_a_round_only() {
+        let now = Witnessed::from_verified_with_bounds(Timestamp(100), Timestamp(150), ClockBounds::DEFAULT).unwrap();
+        let limit = i64::try_from(crate::wall_gap::TIME_LIMIT_US).unwrap();
+        assert!(!now.is_far_behind(Timestamp(i64::MIN)));
+        assert!(!now.is_far_behind(Timestamp(150 + limit)));
+        assert!(now.is_far_behind(Timestamp(151 + limit)));
+        assert!(now.is_far_behind(Timestamp(i64::MAX)));
     }
 
     #[test]

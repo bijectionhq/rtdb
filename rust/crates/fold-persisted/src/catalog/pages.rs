@@ -294,7 +294,8 @@ impl FoldImage {
     /// Folds the `RootPublish` of a root through `t_through` under the history window `window` and the oldest pin `pin`
     /// then in force: the floor rises to `t_through - window`, or to the pin when that is lower, and never falls, so
     /// widening the window cannot reach back below a definition already evicted, and a pin stops it rising past the
-    /// pin's time.
+    /// pin's time. The writer counts the commit that stood as the window opened among the pins, through the root's reader
+    /// lease, so the floor stays at that commit for as long as its state stood within the window.
     pub fn fold_publish(&mut self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) {
         let window = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
         self.floor.raise(floor_step::trailing(t_through.0.saturating_sub(window), pin.map(|pin| pin.0)));

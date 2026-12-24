@@ -1,5 +1,5 @@
 {
-  "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. lowest_lane is one of those holds: the lowest of the reaction lane and the birth cuts of linked fork children after which nothing was decided. fenced_lane lowers that lane to the fence of a standing suspension, until an ordered raise passes the fence. past_opening says whether the log has a frame of its own at that position.",
+  "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. lowest_lane is one of those holds: the lowest of the reaction lane and the birth cuts of linked fork children after which nothing was decided. fenced_lane lowers that lane to the fence of a standing suspension, until an ordered raise passes the fence. past_opening says whether the log has a frame of its own at that position. holds_opening says that the floor stays at the commit that stood as the history window opened, so every state that stood at some moment of the window can be read, and what a deletion ended goes as soon as the window opens at or after it.",
   "caller_sources": [
     "rust/crates/writer/src/retention.rs"
   ],
@@ -16,7 +16,13 @@
     "proof::laws::a_later_decision_ends_every_birth_hold": "verification/verus/retention_floor/laws.rs",
     "proof::laws::a_raise_stands": "verification/verus/retention_floor/laws.rs",
     "proof::laws::the_fence_of_a_suspension_stays": "verification/verus/retention_floor/laws.rs",
-    "proof::laws::an_ordered_raise_ends_the_hold_of_a_fence": "verification/verus/retention_floor/laws.rs"
+    "proof::laws::an_ordered_raise_ends_the_hold_of_a_fence": "verification/verus/retention_floor/laws.rs",
+    "proof::floor_step::holds_opening": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::laws::every_state_of_the_window_can_be_read": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::what_a_deletion_ended_goes_with_the_window": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::a_leap_keeps_the_state_before_it": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::a_leap_is_forgotten_a_window_later": "verification/verus/retention_floor/laws.rs",
+    "proof::laws::a_standing_commit_lowers_no_floor": "verification/verus/retention_floor/laws.rs"
   },
   "controls": {
     "a_birth_cut_never_ends": {
@@ -134,6 +140,57 @@
         {
           "file": "rust/crates/writer/src/retention/floor_step.rs",
           "function": "fenced_lane",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_window_alone_moves_the_floor": {
+      "defect": "After a quiet time or a leap longer than the window, the state before the next commit can't be read any more, though it stood inside the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "Some(at) => floor <= at && at < opening,",
+          "replace": "Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "holds_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_commit_holds": {
+      "defect": "A commit that the floor has passed takes the floor back, over versions that a merge has dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "Some(at) => floor <= at && at < opening,",
+          "replace": "Some(at) => at < opening,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "holds_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_commit_of_the_window_holds": {
+      "defect": "A commit inside the window keeps what ended before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "Some(at) => floor <= at && at < opening,",
+          "replace": "Some(at) => floor <= at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "holds_opening",
           "category": "postcondition not satisfied"
         }
       ]
