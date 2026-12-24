@@ -7,9 +7,19 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/error.rs"],
+      "paths": [
+        "rust/crates/value/src/error.rs"
+      ],
       "require": {
-        "a returned send keeps explicit doubt, interruptions and every effect that may have applied": "pub fn fate_after_send\\(&self\\) -> Fate \\{\\s*let interrupted = matches!\\(self\\.kind,\\s*Kind::Interrupted\\(InterruptedKind::CompletionUnknown \\| InterruptedKind::Cancelled \\| InterruptedKind::DeadlineExceeded\\)\\);\\s*classify\\(self\\.effect\\(\\), self\\.retry\\(\\), self\\.prior_use_unknown\\(\\), interrupted\\)\\s*\\}"
+        "the fate of a returned send is read from its kind and its doubt": "pub fn fate_after_send\\(&self\\) -> Fate \\{\\s*self\\.kind\\.fate_of_reply\\(self\\.prior_use_unknown\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/error/reading.rs"
+      ],
+      "require": {
+        "a returned send keeps explicit doubt, interruptions and every effect that may have applied": "pub fn fate_of_reply\\(&self, doubt: bool\\) -> Fate \\{\\s*let interrupted = matches!\\(self,\\s*Self::Interrupted\\(\\s*InterruptedKind::CompletionUnknown \\| InterruptedKind::Cancelled \\| InterruptedKind::DeadlineExceeded\\)\\);\\s*classify\\(self\\.effect_under\\(doubt\\), self\\.retry_under\\(doubt\\), doubt, interrupted\\)\\s*\\}"
       }
     },
     {

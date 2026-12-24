@@ -44,6 +44,11 @@
           "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
           "function": "read",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
         }
       ]
     }

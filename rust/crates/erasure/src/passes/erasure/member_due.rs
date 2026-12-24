@@ -110,7 +110,7 @@ pub(super) fn wake(erased: i64, seed: u64) -> i64 {
     ensures
         out.late == (due.paging <= upper),
         out.drive is Pressing <==> due.pressing <= upper,
-        out.drive is Waits ==> upper < due.start,
+        out.drive is Waits <==> upper < due.start && upper < due.pressing,
         due.ordered() ==> out.next <= due.paging && (out.drive is Waits ==> out.next <= due.start)
             && (!(out.drive is Pressing) ==> out.next <= due.pressing),
         regular matches Some(regular) ==> out.next <= regular,

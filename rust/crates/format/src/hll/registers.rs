@@ -34,7 +34,7 @@ pub open spec fn registers(bytes: Seq<u8>) -> Seq<i32> {
 }
 
 /// `bytes` are a sketch of `2^bits` registers.
-pub open spec fn sketch(bytes: Seq<u8>, bits: u32) -> bool {
+pub(crate) open spec fn sketch(bytes: Seq<u8>, bits: u32) -> bool {
     &&& 1 <= bits <= 20
     &&& bytes.len() == 4 * ((1u32 << bits) as int)
     &&& forall|i: int| 0 <= i < bytes.len() / 4 ==> 0 <= #[trigger] register(bytes, i) <= MAX_RANK - bits
@@ -118,6 +118,8 @@ pub(crate) fn union_of(left: &[u8], right: &[u8]) -> Result<Vec<u8>, Unsound> {
     while at < count {
         let (held, other) = (register_at(left, at), register_at(right, at));
         let from: &[u8] = if raise(held, other) == held { left } else { right };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(left.len() <= usize::MAX); }
         let start = at * 4;
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = both@; }

@@ -235,7 +235,10 @@ pub fn doubt_after(held: bool, effect: OutcomeEffect) -> bool {
 ))]
 pub fn told_end<E, F: FnOnce(StopReason) -> E>(stop: Stop, write: WriteState, told: F) -> (E, OutcomeEffect) {
     let Ending { reason, effect } = ended(stop, write);
-    (told(reason), effect)
+    let words = told(reason);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(call_ensures(told, (reason,), (words, effect).0)); }
+    (words, effect)
 }
 
 /// The recorded time of the cut at `position`. No record stands at position zero, so that cut has no time.

@@ -24,6 +24,7 @@ fn a_root_reads_back(root: HistoryRoot, size: i64)
 {
     let ghost stored = root;
     let bytes = root.encode();
+    proof { stored.says(); }
     match HistoryRoot::read(bytes.as_slice(), size) {
         Ok(read) => {
             proof {
@@ -73,6 +74,7 @@ fn a_range_of_a_checked_directory_lies_in_its_object(
                         a_range_ends_before(all, limit as int, index as int);
                         assert(all[index as int] == spanned(range));
                     }
+                    proof { range.says(); }
                     let rows = range.range();
                     assert(rows.end <= limit);
                 }

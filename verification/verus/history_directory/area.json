@@ -135,8 +135,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/entity_history/directory.rs",
-          "find": "requires self.offset + self.length <= u64::MAX,\n        ensures out.start == self.offset, out.end == self.offset + self.length,\n    ))]\n    pub fn range(self) -> Range<u64> { self.offset..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl HistoryRange",
-          "replace": "requires self.offset + self.length <= u64::MAX,\n        ensures out.start == self.offset, out.end == self.offset + self.length,\n    ))]\n    pub fn range(self) -> Range<u64> { 0..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl HistoryRange"
+          "find": "requires self.ends().1 <= u64::MAX,\n        ensures out.start == self.ends().0, out.end == self.ends().1,\n    ))]\n    pub fn range(self) -> Range<u64> { self.offset..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl HistoryRange",
+          "replace": "requires self.ends().1 <= u64::MAX,\n        ensures out.start == self.ends().0, out.end == self.ends().1,\n    ))]\n    pub fn range(self) -> Range<u64> { 0..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl HistoryRange"
         }
       ],
       "expect": [
@@ -157,6 +157,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "range",
+          "category": "possible arithmetic underflow/overflow"
+        },
         {
           "file": "rust/crates/format/src/entity_history/directory.rs",
           "function": "range",

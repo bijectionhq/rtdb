@@ -32,7 +32,7 @@ class NativeDecisions(ShellCase):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
         law = "a returned send keeps explicit doubt, interruptions and every effect that may have applied"
         for original, changed in (
-            ("classify(self.effect(), self.retry(), self.prior_use_unknown(), interrupted)", "classify(OutcomeEffect::NotApplied, self.retry(), self.prior_use_unknown(), interrupted)"),
+            ("classify(self.effect_under(doubt), self.retry_under(doubt), doubt, interrupted)", "classify(OutcomeEffect::NotApplied, self.retry_under(doubt), doubt, interrupted)"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
         law = "occupied status and unsettled termination use the same standing"
@@ -125,7 +125,8 @@ class NativeDecisions(ShellCase):
             ("only a whole verified packet gives a fold its keeper chain", "Self::read(page.segment, page.base, before, &batch.seal(), at)", "Self::read(page.segment, page.base, None, &batch.seal(), at)"),
             ("an image admits only the end its records reach", "image_end::names(self.end(), segment.0, base.0, through.0, *chain)", "through == self.last"),
             ("a packet continues the last one only by the checked comparison",
-             "None => StartChain::Fresh,", "None => return false,"),
+             "Some((segment, chain)) => StartChain::Of { segment: segment.0, chain },\n            None => StartChain::Fresh,",
+             "Some((segment, chain)) => StartChain::Of { segment: segment.0, chain },\n            None => return false,"),
             ("a page gives each record it opened the packet end that admitted it",
              "ends.push(ConsumedTo::of(&page, batch, at));", "ends.push(None);"),
             ("a packet on another chain is another history", "self.consumed.map(|prior| end.is(&prior) || end.extends(&prior))", "None"),

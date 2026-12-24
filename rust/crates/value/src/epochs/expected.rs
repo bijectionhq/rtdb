@@ -62,7 +62,7 @@ pub open spec fn entry_moved(entries: Seq<DomainExpectation>, observed: Seq<Opti
 
 pub open spec fn aligned(expected: EpochExpectation, observed: ObservedEpochs) -> bool {
     &&& expected.entries().len() == observed.domains@.len()
-    &&& !unseen(expected.erasure, observed.erasure)
+    &&& !unseen(expected.erasure_epoch(), observed.erasure)
     &&& forall|i: int| 0 <= i < expected.entries().len() ==> !unseen((#[trigger] expected.entries()[i]).epoch, observed.domains@[i])
 }
 
@@ -75,6 +75,10 @@ pub open spec fn lists(entries: Seq<DomainExpectation>, observed: Seq<Option<u64
 
 impl EpochExpectation {
     pub closed spec fn entries(self) -> Seq<DomainExpectation> { self.domains@ }
+
+    pub closed spec fn catalog_epoch(self) -> Option<u64> { self.catalog }
+
+    pub closed spec fn erasure_epoch(self) -> Option<u64> { self.erasure }
 }
 
 }
@@ -113,8 +117,8 @@ impl EpochExpectation {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         self.entries().len() <= u32::MAX ==> out.is_some() == aligned(*self, *observed),
         self.entries().len() <= u32::MAX ==> (out matches Some(change) ==>
-            change.catalog == moved(self.catalog, Some(observed.catalog))
-            && change.erasure == moved(self.erasure, observed.erasure)
+            change.catalog == moved(self.catalog_epoch(), Some(observed.catalog))
+            && change.erasure == moved(self.erasure_epoch(), observed.erasure)
             && lists(self.entries(), observed.domains@, change.domains@, self.entries().len() as int)),
     ))]
     pub fn changes(&self, observed: &ObservedEpochs) -> Option<EpochChange> {
@@ -155,7 +159,7 @@ impl EpochExpectation {
 
     /// Whether it checks an epoch. One that checks none only observes, and no epoch can refuse it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (self.catalog is Some || self.erasure is Some
+        out == (self.catalog_epoch() is Some || self.erasure_epoch() is Some
             || exists|i: int| 0 <= i < self.entries().len() && (#[trigger] self.entries()[i]).epoch is Some),
     ))]
     pub fn checks(&self) -> bool {

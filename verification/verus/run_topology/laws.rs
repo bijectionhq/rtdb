@@ -6,7 +6,7 @@ use vstd::prelude::*;
 verus! {
 
 /// `node` stands under the root: `path` leads down to it, each step from a parent to its child.
-pub open spec fn descends(nodes: Seq<PointNode>, path: Seq<int>, node: int) -> bool {
+spec fn descends(nodes: Seq<PointNode>, path: Seq<int>, node: int) -> bool {
     &&& path.len() > 0 && path[0] == nodes.len() - 1 && path.last() == node
     &&& forall|i: int| 0 <= i < path.len() ==> 0 <= #[trigger] path[i] < nodes.len()
     &&& forall|i: int| 0 < i < path.len() ==> names(nodes[path[i - 1]], #[trigger] path[i])

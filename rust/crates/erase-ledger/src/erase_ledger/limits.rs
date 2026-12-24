@@ -28,7 +28,7 @@ pub enum LedgerRoom {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn charged(subjects: nat) -> nat { if subjects * SUBJECT_BYTES <= u64::MAX { subjects * SUBJECT_BYTES } else { u64::MAX as nat } }
+pub open spec fn charged(subjects: nat) -> nat { if subjects * SUBJECT_BYTES <= u64::MAX { (subjects * SUBJECT_BYTES) as nat } else { u64::MAX as nat } }
 
 }
 

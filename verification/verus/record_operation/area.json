@@ -45,6 +45,11 @@
           "file": "rust/crates/format/src/log_record/operation.rs",
           "function": "tag_of",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/log_record/operation.rs",
+          "function": "tag_of",
+          "category": "postcondition not satisfied"
         }
       ]
     },

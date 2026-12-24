@@ -329,8 +329,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/error/reading.rs",
-          "find": "(told(reason), effect)",
-          "replace": "(told(reason), OutcomeEffect::NotApplied)"
+          "find": "    (words, effect)\n}",
+          "replace": "    (words, OutcomeEffect::NotApplied)\n}"
         }
       ],
       "expect": [

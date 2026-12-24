@@ -15,7 +15,23 @@
         "rust/crates/value/src/error.rs"
       ],
       "require": {
-        "a conflict is a caller error": "pub\\s*fn\\s*is_caller_error\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*matches!\\(self\\.kind\\.category\\(\\),\\s*AnomalyCategory::Incorrect\\s*\\|\\s*AnomalyCategory::Unsupported\\s*\\|\\s*AnomalyCategory::NotFound\\s*\\|\\s*AnomalyCategory::Forbidden\\s*\\|\\s*AnomalyCategory::Conflict\\)"
+        "the caller's errors are those of the kind": "pub fn is_caller_error\\(&self\\) -> bool \\{ self\\.kind\\.is_caller_error\\(\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/error/reading.rs"
+      ],
+      "require": {
+        "a caller error is one that left nothing unjudged": "pub fn is_caller_error\\(&self\\) -> bool \\{ !self\\.category\\(\\)\\.leaves_unjudged\\(\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/error/kind.rs"
+      ],
+      "require": {
+        "a conflict is a caller error": "pub fn leaves_unjudged\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Busy \\| Self::Unavailable \\| Self::Interrupted \\| Self::Fault => true,\\s*Self::Incorrect \\| Self::Unsupported \\| Self::NotFound \\| Self::Forbidden \\| Self::Conflict => false,"
       }
     },
     {

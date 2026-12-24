@@ -166,7 +166,7 @@
         {
           "file": "rust/crates/value/src/domain/declared.rs",
           "function": "are_distinct",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "invariant not satisfied before loop"
         }
       ]
     },
@@ -200,7 +200,7 @@
         {
           "file": "rust/crates/value/src/domain/declared.rs",
           "function": "new",
-          "category": "postcondition not satisfied"
+          "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
     },
@@ -487,6 +487,11 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "a_value_string_has_two_parts",
+          "category": "assertion failed"
+        },
+        {
           "file": "verification/verus/domain_epoch/laws.rs",
           "function": "a_row_shares_no_string_with_a_value",
           "category": "assertion failed"
@@ -542,6 +547,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "function": "changes",
+          "category": "assertion failed"
+        },
         {
           "file": "verification/verus/domain_epoch/laws.rs",
           "function": "a_moved_entry_is_named",
