@@ -962,13 +962,12 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, at_cut,
-            "let needed = |at: &u64| *at <= through.0 && first_change.is_none_or(|change| *at < change.0);",
-            ("let needed = |at: &u64| first_change.is_none_or(|change| *at < change.0);",
-             "let needed = |at: &u64| *at <= through.0;",
-             "let needed = |at: &u64| *at <= through.0 && first_change.is_none_or(|change| *at <= change.0);"),
+            "let needed = |at: &u64| witness_line::is_judged(*at, first_change, through.0);",
+            ("let needed = |at: &u64| witness_line::is_judged(*at, first_change, u64::MAX);",
+             "let needed = |at: &u64| witness_line::is_judged(*at, None, through.0);"),
         )
         self.check_rejected_replacements(
-            shell, at_cut, ".min().filter(|at| *at <= through);", (".min();",),
+            shell, at_cut, "witness_line::first_change(&changes, through.0);", ("witness_line::first_change(&changes, u64::MAX);",),
         )
         self.check_rejected_replacements(
             shell, "a part's stale definition, erase or restore invalidates at any version",

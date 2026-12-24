@@ -86,6 +86,7 @@ pub(crate) use replay::check_decision;
 
 pub(super) mod erasure;
 mod witness;
+mod witness_line;
 mod deadlines;
 mod expiry;
 mod receipt_admission;

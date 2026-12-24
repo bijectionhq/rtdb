@@ -1,7 +1,7 @@
 //! Projects and judges witness evidence at the transaction cut.
 
 use super::*;
-use super::{basis_held, live_verdict::{self, Observed, Verdict}};
+use super::{basis_held, live_verdict::{self, Observed, Verdict}, witness_line};
 use rtdb_index_witness::{touch::{Asked, touches}, witness::{KeptCount as KeptSummaryCount, ReadPlaces}};
 use rtdb_typed::{changes::{may_hold_erased, prior_images}, judge::woken::{self, first_woken}, model::ValidTime};
 use crate::transact::ended_labels::slice;
@@ -824,8 +824,9 @@ fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart
     let mut merged: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)> = BTreeMap::new();
     // Either judge stops at the first unconditional change. Keep whole commits strictly before it,
     // including the corresponding kept counts. Apply the same boundary to every part.
-    let first_change = parts.iter().filter_map(|part| part.first_change).min().filter(|at| *at <= through);
-    let needed = |at: &u64| *at <= through.0 && first_change.is_none_or(|change| *at < change.0);
+    let changes: Vec<_> = parts.iter().map(|part| part.first_change.map(|at| at.0)).collect();
+    let first_change = witness_line::first_change(&changes, through.0);
+    let needed = |at: &u64| witness_line::is_judged(*at, first_change, through.0);
     let (mut expiry, mut conflict) = (None, None);
     let mut summary_slices = Vec::new();
     let mut summary_kept = Vec::new();
@@ -846,7 +847,7 @@ fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart
         }
         conflict = conflict.into_iter().chain(part.conflict).min();
     }
-    WitnessPart { commits: merged, first_change, expiry, summary_slices, summary_kept, kept_commits, conflict }
+    WitnessPart { commits: merged, first_change: first_change.map(Version), expiry, summary_slices, summary_kept, kept_commits, conflict }
 }
 
 /// The first conflict of a witnessed guard at its ordered predecessor.

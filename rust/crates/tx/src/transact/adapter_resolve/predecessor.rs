@@ -792,7 +792,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
             WitnessCheck::Invalid => Err(WitnessError::Invalid),
             WitnessCheck::TooOld { answer_floor } => Err(WitnessError::TooOld { answer_floor: *answer_floor }),
             WitnessCheck::Checked { first, expiry } =>
-                Ok(first.or_else(|| expiry.filter(|expiry| *expiry <= time).map(|_| self.head.cut.through))),
+                Ok(witness_line::ended(first.map(|at| at.0), expiry.map(|at| at.0), time.0, self.head.cut.through.0).map(Version)),
         }
     }
 

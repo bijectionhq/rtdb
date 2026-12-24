@@ -1,0 +1,133 @@
+{
+  "summary": "What ends a witnessed answer first. first_change is the least position that the parts of a witness tell up to the judged version. is_judged keeps exactly the commits up to that version that lie before that change, so a commit that is left out lies at or after a change that is named already. ended names the first change, or the judged version where a row that the answer read has expired by the time of the guard, and says that the answer holds only where neither is so.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::witness_line::first_change": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+    "proof::witness_line::is_judged": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+    "proof::witness_line::earliest": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+    "proof::witness_line::ended": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+    "proof::laws::a_commit_that_is_left_out_changes_no_answer": "verification/verus/witness_line/laws.rs",
+    "proof::laws::a_judged_commit_is_named_before_the_change": "verification/verus/witness_line/laws.rs",
+    "proof::laws::an_answer_that_holds_saw_no_told_change": "verification/verus/witness_line/laws.rs"
+  },
+  "controls": {
+    "a_change_past_the_cut_is_named": {
+      "defect": "A change after the judged version ends the answer there.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "if at <= through {\n                first",
+          "replace": "if true {\n                first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "function": "first_change",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_change_itself_is_judged": {
+      "defect": "The commit at the first change is judged again.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "Some(first) => at < first && at <= through,",
+          "replace": "Some(first) => at <= first && at <= through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "function": "is_judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_commit_past_the_cut_is_judged": {
+      "defect": "A commit after the judged version is judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "None => at <= through,\n    }\n}",
+          "replace": "None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "function": "is_judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_change_is_named": {
+      "defect": "The later of two changes is named.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "if one <= other { one } else { other }",
+          "replace": "if one <= other { other } else { one }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_expires_a_moment_late": {
+      "defect": "A row that expires at the time of the guard still counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "(None, Some(at)) if at <= time",
+          "replace": "(None, Some(at)) if at < time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_change_promises_nothing": {
+      "defect": "The first change is any position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness_line.rs",
+          "find": "verus_spec(out => ensures first_told(changes@, through, out))",
+          "replace": "verus_spec(out => ensures true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_line/laws.rs",
+          "function": "a_commit_that_is_left_out_changes_no_answer",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/witness_line/laws.rs",
+          "function": "a_judged_commit_is_named_before_the_change",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/witness_line/laws.rs",
+          "function": "an_answer_that_holds_saw_no_told_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
