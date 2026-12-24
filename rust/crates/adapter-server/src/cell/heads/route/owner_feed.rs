@@ -630,8 +630,9 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn an_owner_scoped_interest_is_admitted_against_the_routed_key_only() {
         use proto::interest::Target;
-        use crate::protocol::interests::owner_row_interest;
+        use crate::protocol::interests::{admission_step::{FeedForm, registers}, interest_kind};
 
+        let form = FeedForm { of_owner: true, holds_nothing: false, positioned: true };
         let auth = authenticator().await;
         let owner_roots = roots(pool("owner"), &PoolSigner::new(1, &[6; 32]));
         let origin = RequestOrigin {
@@ -655,10 +656,10 @@ mod tests {
             Target::Witnessed(Bytes::new()), Target::HeldAnswer(Bytes::new()),
             Target::HeldAnswerWithRecipe(Default::default()), Target::KeyedRows(Default::default()),
         ] {
-            assert!(matches!(owner_row_interest(Some(&target)), Err(Reason::InvalidRequest(_))));
+            assert!(!registers(form, interest_kind(Some(&target)), false));
         }
-        owner_row_interest(Some(&Target::Selection(Default::default()))).unwrap();
-        owner_row_interest(Some(&Target::LatestRows(Default::default()))).unwrap();
+        assert!(registers(form, interest_kind(Some(&Target::Selection(Default::default()))), false));
+        assert!(registers(form, interest_kind(Some(&Target::LatestRows(Default::default()))), false));
 
         let mut interests = InterestIndex::default();
         assert!(interests.register_authority(1, Admission {

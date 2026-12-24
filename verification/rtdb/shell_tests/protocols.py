@@ -393,8 +393,8 @@ class ProtocolsShellTests(ShellCase):
         for original, mutants in (
             ("at_bound(bound, Some(request.database), || hand_off(", ("at_bound(bound, Some(bound), || hand_off(",)),
             ("hand_off(predecessor)).await", ("hand_off(None)).await",)),
-            ("predecessor.is_some_and(|epoch| epoch != observed)", ("false",)),
-            ("observed.0.checked_add(1) != Some(handoff.epoch)", ("false",)),
+            ("handoff_fits(predecessor.map(|epoch| epoch.0), observed.0, handoff.epoch)",
+             ("handoff_fits(None, observed.0, handoff.epoch)", "handoff_fits(predecessor.map(|epoch| epoch.0), observed.0, observed.0 + 1)")),
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
 
@@ -443,11 +443,8 @@ class ProtocolsShellTests(ShellCase):
              "at_bound(bound, Some(request.database), || raise(request.floor))",
              ("at_bound(bound, Some(bound), || raise(request.floor))", "at_bound(bound, Some(request.database), || raise(Version(0)))")),
             ("raise floor reply binds its requested cut, bounds and database",
-             "answer(raised.requested == request.floor.0,",
-             ("answer(true,",)),
-            ("raise floor reply binds its requested cut, bounds and database",
-             "answer(raised.raised_to <= raised.requested,",
-             ("answer(raised.raised_to >= raised.requested,",)),
+             "answer(raise_fits(request.floor.0, raise),",
+             ("answer(true,", "answer(raise_fits(raised.requested, raise),")),
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
 
@@ -456,7 +453,7 @@ class ProtocolsShellTests(ShellCase):
             ("a named feed pin dispatches only for the decoded database and records after its cursor",
              "at_bound(bound, Some(hold.database), ||", ("at_bound(bound, Some(bound), ||",)),
             ("a named feed pin dispatches only for the decoded database and records after its cursor",
-             "if cut.position <= after.0 {", ("if cut.position < after.0 {",)),
+             "if !pin_fits(after.0, cut.position) {", ("if false {",)),
             ("a named feed pin release dispatches only for the decoded database",
              "at_bound(bound, request.database, ||", ("at_bound(bound, Some(bound), ||",)),
             ("a named feed pin release dispatches only for the decoded database",
@@ -1553,7 +1550,7 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", "the live stream emits cursor progress at the same commit",
-            "let progressed = through > position || page.through_event != after_event;",
+            "let progressed = matches!(progress, Progress::Advances);",
             ("let progressed = through > position;",),
         )
 
@@ -1918,8 +1915,8 @@ class ProtocolsShellTests(ShellCase):
         for expression in ("ROUTE_SNAPSHOT_CURSOR_BYTES", "ARMED_DEADLINES_CURSOR_BYTES", "FIRED_DEADLINES_CURSOR_BYTES"):
             self.check_rejected_replacements("resumable-tokens", register, f"request.continuation.as_ref(), *{expression},", ("request.continuation.as_ref(), 1024,",))
         admission = "database watch admission derives its cursor ceiling from the full frame and credentials (R83)"
-        self.check_rejected_replacements("resumable-tokens", admission, "request.resume_cursor.len() > watch_resume_bytes()",
-                                         ("request.resume_cursor.len() > 64 << 10",))
+        self.check_rejected_replacements("resumable-tokens", admission, "request.resume_cursor.len(), watch_resume_bytes())",
+                                         ("request.resume_cursor.len(), 64 << 10)",))
         emission = "a database watch emits only positions admitted by the same resume bound (R83)"
         self.check_rejected_replacements("resumable-tokens", emission, "last.resume_cursor = self.resume.encode_for_session()?;",
                                          ("last.resume_cursor = self.resume.encode_to_vec().into();",))
@@ -2459,8 +2456,8 @@ class ProtocolsShellTests(ShellCase):
              ("cap", "cap.into_iter().chain(request.open.through).max()")),
             ("SR1 validate the limit and its precise evidence", "is_some_and(|proof| proof.version == through)",
              ("is_some_and(|proof| proof.version <= through)",)),
-            ("SR1 close after delivering the completed cut", "open.through == Some(through) && after_event.is_none()",
-             ("open.through == Some(through)",)),
+            ("SR1 close after delivering the completed cut", "completes(progress, open.through, through, after_event.is_none())",
+             ("completes(progress, open.through, through, true)",)),
         ):
             self.check_rejected_replacements("sub-reader-common-to", law, original, mutants)
 

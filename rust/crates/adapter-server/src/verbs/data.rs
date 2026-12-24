@@ -11,6 +11,7 @@ use crate::protocol::{
 };
 use crate::protocol::fields::*;
 use crate::protocol::read_step::PageCut;
+use super::answer_step::{Raise, raise_fits};
 
 /// An applied submit's reply: its cut, frame digest and time, and the proof of its own frame. The frame opens under the
 /// reply's Exact seal at its log position, its header carries the cut's version and time, and the reply opens the
@@ -224,15 +225,11 @@ pub(crate) fn raised_floor(request: DecodedRaiseFloor, raised: &proto::RaisedFlo
     let answer = |valid: bool, message: &'static str| {
         valid.then_some(()).ok_or_else(|| internal_status(message, RefusalEffect::MayHaveApplied))
     };
-    answer(raised.requested == request.floor.0, "a raise answered for a different request")?;
-    answer(raised.raised_to <= raised.requested, "a raise went higher than it asked")?;
-    match &raised.clamp {
-        Some(clamp) => {
-            answer(clamp.at < raised.requested && clamp.at == raised.raised_to, "a clamped raise did not go to its clamp")?;
-            answer(proto::FloorHolder::try_from(clamp.holder).is_ok_and(|holder| holder != proto::FloorHolder::Unspecified), "a clamp names no holder")?;
-        }
-        None => answer(raised.raised_to == raised.requested, "an unclamped raise did not go where it asked")?,
-    }
+    let raise = Raise { requested: raised.requested, raised_to: raised.raised_to, clamp: raised.clamp.as_ref().map(|clamp| clamp.at) };
+    answer(raise_fits(request.floor.0, raise), "a raise went neither where it was asked to nor to its clamp")?;
+    answer(raised.clamp.as_ref().is_none_or(|clamp| {
+        proto::FloorHolder::try_from(clamp.holder).is_ok_and(|holder| holder != proto::FloorHolder::Unspecified)
+    }), "a clamp names no holder")?;
     answer(raised.floor.as_ref().is_some_and(|floor| floor.database_id.as_ref() == request.database.0),
         "a raise did not name the database's floor in force")
 }

@@ -1,0 +1,124 @@
+{
+  "summary": "Which commands of a feed or a watch session are formed. A feed of one owner and a reader that holds nothing register rows alone, a lane and the latest rows need a feed that splits commits, no id and no authority is replaced unseen, and a subscription starts at a cut of its own database.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/interests.rs",
+    "rust/crates/adapter-server/src/verbs.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::admission_step::registers": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+    "proof::admission_step::names_authority": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+    "proof::admission_step::subscribes": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+    "proof::laws::a_limited_feed_takes_rows_alone": "verification/verus/feed_admission/laws.rs",
+    "proof::laws::a_live_interest_keeps_its_id": "verification/verus/feed_admission/laws.rs",
+    "proof::laws::a_handle_is_registered_or_renewed": "verification/verus/feed_admission/laws.rs"
+  },
+  "controls": {
+    "a_lane_on_a_feed_of_whole_commits": {
+      "defect": "A lane is registered on a feed that cannot say where in a commit it stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "find": "InterestKind::KeyedRows => form.positioned && !form.of_owner && !form.holds_nothing,",
+          "replace": "InterestKind::KeyedRows => !form.of_owner && !form.holds_nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "function": "registers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_that_holds_nothing_registers_an_answer": {
+      "defect": "A reader that said it holds nothing registers an answer that it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "find": "InterestKind::Answer => !form.of_owner && !form.holds_nothing,",
+          "replace": "InterestKind::Answer => !form.of_owner,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "function": "registers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_target_registers": {
+      "defect": "A target that the server does not know is registered.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "find": "        InterestKind::Unnamed => false,",
+          "replace": "        InterestKind::Unnamed => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "function": "registers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_id_is_taken_over": {
+      "defect": "A registration takes the id of a live interest.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "find": "    !live && match kind {",
+          "replace": "    match kind {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "function": "registers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_registration_replaces_an_authority": {
+      "defect": "A registration replaces the authority of a handle that is in use.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "find": "renews: bool) -> bool { held == renews }",
+          "replace": "renews: bool) -> bool { held || !renews }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "function": "names_authority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_of_another_database_opens": {
+      "defect": "A subscription starts at the cut of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "find": "    id == 16 && cut_is_its_own && cursor <= most_cursor\n",
+          "replace": "    id == 16 && cursor <= most_cursor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/admission_step.rs",
+          "function": "subscribes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

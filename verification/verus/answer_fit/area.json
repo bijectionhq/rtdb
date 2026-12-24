@@ -1,0 +1,183 @@
+{
+  "summary": "What an answer of a port must say to be the answer to the question of its caller: the restore that a cursor meets, the epoch that a handoff claims, the cut of a pin, the end of a raise, and the page that a feed may deliver. An answer that does not fit is an error of the server and leaves as no answer.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
+    "rust/crates/adapter-server/src/verbs.rs",
+    "rust/crates/adapter-server/src/verbs/data.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::answer_step::restore_meets": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::answer_step::handoff_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::answer_step::pin_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::answer_step::raise_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::answer_step::progress": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::answer_step::completes": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::answer_step::rose": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::laws::a_delivered_page_never_goes_back": "verification/verus/answer_fit/laws.rs",
+    "proof::laws::a_feed_closes_on_a_delivered_page": "verification/verus/answer_fit/laws.rs",
+    "proof::laws::a_handoff_claims_one_epoch": "verification/verus/answer_fit/laws.rs",
+    "proof::laws::a_raise_ends_at_or_below_the_asked_floor": "verification/verus/answer_fit/laws.rs",
+    "proof::laws::a_restore_that_meets_a_cursor_undid_what_follows_it": "verification/verus/answer_fit/laws.rs",
+    "proof::laws::a_new_writer_raises_nothing": "verification/verus/answer_fit/laws.rs"
+  },
+  "controls": {
+    "a_restore_at_the_cursor_is_missed": {
+      "defect": "A cursor at the cap of a restore is not told of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "    cap <= after && after < at\n}",
+          "replace": "    cap < after && after < at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "restore_meets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_handoff_from_another_epoch_fits": {
+      "defect": "A handoff took over from another epoch than the caller named.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "        Some(named) => named == observed,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "handoff_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_handoff_skips_an_epoch": {
+      "defect": "A handoff claims an epoch that does not follow the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "observed < u64::MAX && claimed == observed + 1",
+          "replace": "observed < u64::MAX && claimed > observed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "handoff_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pin_at_its_cursor_fits": {
+      "defect": "A pin is recorded at the cursor that it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "u64) -> bool { cut > cursor }",
+          "replace": "u64) -> bool { cut >= cursor }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "pin_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_stops_short_without_a_reason": {
+      "defect": "A raise that stopped below the asked floor names no holder.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "        None => raise.raised_to == asked,\n        Some(clamp) => clamp < asked && raise.raised_to == clamp,\n    }\n}",
+          "replace": "        None => raise.raised_to <= asked,\n        Some(clamp) => clamp < asked && raise.raised_to == clamp,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "raise_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_of_another_floor_fits": {
+      "defect": "The answer to another raise is given to this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "    raise.requested == asked && match raise.clamp {",
+          "replace": "    match raise.clamp {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "raise_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_that_goes_back_is_delivered": {
+      "defect": "A page that ends before the cursor is delivered as progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "if super::acknowledge_step::covers(through, after, reach) { Progress::Advances } else { Progress::Regresses }",
+          "replace": "Progress::Advances"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_closes_within_a_commit": {
+      "defect": "A feed ends although events of its last commit are missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "        (Progress::Advances, Some(end)) => end == through && whole_commit,",
+          "replace": "        (Progress::Advances, Some(end)) => end == through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "completes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_writer_counts_as_a_raise": {
+      "defect": "The floor of a writer that was not listed before is told as a raise.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "find": "        Some(previous) => next > previous,\n        None => false,",
+          "replace": "        Some(previous) => next > previous,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "function": "rose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

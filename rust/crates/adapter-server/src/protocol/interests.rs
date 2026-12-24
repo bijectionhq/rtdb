@@ -6,6 +6,7 @@
 //! time, charges interests and their shared authorities to feed memory; a sealed read builds one
 //! for its request alone, every interest under the request's authority.
 
+pub(crate) mod admission_step;
 mod intervals;
 mod place;
 mod witnesses;
@@ -660,10 +661,15 @@ impl<A> InterestIndex<A> {
 
 }
 
-pub fn owner_row_interest(target: Option<&proto::interest::Target>) -> Outcome<()> {
+pub(crate) fn interest_kind(target: Option<&proto::interest::Target>) -> admission_step::InterestKind {
+    use admission_step::InterestKind;
+    use proto::interest::Target;
     match target {
-        Some(proto::interest::Target::Selection(_) | proto::interest::Target::LatestRows(_)) => Ok(()),
-        _ => Err(proto::refusal::Reason::InvalidRequest(Default::default())),
+        None => InterestKind::Unnamed,
+        Some(Target::Selection(_)) => InterestKind::Rows,
+        Some(Target::LatestRows(_)) => InterestKind::LatestRows,
+        Some(Target::KeyedRows(_)) => InterestKind::KeyedRows,
+        Some(Target::Witnessed(_) | Target::HeldAnswer(_) | Target::HeldAnswerWithRecipe(_)) => InterestKind::Answer,
     }
 }
 

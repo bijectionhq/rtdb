@@ -11055,3 +11055,22 @@ rust/crates/effects/src/plan/contract.rs	derived_run	verus	keep	r-w1-core	The or
 rust/crates/writer/src/pipeline/flush/derived_run.rs	derived_run	verus	keep	r-w1-core	The order in which a writer publishes the files of a derived job: erases first, judged where the log stands, ledgers read last (derived_run)	design	active
 rust/crates/writer/src/pipeline/flush/derived_step.rs	derived_run	verus	keep	r-w1-core	The order in which a writer publishes the files of a derived job: erases first, judged where the log stands, ledgers read last (derived_run)	design	active
 rust/crates/writer/src/pipeline/flush.rs	derived_run	verus	keep	r-w1-core	The order in which a writer publishes the files of a derived job: erases first, judged where the log stands, ledgers read last (derived_run)	design	active
+rust/crates/adapter-server/src/verbs/answer_step.rs	answer_fit	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/verbs/acknowledge_step.rs	answer_fit	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/verbs.rs	answer_fit	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/verbs/data.rs	answer_fit	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
+verification/verus/answer_fit/area.json	-	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
+verification/verus/answer_fit/area.json	answer_fit	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
+verification/verus/answer_fit/laws.rs	-	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
+verification/verus/answer_fit/laws.rs	answer_fit	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
+verification/verus/answer_fit/proof.rs	-	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
+verification/verus/answer_fit/proof.rs	answer_fit	verus	keep	r-w1-core	An answer that does not fit its question leaves as no answer [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/admission_step.rs	feed_admission	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests.rs	feed_admission	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/verbs.rs	feed_admission	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
+verification/verus/feed_admission/area.json	-	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
+verification/verus/feed_admission/area.json	feed_admission	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
+verification/verus/feed_admission/laws.rs	-	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
+verification/verus/feed_admission/laws.rs	feed_admission	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
+verification/verus/feed_admission/proof.rs	-	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
+verification/verus/feed_admission/proof.rs	feed_admission	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active

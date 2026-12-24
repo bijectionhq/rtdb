@@ -6,6 +6,7 @@
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
 use acknowledge_step::{Event, Reach, may_acknowledge};
+use answer_step::{Progress, completes, handoff_fits, pin_fits, progress, restore_meets, rose};
 use submitted::{Ordered, submit_reply};
 use watch_step::{WatchAsk, WatchBounds, WatchVerdict, watch_command};
 use rtdb_typed::interest::PlaceFamilyRows;
@@ -46,7 +47,7 @@ use crate::protocol::{
     SuspensionRead, Verb, WriteOutcome, WriterBinding,
     change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal, feed_read_refusal},
     fields,
-    interests::{Admission, AuthorityHandle, InterestId, InterestIndex, KeyedInterest, Target, owner_row_interest},
+    interests::{Admission, AuthorityHandle, InterestId, InterestIndex, KeyedInterest, Target, admission_step::{FeedForm, names_authority, registers, subscribes}, interest_kind},
     proto,
     status::{
         lost_effect,
@@ -240,10 +241,11 @@ where
 /// A new incarnation is never a raise (it opens at the floor in force), nor is a floor a new fork lowered.
 pub(crate) fn floors_rose(previous: &proto::RestorableFloors, next: &proto::RestorableFloors) -> bool {
     let position = |cut: Option<&proto::Cut>| cut.map_or(0, |cut| cut.position);
-    position(next.database_floor.as_ref()) > position(previous.database_floor.as_ref())
-        || next.incarnations.iter().any(|entry| previous.incarnations.iter()
-            .find(|before| before.incarnation == entry.incarnation)
-            .is_some_and(|before| position(entry.floor.as_ref()) > position(before.floor.as_ref())))
+    rose(Some(position(previous.database_floor.as_ref())), position(next.database_floor.as_ref()))
+        || next.incarnations.iter().any(|entry| {
+            let before = previous.incarnations.iter().find(|before| before.incarnation == entry.incarnation);
+            rose(before.map(|before| position(before.floor.as_ref())), position(entry.floor.as_ref()))
+        })
 }
 
 /// How the event that `through` ends at stands to the one that `after` ends at, for two cursors of one commit.
@@ -634,7 +636,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             RowChangeResponse::Page(page) => page,
                             RowChangeResponse::Restored { cap, at, cap_time_micros } => {
                                 // A cursor in [cap, at) receives the marker.
-                                if cap > position || position >= at {
+                                if !restore_meets(cap, at, position) {
                                     Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied))?;
                                 }
                                 let restored = reply(Reply::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }));
@@ -644,7 +646,13 @@ pub fn change_feed<P: ChangeFeedPort>(
                         };
                         data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
                         let through = page.through.as_ref().map_or(position, |cut| cut.position);
-                        let progressed = through > position || page.through_event != after_event;
+                        let ends = proto::ChangeCursor { position: through, event: page.through_event.clone() };
+                        let cursor = proto::ChangeCursor { position, event: after_event.clone() };
+                        let progress = progress(position, through, reach(&ends, &cursor), ends.event == cursor.event);
+                        if matches!(progress, Progress::Regresses) {
+                            Err(internal_status("a change page ends before its cursor", RefusalEffect::NotApplied))?;
+                        }
+                        let progressed = matches!(progress, Progress::Advances);
                         owed = progressed && page.through_event.is_some();
                         // The page and the invalidations it drains enter the stream together, under its release.
                         let mut released = Vec::new();
@@ -687,7 +695,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             yield FeedFrame::Released(closure.over(released), release);
                         }
                         // A bounded feed ends at its complete page at the limit, after the invalidations drained there.
-                        if progressed && open.through == Some(through) && after_event.is_none() {
+                        if completes(progress, open.through, through, after_event.is_none()) {
                             break;
                         }
                     }
@@ -749,17 +757,10 @@ async fn register<P: ChangeFeedPort>(
 ) -> Outcome<(Option<WallTime>, Option<proto::ReactionLaneCursor>)> {
     use prost::Message as _;
     let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
-    if open.owner_scope.is_some() {
-        owner_row_interest(interest.target.as_ref())?;
-    }
     let positioned = open.event_limits.is_some();
-    if interests.target(interest.id).is_some() {
-        return Err(invalid());
-    }
     // A lane or a witnessed answer is something that its opener holds.
-    if open.holds_nothing && !matches!(&interest.target,
-        Some(proto::interest::Target::Selection(_) | proto::interest::Target::LatestRows(_)))
-    {
+    let form = FeedForm { of_owner: open.owner_scope.is_some(), holds_nothing: open.holds_nothing, positioned };
+    if !registers(form, interest_kind(interest.target.as_ref()), interests.target(interest.id).is_some()) {
         return Err(invalid());
     }
     let bytes = registration.encoded_len();
@@ -795,14 +796,12 @@ async fn register<P: ChangeFeedPort>(
             }
         }
         proto::interest::Target::LatestRows(selection) => {
-            if !positioned { return Err(invalid()); }
             let table = typed_wire::table(selection.table.as_ref()).map_err(|_| invalid())?;
             let rows = PlaceFamilyRows::new(table, selection.family.to_vec()).ok_or_else(invalid)?;
             port.admit(admission, rows.selection()).await?;
             Target::LatestRows(rows)
         }
         proto::interest::Target::KeyedRows(selection) => {
-            if !positioned { return Err(invalid()); }
             let rows = typed_wire::changes::keyed::keyed_rows(selection).map_err(|_| invalid())?;
             let at = Version(after.position);
             let after = match &after.event {
@@ -851,7 +850,7 @@ async fn set_authority<P: ChangeFeedPort>(
     use prost::Message as _;
     let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
     let previous = interests.admission(handle);
-    if previous.is_some() != renew {
+    if !names_authority(previous.is_some(), renew) {
         return Err(invalid());
     }
     let credential = credential.ok_or_else(invalid)?;
@@ -895,9 +894,7 @@ where
     let outcome = match handed_off {
         Ok((observed, handoff)) => {
             data::handoff_cut(handoff.cut.as_ref(), &bound.0).map_err(post)?;
-            if predecessor.is_some_and(|epoch| epoch != observed)
-                || observed.0.checked_add(1) != Some(handoff.epoch)
-            {
+            if !handoff_fits(predecessor.map(|epoch| epoch.0), observed.0, handoff.epoch) {
                 return Err(internal_status(
                     "adapter handoff did not claim the next epoch",
                     RefusalEffect::MayHaveApplied,
@@ -944,7 +941,7 @@ where
     let outcome = match recorded {
         Ok((after, cut)) => {
             fields::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
-            if cut.position <= after.0 {
+            if !pin_fits(after.0, cut.position) {
                 return Err(internal_status(
                     "adapter feed pin did not follow its cursor",
                     RefusalEffect::MayHaveApplied,
@@ -1359,7 +1356,7 @@ pub(crate) fn sealed_changes_reply(
             (Outcome::RegistryChanged(terminal), Some(release))
         }
         Ok((SealedChangeResponse::Rows(RowChangeResponse::Restored { cap, at, cap_time_micros }), _, release)) => {
-            if cap > request.after || request.after >= at {
+            if !restore_meets(cap, at, request.after) {
                 return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
             }
             (Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }), Some(release))
@@ -1895,10 +1892,8 @@ where
                     let bounds = WatchBounds { command: MAX_WATCH_COMMAND_BYTES, frame: WATCH_FRAME_BYTES };
                     let request = match (watch_command(ask, id, high, frame_bytes, bounds), request.command) {
                         (WatchVerdict::Opens, Some(Command::Subscribe(request))) => {
-                            if request.database_id.len() != 16
-                                || request.from.as_ref().is_none_or(|cut| cut.database_id != request.database_id)
-                                || request.resume_cursor.len() > watch_resume_bytes()
-                            {
+                            let own = request.from.as_ref().is_some_and(|cut| cut.database_id == request.database_id);
+                            if !subscribes(request.database_id.len(), own, request.resume_cursor.len(), watch_resume_bytes()) {
                                 Err(invalid_request_status("Subscribe requires a starting cut for its database and a bounded cursor"))?;
                             }
                             Some(WatchRequest::Database(request))
@@ -1977,6 +1972,7 @@ where
 }
 
 mod acknowledge_step;
+mod answer_step;
 pub(crate) mod data;
 pub(crate) mod directory;
 pub(crate) mod lifecycle;

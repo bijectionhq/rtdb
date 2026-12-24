@@ -1,0 +1,54 @@
+use vstd::prelude::*;
+
+use crate::acknowledge_step::{covered, Reach};
+use crate::answer_step::{completes, handoff_fits, progress, raise_fits, restore_meets, rose, Raise};
+
+verus! {
+
+/// A page that moves a cursor covers it, so what a reader held is never delivered again as new.
+pub(crate) fn a_delivered_page_never_goes_back(after: u64, through: u64, reach: Reach, same_event: bool)
+    requires !covered(through, after, reach),
+{
+    let out = progress(after, through, reach, same_event);
+    assert(!(out is Advances));
+}
+
+/// A feed with an end closes on a page that its reader got, and never within a commit.
+pub(crate) fn a_feed_closes_on_a_delivered_page(after: u64, through: u64, reach: Reach, whole_commit: bool) {
+    let stays = progress(after, after, reach, true);
+    let closed = completes(stays, Some(after), after, whole_commit);
+    assert(!closed);
+    let moved = progress(after, through, reach, false);
+    let within = completes(moved, Some(through), through, false);
+    assert(!within);
+}
+
+/// Two handoffs from one epoch claim the same epoch, and it lies above the one that they end.
+pub(crate) fn a_handoff_claims_one_epoch(named: Option<u64>, observed: u64, first: u64, second: u64) {
+    if handoff_fits(named, observed, first) && handoff_fits(named, observed, second) {
+        assert(first == second && first > observed);
+    }
+}
+
+/// A raise never goes above what was asked for.
+pub(crate) fn a_raise_ends_at_or_below_the_asked_floor(asked: u64, raise: Raise) {
+    if raise_fits(asked, raise) {
+        assert(raise.raised_to <= asked);
+    }
+}
+
+/// A restore undid something, and what the reader holds stands in the history it kept.
+pub(crate) fn a_restore_that_meets_a_cursor_undid_what_follows_it(cap: u64, at: u64, after: u64) {
+    if restore_meets(cap, at, after) {
+        assert(cap < at && cap <= after);
+    }
+}
+
+/// A floor that a fork lowered, and the floor of a new writer, are no raise.
+pub(crate) fn a_new_writer_raises_nothing(floor: u64) {
+    let new = rose(None, floor);
+    let same = rose(Some(floor), floor);
+    assert(!new && !same);
+}
+
+}

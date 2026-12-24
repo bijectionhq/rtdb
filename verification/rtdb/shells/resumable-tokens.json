@@ -30,7 +30,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/verbs.rs"],
       "require": {
-        "database watch admission derives its cursor ceiling from the full frame and credentials (R83)": "request\\.resume_cursor\\.len\\(\\) > watch_resume_bytes\\(\\)"
+        "database watch admission derives its cursor ceiling from the full frame and credentials (R83)": "if !subscribes\\(request\\.database_id\\.len\\(\\), own, request\\.resume_cursor\\.len\\(\\), watch_resume_bytes\\(\\)\\)"
       }
     },
     {

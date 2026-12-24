@@ -218,7 +218,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "the live stream emits cursor progress at the same commit": "(?s)let\\s+progressed\\s+=\\s+through\\s+>\\s+position\\s+\\|\\|\\s+page\\.through_event\\s+!=\\s+after_event;\\s+owed\\s+=\\s+progressed\\s+\\&\\&\\s+page\\.through_event\\.is_some\\(\\);\\s+(?://[^\\n]*\\s+)*let\\s+mut\\s+released\\s+=\\s+Vec::new\\(\\);\\s+if\\s+progressed\\s+\\{\\s+position\\s+=\\s+through;\\s+after_event\\s+=\\s+page\\.through_event\\.clone\\(\\);\\s+released\\.push\\(reply\\(Reply::Page\\(page\\)\\)\\);.*?yield\\s+FeedFrame::Released\\(closure\\.over\\(released\\),\\s+release\\);"
+        "the live stream emits cursor progress at the same commit": "(?s)let ends = proto::ChangeCursor \\{ position: through, event: page\\.through_event\\.clone\\(\\) \\};\\s+let cursor = proto::ChangeCursor \\{ position, event: after_event\\.clone\\(\\) \\};\\s+let progress = progress\\(position, through, reach\\(&ends, &cursor\\), ends\\.event == cursor\\.event\\);\\s+if matches!\\(progress, Progress::Regresses\\) \\{[^}]*\\}\\s+let progressed = matches!\\(progress, Progress::Advances\\);\\s+owed\\s+=\\s+progressed\\s+\\&\\&\\s+page\\.through_event\\.is_some\\(\\);\\s+(?://[^\\n]*\\s+)*let\\s+mut\\s+released\\s+=\\s+Vec::new\\(\\);\\s+if\\s+progressed\\s+\\{\\s+position\\s+=\\s+through;\\s+after_event\\s+=\\s+page\\.through_event\\.clone\\(\\);\\s+released\\.push\\(reply\\(Reply::Page\\(page\\)\\)\\);.*?yield\\s+FeedFrame::Released\\(closure\\.over\\(released\\),\\s+release\\);"
       }
     },
     {

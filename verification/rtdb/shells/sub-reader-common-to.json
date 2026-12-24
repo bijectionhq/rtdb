@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "SR1 close after delivering the completed cut": "released\\.push\\(reply\\(Reply::Page\\(page\\)\\)\\);[\\s\\S]*?released\\.push\\(reply\\(Reply::WitnessInvalidated\\(invalidated\\)\\)\\);\\s*\\}\\s*\\}\\s*if !released\\.is_empty\\(\\) \\{\\s*yield FeedFrame::Released\\(closure\\.over\\(released\\), release\\);\\s*\\}\\s*(?://[^\\n]*\\s*)*if progressed && open\\.through == Some\\(through\\) && after_event\\.is_none\\(\\) \\{\\s*break;"
+        "SR1 close after delivering the completed cut": "released\\.push\\(reply\\(Reply::Page\\(page\\)\\)\\);[\\s\\S]*?released\\.push\\(reply\\(Reply::WitnessInvalidated\\(invalidated\\)\\)\\);\\s*\\}\\s*\\}\\s*if !released\\.is_empty\\(\\) \\{\\s*yield FeedFrame::Released\\(closure\\.over\\(released\\), release\\);\\s*\\}\\s*(?://[^\\n]*\\s*)*if completes\\(progress, open\\.through, through, after_event\\.is_none\\(\\)\\) \\{\\s*break;"
       }
     },
     {
