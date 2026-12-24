@@ -11,6 +11,7 @@ use crate::budget::ParseBudget;
 use crate::diagnostic::{Expected, Found, FurthestError, ParseError, Span, SyntaxError};
 use crate::lexer::{Lexer, Punct, Token, TokenKind};
 use crate::precedence::{Level, binds_at, left, right};
+use crate::token_reader::TokenReader;
 use rtdb_sql_ident::KeywordClass;
 
 /// Parses a semicolon-separated SQL script (one or more statements) under `budget`.
@@ -36,11 +37,7 @@ pub fn parse_statement(source: &str, budget: &mut ParseBudget) -> Result<Spanned
 }
 
 /// Parses a single pre-tokenized SQL statement (with optional trailing `Eof`) under `budget`.
-pub fn parse_tokens_statement(mut tokens: Vec<Token>, budget: &mut ParseBudget) -> Result<SpannedStatement, ParseError> {
-    if !matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Eof)) {
-        let end = tokens.last().map_or(0, |t| t.span.end);
-        tokens.push(Token { kind: TokenKind::Eof, span: Span::empty(end) });
-    }
+pub fn parse_tokens_statement(tokens: Vec<Token>, budget: &mut ParseBudget) -> Result<SpannedStatement, ParseError> {
     let mut parser = Parser::new(tokens, budget);
     let stmt = parser.parse_spanned_statement()?;
     if !parser.is_eof() {
@@ -65,10 +62,7 @@ const MAX_ARRAY_DIMENSIONS: usize = 64;
 
 /// Passive recursive-descent + Pratt parser.
 pub struct Parser<'b> {
-    tokens: Vec<Token>,
-    /// What is read at and past the last token.
-    end: Token,
-    pos: usize,
+    reader: TokenReader<Token>,
     budget: &'b mut ParseBudget,
     furthest: FurthestError,
 }
@@ -79,12 +73,13 @@ mod query;
 enum QueryPosition { Statement, Nested }
 
 impl<'b> Parser<'b> {
-    pub fn new(tokens: Vec<Token>, budget: &'b mut ParseBudget) -> Self {
-        let end = tokens.last().cloned().unwrap_or(Token { kind: TokenKind::Eof, span: Span::empty(0) });
+    /// Reads `tokens` up to their end. An `Eof` that comes last is that end, and else the end comes right after them.
+    pub fn new(mut tokens: Vec<Token>, budget: &'b mut ParseBudget) -> Self {
+        let end = tokens.pop_if(|token| token.kind == TokenKind::Eof).unwrap_or_else(|| {
+            Token { kind: TokenKind::Eof, span: Span::empty(tokens.last().map_or(0, |token| token.span.end)) }
+        });
         Self {
-            tokens,
-            end,
-            pos: 0,
+            reader: TokenReader::new(tokens, end),
             budget,
             furthest: FurthestError::default(),
         }
@@ -95,26 +90,23 @@ impl<'b> Parser<'b> {
     }
 
     fn peek(&self, offset: usize) -> &Token {
-        self.tokens.get(self.pos + offset).unwrap_or(&self.end)
+        self.reader.peek(offset)
     }
 
     fn is_eof(&self) -> bool {
-        matches!(self.current().kind, TokenKind::Eof)
+        self.reader.at_end()
     }
 
     fn advance(&mut self) -> &Token {
-        let idx = self.pos;
-        if self.pos + 1 < self.tokens.len() {
-            self.pos += 1;
+        let passed = self.reader.step();
+        match self.reader.previous() {
+            Some(token) if passed => token,
+            _ => self.reader.peek(0),
         }
-        self.tokens.get(idx).unwrap_or(&self.end)
     }
 
     fn prev_span(&self) -> Span {
-        self.pos
-            .checked_sub(1)
-            .and_then(|previous| self.tokens.get(previous))
-            .map_or(Span::empty(0), |token| token.span)
+        self.reader.previous().map_or(Span::empty(0), |token| token.span)
     }
 
     fn is_kw(&self, name: &str) -> bool {
@@ -1601,7 +1593,7 @@ impl<'b> Parser<'b> {
 
             // [NOT] IN / BETWEEN / LIKE / ILIKE / LIKE_REGEX (`Level::Pattern`)
             if binds_at(Level::Pattern, min_bp) {
-                let save = self.pos;
+                let save = self.reader.place();
                 let negated = self.eat_kw("NOT");
                 if self.eat_kw("IN") {
                     self.expect_punct(Punct::LParen)?;
@@ -1705,7 +1697,7 @@ impl<'b> Parser<'b> {
                     };
                     continue;
                 }
-                self.pos = save;
+                self.reader.go_to(save);
             }
 
             // Period predicates: OVERLAPS, CONTAINS, EQUALS, PRECEDES, SUCCEEDS, LAGS, LEADS (`Level::Pattern`)
@@ -1815,7 +1807,7 @@ impl<'b> Parser<'b> {
     }
 
     fn try_parse_period_predicate_op(&mut self) -> Option<PeriodPredicateKind> {
-        let save = self.pos;
+        let save = self.reader.place();
         if self.eat_kw("STRICTLY") {
             let kind = if self.eat_kw("CONTAINS") {
                 PeriodPredicateKind::StrictlyContains
@@ -1830,7 +1822,7 @@ impl<'b> Parser<'b> {
             } else if self.eat_kw("LEADS") {
                 PeriodPredicateKind::StrictlyLeads
             } else {
-                self.pos = save;
+                self.reader.go_to(save);
                 return None;
             };
             return Some(kind);
@@ -1845,7 +1837,7 @@ impl<'b> Parser<'b> {
             } else if self.eat_kw("LEADS") {
                 PeriodPredicateKind::ImmediatelyLeads
             } else {
-                self.pos = save;
+                self.reader.go_to(save);
                 return None;
             };
             return Some(kind);
@@ -2383,14 +2375,14 @@ impl<'b> Parser<'b> {
 
     fn parse_position_candidates(&mut self) -> Result<(Expr, Expr, Option<Ident>), ParseError> {
         self.budget.charge_work(8)?;
-        let start_pos = self.pos;
+        let start = self.reader.place();
         let mut paren_depth = 0usize;
         let mut case_depth = 0usize;
         let mut in_positions = Vec::new();
-        let mut scan = start_pos;
-        while let Some(token) = self.tokens.get(scan) {
+        let mut scan = 0usize;
+        loop {
             self.budget.charge_work(1)?;
-            match &token.kind {
+            match &self.reader.peek(scan).kind {
                 TokenKind::Punct(Punct::LParen) => paren_depth += 1,
                 TokenKind::Punct(Punct::RParen) => {
                     if paren_depth == 0 {
@@ -2417,17 +2409,13 @@ impl<'b> Parser<'b> {
         if in_positions.is_empty() {
             return Err(self.unexpected(Expected::Keyword("IN")));
         }
-        let close_pos = scan;
+        let close = start + scan;
         // Try candidate top-level `IN` splits from right to left (bounded by ParseBudget work).
         let mut last_err = None;
-        for &in_pos in in_positions.iter().rev() {
-            self.budget.charge_work(in_pos - start_pos + 1)?;
-            let needle_tokens: Vec<Token> = {
-                let mut v: Vec<Token> = self.tokens.iter().take(in_pos).skip(start_pos).cloned().collect();
-                let end = v.last().map_or(0, |t| t.span.end);
-                v.push(Token { kind: TokenKind::Eof, span: Span::empty(end) });
-                v
-            };
+        for &before_in in in_positions.iter().rev() {
+            self.budget.charge_work(before_in + 1)?;
+            self.reader.go_to(start);
+            let needle_tokens: Vec<Token> = (0..before_in).map(|offset| self.reader.peek(offset).clone()).collect();
             let mut sub = Parser::new(needle_tokens, self.budget);
             let needle = match sub.parse_expr_bp(0) {
                 Ok(expr) if sub.is_eof() => expr,
@@ -2441,7 +2429,7 @@ impl<'b> Parser<'b> {
                     continue;
                 }
             };
-            self.pos = in_pos + 1;
+            self.reader.go_to(start + before_in + 1);
             let haystack = match self.parse_expr_bp(0) {
                 Ok(h) => h,
                 Err(error @ (ParseError::Budget(_) | ParseError::PositionWorkLimit(_))) => return Err(error),
@@ -2458,12 +2446,12 @@ impl<'b> Parser<'b> {
                     continue;
                 }
             };
-            if self.pos == close_pos {
+            if self.reader.place() == close {
                 return Ok((needle, haystack, units));
             }
             last_err = Some(self.unexpected(Expected::Token(")")));
         }
-        self.pos = start_pos;
+        self.reader.go_to(start);
         Err(last_err.unwrap_or_else(|| self.unexpected(Expected::Keyword("IN"))))
     }
 
@@ -2830,7 +2818,7 @@ impl<'b> Parser<'b> {
         }
 
         // Typed string literals: DATE '...', TIME '...', TIMESTAMP [WITH|WITHOUT TIME ZONE] '...', DURATION '...', UUID '...', URI '...', KEYWORD '...'
-        let save = self.pos;
+        let save = self.reader.place();
         if self.is_typed_literal_head() {
             let data_type = self.parse_data_type()?;
             if matches!(
@@ -2843,7 +2831,7 @@ impl<'b> Parser<'b> {
                 let value = self.parse_string_value()?;
                 return Ok(Some(Literal::TypedString { data_type, value, value_span }));
             }
-            self.pos = save;
+            self.reader.go_to(save);
         }
 
         Ok(None)
@@ -3222,6 +3210,16 @@ mod tests {
             reset.statement,
             Statement::Control(ControlStatement::SetClockTime { value: ClockTimeSetting::Default, .. })
         ));
+    }
+
+    #[test]
+    fn a_text_is_read_to_its_end_with_an_end_token_and_without() {
+        let tokens = Lexer::new("SELECT 1").tokenize(&mut budget()).unwrap();
+        let parse = |tokens: Vec<Token>| parse_tokens_statement(tokens, &mut budget());
+        assert_eq!(parse(tokens.clone()).unwrap(), parse(tokens[..2].to_vec()).unwrap());
+        // An end that stands before another token ends nothing.
+        let split = vec![tokens[0].clone(), tokens[1].clone(), tokens[2].clone(), tokens[1].clone()];
+        assert!(matches!(parse(split), Err(ParseError::Syntax(_))));
     }
 
     #[test]

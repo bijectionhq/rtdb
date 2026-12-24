@@ -15,6 +15,7 @@ pub mod diagnostic;
 pub mod lexer;
 pub mod parser;
 pub mod precedence;
+mod token_reader;
 pub mod errors;
 
 pub use budget::ParseBudget;

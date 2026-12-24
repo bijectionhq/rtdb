@@ -316,13 +316,13 @@ impl Parser<'_> {
         let mut first = true;
         loop {
             if from_pipeline && self.is_kw("SELECT") {
-                let start = self.pos;
+                let start = self.reader.place();
                 match self.parse_select_item() {
                     Ok(item) if self.at_projection_end() || self.is_punct(Punct::Comma) => {
                         projection.push(item);
                     }
                     _ => {
-                        self.pos = start;
+                        self.reader.go_to(start);
                         break;
                     }
                 }
@@ -367,7 +367,7 @@ impl Parser<'_> {
             });
         }
         // Check qualified wildcard `a.b.*`
-        let save = self.pos;
+        let save = self.reader.place();
         if let Some(qualifier) = self.try_parse_qualified_wildcard() {
             let modifiers = self.parse_wildcard_modifiers(true)?;
             return Ok(SelectItem::Wildcard {
@@ -376,7 +376,7 @@ impl Parser<'_> {
                 span: start.merge(self.prev_span()),
             });
         }
-        self.pos = save;
+        self.reader.go_to(save);
 
         let expr = self.parse_expr_bp(0)?;
         let alias = if self.eat_kw("AS") {
@@ -564,7 +564,7 @@ impl Parser<'_> {
                 span: start.merge(self.prev_span()),
             });
         }
-        let expression_start = self.pos;
+        let expression_start = self.reader.place();
         if self.eat_punct(Punct::LParen) {
             if self.starts_query_body() {
                 let subquery = self.parse_query()?;
@@ -602,7 +602,7 @@ impl Parser<'_> {
                     });
                 }
             }
-            self.pos = expression_start;
+            self.reader.go_to(expression_start);
             let expr = self.parse_expr_bp(0)?;
             return self.expression_table(expr, start);
         }
@@ -613,7 +613,7 @@ impl Parser<'_> {
         {
             return self.expression_table(expr, start);
         }
-        self.pos = expression_start;
+        self.reader.go_to(expression_start);
         let name = self.parse_object_name()?;
         if self.eat_punct(Punct::LParen) {
             let mut args = Vec::new();

@@ -1,0 +1,72 @@
+{
+  "summary": "The SQL parser passes every token of a text once and in order, and the end comes after the last token and only there.",
+  "caller_sources": [
+    "rust/crates/sql-syntax/src/parser.rs",
+    "rust/crates/sql-syntax/src/parser/query.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::token_reader::TokenReader::new": "rust/crates/sql-syntax/src/token_reader.rs",
+    "proof::token_reader::TokenReader::peek": "rust/crates/sql-syntax/src/token_reader.rs",
+    "proof::token_reader::TokenReader::at_end": "rust/crates/sql-syntax/src/token_reader.rs",
+    "proof::token_reader::TokenReader::previous": "rust/crates/sql-syntax/src/token_reader.rs",
+    "proof::token_reader::TokenReader::step": "rust/crates/sql-syntax/src/token_reader.rs",
+    "proof::token_reader::TokenReader::place": "rust/crates/sql-syntax/src/token_reader.rs",
+    "proof::token_reader::TokenReader::go_to": "rust/crates/sql-syntax/src/token_reader.rs"
+  },
+  "controls": {
+    "the_last_token_is_never_passed": {
+      "defect": "The last token of a text without an end token is read again and again.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "find": "        if self.at < self.tokens.len() {",
+          "replace": "        if self.tokens.len() - self.at > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_step_passes_the_rest": {
+      "defect": "A step skips tokens, so a condition that was written has no effect and no error.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "find": "            self.at += 1;",
+          "replace": "            self.at = self.tokens.len();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_text_ends_before_its_last_token": {
+      "defect": "A statement with one token too many is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "find": "        self.at >= self.tokens.len()",
+          "replace": "        self.tokens.len() - self.at <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/token_reader.rs",
+          "function": "at_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
