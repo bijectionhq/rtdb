@@ -104,6 +104,7 @@ impl LifecycleActs {
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
             LifecycleAct::DecideLossHolds { loss, decision } => {
+                crate::lifecycle::begun();
                 self.heads.decide_loss_holds(loss, decision).await.map(LifecycleOutcome::LossHolds)
             }
             LifecycleAct::Extension { .. } => Err(rtdb_cell_records::extension::unsupported()),

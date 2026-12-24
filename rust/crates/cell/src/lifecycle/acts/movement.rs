@@ -106,6 +106,7 @@ impl LifecycleActs {
             &self.records, &self.cell, db, &self.pool, &to_pool, authority, MovePhase::MarkSource,
         );
         guard.check().await?;
+        crate::lifecycle::begun();
         if let Some(name) = name {
             self.records.mark_name_moved(name.as_str(), &guard).await?;
         }

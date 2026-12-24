@@ -19,11 +19,15 @@ use super::dispatch_unavailable;
 const CALLERS_ACTS_AT_ONCE: usize = 256;
 
 tokio::task_local! {
-    /// Whether the act that this task runs for a caller has taken the turn of a database.
+    /// Whether the act that this task runs for a caller has begun.
     static BEGUN: Cell<bool>;
 }
 
-/// The act that this task runs for a caller has taken the turn of a database. From here on it runs to its end.
+/// The act that this task runs for a caller begins: from here on it may have changed something, and it runs to its end.
+///
+/// The turn of a database says so itself. An act that writes without a turn, or before its first one, says so before that
+/// write: the mark of a moved name, and a decision about loss holds. A terminal seal and a declared loss may first settle the
+/// receipt of an earlier Resume, which is done whether or not they are.
 pub(crate) fn begun() { let _ = BEGUN.try_with(|begun| begun.set(true)); }
 
 /// Every act that was started here and may outlive its caller. [`super::acts::LifecycleActs`] holds the only one of a node,
@@ -49,12 +53,11 @@ impl StartedActs {
 
     /// Runs `act` for a caller that may leave and whose right to order it ends with `right`.
     ///
-    /// Until the act has the turn of its database it goes with its caller, and with that right. An act that waited past
-    /// either changes nothing under a turn. Once it has the turn it runs to its end, because what it seated or sealed is
-    /// given back only there. Each of its steps still judges what it judged before, and giving back needs no caller's right.
-    ///
-    /// The refusal of a node that drains comes before the act and says that nothing was done, so another node can be asked. An
-    /// act that stopped on its way says that it may have been done.
+    /// Until the act has [`begun`] it goes with its caller, and with that right. It has done nothing then, and its refusal says
+    /// so, as the refusal of a node that drains does: the caller can ask again, here or elsewhere. Once it has begun it runs to
+    /// its end, because what it seated or sealed is given back only there. Each of its steps still judges what it judged
+    /// before, and giving back needs no caller's right. Only the end of the runtime stops it then, and that answer says that it
+    /// may have been done.
     pub(crate) async fn for_caller<T: Send + 'static>(
         &self, right: Option<&DispatchBudget>, act: impl Future<Output = Result<T>> + Send + 'static,
     ) -> Result<T> {
@@ -110,13 +113,13 @@ impl StartedActs {
     }
 }
 
-/// `act`, or a refusal of unknown effect if `left` ends before the act has [`begun`].
+/// `act`, or the refusal of an act that did nothing if `left` ends before it has [`begun`].
 async fn unless_left<T>(act: impl Future<Output = Result<T>>, left: impl Future<Output = ()>) -> Result<T> {
     let (mut act, mut left) = (pin!(act), pin!(left));
     std::future::poll_fn(|cx| {
         // First, so that a turn which comes free after the right has ended is not taken.
         if !BEGUN.with(Cell::get) && left.as_mut().poll(cx).is_ready() {
-            return Poll::Ready(Err(dispatch_unavailable().with_prior_use_unknown()));
+            return Poll::Ready(Err(dispatch_unavailable()));
         }
         act.as_mut().poll(cx)
     }).await
@@ -148,6 +151,32 @@ mod tests {
         finishing.await;
         end.try_recv().unwrap();
         assert_eq!(acts.to_its_end(async { Ok(()) }).await.unwrap_err().code, dispatch_unavailable().code);
+    }
+
+    /// The caller leaves while the act waits. One that has begun goes on, and one that has not ends there.
+    #[tokio::test]
+    async fn an_act_goes_with_its_caller_until_it_has_begun() {
+        for begins in [false, true] {
+            let acts = StartedActs::default();
+            let (proceed, held) = oneshot::channel::<()>();
+            let (ended, end) = oneshot::channel::<()>();
+            {
+                let act = acts.for_caller(None, async move {
+                    if begins { begun(); }
+                    let _ = held.await;
+                    let _ = ended.send(());
+                    Ok(())
+                });
+                tokio::pin!(act);
+                assert!(futures::poll!(&mut act).is_pending());
+                tokio::task::yield_now().await;
+            }
+            tokio::task::yield_now().await;
+            let _ = proceed.send(());
+            acts.finish().await;
+            assert_eq!(end.await.is_ok(), begins);
+            assert_eq!(acts.places.available_permits(), CALLERS_ACTS_AT_ONCE, "the place is given back");
+        }
     }
 
     #[tokio::test]

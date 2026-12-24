@@ -1193,6 +1193,7 @@ rule HeldSeatAnswersOnlyForItsTenure {
     -- A wake, a handoff and a refreshed park run to their end once they hold the turn, though the request that asked for them is gone, so no writer is seated without a region that serves and parks it (cell/src/lifecycle/started.rs to_its_end).
     -- A Resume runs to its end likewise from before its first write of the head, because the head admits nothing else until its last.
     -- Every other act of a caller, and the read of restore points, ends with its caller and with the caller's certificate until it holds the turn of its database, and runs to its end from there. So no turn is taken for a caller whose right has ended (cell/src/lifecycle/started.rs for_caller).
+    -- Before that border the act did nothing and is refused as not done. After it only the end of the process leaves the outcome unknown. MarkMoved and DecideLossHolds take no turn, and their border is their first write (begun).
     -- A node runs at most 256 acts of callers at once, and one whose caller left keeps its place.
     -- Every 5 seconds a node parks the writers that an act left: held, without a serving region, and used by nobody (cell/src/residency.rs left).
     -- A node that drains starts no such act, and it moves its databases beside those that run; what such an act seated is moved after them.

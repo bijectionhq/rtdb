@@ -1108,6 +1108,7 @@ async fn an_act_takes_no_turn_after_the_right_of_its_caller_has_ended() {
     let right = DispatchBudget::within(&rtdb_effects::system::monotonic(), Duration::from_millis(20));
     let refused = acts.act_within(LifecycleAct::Suspend { db, identity: owners_suspension(db) }, Some(&right)).await.unwrap_err();
     assert_eq!(refused.code, crate::lifecycle::dispatch_unavailable().code);
+    assert!(!refused.prior_use_unknown(), "it never had the turn, so it did nothing and can be asked again");
     drop(turn);
     acts.started().finish().await;
     assert!(trace.events.lock().is_empty(), "nothing was sealed or seated");
@@ -3007,6 +3008,49 @@ async fn stale_park_seat_and_roll_seat_leave_replacement_seat_untouched_across_s
         &DispatchBudget::standard(&rtdb_effects::system::monotonic()),
     ).await.unwrap();
     assert_eq!(*trace.events.lock(), vec!["roll", "fence-for-move:e9"]);
+}
+
+/// A wake has given its turn back after the seat and has not opened the serving region yet. The tick comes in between, first
+/// with a list from before the wake. Only once the wake is gone does the tick park the writer.
+#[tokio::test]
+async fn the_tick_parks_no_writer_between_its_seat_and_its_serving_region() {
+    use rtdb_value::timestamp::Timestamp;
+    use crate::{
+        residency::{Opened, Seated, TenancyState},
+        seat::{Seat, SeatKind},
+        test_support::hosted_cell::HostedCell,
+    };
+
+    let (trace, acts, _, residency) = harness((4, 10, Standing::default()));
+    let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+    let db = Db(Uuid::from_u128(110));
+    cell.create(db.0).await;
+    let seat = Arc::new(Seat::new(cell.reader(db.0).await));
+
+    let wake = residency.tenancy(db);
+    {
+        let turn = wake.lock_turn().await;
+        let mut tick = std::pin::pin!(acts.park_left(db));
+        assert!(futures::poll!(&mut tick).is_pending(), "the tick waits for the turn of the wake");
+        wake.swap_state(TenancyState::Held(Seated {
+            tenure: crate::lifecycle::tenure::Tenure::fixture(4),
+            grant: rtdb_writer::SeatGrant::Serving { retired_through: 0 },
+            seat: Arc::clone(&seat),
+            opened: Opened { feed_key: Vec::new(), rolled: false },
+            kind: SeatKind::Serving,
+        }));
+        drop(turn);
+        tick.await.unwrap();
+    }
+    assert!(residency.left().is_empty());
+    assert!(trace.events.lock().is_empty(), "nothing was parked");
+    assert!(wake.held().is_some_and(|seated| Arc::ptr_eq(&seated.seat, &seat)));
+
+    drop(wake);
+    assert_eq!(residency.left(), [db]);
+    acts.park_left(db).await.unwrap();
+    assert!(trace.events.lock().iter().any(|event| event.starts_with("seal:")));
+    assert!(residency.get(db).is_none(), "the place is free");
 }
 
 #[test]
