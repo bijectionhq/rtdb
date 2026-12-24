@@ -104,8 +104,6 @@ pub struct NodeDomain {
     /// The domain's units and its fork families' key home, which the designated recovery node bears replacements in.
     pub units: Arc<UnitStore>,
     pub families: KeyHomeLineageSecrets,
-    /// Multi-tenant DRF/DRR QoS governor sized for the node's resource capacities.
-    pub qos: Arc<rtdb_budget::qos::SharedQosGovernor>,
     /// Cold-tier Parquet promotion policy resolved from `domainStorage.coldTier`.
     pub cold_tier_policy: Option<rtdb_maintenance::ColdTierPolicy>,
 }
@@ -186,10 +184,7 @@ pub fn node_domain(
         .with_merge_config(merge_config)
         .with_observer(Arc::new(rtdb_writer::incidents::CompactionIncidents::new(Arc::clone(opener.incidents()))))
         .with_removal_standing(Arc::clone(collection.erasure_behind_registry()), erasure_time));
-    let qos = rtdb_budget::qos::SharedQosGovernor::new(
-        rtdb_budget::qos::ResourceCapacities::for_memory(memory.limit_bytes() as u64),
-    );
-    Ok(NodeDomain { opener, collection, jobs, units, families: opened.families, qos, cold_tier_policy })
+    Ok(NodeDomain { opener, collection, jobs, units, families: opened.families, cold_tier_policy })
 }
 
 /// The keepers' time witness the removal job judges its windows and projection by (SHARD-v2 §5.1 K11, X20): a database's
@@ -1005,9 +1000,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     #[cfg(feature = "servers")]
     let demand = Arc::new(PoolReadDemand::new(effects.monotonic().now(), settings.follower_read_target, settings.agent.admission.max_open));
     #[cfg(feature = "servers")]
-    let qos = rtdb_budget::qos::SharedQosGovernor::new(
-        rtdb_budget::qos::ResourceCapacities::for_memory(settings.memory.limit_bytes() as u64),
-    );
+    let qos = rtdb_budget::qos::SharedQosGovernor::for_memory(settings.memory.limit_bytes() as u64);
     #[cfg(feature = "servers")]
     let adapter = Arc::new(PoolAdapter {
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), qos, agent: Default::default(), demand: Arc::clone(&demand),
@@ -1056,7 +1049,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     settings.registers.control_records(), roots.freshness(), Arc::new(configuration.auth.clone()),
                 ));
                 let incidents = crate::resources::reclaim_incidents(metrics)?;
-                let NodeDomain { opener, collection, jobs, units, families, qos: _, cold_tier_policy } = node_domain(
+                let NodeDomain { opener, collection, jobs, units, families, cold_tier_policy } = node_domain(
                     &storage_configuration, storage, &settings.memory, cache, &effects,
                     PoolSeat {
                         replication: own_log.verifier.replication(),

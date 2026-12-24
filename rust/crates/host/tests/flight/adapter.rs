@@ -934,7 +934,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
         } else {
             assert_eq!(name, format!("db-{}", database.0[0]));
         }
-        assert_eq!(self.qos.stats(database).unwrap().usage.active_requests, 1);
+        assert_eq!(self.qos.held(database), 1);
         Ok(())
     }
 }
@@ -977,7 +977,7 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
         ingress: Arc::new(FollowerRoute {
             revoked: Arc::clone(&revoked),
             readers: Arc::clone(&writer.cell),
-            qos: rtdb_budget::qos::SharedQosGovernor::new(Default::default()),
+            qos: rtdb_budget::qos::SharedQosGovernor::new(1_024),
         }),
         heads: unread_heads(None),
         successor: None,
@@ -1092,7 +1092,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     let mut sql = Client::connect_with_database(&writer.server, Some("rtdb:secret"), Some("tenant")).await;
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let committed = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
-    let qos = rtdb_budget::qos::SharedQosGovernor::new(Default::default());
+    let qos = rtdb_budget::qos::SharedQosGovernor::new(1_024);
     let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
         ingress: Arc::new(FollowerRoute { revoked: Default::default(), readers: Arc::clone(&writer.cell), qos: Arc::clone(&qos) }),
         heads: unread_heads(None), successor: None,
@@ -1124,7 +1124,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     drop((client, sql));
     node.stop().await;
     follower.stop().await;
-    assert_eq!(qos.stats(DatabaseId(super::support::database_id("tenant"))).unwrap().usage.active_requests, 0);
+    assert_eq!(qos.held(DatabaseId(super::support::database_id("tenant"))), 0);
     writer.stop().await;
 }
 

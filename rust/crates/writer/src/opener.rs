@@ -858,7 +858,7 @@ mod tests {
         let b = opener.reader_state(db_b).await.unwrap();
         assert_eq!(opener.fair_memory().active_tenants(), 2);
         assert_eq!(
-            opener.fair_memory().fair_share_bytes(rtdb_value::coord::DatabaseId::from(db_a)),
+            opener.fair_memory().fair_share_bytes(),
             opener.settings().memory.limit_bytes() / 2,
         );
 

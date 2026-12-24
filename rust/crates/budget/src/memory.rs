@@ -26,9 +26,10 @@ use room::{Kind, Room, Short};
 
 pub use need::{end_of_read, end_of_write, out_of_reach};
 
-/// Dynamic fair-share admission policy attached to a per-tenant child [`MemoryBudget`].
+/// The share of one database, attached to its child [`MemoryBudget`].
 pub(crate) trait FairShareHook: Send + Sync + std::panic::RefUnwindSafe + std::fmt::Debug {
-    fn admit(&self, bytes: usize) -> Result<()>;
+    /// Whether the pool grants `bytes` more. It counts them then.
+    fn admit(&self, bytes: usize) -> bool;
     fn release(&self, bytes: usize);
     fn available_bytes(&self) -> usize;
 }
@@ -342,7 +343,7 @@ impl MemoryBudget {
             return Ok(());
         }
         if let Some(fair) = &self.fair {
-            if fair.admit(bytes).is_err() {
+            if !fair.admit(bytes) {
                 return Err(self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: self.used_bytes(), cause: Cause::Full }));
             }
         }

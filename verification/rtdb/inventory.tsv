@@ -9729,3 +9729,25 @@ verification/verus/position_holder/laws.rs	-	verus	keep	r-w1-core	Which database
 verification/verus/position_holder/laws.rs	position_holder	verus	keep	r-w1-core	Which database wrote a position of a history that crosses births, so that a status of an inherited erase names its issuer	design	active
 verification/verus/position_holder/proof.rs	-	verus	keep	r-w1-core	Which database wrote a position of a history that crosses births, so that a status of an inherited erase names its issuer	design	active
 verification/verus/position_holder/proof.rs	position_holder	verus	keep	r-w1-core	Which database wrote a position of a history that crosses births, so that a status of an inherited erase names its issuer	design	active
+rust/crates/value/src/lex.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/byte_order_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/text_order.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/timestamp.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/coord/line.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/coord/cut.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/id/table.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/unit_digest/stored.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/lawful_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/algebra/fold.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/tally.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/budget/src/fair_share.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/budget/src/qos/slots.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/budget/src/fair/shares.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/budget/src/qos.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	inferred	active
+rust/crates/budget/src/fair.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	inferred	active
+verification/verus/fair_shares/area.json	-	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+verification/verus/fair_shares/area.json	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+verification/verus/fair_shares/laws.rs	-	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+verification/verus/fair_shares/laws.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+verification/verus/fair_shares/proof.rs	-	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+verification/verus/fair_shares/proof.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active

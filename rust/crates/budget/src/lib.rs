@@ -9,6 +9,7 @@ pub mod allocation;
 pub mod arena;
 pub mod credit;
 pub mod fair;
+mod fair_share;
 pub mod future;
 pub mod lru;
 pub mod memory;

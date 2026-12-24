@@ -1,0 +1,438 @@
+{
+  "summary": "What a database gets of a node that others use too. A request slot goes to a database below its share while one is free, and the last one goes to nobody else (FAIR-SHARES-1). Memory above a share is given only while every other open database could still have its whole share (FAIR-SHARES-3). What is given back leaves everyone with what they had (FAIR-SHARES-2, FAIR-SHARES-4), and what is out is the sum of what the databases hold.",
+  "caller_sources": [
+    "rust/crates/budget/src/qos.rs",
+    "rust/crates/budget/src/fair.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::fair_share::databases_are_keys": "rust/crates/budget/src/fair_share.rs",
+    "proof::fair_share::share": "rust/crates/budget/src/fair_share.rs",
+    "proof::fair_share::owed": "rust/crates/budget/src/fair_share.rs",
+    "proof::slots::slots_for": "rust/crates/budget/src/qos/slots.rs",
+    "proof::slots::others_stay": "rust/crates/budget/src/qos/slots.rs",
+    "proof::slots::RequestSlots::new": "rust/crates/budget/src/qos/slots.rs",
+    "proof::slots::RequestSlots::held": "rust/crates/budget/src/qos/slots.rs",
+    "proof::slots::RequestSlots::databases": "rust/crates/budget/src/qos/slots.rs",
+    "proof::slots::RequestSlots::take": "rust/crates/budget/src/qos/slots.rs",
+    "proof::slots::RequestSlots::give_back": "rust/crates/budget/src/qos/slots.rs",
+    "proof::shares::MemoryShares::new": "rust/crates/budget/src/fair/shares.rs",
+    "proof::shares::MemoryShares::databases": "rust/crates/budget/src/fair/shares.rs",
+    "proof::shares::MemoryShares::share": "rust/crates/budget/src/fair/shares.rs",
+    "proof::shares::MemoryShares::enter": "rust/crates/budget/src/fair/shares.rs",
+    "proof::shares::MemoryShares::leave": "rust/crates/budget/src/fair/shares.rs",
+    "proof::shares::MemoryShares::take": "rust/crates/budget/src/fair/shares.rs",
+    "proof::shares::MemoryShares::give_back": "rust/crates/budget/src/fair/shares.rs",
+    "proof::shares::MemoryShares::available": "rust/crates/budget/src/fair/shares.rs",
+    "proof::shares::MemoryShares::unheld": "rust/crates/budget/src/fair/shares.rs",
+    "proof::tally::one_leaves_the_listing": "rust/crates/value/src/tally.rs",
+    "proof::tally::one_leaves_the_sum": "rust/crates/value/src/tally.rs",
+    "proof::tally::listings_agree": "rust/crates/value/src/tally.rs",
+    "proof::tally::any_listing_totals": "rust/crates/value/src/tally.rs",
+    "proof::tally::nothing_totals_nothing": "rust/crates/value/src/tally.rs",
+    "proof::tally::a_key_leaves": "rust/crates/value/src/tally.rs",
+    "proof::tally::a_key_is_set": "rust/crates/value/src/tally.rs",
+    "proof::tally::held_at": "rust/crates/value/src/tally.rs",
+    "proof::tally::give": "rust/crates/value/src/tally.rs",
+    "proof::tally::take": "rust/crates/value/src/tally.rs",
+    "proof::laws::the_last_slot_goes_to_who_lacks_a_share": "verification/verus/fair_shares/laws.rs",
+    "proof::laws::a_slot_comes_back": "verification/verus/fair_shares/laws.rs",
+    "proof::laws::a_burst_leaves_the_others_their_shares": "verification/verus/fair_shares/laws.rs",
+    "proof::laws::memory_comes_back": "verification/verus/fair_shares/laws.rs"
+  },
+  "controls": {
+    "the_reserve_goes_to_anybody": {
+      "defect": "A database that has its share takes the slot that is kept for a newcomer.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "if free <= reserve || free - reserve <= owed {",
+          "replace": "if free <= owed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slot_is_held_by_nobody": {
+      "defect": "A slot is counted as taken, and no database is noted as its holder.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "tally::give(&mut self.held, database, 1);",
+          "replace": "tally::give(&mut self.held, database, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slot_stays_taken": {
+      "defect": "A database gives its slot back, and the node still counts it as taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "        self.taken -= 1;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "function": "give_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_share_can_be_nothing": {
+      "defect": "With more databases than slots nobody has a share.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "find": "    if part == 0 { 1 } else { part }\n",
+          "replace": "    part\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "function": "share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_share_has_no_end": {
+      "defect": "A database that is within its share takes any amount at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "let within = bytes == 0 || has <= share && bytes <= share - has;",
+          "replace": "let within = bytes == 0 || has <= share;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_burst_takes_the_shares_of_others": {
+      "defect": "A database above its share takes everything that is free.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "if owed > free || bytes > free - owed { return false; }",
+          "replace": "if bytes > free { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_stays_taken": {
+      "defect": "Memory is given back, and the pool still counts it as taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "        self.taken -= if bytes < has { bytes } else { has };\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "give_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_handle_closes_a_database": {
+      "defect": "The end of one handle takes the share of a database that others still use.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "tally::take(&mut self.handles, database, 1);",
+          "replace": "tally::take(&mut self.handles, database, u64::MAX);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "more_is_offered_than_is_free": {
+      "defect": "A database below its share is told that it can have its whole share, also when less is free.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "if most > free { free } else { most }",
+          "replace": "most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "available",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nobody_is_owed_anything": {
+      "defect": "What the others lack of their shares is always taken for nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "find": "    owed\n}\n",
+          "replace": "    0\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "function": "owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_pool_holds_a_byte": {
+      "defect": "A new pool counts a byte that no database holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "used: BTreeMap::new(), taken: 0,",
+          "replace": "used: BTreeMap::new(), taken: 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_idle_database_has_no_share": {
+      "defect": "Only the databases that hold memory are counted, so an open one without any has no share kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "        self.handles.len()",
+          "replace": "        self.used.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "databases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "everyone_has_the_whole_pool": {
+      "defect": "The share of each open database is the whole pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "{ share(limit, self.databases() as u64) }",
+          "replace": "{ limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_handle_is_not_counted": {
+      "defect": "A second handle of a database is not counted, so the end of the first takes the share away.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "if tally::held_at(&self.handles, &database) < u64::MAX {",
+          "replace": "if tally::held_at(&self.handles, &database) == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_budget_says_what_is_free": {
+      "defect": "Memory that the pool granted and the budget does not count yet is taken for free.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "if budget_used > self.taken { budget_used } else { self.taken }",
+          "replace": "budget_used"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "function": "unheld",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_node_has_no_slots": {
+      "defect": "A new node has no slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "taken: 0, all }",
+          "replace": "taken: 0, all: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_holds_what_all_hold": {
+      "defect": "What all databases hold is told as what one holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "{ tally::held_at(&self.held, &database) }",
+          "replace": "{ self.taken }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "slots_are_counted_as_databases": {
+      "defect": "A database with two slots counts as two databases.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "        self.held.len()",
+          "replace": "        self.taken as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "function": "databases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_small_node_serves_nobody": {
+      "defect": "A node with less than 64 MiB has no slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "if parts == 0 { SLOTS_FOR_EACH }",
+          "replace": "if parts == 0 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "function": "slots_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_newcomer_does_not_ask": {
+      "defect": "The database that lacks its share takes the slot before the other one asks.",
+      "mutate": [
+        {
+          "file": "verification/verus/fair_shares/laws.rs",
+          "find": "let first = slots.take(rich)",
+          "replace": "let first = slots.take(poor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fair_shares/laws.rs",
+          "function": "the_last_slot_goes_to_who_lacks_a_share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slot_does_not_come_back": {
+      "defect": "A slot is taken and never given back.",
+      "mutate": [
+        {
+          "file": "verification/verus/fair_shares/laws.rs",
+          "find": "        slots.give_back(database);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fair_shares/laws.rs",
+          "function": "a_slot_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_burst_is_judged_by_a_larger_pool": {
+      "defect": "The memory above a share is judged by a limit that the pool does not have.",
+      "mutate": [
+        {
+          "file": "verification/verus/fair_shares/laws.rs",
+          "find": "shares.take(busy, burst, limit, 0)",
+          "replace": "shares.take(busy, burst, u64::MAX, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fair_shares/laws.rs",
+          "function": "a_burst_leaves_the_others_their_shares",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_does_not_come_back": {
+      "defect": "Memory is taken and never given back.",
+      "mutate": [
+        {
+          "file": "verification/verus/fair_shares/laws.rs",
+          "find": "        shares.give_back(database, bytes);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fair_shares/laws.rs",
+          "function": "memory_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

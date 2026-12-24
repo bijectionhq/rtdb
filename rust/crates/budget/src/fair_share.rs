@@ -1,0 +1,134 @@
+//! What a database may hold of an amount that several share, before it must leave the others what they lack.
+//!
+//! Everyone's share is the same. Within it a database asks nobody ([`share`]). Above it a database takes only what is left once
+//! every other one could have its whole share ([`owed`]). [`crate::qos`] shares request slots this way, and [`crate::fair`]
+//! memory. The Verus area `fair_shares` proves both.
+
+#![allow(unexpected_cfgs)]
+
+use std::collections::BTreeMap;
+
+use rtdb_value::{coord::DatabaseId, tally};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::{algebra::fold::sum, lawful_keys::databases_are_ordered, tally::{amounts, any_listing_totals, held, orderly, stands, total}};
+#[cfg(verus_keep_ghost)]
+use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// An equal part of `all` for each of `holders`, and at least one.
+pub open spec fn share_of(all: int, holders: int) -> int {
+    if holders > 0 && all / holders > 0 { all / holders } else { 1 }
+}
+
+/// What `of` lacks of its share. The database that asks is owed nothing by itself.
+pub open spec fn lacking(used: Map<DatabaseId, u64>, of: DatabaseId, asker: DatabaseId, share: u64) -> u64 {
+    if of == asker || held(used, of) >= share { 0 } else { (share - held(used, of)) as u64 }
+}
+
+pub open spec fn lacks(
+    members: Map<DatabaseId, u64>, used: Map<DatabaseId, u64>, asker: DatabaseId, share: u64,
+) -> Map<DatabaseId, u64> {
+    members.map_entries(|of: DatabaseId, _listed: u64| lacking(used, of, asker, share))
+}
+
+/// What all members but `asker` lack of their shares together.
+pub open spec fn owing(members: Map<DatabaseId, u64>, used: Map<DatabaseId, u64>, asker: DatabaseId, share: u64) -> int {
+    total(lacks(members, used, asker, share))
+}
+
+pub open spec fn capped(amount: int) -> int { if amount > u64::MAX { u64::MAX as int } else { amount } }
+
+pub proof fn databases_are_keys()
+    ensures orderly::<DatabaseId>(), key_obeys_cmp_spec::<DatabaseId>(),
+{
+    broadcast use group_btree_axioms;
+    databases_are_ordered();
+}
+
+}
+
+/// Each holder's equal part of `all`, and at least one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == share_of(all as int, holders as int), out > 0))]
+pub(crate) fn share(all: u64, holders: u64) -> u64 {
+    if holders == 0 { return 1; }
+    let part = all / holders;
+    if part == 0 { 1 } else { part }
+}
+
+/// What the members but `asker` lack of their shares together. More than a number holds is the greatest number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires btree_map_inv(members), btree_map_inv(used),
+    ensures out == capped(owing(members@, used@, asker, share)),
+))]
+pub(crate) fn owed(members: &BTreeMap<DatabaseId, u64>, used: &BTreeMap<DatabaseId, u64>, asker: DatabaseId, share: u64) -> u64 {
+    #[cfg(verus_keep_ghost)]
+    proof! { databases_are_keys(); }
+    let mut owed: u64 = 0;
+    let entries = members.iter();
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost all = entries.remaining();
+        let ghost keys: Seq<DatabaseId> = Seq::new(all.len(), |i: int| *all[i].0);
+        let ghost each = lacks(members@, used@, asker, share);
+        let ghost sizes = amounts(each, keys);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i < all.len() implies members@.contains_key(#[trigger] keys[i]) && members@[keys[i]] == *all[i].1 by {
+            let _ = members@.contains_key(*all[i].0);
+        }
+        assert forall|i: int, j: int| 0 <= i < keys.len() && 0 <= j < keys.len() && i != j implies keys[i] != keys[j] by {
+            if keys[i] == keys[j] { assert(all[i] == all[j]); }
+        }
+        keys.to_set_ensures();
+        assert forall|key: DatabaseId| keys.to_set().contains(key) == members@.dom().contains(key) by {
+            if members@.contains_key(key) {
+                assert(all.contains((&key, &members@[key])));
+                let i = choose|i: int| 0 <= i < all.len() && all[i] == (&key, &members@[key]);
+                assert(keys[i] == key);
+                assert(keys.contains(key));
+            }
+            if keys.contains(key) {
+                let i = choose|i: int| 0 <= i < keys.len() && keys[i] == key;
+                assert(members@.contains_key(keys[i]));
+            }
+        }
+        assert(keys.to_set() =~= members@.dom());
+        assert(each.dom() =~= members@.dom());
+        any_listing_totals(each, keys);
+        assert forall|i: int| 0 <= i < all.len() implies #[trigger] sizes[i] == lacking(used@, keys[i], asker, share) by {
+            assert(members@.contains_key(keys[i]));
+            assert(each.contains_key(keys[i]));
+        }
+        assert(sum(sizes.take(0)) == 0);
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+        invariant
+            iter.seq() == all, stands(used),
+            keys.len() == all.len(), sizes.len() == all.len(),
+            forall|i: int| 0 <= i < all.len() ==> #[trigger] keys[i] == *all[i].0,
+            forall|i: int| 0 <= i < all.len() ==> #[trigger] sizes[i] == lacking(used@, keys[i], asker, share),
+            owed == capped(sum(sizes.take(iter.index@ as int)) as int),
+    ))]
+    for (&other, _listed) in entries {
+        let has = tally::held_at(used, &other);
+        let short = if other.same(asker) || has >= share { 0 } else { share - has };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let i = iter.index@ as int;
+            assert(keys[i] == other);
+            assert(sizes[i] == short);
+            assert(sizes.take(i + 1).drop_last() =~= sizes.take(i));
+            assert(sizes.take(i + 1).last() == sizes[i]);
+        }
+        owed = match owed.checked_add(short) {
+            Some(more) => more,
+            None => u64::MAX,
+        };
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(sizes.take(all.len() as int) =~= sizes); }
+    owed
+}

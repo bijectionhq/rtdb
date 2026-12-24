@@ -1472,15 +1472,13 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- As open-seat utilization rises above 75%, effective idle-park deadlines tighten adaptively toward the minimum tick interval.
 -- A clean cold wake reuses the verified sealed head and runs independent read-only opening steps concurrently without redundant head observations or archive prefix scans.
 -- Multi-tenant wake admission orders waiting databases through a per-database round-robin queue rather than unranked broadcast wakeups.
--- Each opened database receives a per-database fair-share memory handle backed by the node's memory pool, guaranteeing each active tenant its weighted floor while permitting elastic bursting into idle headroom and refusing over-share tenants before starving under-share siblings.
+-- Each opened database receives a per-database fair-share memory handle backed by the node's memory pool, which keeps an equal share for each open database, also while it holds nothing. A database above its share takes only what is left once every other open one could have its whole share.
 -- An over-share reservation cannot exceed the remaining bytes after protecting sibling floors, even at the maximum pool limit.
--- A deterministic multi-resource DRF/deficit round-robin QoS governor bounds per-database memory, compute, log-append, and active-request contention on the node process.
--- Queued databases tied for the lowest weighted dominant share accrue weighted credit together and spend it in queue order before another round begins.
--- Scheduling skips empty rounds, discards leftover credit when a queue drains, and leaves queues unchanged for non-finite costs.
--- Deregistration retires the database's outstanding resource charges.
+-- A pool node serves at once 128 requests for each whole 64 MiB of its execution memory, and 128 at least.
+-- A database below its fair share of these request slots gets one while one is free. The share counts only the databases that hold a slot, and leaves out the reserve.
+-- A database with its share takes only what is left once the others could have theirs, and never the reserve: one slot, or none on a node with one slot. So a database alone on a node gets every slot but one.
+-- A slot that is given back on a busy node therefore waits for a database below its share, a new one included. A database leaves the count with its last slot, and a refusal does not enter it.
 -- A pool node serving a bounded read locally counts the request through reply delivery, including cancellation.
--- Even at maximum representable capacity, admission respects remaining capacity and protected sibling shares.
--- A lease survives policy updates on its registration but cannot release a later registration's charges for the same database.
 
 -- The cell plane is served by the gRPC service rtdb.cell.v1.Cell on the pool's one listener, routed by path.
 -- Cell ingress constructs its routing refusals with typed details.
