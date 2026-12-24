@@ -390,6 +390,57 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_first_mark_covers_nothing": {
+      "defect": "The mark of the first erase of a table ends before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "find": "spans.push(EraseSpan { first: at, last: at });",
+          "replace": "spans.push(EraseSpan { first: at, last: 0 });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "function": "of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_oldest_mark_passes_for_the_newest": {
+      "defect": "The oldest mark is given for the newest, so an edit beside a later erase is named.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "find": "let newest = self.spans[end].last;",
+          "replace": "let newest = self.spans[0].last;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "function": "newest",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_record_loses_its_marks": {
+      "defect": "The marks that go into a record are none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "find": "{ self.spans.as_slice() }",
+          "replace": "{ vstd::slice::slice_subrange(self.spans.as_slice(), 0, 0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "function": "spans",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
