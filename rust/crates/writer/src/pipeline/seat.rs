@@ -153,11 +153,12 @@ mod mode;
 mod recovery_cause;
 mod phase;
 mod roll_step;
+mod serving;
 mod tenure_step;
 mod view;
 mod warm_prefix;
 use roll_step::{AfterFailure, after_failure};
-use tenure_step::{RollCause, next_cause, read_stands, reads_on, roll_starts};
+use tenure_step::{RollCause, read_stands, reads_on, roll_starts};
 use view::Departure;
 use warm_prefix::{Branch, Warm, WonLog, reusable};
 pub(super) use mode::{ServesNow, WriterMode};
@@ -167,10 +168,6 @@ pub(super) use recovery_cause::RecoveryCause;
 pub(super) type Occupant = phase::Occupant<super::Speculation, SeatOpened, WriterMode>;
 
 impl Occupant {
-    pub(super) fn serves(&self) -> bool {
-        matches!(self.mode, WriterMode::Serving(_))
-    }
-
     /// Withdraws the writer's speculative pipeline.
     pub(super) fn withdraw(mut self) {
         self.writer.pipeline.withdraw();
@@ -207,11 +204,6 @@ impl SeatPhase {
         }
     }
 
-    /// The writer on this seat, serving or recovering.
-    pub(super) fn writer(&self) -> Option<&super::Speculation> {
-        self.occupant().map(|occupant| &occupant.writer)
-    }
-
     pub(super) fn writer_mut(&mut self) -> Option<&mut super::Speculation> {
         match self {
             Self::Writing { occupant, .. } => Some(&mut occupant.writer),
@@ -221,7 +213,7 @@ impl SeatPhase {
 
     /// The writer, while it is serving.
     pub(super) fn serving(&self) -> Option<&super::Speculation> {
-        self.occupant().filter(|occupant| occupant.serves()).map(|occupant| &occupant.writer)
+        self.serving_writer()
     }
 
     /// The word that the writer on this seat serves, lent while it does.
@@ -231,19 +223,6 @@ impl SeatPhase {
         match self {
             Self::Writing { occupant, .. } if occupant.serves() => Some(&mut occupant.writer),
             _ => None,
-        }
-    }
-
-    /// Whether a writer is on the seat and a failed write left it recovering.
-    pub(super) fn recovering(&self) -> bool {
-        self.recovery_cause().is_some()
-    }
-
-    /// Why a recovering writer entered recovery, or `None` when not recovering.
-    pub(super) fn recovery_cause(&self) -> Option<RecoveryCause> {
-        match self.occupant()?.mode {
-            WriterMode::Serving(_) => None,
-            WriterMode::Recovering(ref cause) => Some(*cause),
         }
     }
 
@@ -310,15 +289,6 @@ impl SeatPhase {
                 Ok(())
             }
             _ => Err(rtdb_log::no_writer()),
-        }
-    }
-
-    /// Stops the writer on this seat deciding until a recovery forms it a new token. A reservation owed to the head stays
-    /// the cause until then.
-    pub(super) fn recover(&mut self, cause: RecoveryCause) {
-        let held = self.recovery_cause();
-        if let Self::Writing { occupant, .. } = self {
-            occupant.mode = WriterMode::Recovering(next_cause(held, cause));
         }
     }
 

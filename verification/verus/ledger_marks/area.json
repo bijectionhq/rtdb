@@ -1,0 +1,225 @@
+{
+  "summary": "What the masking mark and the listing of an erase ledger say together: the number of an entry, the mark over a retired prefix, an erase that the ledger lost, and the mark that may be put back. The retired entries count as entries. How a pass lists the ledger, and which erases it remembers, stay with the callers.",
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/masking_mark.rs",
+    "rust/crates/erase-ledger/src/retirement.rs",
+    "rust/crates/erase-ledger/src/erase_ledger.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "record",
+    "--verify-module",
+    "ledger",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::record::through": "rust/crates/erase-ledger/src/retirement/record.rs",
+    "proof::record::entries": "rust/crates/erase-ledger/src/retirement/record.rs",
+    "proof::ledger::MaskingMark::number_of": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+    "proof::ledger::MaskingMark::over": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+    "proof::ledger::Listing::newest": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+    "proof::ledger::Listing::frontier": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+    "proof::ledger::Listing::reads_as_never_erased": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+    "proof::ledger::Listing::carrying": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+    "proof::ledger::Listing::number_of": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+    "proof::ledger::Listing::unaccounted": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+    "proof::ledger::Listing::proved": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+    "proof::ledger::before_a_cut": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+    "proof::laws::a_mark_put_back_counts_every_entry": "verification/verus/ledger_marks/laws.rs",
+    "proof::laws::no_lost_erase_is_passed_over": "verification/verus/ledger_marks/laws.rs",
+    "proof::laws::a_retired_entry_is_not_entered_again": "verification/verus/ledger_marks/laws.rs"
+  },
+  "controls": {
+    "the_frontier_is_the_floor": {
+      "defect": "The boundary of the receipts is taken for the last retired position.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/record.rs",
+          "find": "Some(record) => Some(record.through), None => None }\n}\n\n/// How",
+          "replace": "Some(record) => Some(record.floor), None => None }\n}\n\n/// How"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/record.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retired_entries_are_not_counted": {
+      "defect": "A retired prefix counts as no entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/record.rs",
+          "find": "fn entries(retired: Option<Retirement>) -> u64 {\n    match retired { Some(record) => record.entries,",
+          "replace": "fn entries(retired: Option<Retirement>) -> u64 {\n    match retired { Some(_) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/record.rs",
+          "function": "entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_below_the_mark_is_numbered": {
+      "defect": "An entry that the mark already passed is numbered as the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "if erase > position { return None; }",
+          "replace": "if false && erase > position { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "function": "number_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_mark_hides_the_retired_prefix": {
+      "defect": "A mark below the retired prefix stays where it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "if erase >= record.through { return self; }",
+          "replace": "if erase <= record.through { return self; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_oldest_entry_is_the_newest": {
+      "defect": "The first listed entry is taken for the newest one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "Some(self.positions[listed - 1])",
+          "replace": "Some(self.positions[0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_retired_prefix_has_no_end": {
+      "defect": "The listing forgets its retired prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "{ retirement::through(self.retired) }",
+          "replace": "{ None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "function": "frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_ledger_never_erased": {
+      "defect": "A ledger that retired every entry is read as one that never erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "match self.retired { Some(_) => false,",
+          "replace": "match self.retired { Some(_) => self.positions.len() == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "function": "reads_as_never_erased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_entries_restart_at_one": {
+      "defect": "The numbers may leave out the retired entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "let first = retirement::entries(self.retired).saturating_add(1);",
+          "replace": "let first = 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "function": "carrying",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_entry_itself_is_counted_twice": {
+      "defect": "The entry at the position counts as one before itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "if self.positions[read] < position { earlier += 1; }",
+          "replace": "if self.positions[read] <= position { earlier += 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "function": "number_of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_older_lost_erase_is_reported": {
+      "defect": "Of two lost erases the older one is reported.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "if lost < at { Some(at) } else { Some(lost) }",
+          "replace": "if lost < at { Some(lost) } else { Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "function": "unaccounted",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_gap_is_put_back": {
+      "defect": "A mark is put back over a ledger whose numbers show a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "if !self.numbered { return None; }",
+          "replace": "if false && !self.numbered { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "function": "proved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

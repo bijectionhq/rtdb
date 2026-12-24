@@ -630,18 +630,51 @@ class Index:
             other is not im and self.head(self.impl_scope(other).self_ty) in (None, "param", self.head(ty))
             for other in self.by_trait.get(trait.key, []) + self.by_trait.get(None, []))
 
+    def may_be_for(self, im: Impl, ty, argument) -> bool:
+        """Whether an impl on a type the source does not give can be one for `ty`.
+
+        The name of its type may be an alias of anything, so a different name rules out nothing.
+        The orphan rule of Rust does. An inherent impl is for a type of its own crate. An impl of
+        a trait of another crate has a type of its own crate as `Self` or as an argument of the
+        trait. And where it writes that argument, the call gives the same one. A type of the call
+        that is not known rules out nothing."""
+        crate, trait = im.module.crate, self.implements[id(im)]
+        if im.trait is None:
+            return self.may_be_local(ty, crate)
+        if trait is None:
+            return True
+        given = im.trait[1][-1][1]
+        if len(given) == 1 and argument is not None:
+            wrote = self.head(self.type(given[0], self.impl_scope(im)))
+            if wrote not in (None, "param") and self.head(argument) not in (wrote, "param", "dyn"):
+                return False
+        if isinstance(trait, Trait) and trait.key[0] == crate:
+            return True
+        return self.may_be_local(ty, crate) or bool(given) and (
+            len(given) > 1 or self.may_be_local(argument, crate))
+
+    def may_be_local(self, ty, crate: str) -> bool:
+        """Whether the orphan rule may take `ty` for a type of `crate`. References are erased, and
+        a `Box` or a `Pin` counts as what it holds."""
+        if ty is None or ty[0] not in ("repo", "lib"):
+            return True
+        if ty[0] == "repo":
+            return ty[1].key[0] == crate
+        return short(ty) in ("std:Box", "std:Pin") and (not ty[2] or any(self.may_be_local(t, crate) for t in ty[2]))
+
     @staticmethod
     def sooner(fn: Fn, own) -> bool:
         """Whether Rust tries a trait's method `fn` before the inherent functions `own`."""
         least = min(BORROWS.index(f.receiver) if f.receiver in BORROWS else len(BORROWS) for f in own)
         return bool(fn.receiver) and (fn.receiver == "typed" or BORROWS.index(fn.receiver) < least)
 
-    def undetermined(self, name: str, ty=None) -> list[Fn]:
+    def undetermined(self, name: str, ty=None, argument=None) -> list[Fn]:
         """The functions of this name on types the source does not give. One of them may be what
-        a call on `ty` runs, so each must count. None shows what the call runs: that takes an
-        impl on the type itself. Beside an inherent function of `ty` only a trait's can run:
-        a second inherent one of the name does not compile."""
-        fns = self.running(self.unknown_impls.get(name, ()))
+        a call on `ty` runs, so each must count, but for those that `may_be_for` rules out. None
+        shows what the call runs: that takes an impl on the type itself. Beside an inherent
+        function of `ty` only a trait's can run: a second inherent one of the name does not
+        compile. `argument` is the type that the call gives to the trait: the source of a `from`."""
+        fns = [fn for fn in self.running(self.unknown_impls.get(name, ())) if self.may_be_for(fn.impl, ty, argument)]
         own = ty and ty[0] in ("repo", "lib") and self.running(
             fn for _, fn in self.inherent.get((self.head(ty), name), ()))
         return [fn for fn in fns if fn.impl.trait is not None and self.sooner(fn, own)] if own else fns
@@ -1089,7 +1122,7 @@ class Judge:
             ty, fns = found
             fns = self.x.methods(ty, name)
             if not self.x.inherent.get((self.x.head(ty), name)):
-                self.require(self.x.undetermined(name))
+                self.require(self.x.undetermined(name, ty))
             if isinstance(fns, list):
                 self.require(fns)
                 return ("value", fns[0], self.x.result(fns[0], ty))
@@ -1192,7 +1225,7 @@ class Judge:
             self.formatted(part)
         if ty[0] == "repo":
             fns = self.x.methods(ty, "fmt")
-            self.require(self.x.undetermined("fmt"))
+            self.require(self.x.undetermined("fmt", ty))
             if isinstance(fns, list):
                 self.require(fns)
             elif not ty[1].derives & {"Debug", "Error", "Display"}:
@@ -1239,8 +1272,8 @@ class Judge:
                 return  # the reflexive `From<T> for T`
         into = x.methods(source, "into") if source and source[0] in ("repo", "lib") else None
         fns = x.methods(target, "from", source)
-        self.require(x.undetermined("from"))
-        self.require(x.undetermined("into"))
+        self.require(x.undetermined("from", target, source))
+        self.require(x.undetermined("into", source, target))
         if source is None or source[0] in ("param", "dyn"):
             into = x.of_trait(("std", "convert", "Into"), "into")
         for found in (fns, into):
@@ -1336,7 +1369,7 @@ class Judge:
             self.arguments(args)
             return ty
         if not self.x.inherent.get((self.x.head(ty), name)):
-            self.require(self.x.undetermined(name))
+            self.require(self.x.undetermined(name, ty))
         if fns:
             return self.run(fns, args, ty)
         if ty[0] == "lib":
@@ -1411,7 +1444,6 @@ class Judge:
 
     def method_on(self, ty, name, args, want):
         x = self.x
-        outer = ty
         if ty and ty[0] == "poison" and (name, len(args)) in (("unwrap", 0), ("expect", 1)):
             self.arguments(args)
             return ty[1]
@@ -1421,9 +1453,8 @@ class Judge:
             if ty is None or ty[0] in ("value", "poison"):
                 raise Decides(f"calls .{name}() on a receiver whose type the source does not give")
             fns = x.methods(ty, name)
+            # A trait's method on what held `ty` runs before any of its own: the turn before counted it.
             self.require(x.undetermined(name, ty))
-            if ty is not outer:  # a trait's method on what held it runs before any of the target's
-                self.require(fn for fn in x.undetermined(name) if fn.impl.trait is not None)
             if isinstance(fns, list):
                 return self.run(fns, args, ty, skip_self=True)
             if fns == "derived":

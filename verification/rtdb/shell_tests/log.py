@@ -149,11 +149,11 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "seat-roll", "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback",
-            "overlapping: claimed != 0,", ("overlapping: true,",),
+            "round.claim.overlapping, elapsed, submits", ("true, elapsed, submits",),
         )
         self.check_rejected_replacements(
             "seat-roll", "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback",
-            "totals.elapsed.saturating_add(elapsed)", ("totals.elapsed",),
+            "state.totals.add(round.claim.overlapping, elapsed, submits);", ("",),
         )
         self.check_rejected_replacements(
             "seat-roll", "keeper client metrics publish coherent acknowledgement totals in process scope",

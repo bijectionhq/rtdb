@@ -5668,7 +5668,8 @@ async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it(
         let replaced = submit_typed!(&writer, epoch, 2, vec![put(b"a", "second", replacement, &[b"unit/gone"])]).basis.position();
         writer.retained_root(None).await.unwrap();
         clock.advance_by(10);
-        let between = submit_typed!(&writer, epoch, 3, vec![put(b"other", "other", 1, &[])]).basis.position();
+        let floor = submit_typed!(&writer, epoch, 3, vec![put(b"other", "other", 1, &[])]);
+        let between = floor.basis.position();
         writer.retained_root(None).await.unwrap();
         clock.advance_by(10);
         cell.pass_writes();
@@ -5706,11 +5707,11 @@ async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it(
         assert_eq!(seat.handle().raise_floor(between).await.unwrap().raised_to, between);
         seat.maintenance().retained_root(None).await.unwrap();
         rewrite_erasures(&cell, id, &seat).await;
-        let answer = page(between, erased).await;
-        // The erase names only the label of the replacement, so a feed that is not known to be empty passes it as well, or ends.
-        if empty || matches!(answer, AdapterChanges::Touches { .. }) {
-            assert!(told(answer).is_empty(), "nothing is left that could tell the reader at the erase");
-        }
+        let table = notes().table_ref();
+        let head = seat.maintenance().applied_head().await.unwrap().make_resident(std::slice::from_ref(&table)).await.unwrap();
+        assert_eq!(head.catalog().pruned_through(&table), Some(floor.system_time), "the merge read every file of the table");
+        // The erase names only the label of the replacement, so the feed that does not say that it opened empty passes it as well.
+        assert!(told(page(between, erased).await).is_empty(), "nothing is left that could tell the reader at the erase");
     }
 }
 

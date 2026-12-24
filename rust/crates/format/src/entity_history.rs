@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, io::{self, Write}, ops::Range, sync::{Arc, LazyLock}};
+use std::{collections::BTreeSet, io::{self, Write}, sync::{Arc, LazyLock}};
 
 use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, cast::AsArray, types::{Int64Type, UInt8Type, UInt32Type}};
 use arrow_buffer::Buffer;
@@ -13,23 +13,22 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use tiling::{Fault, Span, Tiling};
+use directory::{ENTRY_BYTES, HEADER_BYTES, MAX_RANGE_BYTES, MAX_ROOT_BYTES, ROWS_PER_RANGE};
+pub use directory::{HistoryRange, HistoryRoot};
+use tiling::{Fault, Tiling};
 
 use crate::event::EncodedEvent;
 use crate::arrow_tail::footer_in;
-use crate::field;
 use crate::iid_block::{is_fenced, rows_of};
 use crate::ipc::{funded::sole_grant, read::file_block};
 use crate::batch::EventBatch;
 use crate::table_keys::{TableSlug, TrieKey};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod directory;
 mod tiling;
 
 const ROOT_MAGIC: &[u8; 8] = b"RTDBHST2";
-const ENTRY_BYTES: usize = 88;
-const ROWS_PER_RANGE: usize = 2048;
-const MAX_ROOT_BYTES: usize = 4 << 20;
-const MAX_RANGE_BYTES: usize = 16 << 20;
 
 fn schema() -> &'static SchemaRef {
     static SCHEMA: LazyLock<SchemaRef> = LazyLock::new(|| Arc::new(Schema::new(vec![
@@ -50,60 +49,13 @@ pub fn owner(slug: &TableSlug, trie: &TrieKey) -> [u8; 32] {
     Sha256::digest(format!("rtdb/entity-history/{}/{}", slug.as_str(), trie).as_bytes()).into()
 }
 
-#[derive(Clone, Copy)]
-pub struct HistoryRoot { pub offset: u64, pub length: u32, digest: [u8; 32] }
-
 impl HistoryRoot {
-    pub fn encode(self) -> Vec<u8> {
-        [self.offset.to_le_bytes().as_slice(), &self.length.to_le_bytes(), &self.digest].concat()
-    }
-
     pub fn decode(bytes: &[u8], object_size: i64) -> Result<Self> {
-        let mut rest = bytes;
-        let (Some(offset), Some(length), Some(digest), []) =
-            (field::u64_le(&mut rest), field::u32_le(&mut rest), field::array(&mut rest), rest)
-        else { return Err(damaged("Entity history root has the wrong length")); };
-        if length < 44 || length as usize > MAX_ROOT_BYTES || offset.checked_add(u64::from(length)) != u64::try_from(object_size).ok() {
-            return Err(damaged("Entity history root lies outside its object"));
-        }
-        Ok(Self { offset, length, digest })
+        Self::read(bytes, object_size).map_err(|why| damaged(why.reason()))
     }
-
-    pub fn range(self) -> Range<u64> { self.offset..self.offset + u64::from(self.length) }
-}
-
-#[derive(Clone, Copy)]
-pub struct HistoryRange {
-    pub first: Iid,
-    pub last: Iid,
-    pub page: u32,
-    pub first_row: u32,
-    pub rows: u32,
-    offset: u64,
-    length: u32,
-    digest: [u8; 32],
 }
 
 impl HistoryRange {
-    fn take(entry: &mut &[u8]) -> Option<Self> {
-        Some(Self {
-            first: Iid(field::array(entry)?),
-            last: Iid(field::array(entry)?),
-            page: field::u32_le(entry)?,
-            first_row: field::u32_le(entry)?,
-            rows: field::u32_le(entry)?,
-            offset: field::u64_le(entry)?,
-            length: field::u32_le(entry)?,
-            digest: field::array(entry)?,
-        })
-    }
-
-    fn span(&self) -> Span {
-        Span { page: self.page, first_row: self.first_row, rows: self.rows, offset: self.offset, length: self.length }
-    }
-
-    pub fn range(self) -> Range<u64> { self.offset..self.offset + u64::from(self.length) }
-
     pub fn read(self, bytes: Buffer) -> Result<HistoryPage> {
         let batch = self.read_batch(bytes, schema())?;
         if batch.columns().iter().take(6).any(|array| array.null_count() != 0) {
@@ -247,25 +199,8 @@ pub fn ranges(bytes: &[u8], root: HistoryRoot, owner: [u8; 32], keys: Option<&BT
 
 pub fn ranges_matching(bytes: &[u8], root: HistoryRoot, owner: [u8; 32], keep: impl Fn(Iid, Iid) -> bool) -> Result<Vec<HistoryRange>> {
     verify(bytes, root.length, root.digest)?;
-    let miscounted = || damaged("Entity history directory has an invalid entry count");
-    let mut rest = bytes;
-    if field::array(&mut rest) != Some(*ROOT_MAGIC) || field::array(&mut rest) != Some(owner) {
-        return Err(damaged("Entity history directory belongs to another primary trie"));
-    }
-    let count = field::u32_le(&mut rest).ok_or_else(miscounted)? as usize;
-    if Some(rest.len()) != count.checked_mul(ENTRY_BYTES) { return Err(miscounted()); }
-    let mut tiling = Tiling::new();
-    let mut result = Vec::new();
-    for _ in 0..count {
-        let entry = HistoryRange::take(&mut rest).ok_or_else(miscounted)?;
-        if entry.first > entry.last || entry.rows as usize > ROWS_PER_RANGE || entry.length as usize > MAX_RANGE_BYTES {
-            return Err(damaged(MISPLACED));
-        }
-        tiling.accept(&entry.span(), root.offset).map_err(|fault| damaged(untiled(fault)))?;
-        if keep(entry.first, entry.last) { result.push(entry); }
-    }
-    if !tiling.reaches(root.offset) { return Err(damaged("Entity history directory omits object ranges")); }
-    Ok(result)
+    let count = directory::check(bytes, ROOT_MAGIC, &owner, root.offset).map_err(|why| damaged(why.reason()))?;
+    Ok((0..count).filter_map(|index| HistoryRange::at(bytes, index)).filter(|range| keep(range.first, range.last)).collect())
 }
 
 pub struct HistoryWriter<W> {
@@ -400,15 +335,9 @@ impl<W: Write> HistoryWriter<W> {
         let length = sink.length as u32;
         let digest = sink.digest.finalize();
         let rows = u32::try_from(batch.num_rows()).map_err(invalid)?;
-        self.tiling.accept(&Span { page, first_row: first, rows, offset: self.offset, length }, u64::MAX).map_err(|fault| invalid(untiled(fault)))?;
-        self.directory.extend(low.0);
-        self.directory.extend(high.0);
-        self.directory.extend(page.to_le_bytes());
-        self.directory.extend(first.to_le_bytes());
-        self.directory.extend(rows.to_le_bytes());
-        self.directory.extend(self.offset.to_le_bytes());
-        self.directory.extend(length.to_le_bytes());
-        self.directory.extend(digest);
+        let range = HistoryRange { first: low, last: high, page, first_row: first, rows, offset: self.offset, length, digest: digest.into() };
+        self.tiling.accept(&range.span(), u64::MAX).map_err(|fault| invalid(untiled(fault)))?;
+        range.put(&mut self.directory);
         self.offset += u64::from(length);
         self.failed_range = false;
         Ok(())
@@ -416,8 +345,8 @@ impl<W: Write> HistoryWriter<W> {
 
     pub fn finish(mut self) -> Result<(W, HistoryRoot)> {
         if self.failed_range { return Err(invalid("History contains an incomplete range")); }
-        let count = ((self.directory.len() - 44) / ENTRY_BYTES) as u32;
-        self.directory.get_mut(40..44).ok_or_else(|| invalid("Entity history directory has no header"))?
+        let count = ((self.directory.len() - HEADER_BYTES) / ENTRY_BYTES) as u32;
+        self.directory.get_mut(HEADER_BYTES - 4..HEADER_BYTES).ok_or_else(|| invalid("Entity history directory has no header"))?
             .copy_from_slice(&count.to_le_bytes());
         let root = HistoryRoot { offset: self.offset, length: self.directory.len() as u32, digest: Sha256::digest(&self.directory).into() };
         self.sink.write_all(&self.directory).map_err(invalid)?;
@@ -435,13 +364,11 @@ fn verify(bytes: &[u8], length: u32, digest: [u8; 32]) -> Result<()> {
 
 fn untiled(fault: Fault) -> &'static str {
     match fault {
-        Fault::Misplaced => MISPLACED,
+        Fault::Misplaced => "Entity history directory has an invalid page range",
         Fault::Rows => "Entity history row offset overflow",
         Fault::PastEnd => "Entity history range extends beyond its directory",
     }
 }
-
-const MISPLACED: &str = "Entity history directory has an invalid page range";
 
 fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_ENTITY_HISTORY.says(message) }
 fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::ENTITY_HISTORY, error.to_string()) }

@@ -1,4 +1,7 @@
 //! A node's in-memory estimate of the append capacity of one writer in its pool.
+//!
+//! [`pacing`] decides what a seat may have in flight, and [`samples`] what the acknowledged groups show. This file holds
+//! the locks, the clock and the wakeups.
 
 use std::{
     num::NonZeroUsize,
@@ -7,16 +10,17 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rtdb_value::budget::{count_admits_one, slot_admits};
 use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_effects::recent_counts::{ObservedCounts, RecentCounts};
 use tokio::sync::Notify;
 
-const WINDOW_SECONDS: usize = 60;
-const BASE_RTT_WINDOW: Duration = Duration::from_secs(10);
-/// Floor on the per-seat in-flight byte budget so small groups still double-buffer while
-/// heavy multi-hundred-KiB batches wait once they exceed the pipe's measured BDP.
-pub const MIN_INFLIGHT_BYTES: u64 = 256 << 10;
+mod pacing;
+mod samples;
+
+pub use pacing::MIN_INFLIGHT_BYTES;
+use pacing::{Claim, Occupied, Pace, second_of};
+use samples::{Shown, ShownGrouping, Totals, Window};
+
 pub const DEFAULT_BURST_CAPACITY: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 pub const SUBMITS_PER_BATCH_SCALE: u64 = 1_000;
 
@@ -25,16 +29,6 @@ pub const SUBMITS_PER_BATCH_SCALE: u64 = 1_000;
 pub enum AppendKind {
     Submits,
     Other,
-}
-
-#[derive(Clone, Copy, Default)]
-struct Bucket {
-    second: u64,
-    count: u64,
-    bytes: u64,
-    elapsed: Duration,
-    submit_batches: u64,
-    submits: u64,
 }
 
 /// Shared by the node's seats for one pool. Feedback changes the per-seat admission limit for future sends.
@@ -57,87 +51,40 @@ pub struct AppendTotals {
     pub elapsed: Duration,
 }
 
-struct BaseRtt {
-    rtt: Duration,
-    observed_at: Tick,
-}
-
-struct MaxBandwidth {
-    bytes_per_sec: u64,
-    observed_at: Tick,
+impl AppendTotals {
+    fn of(totals: Totals) -> Self {
+        Self {
+            groups: totals.groups,
+            overlapping_groups: totals.overlapping_groups,
+            submit_groups: totals.submit_groups,
+            submits: totals.submits,
+            elapsed: Duration::from_nanos(totals.elapsed),
+        }
+    }
 }
 
 struct CapacityState {
-    totals: AppendTotals,
-    byte_budget: u64,
-    probing_rtt: bool,
-    delivered_bytes: u64,
-    max_bw: Option<MaxBandwidth>,
-    generation: u64,
-    base_rtt: Option<BaseRtt>,
-    buckets: [Bucket; WINDOW_SECONDS],
+    totals: Totals,
+    pace: Pace,
+    window: Window,
     demand: RecentCounts<u128>,
-}
-
-impl CapacityState {
-    fn set_limits(&mut self, probing_rtt: bool, byte_budget: u64) {
-        if probing_rtt != self.probing_rtt || byte_budget != self.byte_budget {
-            self.probing_rtt = probing_rtt;
-            self.byte_budget = byte_budget;
-            self.generation += 1;
-        }
-    }
-
-    /// Whether another group may be claimed beside `groups` in flight holding `bytes`: always the first, so an append
-    /// never waits on an empty pipe; otherwise not in ProbeRTT, one more slot under the hard `cap`, and room left under
-    /// the byte budget (Logkeeper `Budget.slots`, [`slot_admits`] each). The byte budget is admitted before the group's
-    /// size is known, so in-flight bytes may pass it by the last admitted group: a pacing bound, not a hard cap.
-    fn allows(&self, cap: NonZeroUsize, groups: usize, bytes: u64) -> bool {
-        groups == 0 || (!self.probing_rtt && count_admits_one(groups, cap.get()) && slot_admits(bytes, self.byte_budget))
-    }
-}
-
-fn rate_bytes_per_sec(bytes: u64, elapsed: Duration) -> u64 {
-    let nanos = elapsed.as_nanos().max(1);
-    let rate = u128::from(bytes).saturating_mul(1_000_000_000) / nanos;
-    u64::try_from(rate).unwrap_or(u64::MAX).max(1)
-}
-
-fn bdp_bytes(bytes_per_sec: u64, rtt: Duration) -> u64 {
-    let bytes = u128::from(bytes_per_sec).saturating_mul(rtt.as_nanos()) / 1_000_000_000;
-    u64::try_from(bytes).unwrap_or(u64::MAX).max(1)
-}
-
-#[derive(Default)]
-struct OccupancyCounts {
-    groups: usize,
-    bytes: u64,
 }
 
 /// A seat's occupancy. The permit held by each pending send releases its slot and bytes on completion or drop.
 #[derive(Default)]
 pub(crate) struct PipelineOccupancy {
-    counts: Mutex<OccupancyCounts>,
+    counts: Mutex<Occupied>,
     released: Notify,
 }
 
 pub(crate) struct Round {
     occupancy: Arc<PipelineOccupancy>,
-    generation: u64,
-    bytes: u64,
-    delivered_at_claim: u64,
-    byte_saturated: bool,
-    overlapping: bool,
-    sent: Tick,
+    claim: Claim,
 }
 
 impl Drop for Round {
     fn drop(&mut self) {
-        {
-            let mut counts = self.occupancy.counts.lock();
-            counts.groups = counts.groups.saturating_sub(1);
-            counts.bytes = counts.bytes.saturating_sub(self.bytes);
-        }
+        self.occupancy.counts.lock().release(&self.claim);
         self.occupancy.released.notify_waiters();
     }
 }
@@ -150,6 +97,16 @@ pub struct Estimate {
     pub grouping: Option<Grouping>,
 }
 
+impl Estimate {
+    fn of(shown: Shown) -> Self {
+        Self {
+            appends_per_second: shown.appends_per_second,
+            valid_for: Duration::from_nanos(shown.valid_for),
+            grouping: shown.grouping.map(Grouping::of),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grouping {
     /// Mean submits per physical Logkeeper batch, rounded down in thousandths.
@@ -158,17 +115,18 @@ pub struct Grouping {
     pub valid_for: Duration,
 }
 
+impl Grouping {
+    fn of(shown: ShownGrouping) -> Self {
+        Self { submits_per_batch_milli: shown.submits_per_batch_milli, valid_for: Duration::from_nanos(shown.valid_for) }
+    }
+}
+
 impl AppendCapacity {
     pub fn new(cap: NonZeroUsize, clock: Arc<dyn Monotonic>) -> Self {
         let state = CapacityState {
-            totals: AppendTotals::default(),
-            byte_budget: MIN_INFLIGHT_BYTES,
-            probing_rtt: false,
-            delivered_bytes: 0,
-            max_bw: None,
-            generation: 0,
-            base_rtt: None,
-            buckets: [Bucket::default(); WINDOW_SECONDS],
+            totals: Totals::default(),
+            pace: Pace::new(cap.get(), crate::segment_log::APPEND_BYTES),
+            window: Window::empty(),
             demand: RecentCounts::default(),
         };
         Self { cap, burst_capacity: DEFAULT_BURST_CAPACITY, origin: clock.now(), clock, state: Mutex::new(state) }
@@ -183,28 +141,22 @@ impl AppendCapacity {
 
     pub fn pipeline_depth(&self) -> NonZeroUsize { self.cap }
 
-    fn max_byte_budget(&self) -> u64 {
-        (self.cap.get() as u64)
-            .saturating_mul(crate::segment_log::APPEND_BYTES as u64)
-            .max(MIN_INFLIGHT_BYTES)
-    }
+    /// The nanoseconds since this capacity was made.
+    fn now(&self) -> u64 { u64::try_from((self.clock.now() - self.origin).as_nanos()).unwrap_or(u64::MAX) }
 
     /// Current per-seat in-flight byte budget, initialized to [`MIN_INFLIGHT_BYTES`] and adapted by BDP.
-    pub fn in_flight_byte_budget(&self) -> u64 { self.state.lock().byte_budget }
+    pub fn in_flight_byte_budget(&self) -> u64 { self.state.lock().pace.budget }
 
     /// Whether another group may dispatch behind `in_flight_groups` carrying `in_flight_bytes`.
     /// An empty seat always admits one group regardless of size.
     pub fn can_dispatch(&self, in_flight_groups: usize, in_flight_bytes: u64) -> bool {
-        if in_flight_groups == 0 {
-            return true;
-        }
-        self.state.lock().allows(self.cap, in_flight_groups, in_flight_bytes)
+        self.state.lock().pace.admits(in_flight_groups, in_flight_bytes)
     }
 
     pub(crate) fn has_room(&self, occupancy: &PipelineOccupancy) -> bool {
         let state = self.state.lock();
         let counts = occupancy.counts.lock();
-        state.allows(self.cap, counts.groups, counts.bytes)
+        state.pace.admits(counts.groups, counts.bytes)
     }
 
     pub(crate) async fn ready(&self, occupancy: &PipelineOccupancy) {
@@ -221,177 +173,33 @@ impl AppendCapacity {
 
     pub(crate) fn claim(&self, occupancy: &Arc<PipelineOccupancy>, bytes: u64) -> Option<Round> {
         let state = self.state.lock();
-        let mut counts = occupancy.counts.lock();
-        if !state.allows(self.cap, counts.groups, counts.bytes) {
-            return None;
-        }
-        let claimed = counts.groups;
-        let next_bytes = counts.bytes.saturating_add(bytes);
-        counts.groups = claimed + 1;
-        counts.bytes = next_bytes;
-        Some(Round {
-            occupancy: Arc::clone(occupancy),
-            generation: state.generation,
-            bytes,
-            delivered_at_claim: state.delivered_bytes,
-            byte_saturated: next_bytes >= state.byte_budget,
-            overlapping: claimed != 0,
-            sent: self.clock.now(),
-        })
+        let claim = occupancy.counts.lock().claim(&state.pace, bytes, self.now())?;
+        Some(Round { occupancy: Arc::clone(occupancy), claim })
     }
 
-    pub(crate) fn unknown(&self, round: &Round) {
+    pub(crate) fn unknown(&self, round: &Round) { self.state.lock().pace.unknown(&round.claim); }
+
+    pub(crate) fn acknowledge(&self, round: &Round, database: u128, submits: Option<usize>) {
         let mut state = self.state.lock();
-        if round.generation == state.generation {
-            let byte_budget = (state.byte_budget / 2).max(MIN_INFLIGHT_BYTES);
-            state.probing_rtt = false;
-            state.byte_budget = byte_budget;
-            // A suffix of one failed round must not keep reducing the limit, even at the floor.
-            state.generation += 1;
-        }
-    }
-
-    pub(crate) fn acknowledge(&self, round: &Round, database: u128, submits: Option<NonZeroUsize>) {
-        let mut state = self.state.lock();
-        let now = self.clock.now();
-        let elapsed = now - round.sent;
-        let second = (now - self.origin).as_secs();
-        state.demand.record(second, database, 1);
-        state.delivered_bytes = state.delivered_bytes.saturating_add(round.bytes);
-        let totals = &mut state.totals;
-        totals.groups = totals.groups.saturating_add(1);
-        totals.overlapping_groups = totals.overlapping_groups.saturating_add(u64::from(round.overlapping));
-        totals.elapsed = totals.elapsed.saturating_add(elapsed);
-        if let Some(submits) = submits {
-            totals.submit_groups = totals.submit_groups.saturating_add(1);
-            totals.submits = totals.submits.saturating_add(submits.get() as u64);
-        }
-        if elapsed.is_zero() {
-            return;
-        }
-        #[allow(clippy::indexing_slicing, reason = "The index is a remainder by the length of the array.")]
-        let bucket = &mut state.buckets[(second % WINDOW_SECONDS as u64) as usize];
-        if bucket.second != second {
-            *bucket = Bucket { second, ..Bucket::default() };
-        }
-        bucket.count = bucket.count.saturating_add(1);
-        bucket.bytes = bucket.bytes.saturating_add(round.bytes);
-        bucket.elapsed = bucket.elapsed.saturating_add(elapsed);
-        if let Some(submits) = submits {
-            bucket.submit_batches = bucket.submit_batches.saturating_add(1);
-            bucket.submits = bucket.submits.saturating_add(submits.get() as u64);
-        }
-
-        let delivered = state.delivered_bytes.saturating_sub(round.delivered_at_claim).max(round.bytes);
-        let observed_bw = rate_bytes_per_sec(delivered, elapsed);
-        let max_bw = match &mut state.max_bw {
-            Some(current) if observed_bw < current.bytes_per_sec && now - current.observed_at < BASE_RTT_WINDOW => {
-                current.bytes_per_sec
-            }
-            slot => {
-                *slot = Some(MaxBandwidth { bytes_per_sec: observed_bw, observed_at: now });
-                observed_bw
-            }
-        };
-
-        if round.generation != state.generation {
-            return;
-        }
-        let max_budget = self.max_byte_budget();
-        let current_budget = state.byte_budget;
-        let probing_rtt = state.probing_rtt;
-        let Some(base) = &mut state.base_rtt else {
-            state.base_rtt = Some(BaseRtt { rtt: elapsed, observed_at: now });
-            let bdp = bdp_bytes(max_bw, elapsed);
-            let next_budget = bdp.saturating_mul(5).div_euclid(4).clamp(MIN_INFLIGHT_BYTES, max_budget);
-            state.set_limits(false, next_budget);
-            return;
-        };
-        if probing_rtt {
-            base.rtt = elapsed;
-            base.observed_at = now;
-            let bdp = bdp_bytes(max_bw, elapsed);
-            let next_budget = bdp.saturating_mul(5).div_euclid(4).clamp(MIN_INFLIGHT_BYTES, max_budget);
-            state.set_limits(false, next_budget);
-            return;
-        }
-        if elapsed <= base.rtt {
-            base.rtt = elapsed;
-            base.observed_at = now;
-        } else if now - base.observed_at >= BASE_RTT_WINDOW {
-            if self.cap.get() == 1 {
-                base.rtt = elapsed;
-                base.observed_at = now;
-            } else {
-                let next_budget = if elapsed >= base.rtt.saturating_mul(2) {
-                    (current_budget / 2).max(MIN_INFLIGHT_BYTES)
-                } else {
-                    current_budget
-                };
-                state.set_limits(true, next_budget);
-                return;
-            }
-        }
-        let baseline = base.rtt;
-        let bdp = bdp_bytes(max_bw, baseline);
-        if elapsed >= baseline.saturating_mul(2) {
-            let budget = (current_budget / 2).max(MIN_INFLIGHT_BYTES);
-            state.set_limits(false, budget);
-        } else if round.byte_saturated && elapsed.saturating_mul(2) <= baseline.saturating_mul(3) {
-            let bdp_target = bdp.saturating_mul(5).div_euclid(4);
-            let grown = current_budget.saturating_mul(5).div_euclid(4);
-            let budget = bdp_target.max(grown).clamp(MIN_INFLIGHT_BYTES, max_budget);
-            state.set_limits(false, budget);
-        }
+        let now = self.now();
+        let elapsed = round.claim.elapsed(now);
+        state.demand.record(second_of(now), database, 1);
+        state.totals.add(round.claim.overlapping, elapsed, submits);
+        state.window.record(now, round.claim.bytes, elapsed, submits);
+        state.pace.acknowledge(&round.claim, elapsed, now);
     }
 
     /// Skip a busy sample instead of contending with admission or feedback on the metrics path.
     pub fn try_totals(&self) -> Option<AppendTotals> {
-        self.state.try_lock().map(|state| state.totals)
+        self.state.try_lock().map(|state| AppendTotals::of(state.totals))
     }
 
-    pub fn demand(&self) -> ObservedCounts<u128> {
-        self.state.lock().demand.observe((self.clock.now() - self.origin).as_secs())
-    }
+    pub fn demand(&self) -> ObservedCounts<u128> { self.state.lock().demand.observe(second_of(self.now())) }
 
     /// Per-seat batch capacity and mean grouping from the current and previous 59 completion-second buckets.
     pub fn estimate(&self) -> Option<Estimate> {
         let state = self.state.lock();
-        let age = self.clock.now() - self.origin;
-        let mut newest = None;
-        let mut newest_submit_batch = None;
-        let (mut count, mut bytes, mut elapsed_nanos) = (0u128, 0u128, 0u128);
-        let (mut submit_batches, mut submits) = (0u128, 0u128);
-        for bucket in state.buckets.iter().filter(|bucket| {
-            bucket.count > 0 && age.as_secs().saturating_sub(bucket.second) < WINDOW_SECONDS as u64
-        }) {
-            newest = newest.max(Some(bucket.second));
-            count += u128::from(bucket.count);
-            bytes += u128::from(bucket.bytes);
-            elapsed_nanos += bucket.elapsed.as_nanos();
-            if bucket.submit_batches > 0 {
-                newest_submit_batch = newest_submit_batch.max(Some(bucket.second));
-                submit_batches += u128::from(bucket.submit_batches);
-                submits += u128::from(bucket.submits);
-            }
-        }
-        let valid_for = |second: u64| {
-            Duration::from_secs(second.saturating_add(WINDOW_SECONDS as u64)).saturating_sub(age)
-        };
-        let valid_for_rate = valid_for(newest?);
-        let concurrency = u128::from(state.byte_budget)
-            .saturating_mul(count)
-            .div_ceil(bytes.max(1))
-            .clamp(1, self.cap.get() as u128);
-        let rate = count
-            .saturating_mul(concurrency)
-            .saturating_mul(1_000_000_000)
-            / elapsed_nanos;
-        let grouping = newest_submit_batch.map(|second| {
-            let mean = submits * u128::from(SUBMITS_PER_BATCH_SCALE) / submit_batches;
-            Grouping { submits_per_batch_milli: mean.min(u128::from(u64::MAX)) as u64, valid_for: valid_for(second) }
-        });
-        Some(Estimate { appends_per_second: rate.min(u128::from(u64::MAX)) as u64, valid_for: valid_for_rate, grouping })
+        state.window.estimate(self.now(), state.pace.budget, state.pace.cap).map(Estimate::of)
     }
 }
 
@@ -414,7 +222,7 @@ mod tests {
             for i in 0..8 {
                 assert!(capacity.can_dispatch(i, i as u64 * 1024));
                 let round = capacity.claim(&seat, 1024).expect("within byte budget and hard cap");
-                assert_eq!(round.overlapping, i > 0);
+                assert_eq!(round.claim.overlapping, i > 0);
                 rounds.push(round);
             }
             // Hard pipeline_depth cap bounds simultaneous groups even for tiny 1-byte groups.
@@ -423,7 +231,7 @@ mod tests {
 
             tokio::time::advance(Duration::from_millis(10)).await;
             for round in &rounds {
-                capacity.acknowledge(round, 1, Some(NonZeroUsize::MIN));
+                capacity.acknowledge(round, 1, Some(1));
             }
             drop(rounds);
             let totals = capacity.try_totals().unwrap();
@@ -458,7 +266,7 @@ mod tests {
             let first = capacity.claim(&seat, MIN_INFLIGHT_BYTES - 1).unwrap();
             assert!(capacity.can_dispatch(1, MIN_INFLIGHT_BYTES - 1));
             let second = capacity.claim(&seat, 1024).unwrap();
-            assert!(second.overlapping);
+            assert!(second.claim.overlapping);
             assert!(!capacity.can_dispatch(2, MIN_INFLIGHT_BYTES - 1 + 1024));
             assert!(capacity.claim(&seat, 1).is_none());
             drop((first, second));
@@ -472,11 +280,11 @@ mod tests {
         let occupancy = Arc::new(PipelineOccupancy::default());
         effects.block_on(async move {
             let capacity = AppendCapacity::new(NonZeroUsize::MIN, clock);
-            capacity.acknowledge(&capacity.claim(&occupancy, 1024).unwrap(), 1, NonZeroUsize::new(9));
+            capacity.acknowledge(&capacity.claim(&occupancy, 1024).unwrap(), 1, Some(9));
             assert_eq!(capacity.estimate(), None);
             let round = capacity.claim(&occupancy, 1024).unwrap();
             tokio::time::advance(Duration::from_millis(100)).await;
-            capacity.acknowledge(&round, 1, NonZeroUsize::new(2));
+            capacity.acknowledge(&round, 1, Some(2));
             drop(round);
             assert_eq!(capacity.estimate().unwrap(), Estimate {
                 appends_per_second: 10,
@@ -487,7 +295,7 @@ mod tests {
             tokio::time::advance(Duration::from_millis(900)).await;
             let round = capacity.claim(&occupancy, 1024).unwrap();
             tokio::time::advance(Duration::from_millis(300)).await;
-            capacity.acknowledge(&round, 2, NonZeroUsize::new(5));
+            capacity.acknowledge(&round, 2, Some(5));
             drop(round);
             let estimate = capacity.estimate().unwrap();
             assert_eq!(estimate.appends_per_second, 5);
@@ -563,7 +371,7 @@ mod tests {
             let large = capacity.claim(&seat, 512 << 10).expect("empty seat admits oversized group");
             assert!(!capacity.can_dispatch(1, 512 << 10));
             clock.sleep(Duration::from_millis(10)).await;
-            capacity.acknowledge(&large, 1, NonZeroUsize::new(32));
+            capacity.acknowledge(&large, 1, Some(32));
             drop(large);
             let grown = capacity.in_flight_byte_budget();
             assert_eq!(grown, 640 << 10);
@@ -579,8 +387,8 @@ mod tests {
 
             // Both complete in 10ms => 1024 KiB delivered in 10ms => 102.4 MiB/s => BDP = 1024 KiB => budget = 1280 KiB.
             clock.sleep(Duration::from_millis(10)).await;
-            capacity.acknowledge(&a, 1, NonZeroUsize::new(32));
-            capacity.acknowledge(&b, 1, NonZeroUsize::new(32));
+            capacity.acknowledge(&a, 1, Some(32));
+            capacity.acknowledge(&b, 1, Some(32));
             drop((a, b));
             assert_eq!(capacity.in_flight_byte_budget(), 1280 << 10);
 
@@ -588,7 +396,7 @@ mod tests {
             let c1 = capacity.claim(&seat, 512 << 10).unwrap();
             let c2 = capacity.claim(&seat, 512 << 10).unwrap();
             clock.sleep(Duration::from_millis(25)).await;
-            capacity.acknowledge(&c1, 1, NonZeroUsize::new(32));
+            capacity.acknowledge(&c1, 1, Some(32));
             assert_eq!(capacity.in_flight_byte_budget(), 640 << 10);
             // Second round from the same superseded generation must not halve again, even on unknown().
             capacity.unknown(&c2);
@@ -632,7 +440,7 @@ mod tests {
                 let rtt = Duration::from_micros(service_us.max(10_000));
                 clock.sleep(rtt).await;
                 for round in rounds {
-                    capacity.acknowledge(&round, 1, NonZeroUsize::new(8));
+                    capacity.acknowledge(&round, 1, Some(8));
                     drop(round);
                 }
                 steady_budget = capacity.in_flight_byte_budget();
@@ -641,8 +449,8 @@ mod tests {
             assert!(steady_budget >= (1024 << 10), "expected budget >= 1 MiB, got {steady_budget}");
             assert!(steady_budget <= (2048 << 10), "expected budget bounded near 1.5x BDP, got {steady_budget}");
 
-            // After BASE_RTT_WINDOW without a new minimum, ProbeRTT drains to 1 group, measures fresh RTT, and restores BDP.
-            clock.sleep(BASE_RTT_WINDOW).await;
+            // After ten seconds without a new minimum, ProbeRTT drains to 1 group, measures fresh RTT, and restores BDP.
+            clock.sleep(Duration::from_secs(10)).await;
             let mut stale = Vec::new();
             while let Some(round) = capacity.claim(&seat, group_bytes) {
                 stale.push(round);
@@ -651,13 +459,13 @@ mod tests {
             let stale_in_flight = stale.len() as u64 * group_bytes;
             let stale_rtt = Duration::from_micros(((stale_in_flight * 1_000_000) / (100 << 20)).max(16_000));
             clock.sleep(stale_rtt).await;
-            capacity.acknowledge(&stale[0], 1, NonZeroUsize::new(8));
-            assert!(capacity.state.lock().probing_rtt, "stale baseline must enter ProbeRTT");
+            capacity.acknowledge(&stale[0], 1, Some(8));
+            assert!(capacity.state.lock().pace.probing, "stale baseline must enter ProbeRTT");
             assert!(!capacity.can_dispatch(1, 1), "ProbeRTT must allow only a single unloaded group");
             // Superseded rounds from prior generation still update delivered_bytes/max_bw but must not end ProbeRTT.
             for round in &stale[1..] {
-                capacity.acknowledge(round, 1, NonZeroUsize::new(8));
-                assert!(capacity.state.lock().probing_rtt);
+                capacity.acknowledge(round, 1, Some(8));
+                assert!(capacity.state.lock().pace.probing);
             }
             drop(stale);
 
@@ -666,26 +474,26 @@ mod tests {
             assert!(!capacity.can_dispatch(1, 4 << 10));
             assert!(capacity.claim(&seat, 4 << 10).is_none());
             clock.sleep(Duration::from_millis(20)).await;
-            capacity.acknowledge(&probe, 1, NonZeroUsize::new(1));
+            capacity.acknowledge(&probe, 1, Some(1));
             drop(probe);
-            assert!(!capacity.state.lock().probing_rtt, "ProbeRTT must exit after unloaded sample");
-            assert_eq!(capacity.state.lock().base_rtt.as_ref().unwrap().rtt, Duration::from_millis(20));
+            assert!(!capacity.state.lock().pace.probing, "ProbeRTT must exit after unloaded sample");
+            assert_eq!(capacity.state.lock().pace.base.unwrap().rtt, 20_000_000);
             // Restored BDP budget uses retained max_bw (~100 MiB/s) * fresh 20ms base_rtt * 5/4 (~2.5 MiB).
             assert!(capacity.in_flight_byte_budget() >= (2048 << 10));
             assert!(capacity.can_dispatch(1, 4 << 10));
 
             // Unknown during ProbeRTT exits probing cleanly and halves byte_budget.
-            clock.sleep(BASE_RTT_WINDOW).await;
+            clock.sleep(Duration::from_secs(10)).await;
             let trigger = capacity.claim(&seat, group_bytes).unwrap();
             clock.sleep(Duration::from_millis(25)).await;
-            capacity.acknowledge(&trigger, 1, NonZeroUsize::new(8));
+            capacity.acknowledge(&trigger, 1, Some(8));
             drop(trigger);
-            assert!(capacity.state.lock().probing_rtt);
+            assert!(capacity.state.lock().pace.probing);
             let before_unknown = capacity.in_flight_byte_budget();
             let failed_probe = capacity.claim(&seat, 4 << 10).unwrap();
             capacity.unknown(&failed_probe);
             drop(failed_probe);
-            assert!(!capacity.state.lock().probing_rtt);
+            assert!(!capacity.state.lock().pace.probing);
             assert_eq!(capacity.in_flight_byte_budget(), (before_unknown / 2).max(MIN_INFLIGHT_BYTES));
         });
     }

@@ -36,7 +36,8 @@ pub fn at<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option<&'a V> {
     #[cfg(verus_keep_ghost)]
     proof! {
         if stands(map) {
-            vstd::laws_cmp::lemma_ref_obeys_cmp_spec::<K>();
+            broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+            assert(vstd::laws_cmp::obeys_cmp::<&K>());
             if let Some(value) = found {
                 let held = choose|held: K| #[trigger] map@.contains_key(held) && same(*key, held) && map@[held] == *value;
                 assert(map@.contains_key(held) && same(*key, held) && map@[held] == *value);

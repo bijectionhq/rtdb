@@ -1051,7 +1051,9 @@ class HistoryShellTests(ShellCase):
              "if !erasures.hides(previous) && !erased_from.covers(previous) && reads_prior(previous) => Some(cells),",
              "if !erasures.hides(previous) && !erased_from.covers(previous) => Some(cells),"),
             ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
-             "visible |= !before.is_empty();", "before.clear();"),
+             "for (valid, cells) in replaced {", "visible = true;\n            for (valid, cells) in replaced {"),
+            ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
+             "for (valid, cells) in replaced {", "for (valid, cells) in replaced.into_iter().take(0) {"),
             ("captured-erasure", "scoped SQL feeds project the written image and keep denied predecessor coverage",
              "project_event_at_cut(head, &write.table, batch.cut.basis, &mut written, &scope);", ""),
         ):

@@ -1664,7 +1664,7 @@ entity TypedFeedPage {
     -- Label-restricted SQL point lookups take the visibility-aware primary scan, and the header-only fast path also defers to the primary scan when applying the mask requires stored attachments.
     -- A restricted feed predecessor covers its redacted slice without returning an image or turning the following delete into an erased address.
     -- A put that an erase hides, or whose image it took, is told to a reader of labels at its own position as a delete over the images that it replaced and that they can read. Both engines do so.
-    -- The delete says that those images ended and nothing more: it carries no admission and no transition, and names no label, unit, hold or erase. A reader of none of those images is told nothing, unless their right to the place admits the address.
+    -- The delete says that those images ended and nothing more: it carries no admission and no transition, and names no label, unit, hold or erase. A reader of none of those images, and a selection that takes none of them, is told nothing, unless a right to the place admits the address.
     -- The erase cannot tell this later. It names the labels of its own images alone, and a merge can have dropped the replaced image once the floor passed its end. A page that reaches the put still holds that image, because its cursor lies before the put and at or above the floor.
     -- An ancestor mask advance ends a live stream with incomplete history before a local apply or owner resolution is required.
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.

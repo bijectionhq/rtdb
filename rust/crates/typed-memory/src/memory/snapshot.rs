@@ -7,9 +7,9 @@ use rtdb_typed::{checkpoint::Catalog, generation_floor::GenerationFloor, instant
 use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, retry_identity::RetryIdentity};
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 9;
+const FORMAT: u16 = 10;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 9;
+const FULL_FORMAT: u16 = 10;
 
 struct SnapshotDigest;
 
@@ -503,7 +503,7 @@ fn encode_entry_with_mode(entry: &Entry, out: &mut Vec<u8>, mode: SnapshotMode) 
         &entry.erased.labels, entry.erased.inherited, &entry.erased.series, entry.feed.len()));
     for event in entry.feed.iter() {
         snapshot_write!(out, (event.series_ordinal, &event.change, &event.removal.units, event.removal.masked,
-            event.removal.masks_image, &event.visibility, &event.column_coordinates));
+            event.removal.masks_image, event.removal.masked_put, &event.visibility, &event.column_coordinates));
     }
     Ok(())
 }
@@ -617,8 +617,8 @@ fn decode_entry_with_mode(
     let (delta, expiry_transfers, changes, by_table, labels, inherited, series, count): (_, _, _, _, _, _, _, usize) = snapshot_read!(input);
     let mut feed = Vec::new();
     for _ in 0..count {
-        let (series_ordinal, change, units, masked, masks_image, visibility, column_coordinates) = snapshot_read!(input);
-        feed.push(StoredChange { series_ordinal, change, removal: Removal { units, masked, masks_image }, visibility, column_coordinates });
+        let (series_ordinal, change, units, masked, masks_image, masked_put, visibility, column_coordinates) = snapshot_read!(input);
+        feed.push(StoredChange { series_ordinal, change, removal: Removal { units, masked, masks_image, masked_put }, visibility, column_coordinates });
     }
     Ok(Entry { state: Arc::new(state), delta, expiry_transfers, changes,
         erased: ErasedAddresses { by_table, labels, inherited, series }, feed: Arc::new(feed) })

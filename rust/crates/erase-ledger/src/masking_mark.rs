@@ -9,53 +9,17 @@ use rtdb_unit_store::unit_store::UnitStore;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::retirement::{self, Retirement};
+use crate::retirement::Retirement;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod decision;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod ledger;
 
-use decision::{ProvedMark, ToldThrough, in_order, is_whole, may_pass, proved_mark};
+pub use ledger::MaskingMark;
 
-/// `masking-mark/<domain>/<db>`: the newest position of a database's erase ledger, which a descendant reads
-/// in place of listing it. Its writer advances it before acknowledging the erase at that position, so
-/// a ledger listing that ends past the mark holds only what was never acknowledged.
-/// Its writer opens it at no position before it writes its first entry, and writes the next one only once the mark reached
-/// that. A ledger with entries therefore always has a mark, at some position where it has two, and a reader refuses one
-/// that has not ([`is_whole`]).
-///
-/// It also counts the entries that the ledger ever had through that position. A reader compares the count with the listing,
-/// so it refuses a ledger that lost any one of them, and not only the newest.
-///
-/// Wire shape: `{"erase": <position> | null, "entries": <count>}`, position as the ledger names its entries, with
-/// `"closed": true` once the database has ended. A closed mark stays for good: without it a publisher that comes back late could open a new one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-pub struct MaskingMark {
-    /// The newest entry of the database's erase ledger.
-    pub erase: Option<u64>,
-    /// How many entries the ledger has had through `erase`, the retired ones included.
-    pub entries: u64,
-}
-
-impl MaskingMark {
-    /// Which entry of the ledger the one at `position` is, from 1, where it is the newest one or the next. `None` where the
-    /// mark is past it.
-    pub(crate) fn number_of(self, position: u64) -> Option<u64> {
-        match self.erase {
-            Some(erase) if erase > position => None,
-            Some(erase) if erase == position => Some(self.entries),
-            _ => self.entries.checked_add(1),
-        }
-    }
-
-    /// The mark as it stands over a ledger that `retired` a prefix. Only marked entries are retired, so an older mark is
-    /// taken at the frontier.
-    pub(crate) fn over(self, retired: Option<Retirement>) -> Self {
-        match retired {
-            Some(retired) if Some(retired.through) > self.erase => Self { erase: Some(retired.through), entries: retired.entries },
-            _ => self,
-        }
-    }
-}
+use decision::{ProvedMark, ToldThrough, is_whole, may_pass};
+use ledger::Listing;
 
 /// The register's value. A closed mark never moves again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,7 +138,7 @@ impl<'a> MaskingMarkRegisters<'a> {
         if observed.as_ref().is_some_and(|mark| mark.value.closed) || is_whole(register, positions.len(), told || retired.is_some()) {
             return Ok(None);
         }
-        Ok(Some(LostMark { database: db.0, observed: observed.map(|mark| mark.tag), positions, retired, numbered: false }))
+        Ok(Some(LostMark { database: db.0, observed: observed.map(|mark| mark.tag), listing: Listing { positions, retired, numbered: false } }))
     }
 
     /// Puts the `proved` mark where the register is still as `lost` found it. Whether it did: a register that changed since
@@ -182,7 +146,7 @@ impl<'a> MaskingMarkRegisters<'a> {
     pub(crate) async fn restore(&self, domain: &str, lost: &LostMark, proved: ProvedMark) -> Result<bool> {
         let db = Db(Uuid::from_bytes(proved.database().0));
         if lost.database != db.0 || proved.owes().is_some() { return Err(missing(db)); }
-        let entries = proved.erase().map_or(0, |at| lost.number_of(at));
+        let entries = proved.erase().map_or(0, |at| lost.listing.number_of(at));
         let register = MarkRegister { erase: proved.erase(), entries, closed: false };
         Ok(cas(self.store, &Self::masking_mark_key(domain, db)?, lost.observed.as_ref(), &register).await?.applied().is_some())
     }
@@ -195,48 +159,34 @@ impl<'a> MaskingMarkRegisters<'a> {
 pub struct LostMark {
     database: Uuid,
     observed: Option<Tag>,
-    positions: Vec<u64>,
-    retired: Option<Retirement>,
-    /// The listed entries follow the retired ones and each other without a gap.
-    numbered: bool,
+    listing: Listing,
 }
 
 impl LostMark {
-    pub fn newest_entry(&self) -> Option<u64> { self.positions.last().copied() }
+    pub fn newest_entry(&self) -> Option<u64> { self.listing.newest() }
 
-    pub fn retired(&self) -> Option<u64> { retirement::through(self.retired) }
+    pub fn retired(&self) -> Option<u64> { self.listing.frontier() }
 
     /// Whether the ledger holds no entry and retired none, so that a reader takes its database for one that never erased.
-    pub fn reads_as_never_erased(&self) -> bool { self.positions.is_empty() && self.retired.is_none() }
+    pub fn reads_as_never_erased(&self) -> bool { self.listing.reads_as_never_erased() }
 
-    pub(crate) fn positions(&self) -> &[u64] { &self.positions }
+    pub(crate) fn positions(&self) -> &[u64] { &self.listing.positions }
 
     /// This mark with the `numbers` that its listed entries carry, in their order.
     pub(crate) fn numbered(self, numbers: &[u64]) -> Self {
-        let first = retirement::entries(self.retired).saturating_add(1);
-        let numbered = numbers.len() == self.positions.len() && in_order(first, numbers);
-        Self { numbered, ..self }
-    }
-
-    /// Which entry of its ledger the one at `position` is, listed or the next.
-    pub(crate) fn number_of(&self, position: u64) -> u64 {
-        let gone = retirement::entries(self.retired);
-        if Some(position) <= retirement::through(self.retired) { return gone; }
-        gone + self.positions.iter().filter(|&&at| at < position).count() as u64 + 1
+        Self { listing: self.listing.carrying(numbers), ..self }
     }
 
     /// The newest erase of `remembered` that this ledger neither lists nor retired.
     pub fn unaccounted(&self, remembered: &[u64]) -> Option<u64> {
-        let retired = self.retired();
-        remembered.iter().copied().filter(|&at| Some(at) > retired && !self.positions.contains(&at)).max()
+        self.listing.unaccounted(remembered)
     }
 
-    /// Where the mark had come, as far as the log and this ledger show it ([`proved_mark`]). `None` also where the ledger
+    /// Where the mark had come, as far as the log and this ledger show it ([`decision::proved_mark`]). `None` also where the ledger
     /// lost an entry with it: the mark would count the ledger as whole. `remembered` has to name the newest erase that was told.
     /// The numbers then show every older one (`decision::a_numbered_ledger_lost_nothing_older`).
     pub fn proved(&self, told: ToldThrough, owed: Option<u64>, remembered: &[u64]) -> Option<ProvedMark> {
-        if !self.numbered { return None; }
-        proved_mark(told, &self.positions, self.retired(), owed, remembered)
+        self.listing.proved(told, owed, remembered)
     }
 }
 

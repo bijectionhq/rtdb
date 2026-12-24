@@ -1,0 +1,142 @@
+{
+  "summary": "Whether the writer on a seat decides. A failed write leaves it on its seat under the same credential, and it decides nothing until a recovery forms it a new token. A reservation that the head is owed stays the cause of the recovery after every later failure.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/seat.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::serving::Occupant::serves": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::serving::Phase::writer": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::serving::Phase::serving_writer": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::serving::Phase::recovery_cause": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::serving::Phase::recovering": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::serving::Phase::recover": "rust/crates/writer/src/pipeline/seat/serving.rs",
+    "proof::laws::a_failed_writer_keeps_its_seat_and_decides_nothing": "verification/verus/seat_serving/laws.rs",
+    "proof::laws::a_later_failure_never_hides_a_reservation": "verification/verus/seat_serving/laws.rs"
+  },
+  "controls": {
+    "a_recovering_writer_serves": {
+      "defect": "A writer whose write failed says that it serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "WriterMode::Recovering(_) => false,",
+          "replace": "WriterMode::Recovering(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "function": "serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recovering_writer_is_not_there": {
+      "defect": "The seat shows no writer although one is on it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "Phase::Writing { occupant, .. } => Some(&occupant.writer),\n",
+          "replace": "Phase::Writing { .. } => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "function": "writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recovering_writer_decides": {
+      "defect": "The writer to decide with is given out while it recovers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "if occupant.serves() { Some(&occupant.writer) } else { None }",
+          "replace": "Some(&occupant.writer)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "function": "serving_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recovery_tells_no_cause": {
+      "defect": "A recovering writer gives no cause, so nothing rolls the segment that its recovery needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "WriterMode::Recovering(cause) => Some(*cause),\n",
+          "replace": "WriterMode::Recovering(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "function": "recovery_cause",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recovery_reads_as_none": {
+      "defect": "A writer that recovers says that it does not.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "            Some(_) => true,\n            None => false,",
+          "replace": "            Some(_) => false,\n            None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "function": "recovering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_forgets_the_owed_reservation": {
+      "defect": "A later failure takes the place of a reservation that the head is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "let cause = next_cause(self.recovery_cause(), cause);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "function": "recover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_ends_a_park": {
+      "defect": "A failed write lets a parking seat admit batches again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "find": "mode: WriterMode::Recovering(cause), admits, seated }",
+          "replace": "mode: WriterMode::Recovering(cause), admits: super::phase::Admits::Batches, seated }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/serving.rs",
+          "function": "recover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

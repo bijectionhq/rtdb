@@ -573,6 +573,51 @@ def upper(text: str) -> tuple[bytes]:
     return (pickle.dumps(text.upper()),)
 
 
+class OrphanTest(unittest.TestCase):
+    """An impl on a type the source does not give, here one that a build script writes, stands in
+    the way of a call only where the orphan rule of Rust lets it be the one that runs."""
+
+    WIRE = ("pub struct Fault(pub u64);\npub struct Near(Fault);\npub struct Seen(pub u64);\n"
+            "#[derive(Debug)]\npub struct Told(pub u64);\n"
+            "impl From<Fault> for made::Effect { fn from(x: Fault) -> Self { if x.0 > 1 { Self::A } else { Self::B } } }\n"
+            "impl std::fmt::Debug for made::Loss { fn fmt(&self, f: &mut Formatter) -> Result { if true { a } else { b } } }\n"
+            "impl From<Fault> for Near { fn from(x: Fault) -> Self { Near(x) } }\n"
+            "impl From<Seen> for Near { fn from(x: Seen) -> Self { Near(Fault(x.0)) } }\n"
+            "pub fn same_source(x: Fault) -> Near { x.into() }\n"
+            "pub fn other_source(x: Seen) -> Near { x.into() }\n"
+            "pub fn shows_here(x: &Told) -> String { format!(\"{:?}\", x) }\n")
+    APP = ("pub struct Small(pub u64);\npub struct Big(Small);\n#[derive(Debug)]\npub struct Told(pub u64);\n"
+           "impl From<Small> for Big { fn from(x: Small) -> Self { Big(x) } }\n"
+           "impl From<wire::Fault> for Big { fn from(x: wire::Fault) -> Self { Big(Small(x.0)) } }\n"
+           "pub fn converts(x: Small) -> Big { x.into() }\n"
+           "pub fn shows(x: &Told) -> String { format!(\"{:?}\", x) }\n"
+           "pub fn from_wire(x: wire::Fault) -> Big { x.into() }\n"
+           "pub fn shows_wire(x: &wire::Told) -> String { format!(\"{:?}\", x) }\n"
+           "pub fn unknown(x: made::Thing) -> Big { x.into() }\n")
+
+    def setUp(self):
+        manifest = '[package]\nname = "{}"\n[dependencies]\n{}\n'
+        self.rows = certified("", {
+            "wire/Cargo.toml": manifest.format("wire", ""), "wire/src/lib.rs": self.WIRE,
+            "app/Cargo.toml": manifest.format("app", 'wire = { path = "../wire" }'), "app/src/lib.rs": self.APP})
+
+    def test_an_impl_of_another_crate_for_none_of_its_types_is_no_candidate(self):
+        for name in ("converts", "shows"):
+            self.assertEqual(self.rows[name]["status"], "glue", self.rows[name].get("reason"))
+
+    def test_an_impl_from_another_source_is_no_candidate(self):
+        self.assertEqual(self.rows["other_source"]["status"], "glue", self.rows["other_source"].get("reason"))
+
+    def test_an_impl_that_may_be_the_one_still_counts(self):
+        # Its type may be an alias of the target; the shown type may be the generated one; and a
+        # source that the source text does not give may be any.
+        for name, called in (("same_source", "from"), ("from_wire", "from"), ("shows_here", "fmt"),
+                             ("shows_wire", "fmt")):
+            self.assertEqual(self.rows[name]["status"], "open", name)
+            self.assertIn(f"calls {called} (wire/src/lib.rs", self.rows[name]["reason"])
+        self.assertIn("whose type the source does not give", self.rows["unknown"]["reason"])
+
+
 class KeptTest(unittest.TestCase):
     """What `census_cache` keeps is only used for the content it was made from."""
 
