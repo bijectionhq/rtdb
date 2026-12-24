@@ -121,7 +121,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`embedded-reservation`](shells/embedded-reservation.json) | 15 | 0 | `positional_form` | `history`, `index`, `tx`, `typed-memory`, `typed`, `value` |
 | [`erase-follow-up-dues`](shells/erase-follow-up-dues.json) | 19 | 2 | - | `cell-due`, `cell`, `erasure`, `writer` |
 | [`erase-retirement-refused-until-safe`](shells/erase-retirement-refused-until-safe.json) | 1 | 0 | - | `erase-ledger` |
-| [`erase-retirement`](shells/erase-retirement.json) | 50 | 0 | - | `cell-due`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `reclaim-ledger` |
+| [`erase-retirement`](shells/erase-retirement.json) | 53 | 0 | - | `cell-due`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `reclaim-ledger` |
 | [`erase-shards`](shells/erase-shards.json) | 19 | 0 | - | `erasure`, `lineage`, `unit-store` |
 | [`erased-units`](shells/erased-units.json) | 77 | 1 | - | `adapter-server`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `tx`, `typed`, `value`, `writer` |
 | [`erasure-removal`](shells/erasure-removal.json) | 89 | 4 | - | `budget`, `catalog`, `cell`, `erase-ledger`, `fold-core`, `fold-persisted`, `format`, `history`, `host`, `maintenance`, `pgwire`, `query-operators`, `tx`, `unit-store`, `writer` |
@@ -240,7 +240,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`merge-readmission`](shells/merge-readmission.json) | 7 | 0 | - | `catalog`, `fold-core`, `fold-persisted` |
 | [`multi-replay`](shells/multi-replay.json) | 61 | 2 | - | `cell`, `fold-persisted`, `history`, `log`, `session`, `tx`, `value`, `writer` |
 | [`multiplexed-replay`](shells/multiplexed-replay.json) | 1 | 0 | - | `tx` |
-| [`n1-idle-floor`](shells/n1-idle-floor.json) | 30 | 3 | - | `adapter-server`, `cell`, `fold-persisted`, `history`, `host`, `identity`, `log`, `rust/proto`, `wire`, `writer` |
+| [`n1-idle-floor`](shells/n1-idle-floor.json) | 31 | 3 | - | `adapter-server`, `cell`, `fold-persisted`, `history`, `host`, `identity`, `log`, `rust/proto`, `wire`, `writer` |
 | [`named-floor`](shells/named-floor.json) | 1 | 0 | - | `erasure` |
 | [`named-global-stream`](shells/named-global-stream.json) | 3 | 0 | - | `database`, `fold-persisted` |
 | [`native-decisions`](shells/native-decisions.json) | 44 | 2 | - | `fold-persisted`, `log`, `tx`, `writer` |

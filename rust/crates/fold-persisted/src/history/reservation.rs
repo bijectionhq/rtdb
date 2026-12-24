@@ -9,6 +9,7 @@ use rtdb_value::{error::{Anomaly, Result}, schema::{Framed, Schema, SchemaId}, t
 
 use crate::proto;
 use grants::{Book, Edit};
+use listed::Refused;
 
 pub(crate) mod grants;
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
@@ -272,18 +273,15 @@ impl ReservationRegister {
 
         let field = |name: &str| invalid(format!("The reservation snapshot requires {name}"));
         let through_sequence = snapshot.through_sequence.ok_or_else(|| field("the recorded sequence floor"))?;
-        let mut turns = Vec::with_capacity(snapshot.turns.len());
-        for entry in snapshot.turns {
-            turns.push(listed::turn(entry.sequence, entry.principal, entry.lapse, entry.footprint, MAX_FOOTPRINT_BYTES).map_err(field)?);
-        }
-        let mut receipts = Vec::with_capacity(snapshot.redemptions.len());
-        for entry in snapshot.redemptions {
+        let turns = listed::every(snapshot.turns, |entry: proto::ReservationEntry| {
+            listed::turn(entry.sequence, entry.principal, entry.lapse, entry.footprint, MAX_FOOTPRINT_BYTES)
+        }).map_err(field)?;
+        let receipts = listed::every(snapshot.redemptions, |entry: proto::DedicatedTurnRedemption| {
             let ((predecessor, attempt), receipt) = listed::receipt(
                 entry.predecessor, entry.attempt, entry.sequence, entry.lapse, entry.lease_micros, entry.principal,
-            ).map_err(field)?;
-            let conflict = ConflictId { predecessor, attempt };
-            receipts.push((conflict, receipt));
-        }
+            )?;
+            Ok((ConflictId { predecessor, attempt }, receipt))
+        }).map_err(field)?;
         let reservation_fence = snapshot.fence.map(|fence| {
             let (through, marker, cap) = listed::fence(through_sequence, fence.through, fence.marker, fence.cap).map_err(field)?;
             Ok::<_, Anomaly>(RestoreFence { through, marker, cap, cap_time: fence.cap_time })
@@ -356,14 +354,14 @@ impl Schema for ReservationSnapshot {
     fn encode(&self) -> Result<Vec<u8>> { Ok(self.0.encode_to_vec()) }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
-            return Err(invalid("The reservation snapshot is over its byte budget"));
+        let read = |bytes: &[u8]| proto::DedicatedTurnSnapshot::decode(bytes);
+        let written = |snapshot: &proto::DedicatedTurnSnapshot| snapshot.encode_to_vec();
+        match listed::canonical(bytes, MAX_SNAPSHOT_BYTES, read, written) {
+            Ok(snapshot) => Ok(Self(snapshot)),
+            Err(Refused::TooLong) => Err(invalid("The reservation snapshot is over its byte budget")),
+            Err(Refused::Unreadable(error)) => Err(invalid(error.to_string())),
+            Err(Refused::OtherForm) => Err(invalid("The reservation snapshot must carry only canonical dedicated turn fields")),
         }
-        let snapshot = proto::DedicatedTurnSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?;
-        if snapshot.encode_to_vec() != bytes {
-            return Err(invalid("The reservation snapshot must carry only canonical dedicated turn fields"));
-        }
-        Ok(Self(snapshot))
     }
 }
 

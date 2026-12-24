@@ -1,5 +1,6 @@
 //! The fields that an image lists of the reservation book, as the book holds them. A missing field, a digest of another
-//! length and a fence above the sequence floor are refused by the name of the field.
+//! length and a fence above the sequence floor are refused by the name of the field. A list is taken whole or not at all, and an
+//! image only in the one form that its writer gives it.
 //!
 //! `verification/verus/listed_turns` mounts this file.
 
@@ -100,4 +101,68 @@ pub(super) fn fence(
     let Some(marker) = marker else { return Err("a reservation fence's restore marker"); };
     let Some(cap) = cap else { return Err("a reservation fence's cut"); };
     Ok((through, marker, cap))
+}
+
+/// Each of `entries` as `read` takes it, in order. An entry that it refuses refuses the list.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: int| 0 <= i < entries@.len() ==> call_requires(read, (#[trigger] entries@[i],)),
+    ensures
+        out matches Ok(held) ==> held@.len() == entries@.len()
+            && forall|i: int| 0 <= i < held@.len() ==> call_ensures(read, (entries@[i],), Ok(#[trigger] held@[i])),
+        out matches Err(missing) ==> exists|i: int| 0 <= i < entries@.len() && call_ensures(read, (#[trigger] entries@[i],), Err(missing)),
+))]
+pub(super) fn every<T, E, R: Fn(T) -> Result<E, &'static str>>(entries: Vec<T>, read: R) -> Result<Vec<E>, &'static str> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost all = entries@; }
+    let mut held: Vec<E> = Vec::with_capacity(entries.len());
+    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+        invariant
+            iter.seq() == all, all == entries@, held@.len() == iter.index@,
+            forall|i: int| 0 <= i < all.len() ==> call_requires(read, (#[trigger] all[i],)),
+            forall|i: int| 0 <= i < held@.len() ==> call_ensures(read, (all[i],), Ok(#[trigger] held@[i])),
+    ))]
+    for entry in entries {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(entry == all[iter.index@ as int]); }
+        match read(entry) {
+            Ok(one) => held.push(one),
+            Err(missing) => return Err(missing),
+        }
+    }
+    Ok(held)
+}
+
+/// Why the bytes of an image are refused.
+pub(super) enum Refused<E> {
+    /// They are more than the budget.
+    TooLong,
+    Unreadable(E),
+    /// They hold a value whose writer gives other bytes, so something in them would be lost.
+    OtherForm,
+}
+
+/// The value of `bytes`, which are within the budget and just what `write` makes of it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(read, (bytes,)), forall|value: &T| #[trigger] call_requires(write, (value,)),
+    ensures
+        out matches Ok(value) ==> bytes@.len() <= most_bytes && call_ensures(read, (bytes,), Ok(value))
+            && exists|written: Vec<u8>| #[trigger] call_ensures(write, (&value,), written) && written@ == bytes@,
+        out matches Err(Refused::TooLong) ==> bytes@.len() > most_bytes,
+        out matches Err(Refused::Unreadable(error)) ==> call_ensures(read, (bytes,), Err(error)),
+        out matches Err(Refused::OtherForm) ==> exists|value: T, written: Vec<u8>|
+            call_ensures(read, (bytes,), Ok(value)) && #[trigger] call_ensures(write, (&value,), written) && written@ != bytes@,
+))]
+pub(super) fn canonical<T, E, R: Fn(&[u8]) -> Result<T, E>, W: Fn(&T) -> Vec<u8>>(
+    bytes: &[u8], most_bytes: u64, read: R, write: W,
+) -> Result<T, Refused<E>> {
+    if bytes.len() as u64 > most_bytes { return Err(Refused::TooLong); }
+    let value = match read(bytes) {
+        Ok(value) => value,
+        Err(error) => return Err(Refused::Unreadable(error)),
+    };
+    let written = write(&value);
+    if written.as_slice() != bytes { return Err(Refused::OtherForm); }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(written@ =~= bytes@); }
+    Ok(value)
 }

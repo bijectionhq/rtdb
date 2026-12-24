@@ -1,5 +1,5 @@
 {
-  "summary": "The fields that an image lists of the reservation book (LISTED-TURNS-1). A turn, a receipt and a restore fence are taken exactly if every field is there, each digest has 32 bytes, a footprint is within its budget and the fence is at or below the sequence floor. What was written of each reads back as it was held, and a turn has no charge before its receipt is read, which is what `reopened` asks of its lists.",
+  "summary": "The fields that an image lists of the reservation book (LISTED-TURNS-1). A turn, a receipt and a restore fence are taken exactly if every field is there, each digest has 32 bytes, a footprint is within its budget and the fence is at or below the sequence floor. What was written of each reads back as it was held, and a turn has no charge before its receipt is read, which is what `reopened` asks of its lists. A list is read whole and in order or not at all. An image is taken only within its budget and in the one form that its writer gives it, so a book has one image.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/reservation.rs"
   ],
@@ -13,7 +13,11 @@
     "proof::listed::fence": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
     "proof::laws::a_turn_is_read_back": "verification/verus/listed_turns/laws.rs",
     "proof::laws::a_receipt_is_read_back": "verification/verus/listed_turns/laws.rs",
-    "proof::laws::a_fence_is_read_back": "verification/verus/listed_turns/laws.rs"
+    "proof::laws::a_fence_is_read_back": "verification/verus/listed_turns/laws.rs",
+    "proof::listed::every": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+    "proof::listed::canonical": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+    "proof::laws::a_list_is_read_whole_or_not": "verification/verus/listed_turns/laws.rs",
+    "proof::laws::a_book_has_one_image": "verification/verus/listed_turns/laws.rs"
   },
   "controls": {
     "a_digest_reads_as_zeros": {
@@ -114,6 +118,74 @@
         {
           "file": "verification/verus/listed_turns/laws.rs",
           "function": "a_receipt_is_read_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_list_is_read_backwards": {
+      "defect": "The turns of an image are taken in the opposite order.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "find": "Ok(one) => held.push(one),",
+          "replace": "Ok(one) => held.insert(0, one),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "function": "every",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "any_form_of_an_image_is_taken": {
+      "defect": "An image with fields that its writer does not know is taken, and they are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "find": "if written.as_slice() != bytes {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "function": "canonical",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_short_list_may_be_answered": {
+      "defect": "The promise lets a list leave entries out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "find": "out matches Ok(held) ==> held@.len() == entries@.len()\n            && forall",
+          "replace": "out matches Ok(held) ==> held@.len() <= entries@.len()\n            && forall"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/listed_turns/laws.rs",
+          "function": "a_list_is_read_whole_or_not",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_image_may_have_two_forms": {
+      "defect": "The promise says only that an image can be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "find": "call_ensures(read, (bytes,), Ok(value))\n            && exists|written: Vec<u8>| #[trigger] call_ensures(write, (&value,), written) && written@ == bytes@,",
+          "replace": "call_ensures(read, (bytes,), Ok(value)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/listed_turns/laws.rs",
+          "function": "a_book_has_one_image",
           "category": "assertion failed"
         }
       ]
