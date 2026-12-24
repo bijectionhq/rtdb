@@ -102,7 +102,7 @@
 -- A null scale gives null for every value, also for a NaN and an infinity. XTQL ROUND takes a half away from zero, and leaves an infinity as it is under a null scale.
 -- ROUND at a scale past the last digit of a floating value returns the value, also where the scaled value is past the integers that a double holds.
 -- An SQL cast to TIME(n), TIMESTAMP(n) or DURATION(n) cuts every source off at n digits of a second: an instant and a time at the last such tick that is not after it, a duration toward zero. It does not round, so no instant moves past the end of a period that held it.
--- A cast to an interval of two fields that ends in SECOND(n) cuts toward zero, an interval as the text of one.
+-- A cast to an interval that ends in SECOND(n), alone or after another field, cuts at n digits toward zero, an interval as the text of one. SECOND(0) keeps no fraction.
 -- An n above nine is refused when the statement is bound, whatever the source is. An XTQL cast applies n to a text alone.
 -- A timestamp taken to a coarser unit, by a cast, a period, CONTAINS or RANGE_BINS, becomes the last tick that is not after it, before 1970 too.
 -- A bound of a period and the instant that CONTAINS tests are placed in the session zone when they are a date or a local timestamp.

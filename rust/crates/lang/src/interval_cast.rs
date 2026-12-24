@@ -40,7 +40,7 @@ pub(crate) fn cast(
         if qualifier.end.is_some() {
             multi(text, qualifier)?
         } else {
-            single(text, qualifier.start)?
+            single(text, qualifier)?
         }
     } else if let Some(value) = integer(value) {
         integer_interval(
@@ -129,7 +129,8 @@ fn integer_interval(value: i64, field: F) -> Result<IntervalParts> {
     Ok(result)
 }
 
-fn single(text: &str, field: F) -> Result<IntervalParts> {
+fn single(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
+    let field = qualifier.start;
     if field != F::Second {
         let invalid = || {
             Anomaly::from_code(errors::INVALID_INTERVAL, "Parse error. Single field INTERVAL string must contain a positive or negative integer.").with_context("interval", text.into())
@@ -160,7 +161,7 @@ fn single(text: &str, field: F) -> Result<IntervalParts> {
     Ok(IntervalParts {
         months: 0,
         days: 0,
-        nanos,
+        nanos: cut_second(nanos, qualifier)?,
     })
 }
 
@@ -214,9 +215,8 @@ fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<Inte
     })
 }
 
-/// The nanoseconds cut toward zero to the fraction digits of the qualifier, for an interval and for the text of a
-/// qualifier with two fields. So both give one result, and a negative interval is cut as its size is. The text of a
-/// single SECOND is not cut: it keeps every nanosecond.
+/// The nanoseconds cut toward zero to the fraction digits of the qualifier, for an interval and for the text of one,
+/// whatever the qualifier. So both keep one fraction, and a negative interval is cut as its size is.
 fn cut_second(nanos: i64, qualifier: &IntervalQualifier) -> Result<i64> {
     let digits = crate::fractional_precision(qualifier.fractional_precision.ok_or_else(overflow)?, true)?;
     cut_tick(nanos, 10i64.pow(9 - digits), Cut::TowardZero).ok_or_else(overflow)

@@ -1,5 +1,5 @@
 {
-  "summary": "An interval cast to two fields that end in SECOND cuts a negative interval as it cuts its size, toward zero, whether it reads an interval or the text of one.",
+  "summary": "An interval cast to a qualifier that ends in SECOND cuts a negative interval as it cuts its size, toward zero, whether it reads an interval or the text of one.",
   "caller_sources": [
     "rust/crates/lang/src/interval_cast.rs"
   ],

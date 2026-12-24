@@ -1,5 +1,5 @@
-//! An interval cast cuts a negative interval as it cuts its size. For a qualifier of two fields that ends in SECOND,
-//! `lang/src/interval_cast.rs` cuts an interval and the text of one by the same call, so both have this result.
+//! An interval cast cuts a negative interval as it cuts its size. For every qualifier that ends
+//! in SECOND, `lang/src/interval_cast.rs` cuts an interval and the text of one by the same call, so both have this result.
 
 use crate::cut_tick::{cut_of, Cut};
 use vstd::prelude::*;

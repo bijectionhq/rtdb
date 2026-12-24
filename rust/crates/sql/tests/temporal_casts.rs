@@ -125,7 +125,7 @@ async fn interval_sql_qualifiers_keep_source_dependent_output_types() {
     for (source, expected) in [
         ("SELECT CAST('1-10' AS INTERVAL YEAR TO MONTH)",V::IntervalYearMonth(22)),
         ("SELECT CAST('1 10:10:10.111111111' AS INTERVAL DAY TO SECOND(7))",V::IntervalMonthDayNano { months: 0, days: 1, nanoseconds: 36_610_111_111_100 }),
-        ("SELECT CAST('1.123456789' AS INTERVAL SECOND(0))",V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 1_123_456_789 }),
+        ("SELECT CAST('1.123456789' AS INTERVAL SECOND(0))",V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 1_000_000_000 }),
         ("SELECT CAST(3 AS INTERVAL DAY)",V::IntervalMonthDayMicro { months: 0, days: 3, nanoseconds: 0 }),
         ("SELECT CAST(CAST('PT36H10M10.111111S' AS DURATION(6)) AS INTERVAL DAY TO SECOND(4))",V::IntervalMonthDayMicro { months: 0, days: 1, nanoseconds: 43_810_111_100_000 }),
     ] { assert_eq!(query(source,"UTC").await.unwrap(),(expected.logical_type(),expected)); }
@@ -140,6 +140,8 @@ async fn an_interval_and_its_text_are_cut_toward_zero_alike() {
         ("-0 0:0:1.5", "PT-1.5S", "DAY TO SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -1_000_000_000 }),
         ("0 0:0:1.5", "PT1.5S", "DAY TO SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 1_000_000_000 }),
         ("-0:0:0.999999", "PT-0.999999S", "HOUR TO SECOND(3)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -999_000_000 }),
+        ("-1.5", "PT-1.5S", "SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -1_000_000_000 }),
+        ("1.123456789", "PT1.123456789S", "SECOND(4)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 1_123_400_000 }),
         ("-0:0.9", "PT-0.9S", "MINUTE TO SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 0 }),
         ("-2:0.25", "PT-2M-0.25S", "MINUTE TO SECOND(1)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -120_200_000_000 }),
         ("-1 10:10:10.111111111", "-P1DT10H10M10.111111111S", "DAY TO SECOND(7)",

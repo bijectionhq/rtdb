@@ -575,7 +575,9 @@ Rows are read as before. Look for negative numbers in columns that were filled f
 * A local timestamp outside the calendar is refused with `rtdb.value/invalid-date` where it enters: a parameter, a bulk ingest, an Arrow `COPY`, a native write, a cast or a result of arithmetic. Only a timestamp without a zone that counts seconds can be one.
 Before, it was stored. A `WHERE a = b` over it was then refused, while a join on the same two columns answered.
 * A `SUM` over `DECIMAL` is refused only where its total does not fit, whatever the order of the rows. Before, a partial sum that did not fit refused it, so the same rows could answer in one order and be refused in another.
-* A cast of a negative interval to an interval of two fields that ends in `SECOND(n)` cuts toward zero, as a cast of the text does. `CAST(INTERVAL 'PT-1.5S' AS INTERVAL DAY TO SECOND(0))` is minus one second, and was minus two.
+* A cast of a negative interval to an interval that ends in `SECOND(n)` cuts toward zero, as a cast of the text does. `CAST(INTERVAL 'PT-1.5S' AS INTERVAL DAY TO SECOND(0))` is minus one second, and was minus two.
+* In Rust, `Value::Timestamp` can be matched but no longer built by hand. `Value::instant` makes a timestamp with a zone, and `Value::timestamp` makes any and refuses a local time outside the calendar.
+* A cast of a text to `INTERVAL SECOND(n)` keeps `n` digits of the fraction, as the cast of an interval does. It kept nine before, so `CAST('1.123456789' AS INTERVAL SECOND(0))` is now one second.
 * An integer cast of a number of any size that does not fit is refused with `rtdb.lang/overflow-error`, SQLSTATE 22003. Beyond 39 digits it was `rtdb.expression/overflow-error`, which is gone. `CAST(1e30 AS BIGINT)` and `CAST(1e39 AS BIGINT)` now answer alike.
 * `SQRT`, `LN`, `LOG`, `LOG10`, `POWER`, `ASIN`, `ACOS`, `SIN`, `COS` and `TAN` refuse an argument outside their domain with `rtdb.lang/overflow-error`.
 `SQRT(-1)` and `POWER(-1, 0.5)` were NaN, and `LN(0)` was minus infinity.
