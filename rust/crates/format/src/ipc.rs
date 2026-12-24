@@ -5,6 +5,8 @@ use arrow_data::ArrayData;
 use rtdb_value::error::{Anomaly, Result};
 
 pub mod admission;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod allocation;
 mod buffer_layout;
 mod canonical;
 pub mod copy_input;
@@ -18,6 +20,8 @@ pub mod pages;
 mod projection;
 pub mod read;
 mod record_spans;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod validity;
 pub mod write;
 
 pub use admission::*;
@@ -27,9 +31,11 @@ pub use write::*;
 
 #[allow(unused_imports)]
 use admission::{
-    BLOCK_ALIGNMENT, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
-    compressed_buffer_length, decoded_buffer_span, kept_buffer_bound, validate_lz4_frame,
+    addressable, allocation_add, allocation_mul, codec_workspace,
+    compressed_buffer_length, decoded_buffer_span, validate_lz4_frame,
 };
+#[allow(unused_imports)]
+use allocation::{BLOCK_ALIGNMENT, arrow_descriptors, kept_buffer_bound};
 #[allow(unused_imports)]
 use read::{block_message, ipc_body_aligned};
 

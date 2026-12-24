@@ -14,6 +14,10 @@ use crate::arrow_tail::footer_in;
 use crate::file_block::FileBlock;
 
 use super::{
+    allocation::{
+        BlockCopies, FrameCost, StreamCost, arrow_descriptors, decoded_buffer_bound, full_bound, message_base, metadata_bound,
+        opening_bound, row_descriptors,
+    },
     buffer_layout::{LayoutFault, content, decoded_after, placed, prefixed}, decoded_schema, funded::sole_grant, invalid, nulls, read_error, within,
     read::{
         OwnedStream, StreamSource, block_header, decode_schema_message, file_block, read_footer_place, revalidate_normalized_message,
@@ -34,15 +38,13 @@ pub struct FileLayout {
 impl FileLayout {
     /// Reserve this bound while the reader, its dictionaries or its schema remain reachable.
     pub fn opening_allocation_bound(&self) -> Result<usize> {
-        allocation_add(allocation_add(allocation_mul(self.footer_encoded_bytes, 16)?, 65_536)?, self.dictionary_decoding_bound)
+        addressable(opening_bound(self.footer_encoded_bytes, self.dictionary_decoding_bound))
     }
 
     /// Reserve this bound while retaining every decoded batch, dictionary and schema from a file of metadata. The nodes that
     /// its reader builds from the pages are counted as eight times their encoded bytes.
     pub fn full_allocation_bound(&self) -> Result<usize> {
-        self.page_decoding_bounds.iter().zip(&self.page_encoded_bytes).try_fold(self.opening_allocation_bound()?, |bytes, (page, encoded)| {
-            allocation_add(allocation_add(bytes, *page)?, allocation_mul(*encoded, 8)?)
-        })
+        addressable(full_bound(self.opening_allocation_bound()?, &self.page_decoding_bounds, &self.page_encoded_bytes))
     }
 }
 
@@ -129,42 +131,35 @@ struct AdmittedFrame<'a> {
 
 pub(super) struct StreamAdmission<'a> {
     frames: Result<PaidVec<AdmittedFrame<'a>>>,
-    storage: usize,
-    scratch: usize,
-    pages: usize,
-    dictionaries: usize,
+    cost: StreamCost,
     bufferless_fields: Option<usize>,
 }
 
 impl<'a> StreamAdmission<'a> {
     pub(super) fn new(memory: &Arc<MemoryBudget>) -> Self {
-        Self { frames: Ok(PaidVec::new(memory)), storage: 0, scratch: 0,
-            pages: 0, dictionaries: 0, bufferless_fields: None }
+        Self { frames: Ok(PaidVec::new(memory)), cost: StreamCost::none(), bufferless_fields: None }
     }
 
     pub(super) fn new_with_schema(memory: &Arc<MemoryBudget>, schema: &Schema) -> Self {
         let bufferless_fields = schema.fields().iter()
             .all(|field| matches!(field.data_type(), DataType::Null))
             .then_some(schema.fields().len());
-        Self { frames: Ok(PaidVec::new(memory)), storage: 0, scratch: 0,
-            pages: 0, dictionaries: 0, bufferless_fields }
+        Self { frames: Ok(PaidVec::new(memory)), cost: StreamCost::none(), bufferless_fields }
     }
 
     pub(super) fn push(&mut self, source: StreamSource<'a>, frame: StreamFrame<'a>) -> Result<()> {
         let body = within(source.bytes(), frame.body.clone())?;
         let message = &frame.message;
-        let header_work = allocation_add(8192, allocation_mul(frame.header.len(), 16)?)?;
-        let mut storage = 8192;
-        let mut scratch = header_work;
+        let header_work = addressable(metadata_bound(frame.header.len()))?;
+        let mut cost = FrameCost::message(header_work);
         if let Some(schema) = message.header_as_schema() {
             // This bound covers translation and the retained schema. Release the
             // translation portion before admitting record and dictionary buffers.
-            storage = stream_schema_bound(schema, header_work)?;
+            cost = FrameCost::schema(stream_schema_bound(schema, header_work)?);
             self.bufferless_fields = schema.fields().and_then(|fields| {
                 fields.iter().all(|field| field.type_type() == arrow_ipc::Type::Null && field.dictionary().is_none())
                     .then_some(fields.len())
             });
-            scratch = 0;
         }
         if let Some(batch) = stream_batch_header(message) {
             let workspace = codec_workspace(batch)?;
@@ -175,25 +170,22 @@ impl<'a> StreamAdmission<'a> {
                     && batch.nodes().is_some_and(|nodes| nodes.len() == fields) =>
                 {
                     // Null arrays have no validity bitmap. Only their field descriptors are allocated.
-                    allocation_mul(fields, arrow_descriptors(0)?)?
+                    allocation_mul(fields, addressable(arrow_descriptors(0))?)?
                 }
                 _ => record_batch_descriptor_bound(batch)?,
             };
-            storage = allocation_add(storage, descriptors)?;
-            scratch = allocation_add(scratch, allocation_add(storage, workspace)?)?;
+            cost = addressable(cost.batch(descriptors, workspace))?;
             visit_decoded_buffer_lengths(batch, body.len(), |start| compressed_buffer_length(body, start), |decoded| {
-                storage = allocation_add(storage, allocation_add(decoded, 512)?)?;
-                scratch = allocation_add(scratch, allocation_add(allocation_mul(decoded, 3)?, 256)?)?;
+                cost = addressable(cost.buffer(decoded))?;
                 Ok(())
             })?;
         }
         if source.needs_copy(body, true) {
-            storage = allocation_add(storage, allocation_add(body.len(), 256)?)?;
+            cost = addressable(cost.copied(body.len()))?;
         }
-        self.storage = allocation_add(self.storage, storage)?;
-        self.scratch = self.scratch.max(scratch);
-        self.pages = allocation_add(self.pages, usize::from(message.header_type() == arrow_ipc::MessageHeader::RecordBatch))?;
-        self.dictionaries = allocation_add(self.dictionaries, usize::from(message.header_type() == arrow_ipc::MessageHeader::DictionaryBatch))?;
+        let kind = message.header_type();
+        self.cost = addressable(self.cost.with(cost, kind == arrow_ipc::MessageHeader::RecordBatch, kind == arrow_ipc::MessageHeader::DictionaryBatch))?;
+        let storage = cost.storage();
         if let Ok(frames) = &mut self.frames && let Err(error) = frames.push(AdmittedFrame { source, frame, storage }) {
             // A late malformed frame takes precedence over cache admission.
             self.frames = Err(error);
@@ -202,15 +194,13 @@ impl<'a> StreamAdmission<'a> {
     }
 
     pub(super) fn decode(self, memory: &Arc<MemoryBudget>) -> Result<OwnedStream> {
-        let inventory = allocation_mul(self.dictionaries, 256)?;
         let mut frames = self.frames?.into_iter();
         let first = frames.next().ok_or_else(|| invalid("Arrow stream has no schema"))?;
         if !first.frame.body.is_empty() { return Err(invalid("Arrow schema has a body")); }
         let mut schema_charge = memory.reserve(first.storage)?;
         let schema = decoded_schema::adapt(&Arc::new(decode_schema_message(first.frame.message)?))?;
         sole_grant(&mut schema_charge)?.settle_to(retained_stream_schema_bound(&schema)?)?;
-        let body_storage = self.storage - first.storage;
-        let bound = allocation_add(allocation_add(body_storage, self.scratch)?, inventory)?;
+        let bound = addressable(self.cost.reserved(first.storage))?;
         let mut charge = memory.reserve(bound)?;
         let grant = sole_grant(&mut charge)?;
         let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
@@ -226,10 +216,9 @@ impl<'a> StreamAdmission<'a> {
     }
 
     pub(super) fn decode_with_schema(self, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<OwnedStream> {
-        let inventory = allocation_mul(self.dictionaries, 256)?;
         let frames = self.frames?;
         let schema_charge = memory.reserve(retained_stream_schema_bound(&schema)?)?;
-        let bound = allocation_add(allocation_add(self.storage, self.scratch)?, inventory)?;
+        let bound = addressable(self.cost.reserved(0))?;
         let mut charge = memory.reserve(bound)?;
         let grant = sole_grant(&mut charge)?;
         let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
@@ -372,12 +361,6 @@ pub(super) fn contains_dense_union(ty: &DataType) -> bool {
     }
 }
 
-fn row_descriptors(rows: usize) -> Result<usize> { allocation_mul(allocation_add(rows, 1)?, 4096) }
-
-pub(super) fn arrow_descriptors(rows: usize) -> Result<usize> {
-    allocation_add(4096, allocation_mul(rows.div_ceil(8), 4)?)
-}
-
 fn framed_message_allocation_bound(header: &[u8], body: &[u8], metadata_length: usize) -> Result<usize> {
     let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
     if let Some(schema) = message.header_as_schema() { validate_decimal_metadata(schema)?; }
@@ -397,51 +380,38 @@ pub(super) fn block_message_bound(
         return message_bound(message, metadata_length, body_length, arrow_descriptors, compressed_length);
     };
     if usize::try_from(message.bodyLength()).map_err(invalid)? > body_length { return Err(invalid("Arrow message body is truncated")); }
-    let described = record_field_bound(allocation_add(8192, allocation_mul(metadata_length, 16)?)?, batch, arrow_descriptors)?;
-    let block = allocation_add(buffer_allocation(body_length)?, 2 * BLOCK_ALIGNMENT)?;
-    let (mut misplaced, mut lent) = (0, 0);
+    let described = record_field_bound(addressable(metadata_bound(metadata_length))?, batch, arrow_descriptors)?;
+    let mut copies = addressable(BlockCopies::of(body_length))?;
     for buffer in batch.buffers().into_iter().flatten() {
         let (span, length, _) = decoded_buffer_span(buffer, body_length, false, |_| Err(invalid("An uncompressed Arrow buffer has no length prefix")))?;
-        let copy = buffer_allocation(length)?;
-        lent = allocation_add(lent, copy)?;
-        if span.start % WIDEST_VALUE != 0 { misplaced = allocation_add(misplaced, copy)?; }
+        copies = addressable(copies.with(span.start, length))?;
     }
-    let copied = allocation_add(block, misplaced)?.max(lent);
     // Unknown null counts are written into a copy of the whole block where the file has dictionaries.
     let unknown = batch.nodes().is_some_and(|nodes| nodes.iter().any(|node| node.null_count() < 0));
-    allocation_add(allocation_add(described, copied)?, if unknown { block } else { 0 })
+    addressable(copies.total(described, unknown))
 }
 
 /// How many times a read of an uncompressed page holds its bytes: as they were fetched, and as they are decoded. The descriptors
 /// of its columns and its metadata come on top, and do not grow with the size of its values.
 pub const PAGE_READ_COPIES: usize = 2;
 
-/// What an Arrow buffer of `length` bytes allocates.
-fn buffer_allocation(length: usize) -> Result<usize> { Ok(allocation_add(length, 63)? & !63) }
-
-/// Where the body of a copied block starts.
-pub(super) const BLOCK_ALIGNMENT: usize = 64;
-
-/// The widest alignment of a value that Arrow reads in place.
-const WIDEST_VALUE: usize = std::mem::align_of::<u128>();
-
-fn message_bound(message: &arrow_ipc::Message<'_>, header_length: usize, body_length: usize, field_bound: fn(usize) -> Result<usize>, compressed_length: impl FnMut(usize) -> Result<i64>) -> Result<usize> {
-    let mut bound = allocation_add(8192, allocation_add(allocation_mul(header_length, 16)?, allocation_mul(body_length, 4)?)?)?;
+fn message_bound(message: &arrow_ipc::Message<'_>, header_length: usize, body_length: usize, field_bound: fn(usize) -> Option<usize>, compressed_length: impl FnMut(usize) -> Result<i64>) -> Result<usize> {
+    let mut bound = addressable(message_base(header_length, body_length))?;
     if usize::try_from(message.bodyLength()).map_err(invalid)? > body_length { return Err(invalid("Arrow message body is truncated")); }
     if let Some(batch) = stream_batch_header(message) {
         bound = allocation_add(bound, codec_workspace(batch)?)?;
         bound = record_field_bound(bound, batch, field_bound)?;
         visit_decoded_buffer_lengths(batch, body_length, compressed_length, |decoded| {
-            bound = allocation_add(bound, decoded_buffer_bound(decoded)?)?;
+            bound = allocation_add(bound, addressable(decoded_buffer_bound(decoded))?)?;
             Ok(())
         })?;
     }
     Ok(bound)
 }
 
-fn record_field_bound(mut bound: usize, batch: arrow_ipc::RecordBatch<'_>, field_bound: fn(usize) -> Result<usize>) -> Result<usize> {
+fn record_field_bound(mut bound: usize, batch: arrow_ipc::RecordBatch<'_>, field_bound: fn(usize) -> Option<usize>) -> Result<usize> {
     if let Some(nodes) = batch.nodes() {
-        for node in nodes { bound = allocation_add(bound, field_bound(usize::try_from(node.length()).map_err(invalid)?)?)?; }
+        for node in nodes { bound = allocation_add(bound, addressable(field_bound(usize::try_from(node.length()).map_err(invalid)?))?)?; }
     }
     Ok(bound)
 }
@@ -526,13 +496,6 @@ pub(super) fn checked_buffer_layout<E>(
     let (decoded, decompresses) = content(length, stated).map_err(BufferLayoutError::Unfit)?;
     Ok((span, decoded, decompresses))
 }
-
-/// Bounds one buffer that a projection keeps. One that is not decompressed is lent by the body or copied once to an aligned place.
-pub(super) fn kept_buffer_bound(length: usize, decompresses: bool) -> Result<usize> {
-    allocation_add(if decompresses { allocation_mul(length, 4)? } else { buffer_allocation(length)? }, 512)
-}
-
-fn decoded_buffer_bound(length: usize) -> Result<usize> { allocation_add(allocation_mul(length, 4)?, 512) }
 
 pub(super) fn validate_lz4_lengths(message: &arrow_ipc::Message<'_>, body: &[u8]) -> Result<()> {
     let Some(batch) = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|batch| batch.data())) else { return Ok(()); };
@@ -648,7 +611,9 @@ pub fn file_allocation_bound(bytes: &[u8]) -> Result<usize> {
     Ok(bound)
 }
 
-pub(super) fn allocation_add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }
-pub(super) fn allocation_mul(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }
+/// A bound that some `usize` holds.
+pub(super) fn addressable<T>(bound: Option<T>) -> Result<T> { bound.ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }
+pub(super) fn allocation_add(left: usize, right: usize) -> Result<usize> { addressable(left.checked_add(right)) }
+pub(super) fn allocation_mul(left: usize, right: usize) -> Result<usize> { addressable(left.checked_mul(right)) }
 
 pub(super) fn dictionary_count(schema: &Schema) -> Result<usize> { Ok(rtdb_columnar::ipc::schema_metrics(schema, 64)?.1) }

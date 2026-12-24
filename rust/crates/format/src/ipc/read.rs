@@ -20,11 +20,11 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     admission::{
-        BLOCK_ALIGNMENT, FileLayout, StreamAdmission, StreamFrame, allocation_add, allocation_mul,
+        FileLayout, StreamAdmission, StreamFrame, allocation_add, allocation_mul,
         block_message_bound, compressed_buffer_length, inspect_file, stream_message,
         validate_lz4_batch, validate_lz4_lengths, visit_stream_frames,
     },
-    block_root, decoded_schema, event_projection, funded::sole_grant, invalid, nulls,
+    allocation::BLOCK_ALIGNMENT, block_root, decoded_schema, event_projection, funded::sole_grant, invalid, nulls,
     projection,
     read_error, within,
 };

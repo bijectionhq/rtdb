@@ -2,9 +2,7 @@ use std::{borrow::Cow, io::Read};
 use arrow_ipc::{CompressionType, MetadataVersion, RecordBatch};
 use arrow_schema::{DataType, Schema, UnionMode};
 use rtdb_value::error::Result;
-use super::{invalid, within};
-use rtdb_value::field::{self, Misfit};
-use crate::packed_bits::last_byte_mask;
+use super::{compressed_buffer_length, decoded_buffer_span, invalid, validity::null_rows, within};
 
 #[cfg(test)]
 mod tests;
@@ -103,18 +101,12 @@ impl NullCounts<'_> {
         let buffers = self.batch.buffers().ok_or_else(|| invalid("Arrow batch has no buffer inventory"))?;
         if self.buffer >= buffers.len() { return Err(invalid("Arrow validity exceeds its buffer inventory")); }
         let buffer = buffers.get(self.buffer);
-        let start = usize::try_from(buffer.offset()).map_err(invalid)?;
-        let size = usize::try_from(buffer.length()).map_err(invalid)?;
-        let encoded = within(self.body, field::span(start, size, self.body.len()).map_err(|misfit| match misfit {
-            Misfit::Overflow => invalid("Arrow validity buffer offset overflow"),
-            Misfit::Outside => invalid("Arrow validity exceeds the message body"),
-        })?)?;
-        if encoded.is_empty() { return Ok(0); }
-        let bits = if let Some(compression) = self.batch.compression() {
-            let (prefix, packed) = encoded.split_first_chunk::<8>().ok_or_else(|| invalid("Compressed Arrow validity has no length"))?;
-            let expected = i64::from_le_bytes(*prefix);
-            if expected == -1 { Cow::Borrowed(packed) } else if expected == 0 { Cow::Borrowed(&[][..]) } else {
-                let expected = usize::try_from(expected).map_err(invalid)?;
+        let compression = self.batch.compression();
+        let (span, expected, decompresses) = decoded_buffer_span(buffer, self.body.len(), compression.is_some(), |start| compressed_buffer_length(self.body, start))?;
+        if expected == 0 { return Ok(0); }
+        let bits = match compression.filter(|_| decompresses) {
+            Some(compression) => {
+                let packed = within(self.body, span.start + 8..span.end)?;
                 // The file states this length, so a length that no memory can hold must refuse the file.
                 let mut decoded = Vec::new();
                 decoded.try_reserve_exact(expected).map_err(invalid)?;
@@ -132,14 +124,8 @@ impl NullCounts<'_> {
                 if decoded.len() != expected { return Err(invalid("Arrow validity differs from its declared buffer length")); }
                 Cow::Owned(decoded)
             }
-        } else { Cow::Borrowed(encoded) };
-        if bits.is_empty() { return Ok(0); }
-        let whole = length / 8;
-        let remainder = length % 8;
-        let required = whole.checked_add(usize::from(remainder != 0)).ok_or_else(|| invalid("Arrow validity length overflow"))?;
-        if bits.len() < required { return Err(invalid("Arrow validity bitmap is shorter than its field")); }
-        let mut valid = bits.iter().take(whole).map(|byte| byte.count_ones() as usize).sum::<usize>();
-        if remainder != 0 && let Some(last) = bits.get(whole) { valid += (last & last_byte_mask(length)).count_ones() as usize; }
-        Ok(length - valid)
+            None => Cow::Borrowed(within(self.body, span.end - expected..span.end)?),
+        };
+        null_rows(&bits, length).ok_or_else(|| invalid("Arrow validity bitmap is shorter than its field"))
     }
 }

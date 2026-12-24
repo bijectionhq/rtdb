@@ -11,7 +11,7 @@ use flatbuffers::FlatBufferBuilder;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
-    BLOCK_ALIGNMENT, PageProjection, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
+    BLOCK_ALIGNMENT, PageProjection, addressable, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
     compressed_buffer_length, decoded_buffer_span, invalid,
     ipc_body_aligned, kept_buffer_bound, nulls, validate_lz4_frame, within,
 };
@@ -484,7 +484,7 @@ impl<'a, 'b> Layout<'a, 'b> {
             if keep {
                 self.decompresses |= decompresses;
                 if self.measure {
-                    self.retained.bound = allocation_add(self.retained.bound, kept_buffer_bound(decoded, decompresses)?)?;
+                    self.retained.bound = allocation_add(self.retained.bound, addressable(kept_buffer_bound(decoded, decompresses))?)?;
                 }
                 if self.lz4 && decompresses {
                     self.retained.frames.push(
@@ -573,7 +573,7 @@ impl<'a, 'b> Layout<'a, 'b> {
                 }
                 let rows = node.length() as usize;
                 self.retained.bound =
-                    allocation_add(self.retained.bound, allocation_add(arrow_descriptors(rows)?, descriptor)?)?;
+                    allocation_add(self.retained.bound, allocation_add(addressable(arrow_descriptors(rows))?, descriptor)?)?;
             }
             let end = self.position;
             if let Some(last) = self.retained.spans.last_mut().filter(|last| last.end == start) {

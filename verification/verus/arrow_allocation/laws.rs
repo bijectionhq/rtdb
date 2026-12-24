@@ -1,0 +1,107 @@
+// What is reserved covers what decoding allocates, however it holds the bytes.
+
+use crate::allocation::{block_total, copies, rounded, summed, BLOCK_ALIGNMENT};
+use crate::message_frame::least_multiple;
+use crate::validity::{flags, null_rows};
+use vstd::prelude::*;
+
+verus! {
+
+proof fn a_copy_is_no_shorter(length: int)
+    requires 0 <= length,
+    ensures length <= rounded(length) < length + 64, rounded(length) % 64 == 0,
+{
+    least_multiple(length, BLOCK_ALIGNMENT as int);
+}
+
+pub open spec fn stated(buffers: Seq<(int, int)>) -> bool {
+    forall|i: int| 0 <= i < buffers.len() ==> 0 <= (#[trigger] buffers[i]).1
+}
+
+proof fn copies_are_no_debt(buffers: Seq<(int, int)>, misplaced: bool)
+    requires stated(buffers),
+    ensures 0 <= copies(buffers, misplaced),
+    decreases buffers.len(),
+{
+    if buffers.len() > 0 {
+        let before = buffers.drop_last();
+        assert forall|i: int| 0 <= i < before.len() implies 0 <= (#[trigger] before[i]).1 by { assert(before[i] == buffers[i]); }
+        copies_are_no_debt(before, misplaced);
+        assert(0 <= buffers[buffers.len() - 1].1);
+        a_copy_is_no_shorter(buffers.last().1);
+    }
+}
+
+/// A block that the reader copies is held with the bytes in front of its metadata, and its misplaced buffers once more.
+/// All of it is reserved, and so is the copy that unknown null counts are written into.
+proof fn a_copied_block_is_reserved(lead: int, metadata: int, body: int, buffers: Seq<(int, int)>, unknown: bool)
+    requires 0 <= lead < 64, 0 <= metadata, 0 <= body, stated(buffers),
+    ensures ({
+        let block = rounded(lead + metadata + body);
+        block + copies(buffers, true) + (if unknown { rounded(metadata + body) } else { 0 })
+            <= block_total(8192 + 16 * metadata, body, buffers, unknown)
+    }),
+{
+    a_copy_is_no_shorter(lead + metadata + body);
+    a_copy_is_no_shorter(metadata + body);
+    a_copy_is_no_shorter(body);
+    copies_are_no_debt(buffers, true);
+}
+
+/// A block that is lent may need a copy of each of its buffers.
+proof fn a_lent_block_is_reserved(described: int, body: int, buffers: Seq<(int, int)>, unknown: bool)
+    requires 0 <= body, stated(buffers),
+    ensures described + copies(buffers, false) <= block_total(described, body, buffers, unknown),
+{
+    a_copy_is_no_shorter(body);
+}
+
+pub open spec fn costs(frames: Seq<(int, int, bool, bool)>) -> bool {
+    forall|i: int| 0 <= i < frames.len() ==> 0 <= (#[trigger] frames[i]).0 && 0 <= frames[i].1
+}
+
+proof fn sums_are_no_debt(frames: Seq<(int, int, bool, bool)>)
+    requires costs(frames),
+    ensures 0 <= summed(frames).storage,
+    decreases frames.len(),
+{
+    if frames.len() > 0 {
+        let before = frames.drop_last();
+        assert forall|i: int| 0 <= i < before.len() implies 0 <= (#[trigger] before[i]).0 && 0 <= before[i].1 by {
+            assert(before[i] == frames[i]);
+        }
+        sums_are_no_debt(before);
+        assert(0 <= frames[frames.len() - 1].0);
+    }
+}
+
+/// Each message of a stream is paid from the reserved storage, and its scratch fits beside it.
+proof fn every_message_is_paid(frames: Seq<(int, int, bool, bool)>, at: int)
+    requires 0 <= at < frames.len(), costs(frames),
+    ensures frames[at].0 <= summed(frames).storage, frames[at].1 <= summed(frames).scratch,
+    decreases frames.len(),
+{
+    let before = frames.drop_last();
+    assert forall|i: int| 0 <= i < before.len() implies 0 <= (#[trigger] before[i]).0 && 0 <= before[i].1 by {
+        assert(before[i] == frames[i]);
+    }
+    assert(0 <= frames[frames.len() - 1].0);
+    sums_are_no_debt(before);
+    if at < before.len() {
+        every_message_is_paid(before, at);
+        assert(before[at] == frames[at]);
+    }
+}
+
+/// A row counts as null by its own bit. What stands behind the last row changes no count.
+fn bits_behind_the_rows_say_nothing(one: &[u8], other: &[u8], rows: usize)
+    requires
+        rows <= 8 * one@.len(), rows <= 8 * other@.len(),
+        forall|at: int| 0 <= at < rows ==> flags(one@, rows as int)[at] == flags(other@, rows as int)[at],
+{
+    let (first, second) = (null_rows(one, rows), null_rows(other, rows));
+    assert(flags(one@, rows as int) =~= flags(other@, rows as int));
+    assert(first is Some && first == second);
+}
+
+}

@@ -10,6 +10,7 @@ use rtdb_value::error::Anomaly;
 
 use super::{
     admission::{BufferLayoutError, FileLayout, NOT_A_COUNT, checked_buffer_layout, data_block, footer_blocks, record_batch_descriptor_bound},
+    allocation::{CopyCost, row_descriptors},
     buffer_layout::LayoutFault,
     funded::sole_grant,
     read::{ArrowFile, MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
@@ -34,25 +35,8 @@ impl From<Anomaly> for CopyInputError {
 
 type Result<T> = std::result::Result<T, CopyInputError>;
 
-struct DecoderBound {
-    permanent: usize,
-    largest_record: usize,
-}
-
-impl DecoderBound {
-    fn new() -> Self { Self { permanent: BASE, largest_record: 0 } }
-
-    fn add_message(&mut self, bound: usize, record: bool) -> Result<()> {
-        if record {
-            self.largest_record = self.largest_record.max(bound);
-        } else {
-            self.permanent = add(self.permanent, bound)?;
-        }
-        Ok(())
-    }
-
-    fn total(&self) -> Result<usize> { add(self.permanent, self.largest_record) }
-}
+/// A sum of the decoder's entitlement that some `usize` holds.
+fn summed<T>(sum: Option<T>) -> Result<T> { sum.ok_or(CopyInputError::Framing("COPY allocation overflow")) }
 
 /// Opens a completed file and reserves the full COPY decoder entitlement before reporting
 /// footer/message agreement errors. The preflight and the reader use the same parsed blocks.
@@ -68,7 +52,7 @@ where
     R: Read + Seek + Send + 'static,
     F: FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
 {
-    let mut bound = DecoderBound::new();
+    let mut bound = CopyCost::of(BASE);
     let at = length.checked_sub(TAIL_BYTES as u64).ok_or(CopyInputError::Framing("Arrow file has no footer"))?;
     file.seek(SeekFrom::Start(at)).map_err(read_error)?;
     let mut tail = [0; TAIL_BYTES];
@@ -80,7 +64,7 @@ where
     file.seek(SeekFrom::Start(start)).map_err(read_error)?;
     file.read_exact(&mut bytes).map_err(read_error)?;
     let footer = arrow_ipc::root_as_footer(&bytes).map_err(read_error)?;
-    bound.permanent = add(bound.permanent, scaled(size, 64, 0, "Arrow footer overflow")?)?;
+    bound = summed(bound.with(scaled(size, 64, 0, "Arrow footer overflow")?, false))?;
     validate_decimal_metadata(footer.schema().ok_or(CopyInputError::Framing("Arrow footer has no schema"))?)?;
     let mut layout = Ok(FileLayout::empty(size));
     for (block, dictionary) in footer_blocks(&footer) {
@@ -96,9 +80,9 @@ where
                 }
             }
         })?.ok_or(CopyInputError::Framing("Missing Arrow file message"))?;
-        bound.add_message(bytes, !dictionary)?;
+        bound = summed(bound.with(bytes, !dictionary))?;
     }
-    sole_grant(&mut decoder)?.cover(bound.total()?)?;
+    sole_grant(&mut decoder)?.cover(summed(bound.total())?)?;
     let layout = layout?;
     let ranges = retained_ranges(&file, &decoder);
     let reader = ArrowFile::from_copy_file(file, footer, start, layout, ranges)?;
@@ -114,16 +98,16 @@ pub fn stream_decoder_bound(
     memory: &Arc<MemoryBudget>,
     mut retain_header: impl FnMut(u64, &[u8], &[u8]),
 ) -> Result<usize> {
-    let mut bound = DecoderBound::new();
+    let mut bound = CopyCost::of(BASE);
     reader.seek(SeekFrom::Start(0)).map_err(read_error)?;
     loop {
         let offset = reader.stream_position().map_err(read_error)?;
         let Some((record, bytes)) = message_allocation(reader, length, memory, &mut |_, prefix, metadata, _| {
             retain_header(offset, prefix.bytes(), metadata);
         })? else { break; };
-        bound.add_message(bytes, record)?;
+        bound = summed(bound.with(bytes, record))?;
     }
-    bound.total()
+    summed(bound.total())
 }
 
 fn message_allocation<R: Read + Seek>(
@@ -163,8 +147,7 @@ fn message_allocation<R: Read + Seek>(
         } else if let Some(nodes) = batch.nodes() {
             for node in nodes {
                 let rows = usize::try_from(node.length()).map_err(read_error)?;
-                let descriptors = rows.checked_add(1).and_then(|rows| rows.checked_mul(4096))
-                    .ok_or(CopyInputError::Framing("IPC node allocation overflow"))?;
+                let descriptors = row_descriptors(rows).ok_or(CopyInputError::Framing("IPC node allocation overflow"))?;
                 bound = add(bound, descriptors)?;
             }
         }
@@ -190,9 +173,7 @@ fn message_allocation<R: Read + Seek>(
     Ok(Some((record, bound)))
 }
 
-fn add(left: usize, right: usize) -> Result<usize> {
-    left.checked_add(right).ok_or(CopyInputError::Framing("COPY allocation overflow"))
-}
+fn add(left: usize, right: usize) -> Result<usize> { summed(left.checked_add(right)) }
 
 fn scaled(bytes: usize, factor: usize, base: usize, message: &'static str) -> Result<usize> {
     bytes.checked_mul(factor).and_then(|bytes| bytes.checked_add(base))
