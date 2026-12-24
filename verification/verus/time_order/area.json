@@ -221,12 +221,22 @@
           "file": "rust/crates/value/src/order/local_time.rs",
           "find": "int_order(left.nano() as int, right.nano() as int))",
           "replace": "Order::Equal)"
+        },
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "        scalar_order::integers(left.nanos() as i128, right.nanos() as i128),",
+          "replace": "        scalar_order::integers(0, 0),"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/time_order/laws.rs",
           "function": "instants_order_as_time",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/time_order/laws.rs",
+          "function": "a_tie_is_one_place",
           "category": "postcondition not satisfied"
         }
       ]
@@ -238,6 +248,11 @@
           "file": "rust/crates/value/src/order/local_time.rs",
           "find": "then_order(int_order(day * 86_400,",
           "replace": "then_order(int_order(day * 82_800,"
+        },
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "scalar_order::integers((day as i128) * 86_400,",
+          "replace": "scalar_order::integers((day as i128) * 82_800,"
         }
       ],
       "expect": [
@@ -255,6 +270,11 @@
           "file": "rust/crates/value/src/order/local_time.rs",
           "find": "{ Order::Greater } else { Order::Less },",
           "replace": "{ Order::Greater } else { instant_order(transition, instant) },"
+        },
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "scalar_order::then(instants(transition, instant), Order::Less)",
+          "replace": "scalar_order::then(instants(transition, instant), Order::Equal)"
         }
       ],
       "expect": [
@@ -272,6 +292,11 @@
           "file": "rust/crates/value/src/order/local_time.rs",
           "find": "if instant_order(transition, instant) is Greater { Order::Greater } else { Order::Less }",
           "replace": "if instant_order(transition, instant) is Greater { Order::Less } else { Order::Greater }"
+        },
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "scalar_order::then(instants(transition, instant), Order::Less)",
+          "replace": "scalar_order::reversed(scalar_order::then(instants(transition, instant), Order::Less))"
         }
       ],
       "expect": [

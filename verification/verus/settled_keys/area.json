@@ -140,6 +140,11 @@
           "file": "rust/crates/value/src/order/settled.rs",
           "find": "        (OrderKey::Oid(a), OrderKey::Oid(b)) => Some(int_order(a as int, b as int)),\n",
           "replace": ""
+        },
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "        (OrderKey::Oid(a), OrderKey::Oid(b)) => scalar_order::integers(*a as i128, *b as i128),\n",
+          "replace": ""
         }
       ],
       "expect": [
@@ -157,6 +162,11 @@
           "file": "rust/crates/value/src/order/settled.rs",
           "find": "Some(reverse_order(day_order(day, instant)))",
           "replace": "Some(day_order(day, instant))"
+        },
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "=> scalar_order::reversed(day_instant(*day, *instant)),",
+          "replace": "=> day_instant(*day, *instant),"
         }
       ],
       "expect": [
@@ -174,6 +184,11 @@
           "file": "rust/crates/value/src/order/settled.rs",
           "find": "(OrderKey::Binary(a), OrderKey::Binary(b)) => Some(bytes_order(a@, b@)),",
           "replace": "(OrderKey::Binary(a), OrderKey::Binary(b)) => Some(Order::Equal),"
+        },
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "(OrderKey::Binary(a), OrderKey::Binary(b)) => bytes(bytes_of(a), bytes_of(b)),",
+          "replace": "(OrderKey::Binary(_), OrderKey::Binary(_)) => Order::Equal,"
         }
       ],
       "expect": [

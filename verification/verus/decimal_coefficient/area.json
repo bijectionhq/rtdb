@@ -1,0 +1,200 @@
+{
+  "summary": "What a decimal coefficient is worth. The bytes of a coefficient spell a big-endian two's-complement number; it is read as an i128 exactly when it fits one, and its sign is the sign of that number, at every length. Two coefficients that do not fit are compared elsewhere, by num-bigint.",
+  "caller_sources": [
+    "rust/crates/value/src/order.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::coefficient::narrowed": "rust/crates/value/src/order/coefficient.rs",
+    "proof::coefficient::beside_zero": "rust/crates/value/src/order/coefficient.rs",
+    "proof::key::DecimalCoeff::as_i128": "rust/crates/value/src/order/coefficient.rs",
+    "proof::key::DecimalCoeff::sign": "rust/crates/value/src/order/coefficient.rs",
+    "proof::laws::one_byte_is_signed": "verification/verus/decimal_coefficient/laws.rs",
+    "proof::laws::a_byte_more": "verification/verus/decimal_coefficient/laws.rs",
+    "proof::coefficient::stays_wide": "rust/crates/value/src/order/coefficient.rs",
+    "proof::coefficient::stays_negative": "rust/crates/value/src/order/coefficient.rs",
+    "proof::coefficient::zero_is_all_zeros": "rust/crates/value/src/order/coefficient.rs"
+  },
+  "controls": {
+    "no_byte_is_too_wide": {
+      "defect": "A coefficient without bytes has no value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "find": "        return Some(0);\n",
+          "replace": "        return None;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "function": "narrowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_byte_has_no_sign": {
+      "defect": "A negative coefficient is read as a positive one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "find": "let mut value: i128 = if bytes[0] >= 128 { -1 } else { 0 };",
+          "replace": "let mut value: i128 = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "function": "narrowed",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_narrow_number_is_refused": {
+      "defect": "The least i128 is called too wide.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "find": "if value < -ROOM || value >= ROOM {",
+          "replace": "if value <= -ROOM || value >= ROOM {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "function": "narrowed",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "zeros_are_positive": {
+      "defect": "A coefficient of zero bytes is positive.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "find": "    Order::Equal\n}\n",
+          "replace": "    Order::Greater\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "function": "beside_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_is_positive": {
+      "defect": "Negative bytes are called positive.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "find": "        return Order::Less;\n",
+          "replace": "        return Order::Greater;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "function": "beside_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_small_coefficient_is_zero": {
+      "defect": "A small coefficient is read as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "find": "Self::I128(value) => Some(*value),",
+          "replace": "Self::I128(_) => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "function": "as_i128",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_small_sign_is_exchanged": {
+      "defect": "The sign of a small coefficient is exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "find": "scalar_order::integers(*value, 0)",
+          "replace": "scalar_order::integers(0, *value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "function": "sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_forgets_the_sign": {
+      "defect": "The rule reads every coefficient as positive.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "find": "followed_by(if bytes[0] >= 128 { -1 } else { 0 }, bytes)",
+          "replace": "followed_by(0, bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decimal_coefficient/laws.rs",
+          "function": "one_byte_is_signed",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "function": "narrowed",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "function": "beside_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_byte_weighs_double": {
+      "defect": "The rule and the reader give a byte twice the weight of the one after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "find": "followed_by(start, bytes.drop_last()) * 256 + bytes.last()",
+          "replace": "followed_by(start, bytes.drop_last()) * 512 + bytes.last()"
+        },
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "find": "value = value * 256 + bytes[at] as i128;",
+          "replace": "value = value * 512 + bytes[at] as i128;"
+        },
+        {
+          "file": "rust/crates/value/src/order/coefficient.rs",
+          "find": "const ROOM: i128 = 664613997892457936451903530140172288;",
+          "replace": "const ROOM: i128 = 332306998946228968225951765070086144;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decimal_coefficient/laws.rs",
+          "function": "a_byte_more",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/decimal_coefficient/laws.rs",
+          "function": "one_byte_is_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
