@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "a birth derives its cap from every active table of the stationary image": "let\\s*catalog\\s*=\\s*self\\.reincarnate\\(child,\\s*basis\\)\\?;\\s*let\\s*mut\\s*cap_floor\\s*=\\s*Version\\(0\\);\\s*for\\s*table\\s*in\\s*self\\.tables\\(\\)\\s*\\{\\s*if\\s*self\\.retirement\\(table\\)\\.is_some\\(\\)\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*listing\\s*=\\s*self\\.loaded_cat\\(table\\)\\.await\\?;\\s*cap_floor\\s*=\\s*cap_floor\\.max\\(contributed_through\\(&listing\\)\\);"
+        "a birth refuses an image with a table flushed past the version its cap stands at": "pub fn reincarnate\\(&self, child: SpaceId, basis: Version\\) -> Result<Self> \\{\\s*if child == self\\.root\\.database_id \\{[^}]*\\}\\s*if !self\\.image_complete\\(basis\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,[^}]*\\}\\s*let mut next = self\\.clone\\(\\);"
       }
     }
   ]

@@ -1369,7 +1369,6 @@ verification/verus/page_reach/names.rs	page_reach	verus	keep	r-w3-reclaim	Least 
 rust/crates/fold-persisted/src/catalog/pages/tables.rs	page_reach	verus	keep	r-w3-reclaim	Table and leaf allocation caller	design	active
 rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	page_reach	verus	keep	r-w3-reclaim	Census branch and fork allocation caller	design	active
 rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs	page_reach	verus	keep	r-w3-reclaim	Sketch allocation, fork and adoption from the same checked top as the counter	design	active
-rust/crates/fold-persisted/src/catalog/pages/compose.rs	page_reach	verus	keep	r-w3-reclaim	Composition propagates table allocation failure	design	active
 rust/crates/fold-persisted/src/catalog/decision.rs	page_reach	verus	keep	r-w3-reclaim	Typed physical exhaustion at the catalog boundary	design	active
 rust/crates/fold-persisted/src/head.rs	page_reach	verus	keep	r-w3-reclaim	Head application propagates physical page exhaustion and installs verified checkpoint statistics	design	active
 rust/crates/writer/src/pipeline/flush.rs	page_reach	verus	keep	r-w3-reclaim	Root cutting propagates pending sketch allocation failure	design	active
@@ -2507,7 +2506,7 @@ verification/rtdb/shells/automatic-expiry.json	-	shell	keep	r-w2-fold	the expiry
 verification/rtdb/shells/aws-credential-composition.json	-	shell	keep	r-w0-infra	Every AWS use composes one bound credential source, with no ambient configuration loader [rtdb-identity-aws]	design	active
 verification/rtdb/shells/aws-sdk-https.json	-	shell	keep	r-w0-infra	AWS SDK clients use the RTDB-owned HTTPS connector [RTDB Cargo manifests]	design	active
 verification/rtdb/shells/binding-cross-owner.json	-	shell	keep	r-shard-xact	UB1 the predecessor evidence agrees with the granted cut and tenure [rtdb-tx, rtdb-typed]	design	active
-verification/rtdb/shells/birth-compose.json	-	shell	keep	r-w2-fold	a birth derives its cap from every active table, and a catalog with a masked file writes no top page [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/birth-compose.json	-	shell	keep	r-w2-fold	a birth refuses an image with a table flushed past the version its cap stands at [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/birth-deadlines.json	-	shell	keep	r-w2-fold	a child that continues its parent arms every deadline live at the cut under its own event, and a branch arms none [rtdb-row-deadlines, rtdb-cell]	design	active
 verification/rtdb/shells/birth-root-coordinates.json	-	shell	keep	r-shard-xact	the placed birth checks parent identity, fresh descent, version and undo bounds (§5.0) [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/both-parties-lost-unmarked.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

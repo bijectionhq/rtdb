@@ -10,7 +10,7 @@ pub(crate) use placed::RETIRED_RESTORE_CAUSE;
 /// The one canonical-encoding decision every stored-object decoder ends with (catalog pages and root objects).
 pub(crate) use rtdb_value::canonical::is_encoding;
 pub use pages::{
-    AbsorbedSketches, BoundedCatalog, CatalogChanges, ComposedBirth, CatalogDelta, FoldImage, OutputSketches,
+    AbsorbedSketches, BoundedCatalog, CatalogChanges, CatalogDelta, FoldImage, OutputSketches,
     CatalogFile, HeadMemory, PublicationPages, RootPage, RootSection, SectionSizes, TableTries, database_id, page_directory, page_key, root_key,
     root_name, root_ref, write_census_snapshot,
 };

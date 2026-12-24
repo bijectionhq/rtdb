@@ -2145,14 +2145,12 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_birth_caps_over_every_table(self):
-        shell = "birth-compose"
-        for law, original, replacement in (
-            ("a birth derives its cap from every active table of the stationary image",
-             "let mut cap_floor = Version(0);\n        for table in self.tables() {",
-             "let mut cap_floor = Version(0);\n        for table in self.tables().skip(1) {"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
+    def test_a_birth_refuses_a_file_past_its_cap(self):
+        self.check_rejected_replacements(
+            "birth-compose", "a birth refuses an image with a table flushed past the version its cap stands at",
+            "if !self.image_complete(basis) {",
+            ("if false {", "if !self.image_complete(self.frontier()) {", "if self.image_complete(basis) {"),
+        )
 
     def test_a_birth_takes_the_parents_deadlines_only_to_continue_it(self):
         for law, original, replacement in (
@@ -2893,7 +2891,19 @@ class HistoryShellTests(ShellCase):
             "fold-meta",
             "a HistoryPin section routes only to retention, at the version it was logged at unless it renews an earlier one",
             "self.retention.apply_cursor_pin(record.name, pin, position, self.witnessed_lower(), self.limits.pins)?;",
-            ("self.retention.apply_pin(record.name, pin, self.witnessed_lower(), self.limits.pins)?;",),
+            ("self.retention.apply_pin(record.name, pin, self.witnessed_lower(), self.limits.pins)?;",
+             "self.retention.apply_cursor_pin(record.name, pin, position, self.witness.0, self.limits.pins)?;"),
+        )
+        self.check_rejected_replacements(
+            "fold-meta",
+            "a HistoryPin section routes only to retention, at the version it was logged at unless it renews an earlier one",
+            "self.retention.apply_pin(record.name, pin, self.witnessed_lower(), self.limits.pins)?;",
+            ("self.retention.apply_pin(record.name, pin, self.witness.0, self.limits.pins)?;",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", "a HistoryPinReleased section routes only to retention",
+            "self.retention.release_pin(&record.name, self.witnessed_lower()),",
+            ("self.retention.release_pin(&record.name, self.witness.0),",),
         )
         self.check_rejected_replacements(
             "fold-meta",

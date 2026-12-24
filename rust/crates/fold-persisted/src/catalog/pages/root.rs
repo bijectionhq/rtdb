@@ -493,9 +493,14 @@ impl BoundedCatalog {
     /// The image must be one whose pages are all stored, as an installed one's are.
     /// The child's own positions run from `basis` up, so the image stands at `basis`: the `Publish` records above the
     /// parent root's cut that it folded are the parent's, and their files are judged by their data-through.
+    /// A birth's cap stands at `basis` and holds only the files at or below it. So an image with a table flushed past
+    /// `basis` is refused: the child would show that file's rows as if no cap were there.
     pub fn reincarnate(&self, child: SpaceId, basis: Version) -> Result<Self> {
         if child == self.root.database_id {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork cannot reuse its source catalog space"));
+        }
+        if !self.image_complete(basis) {
+            return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "The source catalog holds a file past the version of the birth"));
         }
         let mut next = self.clone();
         next.tables.clear_pruning_frontiers();

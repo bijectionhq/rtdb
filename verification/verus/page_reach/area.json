@@ -19,7 +19,6 @@
     "rust/crates/fold-persisted/src/catalog/pages/tables.rs",
     "rust/crates/fold-persisted/src/catalog/pages/census_pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/compose.rs",
     "rust/crates/fold-persisted/src/catalog/decision.rs",
     "rust/crates/fold-persisted/src/head.rs",
     "rust/crates/writer/src/pipeline/flush.rs",

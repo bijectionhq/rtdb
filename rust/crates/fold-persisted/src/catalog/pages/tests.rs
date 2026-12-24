@@ -1616,13 +1616,14 @@ fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
 }
 
 
-
-#[tokio::test]
-async fn a_birth_takes_its_cap_from_the_files_of_its_source() {
-    let home = BoundedCatalog::empty(database_id(), registry(), rtdb_unit_store::memory::writer(),
+#[test]
+fn a_birth_below_a_flushed_table_of_its_source_is_refused() {
+    let source = BoundedCatalog::empty(database_id(), registry(), rtdb_unit_store::memory::writer(),
         rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)))
-        .step(Version(2), &flush(0, 1, 101)).unwrap();
-    assert_eq!(home.compose_birth(SpaceId([4; 32]), Version(5)).await.unwrap().cap_floor, Version(101));
+        .step(Version(4), &flush(0, 3, 101)).unwrap();
+    let child = SpaceId([4; 32]);
+    assert_eq!(source.reincarnate(child, Version(2)).unwrap_err().code, crate::errors::FORK_PAST_ROOT);
+    assert_eq!(source.reincarnate(child, Version(3)).unwrap().at(), Version(3), "the birth's own version is covered");
 }
 
 #[tokio::test]

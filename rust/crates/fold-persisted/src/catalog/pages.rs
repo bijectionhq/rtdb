@@ -417,15 +417,6 @@ impl AbsorbedSketches {
     pub fn sketches(&self) -> &BTreeMap<String, Vec<u8>> { &self.sketches }
 }
 
-/// A birth's composed catalog ([`BoundedCatalog::compose_birth`], SHARD-v2 R60 P1 §4).
-#[derive(Clone, Debug)]
-pub struct ComposedBirth {
-    /// The child's catalog: home's image re-identified as the child's, every table composed, no shard root listed.
-    pub catalog: BoundedCatalog,
-    /// The highest data-through of every file composed, home's image's included: the child's `ForkCap.at` lies at or above it.
-    pub cap_floor: Version,
-}
-
 /// One file read from a table's catalog, with its original identity and current descriptor.
 #[derive(Debug)]
 pub struct CatalogFile {
@@ -973,7 +964,6 @@ impl BoundedCatalog {
 }
 
 mod codec;
-mod compose;
 use codec::*;
 
 fn sha256(bytes: &[u8]) -> Digest { Sha256::digest(bytes).into() }
