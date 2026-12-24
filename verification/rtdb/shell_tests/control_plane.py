@@ -2920,7 +2920,7 @@ class ControlPlaneShellTests(ShellCase):
         )
 
     def test_drop_cannot_seal_before_recording_its_deadline(self):
-        evidence = "let evidence = DropEvidence::Named { name: name.clone(), record, scope };"
+        evidence = "let evidence = DropEvidence::Named { name: (*name).clone(), record, scope };"
         self.check_rejected_replacements(
             "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
             evidence, ("// omitted",),
@@ -2932,8 +2932,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
-            "let plan = SealPlan::for_drop(\n            &standing,\n            dropped.clone(),",
-            ("let plan = SealPlan::unbracketed(\n            &standing,\n            dropped.clone(),",),
+            "Told::Checked(Box::new(SealPlan::for_drop(",
+            ("Told::Checked(Box::new(SealPlan::unbracketed(",),
         )
         self.check_rejected_replacements(
             "drop-deadline", "an unbound end seals via SealPlan::for_drop",

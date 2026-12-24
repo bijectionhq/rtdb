@@ -21,7 +21,7 @@ use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;
 use super::clear_run::{self, Act, Told, Unfinished};
-use super::loss_run;
+use super::{drop_run, loss_run};
 use super::verbs::{over, quarantined_during};
 
 /// The incident that a clearance ends, and the standing that marks it.
@@ -50,6 +50,22 @@ impl Declaration<'_> {
             && original.window == self.window && original.custody_edep == self.custody_edep && original.evidence == self.evidence
             && original.stated.holds == self.stated.holds
     }
+}
+
+/// What one call orders about the end of a database. `lost` is the operator's evidence of lost keepers.
+struct DropOrder<'a> {
+    name: &'a DatabaseName,
+    record: DropRecord,
+    scope: DropScope,
+    lost: Option<LossEvidence>,
+}
+
+/// The head that a Drop goes over, and the dues that its end leaves.
+struct DropDue {
+    version: u64,
+    lsn: u64,
+    current: Standing,
+    dropped: DueSet,
 }
 
 /// What the birth and the seal of a declared loss take from its check.
@@ -188,59 +204,93 @@ impl LifecycleActs {
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        let hidden = match self.settle_or_withdraw(db, &tenancy, None).await {
-            Ok(()) => None,
+        let order = &DropOrder { name, record, scope, lost };
+        let tenancy = &tenancy;
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.drop_act(db, tenancy, order, act).await.unwrap_or_else(drop_run::Told::Failed))
+        };
+        let Ok(end) = drive(drop_run::begin(), port).await;
+        end.map_err(|unfinished| match unfinished {
+            drop_run::Unfinished::Unobserved => quarantined(db),
+            drop_run::Unfinished::Unsettled => crate::lifecycle::pool_heads::seal_unsettled(db),
+            drop_run::Unfinished::Failed(error) => error,
+        })
+    }
+
+    /// Carries out one act of the Drop of `db` that `order` asks for. An error says nothing of whether a write landed.
+    async fn drop_act(
+        &self, db: Db, tenancy: &Tenancy, order: &DropOrder<'_>,
+        act: drop_run::Act<(u64, u64, Standing), Box<DropDue>, Box<SealPlan<SealOp>>, Anomaly>,
+    ) -> Result<drop_run::Told<(u64, u64, Standing), Box<DropDue>, Box<SealPlan<SealOp>>, LifecycleOutcome, Anomaly>> {
+        use drop_run::{Act, Found, Told};
+        let DropOrder { name, record, scope, lost } = order;
+        Ok(match act {
+            Act::Settle => {
+                self.settle_or_withdraw(db, tenancy, None).await?;
+                Told::Settled
+            }
             // The Drop ends the parked head under the restore only once it is proven that nobody can finish it. A read that
             // fails proves nothing.
-            Err(unfinished) => match self.heads.base_under_lost_restore(db, lost.as_ref()).await {
-                Ok(Some(base)) => Some(base),
+            Act::Prove { unfinished } => match self.heads.base_under_lost_restore(db, lost.as_ref()).await {
+                Ok(Some(base)) => Told::Proved(base),
                 Ok(None) => return Err(unfinished),
                 Err(refused) if [rtdb_cell_records::errors::LOSS_EVIDENCE, rtdb_cell_records::errors::LOSS_REFUTED]
                     .contains(&refused.code) => return Err(refused),
                 Err(unproven) => return Err(unfinished.with_context("unproven", unproven.code.name.into())),
             },
-        };
-        let under_restore = hidden.is_some();
-        let (version, lsn, current) = match hidden {
-            Some(base) => base,
-            None => self.heads.read_standing(db).await?,
-        };
-        let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-        if let Standing::Ended(TerminalDecision::Dropped { end_position }) = current {
-            let evidence = self.heads.selected_drop(db, version).await?;
-            if matches!(scope, DropScope::Quarantined { .. })
-                && !matches!(&evidence, DropEvidence::Named { scope: selected, .. } if *selected == scope)
-            {
-                return Err(Anomaly::ended());
+            Act::Read => Told::Read(self.heads.read_standing(db).await?),
+            Act::Derive { base: (version, lsn, current), .. } => {
+                let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+                let found = match &current {
+                    Standing::Ended(TerminalDecision::Dropped { .. }) => Found::Dropped,
+                    // An ended database is in no quarantine. The check refuses it.
+                    ended if ended.is_ended() => Found::Over,
+                    open => Found::Open { observed: *scope == DropScope::observed(version, open) },
+                };
+                Told::Derived { found, due: Box::new(DropDue { version, lsn, current, dropped }) }
             }
-            let outcome = Self::drop_outcome(db, name, &evidence, end_position)?;
-            self.finish_standing_seal_locked(&tenancy, version, end_position, &dropped, super::drop_projections(db, evidence)).await?;
-            return Ok(outcome);
-        }
-        // An ended database is in no quarantine. The step below refuses it.
-        if !current.is_ended() && scope != DropScope::observed(version, &current) {
-            return Err(quarantined(db));
-        }
-        self.require_listed(db, &record.holds).await?;
-        self.retain_completed_resume(db, &current).await?;
-        current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
-            .map_err(|refusal| refusal.into_anomaly())?;
-        let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
-        let evidence = DropEvidence::Named { name: name.clone(), record, scope };
-        let plan = SealPlan::for_drop(
-            &standing,
-            dropped.clone(),
-            if under_restore {
-                SealOp::DropUnderRestore { expected_version: version, evidence, lost }
-            } else {
-                SealOp::Drop { expected_version: version, standing: current, evidence }
+            // The position that was read is the end that the Drop decided.
+            Act::Finish(due) => {
+                let DropDue { version, current, dropped, .. } = *due;
+                let Standing::Ended(TerminalDecision::Dropped { end_position }) = current else {
+                    return Err(terminal_unsettled(db));
+                };
+                let evidence = self.heads.selected_drop(db, version).await?;
+                if matches!(scope, DropScope::Quarantined { .. })
+                    && !matches!(&evidence, DropEvidence::Named { scope: selected, .. } if selected == scope)
+                {
+                    return Err(Anomaly::ended());
+                }
+                let outcome = Self::drop_outcome(db, name, &evidence, end_position)?;
+                self.finish_standing_seal_locked(tenancy, version, end_position, &dropped, super::drop_projections(db, evidence)).await?;
+                Told::Finished(outcome)
+            }
+            Act::Check { under_restore, due } => {
+                let DropDue { version, lsn, current, dropped } = *due;
+                let (record, scope, lost) = (record.clone(), *scope, lost.clone());
+                self.require_listed(db, &record.holds).await?;
+                self.retain_completed_resume(db, &current).await?;
+                current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
+                    .map_err(|refusal| refusal.into_anomaly())?;
+                let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
+                let evidence = DropEvidence::Named { name: (*name).clone(), record, scope };
+                Told::Checked(Box::new(SealPlan::for_drop(
+                    &standing,
+                    dropped,
+                    if under_restore {
+                        SealOp::DropUnderRestore { expected_version: version, evidence, lost }
+                    } else {
+                        SealOp::Drop { expected_version: version, standing: current, evidence }
+                    },
+                    next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
+                )))
+            }
+            Act::Seal(plan) => match self.execute_seal_plan_locked(db, tenancy, *plan, Vec::new()).await? {
+                SealOutcome::Sealed { version, lsn, .. } =>
+                    Told::Sealed(Self::drop_outcome(db, name, &self.heads.selected_drop(db, version).await?, lsn)?),
+                SealOutcome::Equivocated(_) => return Err(quarantined_during("drop")),
             },
-            next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
-        );
-        match self.execute_seal_plan_locked(db, &tenancy, plan, Vec::new()).await? {
-            SealOutcome::Sealed { version, lsn, .. } => Self::drop_outcome(db, name, &self.heads.selected_drop(db, version).await?, lsn),
-            SealOutcome::Equivocated(_) => Err(quarantined_during("drop")),
-        }
+        })
     }
 
     /// Refuses the drop of `db` unless it is the database that the owner of the holds listed, or continues it. A database
