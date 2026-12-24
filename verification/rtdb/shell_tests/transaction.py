@@ -5570,20 +5570,34 @@ class TransactionShellTests(ShellCase):
             return list(positional_form_failures(
                 REPOSITORY.root, {**sources, changed: sources[changed].replace(original, replacement, 1)}, "form", form))
 
-        writer, submit = form["writer"], "rust/crates/typed/src/submit.rs"
-        self.assertEqual(failures(submit, "/// A whole row version, commit terms filled.", "/// Another comment."), [])
+        writer, submit, model = form["writer"], "rust/crates/typed/src/submit.rs", "rust/crates/typed/src/model.rs"
+        table, floor = "rust/crates/value/src/id/table.rs", "rust/crates/typed/src/generation_floor.rs"
+        # What decides no byte may change under one name.
         for path, original, replacement in (
-            (submit, "    Drop(TableName),\n    /// A whole row version", "    /// A whole row version"),
-            (submit, "ends_visible: bool },\n    SetGlobal", "ends_visible: bool, at: u64 },\n    SetGlobal"),
-            ("rust/crates/typed/src/model.rs", "    pub place: Vec<u8>,\n    pub units: BTreeSet<Vec<u8>>,", "    pub units: BTreeSet<Vec<u8>>,\n    pub place: Vec<u8>,"),
-            (writer, "self.predecessor.0, self.principal,", "self.principal, self.predecessor.0,"),
-            (submit, "pub enum DeleteValidTime {\n    FromCommit,", "pub enum DeleteValidTime {\n    FromCommit(Unlisted),"),
+            (submit, "/// A whole row version, commit terms filled.", "/// Another comment."),
+            (floor, "Eq, Ord, PartialEq, PartialOrd, Serialize", "Eq, PartialEq, Serialize"),
+            (table, "    pub schema: String,", "    pub(crate) schema: String,"),
+        ):
+            with self.subTest(harmless=replacement):
+                self.assertEqual(failures(path, original, replacement), [])
+        for item, path, original, replacement in (
+            ("Write", submit, "    Drop(TableName),\n    /// A whole row version", "    /// A whole row version"),
+            ("Write", submit, "ends_visible: bool },\n    SetGlobal", "ends_visible: bool, at: u64 },\n    SetGlobal"),
+            ("Row", model, "    pub place: Vec<u8>,\n    pub units: BTreeSet<Vec<u8>>,", "    pub units: BTreeSet<Vec<u8>>,\n    pub place: Vec<u8>,"),
+            ("encode", writer, "self.predecessor.0, self.principal,", "self.principal, self.predecessor.0,"),
+            ("DeleteValidTime", submit, "pub enum DeleteValidTime {\n    FromCommit,", "pub enum DeleteValidTime {\n    FromCommit(u64),"),
+            ("GenerationFloor", floor, "    AtLeast(u64),\n    Exhausted,", "    Exhausted,\n    AtLeast(u64),"),
+            ("GenerationFloor", floor, "AtLeast(u64),", "AtLeast(u32),"),
+            ("GenerationFloor", floor, "PartialOrd, Serialize, Deserialize)]", "PartialOrd, Deserialize)]"),
+            ("TableRef", table, "    pub schema: String,", "    #[serde(default)]\n    pub schema: String,"),
+            ("TableRef", table, "Hash, serde::Serialize, serde::Deserialize))]", 'Hash, serde::Serialize, serde::Deserialize), serde(into = "String"))]'),
         ):
             with self.subTest(replacement=replacement):
-                self.assertTrue(failures(path, original, replacement))
-        self.assertIn("holds Unlisted", failures(submit, "    FromCommit,", "    FromCommit(Unlisted),")[0])
-        # A new name does not carry the digest of the old one.
-        self.assertTrue(failures(writer, form["name"], form["name"][:-1] + "9"))
+                found, = failures(path, original, replacement)
+                self.assertIn(f"{item} is stored as", found)
+        self.assertIn("holds Unlisted", failures(submit, "    FromCommit,", "    FromCommit(Unlisted),")[1])
+        # The name in the source and the name of the stated shape are one.
+        self.assertIn("does not write", failures(writer, form["name"], form["name"][:-1] + "9")[0])
 
     def test_embedded_reservations_defer_in_one_direction_and_expire_without_publication(self):
         shell = "embedded-reservation"

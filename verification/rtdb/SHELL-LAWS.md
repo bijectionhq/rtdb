@@ -2996,3 +2996,9 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | Prior law | What enforces it now |
 | --- | --- |
 | `group-commit`: an entry whose census moment cannot be read is refused | RETIRED with the check of each append group against a fence read beside it. The writer reads the fence once, after the head names it, and grants no batch a moment below it: the two laws of `group-commit` on the census fence. `RTDB.Read.CensusFence.every_promise_is_read` says why one read is enough. |
+
+## The form of a decided submit
+
+| Prior law | What enforces it now |
+| --- | --- |
+| `embedded-reservation`: a digest of the source text of each stored type, file and name | The stored shape itself, stated type by type beside the form's name: the derived codecs, the serde attributes and the members in order. A type may move, and its order and methods may change. A changed member, a codec written by hand or an unlisted type fails and is named. |

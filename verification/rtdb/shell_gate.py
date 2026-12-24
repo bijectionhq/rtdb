@@ -160,11 +160,12 @@ def proto_source_digest(source):
 
 
 RUST_ITEM = r"(?:\b(?:struct|enum|fn)|\bmacro_rules!)\s+{}\b"
+TOKEN = re.compile(r"\w+|[^\w\s]")
 RUST_PRELUDE = {"Bytes", "BTreeMap", "BTreeSet", "Option", "String", "Vec"}
 
 
 def rust_item(source, name):
-    """The tokens of one item: its serde attributes, those of its members and its body."""
+    """The tokens of one item: the serde traits that it derives, its serde attributes, and its body with those of its members."""
     code = re.sub(r"//[^\n]*|/\*.*?\*/", " ", source, flags=re.S)
     found = list(re.finditer(RUST_ITEM.format(re.escape(name)), code))
     if len(found) != 1:
@@ -173,29 +174,70 @@ def rust_item(source, name):
     opening = re.compile(r"[{;]").search(code, start)
     end = opening.start() if opening[0] == ";" else cg.match_close(code, opening.start())
     head = code[max(code.rfind("}", 0, start), code.rfind(";", 0, start)) + 1:start]
-    attributes = [line for line in head.splitlines() if "serde" in line]
-    derives = {trait for line in attributes for trait in re.findall(r"\b(?:Serialize|Deserialize)\b", line)}
-    kept = [line for line in attributes if "derive" not in line]
-    return re.findall(r"\w+|[^\w\s]", " ".join([*sorted(derives), *kept, code[start:end + 1]]))
+    traits = {trait for part in calls(TOKEN.findall(head), "derive") for trait in part} & {"Serialize", "Deserialize"}
+    return [*sorted(traits), *(token for part in calls(TOKEN.findall(head), "serde") for token in part), *TOKEN.findall(code[start:end + 1])]
+
+
+def calls(tokens, name):
+    """Each `name(..)` of an attribute, however the attribute wraps it."""
+    return [tokens[at:closing(tokens, at + 1)] for at, token in enumerate(tokens) if token == name and tokens[at + 1:at + 2] == ["("]]
+
+
+def stored_shape(tokens):
+    """What of an item decides its bytes: the traits that serde derives, its serde attributes, and its members in order.
+
+    Visibility, other attributes and a comma before a closing bracket decide none. A function counts with its whole body.
+    """
+    kept, at = [], 0
+    while at < len(tokens):
+        if tokens[at] == "#" and tokens[at + 1:at + 2] == ["["]:
+            end = closing(tokens, at + 1)
+            kept.extend(token for part in calls(tokens[at:end], "serde") for token in part)
+            at = end
+        elif tokens[at] == "pub":
+            at += 1
+            if tokens[at:at + 2] in (["(", "crate"], ["(", "super"], ["(", "in"]):
+                at = closing(tokens, at)
+        elif tokens[at] == "," and tokens[at + 1:at + 2] in (["}"], [")"]):
+            at += 1
+        else:
+            kept.append(tokens[at])
+            at += 1
+    return " ".join(kept)
+
+
+def closing(tokens, at):
+    """The index after the bracket that closes the one at `at`."""
+    depth = 0
+    for index in range(at, len(tokens)):
+        depth += tokens[index] in "([{"
+        depth -= tokens[index] in ")]}"
+        if not depth:
+            return index + 1
+    raise ValueError("a bracket is not closed")
 
 
 def positional_form_failures(root, sources, shell, form):
-    """A form without field names keeps its name only while no type in it changes.
+    """A form without field names is read back only by the shape that wrote it.
 
-    `items` lists each type by file, `opaque` the types that carry their own names or whose shape is fixed elsewhere.
-    A type that is in neither fails, so a new member cannot escape the digest. The digest covers the name.
+    `items` states that shape: by file, what each type stores, in order. A type may move to another file, and its order and
+    its methods may change. If a stored member changes, the form needs a new name, so that older bytes are refused by name.
+    `opaque` lists the types that carry their own names or whose shape is fixed elsewhere. A type that is in neither fails, so
+    a new member cannot escape.
     """
     texts = {path.relative_to(root).as_posix(): source for path, source in sources.items()}
     name = form["name"]
     if f'b"{name}\\0' not in texts[form["writer"]]:
-        yield f"{shell}: {form['writer']} does not write {name}: record the digest of its new form"
+        yield f"{shell}: {form['writer']} does not write {name}: state the shape of its new form"
         return
     known = {item.split()[-1] for items in form["items"].values() for item in items} | set(form["opaque"]) | RUST_PRELUDE
-    digest = hashlib.sha256(name.encode())
     for path, items in sorted(form["items"].items()):
-        for item in items:
+        for item, stated in items.items():
             tokens = rust_item(texts[path], item)
-            digest.update(f"\0{path}\0{item}\0{' '.join(tokens)}".encode())
+            shape = stored_shape(tokens)
+            if shape != stated:
+                yield (f"{shell}: {item} is stored as `{shape}`, and {name} was written with `{stated}`: "
+                       "give the form a new name and state the new shape")
             kind = tokens[tokens.index(item) - 1]
             if path == form["writer"] or kind not in ("struct", "enum"):
                 continue
@@ -203,8 +245,6 @@ def positional_form_failures(root, sources, shell, form):
             variants = set(re.findall(r"[{,]\s*([A-Z]\w*)\s*(?=[,({}])", body)) if kind == "enum" else set()
             for used in sorted(set(re.findall(r"\b[A-Z]\w*[a-z]\w*\b|\b[FI]\d+\b", body)) - known - variants - {"Serialize", "Deserialize"}):
                 yield f"{shell}: {name}: {item} holds {used}, which the form does not list"
-    if digest.hexdigest() != form["digest"]:
-        yield f"{shell}: the shape of {name} changed: give the form a new name and record {digest.hexdigest()} for it"
 
 
 def check_shell(tree, manifest, *, chain=(), missing_only=False):
