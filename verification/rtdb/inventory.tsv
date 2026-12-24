@@ -8206,3 +8206,11 @@ verification/verus/seat_tenure/laws.rs	-	verus	keep	r-w1-core	The judgements of 
 verification/verus/seat_tenure/laws.rs	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	design	active
 verification/verus/seat_tenure/proof.rs	-	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	design	active
 verification/verus/seat_tenure/proof.rs	seat_tenure	verus	keep	r-w1-core	The judgements of a writer's tenure: recovery cause, roll, recorded read and move fence (seat_tenure)	design	active
+rust/crates/writer/src/pipeline/fork/boundary.rs	sealed_boundary	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	inferred	active
+rust/crates/writer/src/pipeline/fork/sealed_step.rs	sealed_boundary	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
+verification/verus/sealed_boundary/area.json	-	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
+verification/verus/sealed_boundary/area.json	sealed_boundary	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
+verification/verus/sealed_boundary/laws.rs	-	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
+verification/verus/sealed_boundary/laws.rs	sealed_boundary	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
+verification/verus/sealed_boundary/proof.rs	-	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
+verification/verus/sealed_boundary/proof.rs	sealed_boundary	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
