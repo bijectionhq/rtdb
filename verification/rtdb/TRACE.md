@@ -886,6 +886,7 @@ The table says what is registered. A run record says what passed.
 | [`capability_chain`](../verus/capability_chain/area.json) | 30 | 33 | `rust/crates/trust/src/capability/chain_step.rs`, `rust/crates/trust/src/capability/versions.rs` |
 | [`capability_narrowing`](../verus/capability_narrowing/area.json) | 17 | 16 | `rust/crates/trust/src/capability/narrowing.rs`, `rust/crates/trust/src/rights/set.rs`, `rust/crates/value/src/key_range.rs` |
 | [`carried_marks`](../verus/carried_marks/area.json) | 4 | 2 | `rust/crates/log/src/signed_time/carried_marks.rs` |
+| [`cast_table`](../verus/cast_table/area.json) | 4 | 8 | `rust/crates/lang/src/cast_table.rs` |
 | [`catalog_grain`](../verus/catalog_grain/area.json) | 6 | 4 | `rust/crates/format/src/catalog_time/grain.rs` |
 | [`catalog_publish`](../verus/catalog_publish/area.json) | 17 | 10 | `rust/crates/fold-core/src/publish_step.rs` |
 | [`cbor_items`](../verus/cbor_items/area.json) | 49 | 39 | `rust/crates/crypto/src/cbor.rs` |

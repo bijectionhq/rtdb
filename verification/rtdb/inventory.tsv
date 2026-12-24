@@ -11303,3 +11303,13 @@ verification/verus/order_form/laws.rs	-	verus	keep	r-w1-core	Fields that contrad
 verification/verus/order_form/laws.rs	order_form	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
 verification/verus/order_form/proof.rs	-	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
 verification/verus/order_form/proof.rs	order_form	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
+rust/crates/value/src/calendar/civil_date.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
+rust/crates/value/src/logical/time_unit.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
+rust/crates/value/src/coercion.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
+rust/crates/value/src/widening.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
+rust/crates/lang/src/cast_table.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
+rust/crates/lang/src/cast.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
+verification/verus/cast_table/area.json	-	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
+verification/verus/cast_table/area.json	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
+verification/verus/cast_table/proof.rs	-	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
+verification/verus/cast_table/proof.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active

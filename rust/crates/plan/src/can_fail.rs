@@ -262,13 +262,14 @@ mod tests {
             Expr::Case { branches: vec![(positive(0), one())], otherwise: Box::new(Expr::Coalesce(vec![column(1, ScalarType::I64), one()])) },
             Expr::Field { expr: Box::new(column(0, ScalarType::I64)), name: "a".into(), data_type: LogicalType::Null },
             cast(ScalarType::I32, ScalarType::I64), cast(ScalarType::I64, ScalarType::Utf8), cast(ScalarType::Uuid, ScalarType::Utf8),
+            cast(ScalarType::Bool, ScalarType::I16), cast(ScalarType::U32, ScalarType::I64),
             call(rtdb_lang::ScalarId::Trim, vec![name()]), call(rtdb_lang::ScalarId::Lower, vec![name()]),
         ] { assert!(infallible(&total), "{total:?}"); }
         for partial in [
             Expr::binary(BinaryOp::Lt, parameter(0), parameter(1)),
             Expr::binary(BinaryOp::Lt, Expr::Coalesce(vec![column(0, ScalarType::I64), parameter(0)]), parameter(1)),
             Expr::Case { branches: vec![(divides(0), one())], otherwise: Box::new(one()) },
-            cast(ScalarType::I64, ScalarType::I32), cast(ScalarType::Utf8, ScalarType::I64),
+            cast(ScalarType::I64, ScalarType::I32), cast(ScalarType::U64, ScalarType::I64), cast(ScalarType::Utf8, ScalarType::I64),
             call(rtdb_lang::ScalarId::Substring, vec![name(), one(), one()]),
         ] { assert!(!infallible(&partial), "{partial:?}"); }
     }

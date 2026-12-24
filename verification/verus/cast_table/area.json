@@ -1,0 +1,158 @@
+{
+  "summary": "The table of casts between scalar types: whether a cast exists, and whether it can refuse a value (cast_of). Between whole numbers it is total exactly where the target holds the range of the source (CAST-TABLE-1 and CAST-TABLE-2), so no number is cut. The planner reads it in CastPlan::is_total_for and execution in check_cast, both in cast.rs. NULL has no kind and becomes NULL in every cast. Read, not proved: the kind of a type and of a value, and that the conversions to text, binary, keyword, UUID and URI that the table calls total refuse nothing. A cast to a float counts as checked, because an SQL cast to REAL refuses what is past its range. Intervals with a qualifier judge their source in interval_cast.rs.",
+  "caller_sources": [
+    "rust/crates/lang/src/cast.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cast_table::a_total_cast_holds_each_number": "rust/crates/lang/src/cast_table.rs",
+    "proof::cast_table::a_checked_cast_has_a_number_to_refuse": "rust/crates/lang/src/cast_table.rs",
+    "proof::cast_table::cast_of": "rust/crates/lang/src/cast_table.rs",
+    "proof::cast_table::to_signed": "rust/crates/lang/src/cast_table.rs"
+  },
+  "controls": {
+    "a_number_of_the_same_width_loses_its_sign": {
+      "defect": "USMALLINT to SMALLINT counts as a cast that refuses nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Unsigned(narrow) => !widens(wide, narrow),",
+          "replace": "Kind::Unsigned(narrow) => widens(narrow, wide),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "to_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bigint_fits_an_integer": {
+      "defect": "BIGINT to INTEGER counts as a cast that refuses nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Signed(narrow) => widens(narrow, wide),\n        Kind::Object",
+          "replace": "Kind::Signed(_) => true,\n        Kind::Object"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "to_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_below_zero_is_unsigned": {
+      "defect": "A cast of a negative number to an unsigned type is planned as one that refuses nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Bool => Cast::Total,\n            Kind::Unsigned(narrow)",
+          "replace": "Kind::Bool | Kind::Signed(Width::W8) => Cast::Total,\n            Kind::Unsigned(narrow)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "cast_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "text_is_a_truth_value": {
+      "defect": "A cast of text to BOOLEAN runs for a row that a join leaves out, and the query fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Bool | Kind::Signed(_) | Kind::Unsigned(_) => Cast::Total,\n            Kind::Text => Cast::Checked,",
+          "replace": "Kind::Bool | Kind::Signed(_) | Kind::Unsigned(_) | Kind::Text => Cast::Total,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "cast_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_date_is_a_time": {
+      "defect": "A cast of a DATE to TIME exists.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Time | Kind::Timestamp | Kind::Text => Cast::Checked,",
+          "replace": "Kind::Time | Kind::Date | Kind::Timestamp | Kind::Text => Cast::Checked,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "cast_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_float_has_no_decimal": {
+      "defect": "A cast of a DOUBLE to DECIMAL is refused for every value.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Signed(_) | Kind::Unsigned(_) | Kind::Float | Kind::Decimal | Kind::Text => Cast::Checked,",
+          "replace": "Kind::Signed(_) | Kind::Unsigned(_) | Kind::Decimal | Kind::Text => Cast::Checked,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "cast_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_day_always_has_a_date": {
+      "defect": "A cast of a TIMESTAMP to DATE counts as one that refuses nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Date | Kind::Timestamp | Kind::Text => Cast::Checked,\n            _ => Cast::Missing,\n        },\n        Kind::Timestamp =>",
+          "replace": "Kind::Date | Kind::Timestamp => Cast::Total,\n            Kind::Text => Cast::Checked,\n            _ => Cast::Missing,\n        },\n        Kind::Timestamp =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "cast_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_numbers_of_an_object_are_longer": {
+      "defect": "The laws speak of oids of 64 bits, and the table of oids of 32.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Object => fits(value, Width::W32),",
+          "replace": "Kind::Object => fits(value, Width::W64),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "a_total_cast_holds_each_number",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "a_checked_cast_has_a_number_to_refuse",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
