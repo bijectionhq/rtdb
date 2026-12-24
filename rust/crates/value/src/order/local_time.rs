@@ -119,6 +119,10 @@ impl LocalTime {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.resolved()))]
     pub const fn instant(self) -> Instant { self.instant }
 
+    /// What the clock showed. Two readings order by it, whatever instants they resolve to.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.shown()))]
+    pub(super) fn reading(self) -> Instant { self.reading }
+
     /// The place among instants that keeps readings in order: a skipped reading comes just before its transition.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.beside(instant)))]
     pub(super) fn cmp_instant(self, instant: Instant) -> Order {

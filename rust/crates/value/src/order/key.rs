@@ -152,7 +152,7 @@ pub open spec fn one_coefficient(left: DecimalCoeff<'_>, right: DecimalCoeff<'_>
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == text@))]
-fn text_of<'k>(text: &'k Cow<'_, str>) -> &'k str {
+pub(super) fn text_of<'k>(text: &'k Cow<'_, str>) -> &'k str {
     match text {
         Cow::Borrowed(lent) => lent,
         Cow::Owned(own) => own.as_str(),
@@ -160,7 +160,7 @@ fn text_of<'k>(text: &'k Cow<'_, str>) -> &'k str {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes@))]
-fn bytes_of<'k>(bytes: &'k Cow<'_, [u8]>) -> &'k [u8] {
+pub(super) fn bytes_of<'k>(bytes: &'k Cow<'_, [u8]>) -> &'k [u8] {
     match bytes {
         Cow::Borrowed(lent) => lent,
         Cow::Owned(own) => own.as_slice(),

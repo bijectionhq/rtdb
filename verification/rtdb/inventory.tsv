@@ -9050,3 +9050,23 @@ verification/verus/order_key/laws.rs	-	verus	keep	r-w1-core	What a key of the to
 verification/verus/order_key/laws.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
 verification/verus/order_key/proof.rs	-	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
 verification/verus/order_key/proof.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/truth.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/float_bits.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/scalar_order.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/timestamp.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/instant_text/instant.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/native_order.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/key_order.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/lex.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/lex_native.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/byte_order_keys.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/order/local_time.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/order/key.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/order/settled.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/order.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	inferred	active
+verification/verus/settled_keys/area.json	-	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+verification/verus/settled_keys/area.json	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+verification/verus/settled_keys/laws.rs	-	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+verification/verus/settled_keys/laws.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+verification/verus/settled_keys/proof.rs	-	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+verification/verus/settled_keys/proof.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active

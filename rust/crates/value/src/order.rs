@@ -15,9 +15,10 @@
 mod key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_time;
+mod settled;
 pub use key::{DecimalCoeff, OrderKey, TotalF64};
 pub use local_time::{LocalTime, TimePlace};
-use local_time::{day_instant, instants};
+use settled::settled;
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -381,17 +382,12 @@ impl PartialOrd for OrderKey<'_> {
 }
 
 impl Ord for OrderKey<'_> {
-    #[allow(clippy::unreachable, reason = "`by_rank` orders two families that differ, and the arms take every pair of one family.")]
+    #[allow(clippy::unreachable, reason = "`settled` answers every pair that has no arm here.")]
     fn cmp(&self, other: &Self) -> Ordering {
-        if let Some(order) = key_order::by_rank(self.family_rank(), other.family_rank()) {
+        if let Some(order) = settled(self, other) {
             return order.into();
         }
         match (self, other) {
-            (Self::Null, Self::Null) => Ordering::Equal,
-            (Self::Bool(a), Self::Bool(b)) => scalar_order::bools(*a, *b).into(),
-
-            // Unified exact numeric order: Int(i128), Decimal, Float(TotalF64)
-            (Self::Int(a), Self::Int(b)) => scalar_order::integers(*a, *b).into(),
             (Self::Float(a), Self::Float(b)) => a.cmp(b),
             (
                 Self::Decimal { unscaled: a, scale: sa },
@@ -412,61 +408,12 @@ impl Ord for OrderKey<'_> {
             (Self::Float(a), Self::Decimal { unscaled, scale }) => {
                 compare_decimal_float(unscaled, *scale, *a).reverse()
             }
-
-            // Dates and local times compare by their readings, in whatever zone they were placed.
-            (Self::Day(a), Self::Day(b)) => scalar_order::integers((*a).into(), (*b).into()).into(),
-            (Self::Local(a), Self::Local(b)) => instants(a.reading, b.reading).into(),
-            (Self::Day(day), Self::Local(local)) => day_instant(*day, local.reading).into(),
-            (Self::Local(local), Self::Day(day)) => scalar_order::reversed(day_instant(*day, local.reading)).into(),
-            // A key outside UTC holds its date as `Local`, so a bare day meets an instant only at UTC midnight.
-            (Self::Instant(a), Self::Instant(b)) => instants(*a, *b).into(),
-            (Self::Day(d), Self::Instant(inst)) => day_instant(*d, *inst).into(),
-            (Self::Instant(inst), Self::Day(d)) => scalar_order::reversed(day_instant(*d, *inst)).into(),
-            (Self::Local(local), Self::Instant(instant)) => local.cmp_instant(*instant).into(),
-            (Self::Instant(instant), Self::Local(local)) => scalar_order::reversed(local.cmp_instant(*instant)).into(),
-
-            (Self::TimeNanos(a), Self::TimeNanos(b))
-            | (Self::DurationNanos(a), Self::DurationNanos(b))
-            | (Self::IntervalDayNanos(a), Self::IntervalDayNanos(b)) => scalar_order::integers(*a, *b).into(),
-            (Self::IntervalYearMonth(a), Self::IntervalYearMonth(b))
-            | (Self::Oid(a), Self::Oid(b))
-            | (Self::RegClass(a), Self::RegClass(b))
-            | (Self::RegProc(a), Self::RegProc(b)) => scalar_order::integers((*a).into(), (*b).into()).into(),
-            (
-                Self::IntervalDayTime { days: da, millis: ma },
-                Self::IntervalDayTime { days: db, millis: mb },
-            ) => scalar_order::then(
-                scalar_order::integers((*da).into(), (*db).into()),
-                scalar_order::integers((*ma).into(), (*mb).into()),
-            ).into(),
-            (
-                Self::IntervalMonthDayNano { months: ma, days: da, nanos: na },
-                Self::IntervalMonthDayNano { months: mb, days: db, nanos: nb },
-            ) => scalar_order::then(
-                scalar_order::integers((*ma).into(), (*mb).into()),
-                scalar_order::then(
-                    scalar_order::integers((*da).into(), (*db).into()),
-                    scalar_order::integers((*na).into(), (*nb).into()),
-                ),
-            ).into(),
-            // Text, keywords, binary values and UUIDs order by their bytes.
-            (Self::Text(a), Self::Text(b)) | (Self::Keyword(a), Self::Keyword(b)) =>
-                crate::lex_native::compare(a.as_bytes(), b.as_bytes()),
-            (Self::Binary(a), Self::Binary(b)) => crate::lex_native::compare(a, b),
-            (Self::Uuid(a), Self::Uuid(b)) => crate::lex_native::compare(a, b),
             (Self::Uri(a), Self::Uri(b)) => uri_form(a).cmp(&uri_form(b)),
-            (
-                Self::TimestampTzRange { lower: la, upper: ua },
-                Self::TimestampTzRange { lower: lb, upper: ub },
-            ) => scalar_order::then(
-                scalar_order::integers((*la).into(), (*lb).into()),
-                scalar_order::integers((*ua).into(), (*ub).into()),
-            ).into(),
             (Self::List(a), Self::List(b)) => a.cmp(b),
             (Self::Set(a), Self::Set(b)) => a.cmp(b),
             (Self::Map(a), Self::Map(b)) => a.cmp(b),
             (Self::Struct(a), Self::Struct(b)) => a.cmp(b),
-            _ => unreachable!("matching family_rank guarantees matching arms"),
+            _ => unreachable!("`settled` answers every other pair"),
         }
     }
 }
