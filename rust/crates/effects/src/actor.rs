@@ -20,6 +20,7 @@ use contract::ActorCore;
 use exclusive::{ExclusiveCore, Posture};
 use futures_util::{Stream, StreamExt, future::{self, BoxFuture}, stream::{self, FuturesUnordered}};
 use passes::{PassNews, Passes, StartPass};
+use tokio::sync::Notify;
 
 /// Runs `core` until `arrivals` has ended and no effect runs, and answers its last state.
 ///
@@ -131,13 +132,24 @@ async fn first_ready<N>(mut sources: Vec<BoxFuture<'_, N>>) -> N {
 ///
 /// `stopped` goes first where both are ready. A pass that runs then goes on to its end, and no other starts. `due` MUST
 /// yield again for what a pass left due, and MAY yield more than once for the same work.
+///
+/// After a yield, `due` is asked again only once the pass that takes it up has begun. Work that falls due during a pass
+/// stays due until the next one, so a `due` that reads it, such as a deadline that passed, is ready at every ask. Asked
+/// at every turn, it would keep a processor busy for as long as the pass waits, and simulated time would never go on.
 pub async fn run_passes<F: Future<Output = ()>>(
     due: impl Stream<Item = ()>, stopped: impl Future<Output = ()>, pass: impl Fn() -> F,
 ) {
-    let news = due.map(|()| PassNews::Due).take_until(stopped).chain(stream::once(future::ready(PassNews::Stop)));
+    let begun = &Notify::new();
+    let due = pin!(due);
+    let due = stream::unfold((due, false), |(mut due, owed)| async move {
+        if owed { begun.notified().await; }
+        due.next().await.map(|()| (PassNews::Due, (due, true)))
+    });
+    let news = due.take_until(stopped).chain(stream::once(future::ready(PassNews::Stop)));
     drive(Passes::Resting, news, |StartPass| {
         let ended = pass();
         async move {
+            begun.notify_one();
             ended.await;
             PassNews::Ended
         }
@@ -209,6 +221,25 @@ mod tests {
         }).await;
         assert_eq!(*starts.borrow(), [2, 7]);
         assert_eq!(began.elapsed(), Duration::from_secs(12));
+    }
+
+    /// The writer tick of a cell node did this: a deadline that passed during a visit made the tick ask for the next pass
+    /// without a pause, for as long as the visit waited for its keepers.
+    #[tokio::test(start_paused = true)]
+    async fn work_that_stays_due_is_asked_for_once_during_a_pass() {
+        let began = tokio::time::Instant::now();
+        let (starts, asked) = (std::cell::RefCell::new(Vec::new()), std::cell::Cell::new(0));
+        let due = stream::repeat(()).inspect(|()| {
+            asked.set(asked.get() + 1);
+            assert!(asked.get() < 100, "the work is asked for without a pause");
+        });
+        run_passes(due, tokio::time::sleep(Duration::from_secs(12)), || {
+            starts.borrow_mut().push(began.elapsed().as_secs());
+            tokio::time::sleep(Duration::from_secs(5))
+        }).await;
+        assert_eq!(*starts.borrow(), [0, 5, 10]);
+        assert_eq!(asked.get(), 4, "one ask for each pass, and one for the pass that the stop refused");
+        assert_eq!(began.elapsed(), Duration::from_secs(15));
     }
 
     #[tokio::test]

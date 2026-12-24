@@ -18,7 +18,7 @@ libc = "0.2"
 rtdb-value.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # The passive effects need only the runtime and timer on WASI. The actor loop adds `select!`, which needs no more of it.
-tokio = { version = "1", features = ["macros", "rt", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
