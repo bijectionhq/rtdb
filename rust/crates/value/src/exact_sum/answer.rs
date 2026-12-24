@@ -11,9 +11,9 @@ use vstd::{arithmetic::power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_pos, p
 
 use super::magnitude::{highest, magnitude, rounded};
 use super::nearest::INFINITE;
-use super::ratio::rounded_ratio;
+use super::ratio::{of_limbs, rounded_ratio};
 use super::state::{ExactSum, LinearSum};
-use super::wide::{of, of_limbs};
+use super::wide::of;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::{
     nearest::rounds,

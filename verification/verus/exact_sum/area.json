@@ -31,6 +31,10 @@
     "limbs"
   ],
   "required_functions": {
+    "proof::ratio::divided": "rust/crates/value/src/exact_sum/ratio.rs",
+    "proof::ratio::of_limbs": "rust/crates/value/src/exact_sum/ratio.rs",
+    "proof::ratio::one_more_limb_in_halves": "rust/crates/value/src/exact_sum/ratio.rs",
+    "proof::ratio::low_halves_reads_its_digits": "rust/crates/value/src/exact_sum/ratio.rs",
     "proof::state::same_sum": "rust/crates/value/src/exact_sum/state.rs",
     "proof::state::same_through": "rust/crates/value/src/exact_sum/state.rs",
     "proof::state::same_is_equal": "rust/crates/value/src/exact_sum/state.rs",
@@ -99,6 +103,57 @@
     "proof::laws::changes_stand_for_the_rows": "verification/verus/exact_sum/laws.rs"
   },
   "controls": {
+    "a_rest_above_half_is_a_half": {
+      "defect": "A rest above half of the divisor counts as half.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/ratio.rs",
+          "find": "else if at_least(by, &twice) { Rest::Half } else { Rest::More };",
+          "replace": "else { let _ = at_least(by, &twice); Rest::Half };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/ratio.rs",
+          "function": "divided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_limb_is_read": {
+      "defect": "A number in limbs is read as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/ratio.rs",
+          "find": "    of_halves(halves.as_slice())\n",
+          "replace": "    halves.clear();\n    of_halves(halves.as_slice())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/ratio.rs",
+          "function": "of_limbs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_halves_of_a_limb_are_swapped": {
+      "defect": "The upper half of a limb is written before the lower one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_sum/ratio.rs",
+          "find": "        halves.push((limb % 0x1_0000_0000) as u32);\n        halves.push((limb / 0x1_0000_0000) as u32);\n",
+          "replace": "        halves.push((limb / 0x1_0000_0000) as u32);\n        halves.push((limb % 0x1_0000_0000) as u32);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_sum/ratio.rs",
+          "function": "of_limbs",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
     "a_state_forgets_its_changes": {
       "defect": "The state after some changes is told as empty.",
       "mutate": [

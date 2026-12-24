@@ -38,9 +38,10 @@ verification/verus/erase_only/proof.rs	Mutation	model	crate	The real type has mo
 verification/verus/exact_sum/wide.rs	wide::Wide	model	law	`BigUint` is a number without a bound
 verification/verus/exact_sum/wide.rs	wide::at_least	model	law	`>=` of `BigUint` compares the numbers
 verification/verus/exact_sum/wide.rs	wide::bits	model	law	`BigUint::bits` is the bit length
-verification/verus/exact_sum/wide.rs	wide::divided	model	law	Our body on `BigUint` gives the rounded quotient and says how the rest compares with a half; owed
+verification/verus/exact_sum/wide.rs	wide::of_halves	model	law	`BigUint::from_slice` reads digits of 32 bits with the lowest first
 verification/verus/exact_sum/wide.rs	wide::of	model	law	`BigUint::from(u128)` is exact
-verification/verus/exact_sum/wide.rs	wide::of_limbs	model	law	Our body on `BigUint` reads the limbs with the lowest first; owed
+verification/verus/exact_sum/wide.rs	wide::quotient	model	law	`/` of `BigUint` rounds the quotient down
+verification/verus/exact_sum/wide.rs	wide::remainder	model	law	`%` of `BigUint` is the rest of that division
 verification/verus/exact_sum/wide.rs	wide::shifted	model	law	`<<` of `BigUint` multiplies by the power of two
 verification/verus/filter_meaning/kernels.rs	kernels::Mask	model	law	Arrow's `BooleanBuffer` is a sequence of truth values
 verification/verus/filter_meaning/kernels.rs	kernels::Page	model	law	The real page is a batch and its table. The proof knows its rows and their cells and no more
@@ -57,7 +58,6 @@ verification/verus/filter_meaning/kernels.rs	kernels::unsupported	model	law	It o
 verification/verus/filter_meaning/leaf.rs	leaf::Cell	model	law	`value` gives the value that the cell holds, and the same one each time
 verification/verus/filter_meaning/leaf.rs	leaf::alike	model	law	The order of two values, of which the proof knows only the name
 verification/verus/filter_meaning/leaf.rs	leaf::compare	model	law	It is the order of `compare_values`; a tie of two values is as `alike_ties` says
-verification/verus/filter_meaning/leaf.rs	leaf::contains	model	law	`any` finds exactly a value that compares equal
 verification/verus/filter_meaning/leaf.rs	leaf::position	model	law	Our body places a row against a key as the order of the page says; owed
 verification/verus/filter_meaning/leaf.rs	leaf::read	model	law	The reader gives one value for one column
 verification/verus/filter_meaning/leaf.rs	leaf::starts_with	model	law	The prefix of two values, of which the proof knows only the name

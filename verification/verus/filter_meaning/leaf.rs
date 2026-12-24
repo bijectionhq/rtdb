@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 
 use vstd::prelude::*;
 use crate::filter::{Column, Keyset, OrderKey};
-use crate::meaning::{holds_value, null};
+use crate::meaning::null;
 use crate::model::Value;
 pub use crate::value_order::order;
 use crate::value_order::compare_values;
@@ -69,13 +69,6 @@ pub fn compare(left: &Value, right: &Value) -> (out: Ordering)
 #[verifier::external_body]
 pub fn alike(left: &Value, right: &Value) -> (out: Ordering)
     ensures out == settled(*left, *right),
-{
-    unimplemented!()
-}
-
-#[verifier::external_body]
-pub fn contains(values: &[Value], value: &Value) -> (out: bool)
-    ensures out == holds_value(values@, *value),
 {
     unimplemented!()
 }

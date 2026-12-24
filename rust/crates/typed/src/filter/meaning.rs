@@ -416,12 +416,33 @@ fn compared(left: &Value, op: Compare, right: &Value, want: bool) -> bool {
     !is_null(left) && !is_null(right) && holds(op, leaf::compare(left, right)) == want
 }
 
+/// Whether one of `values` is `value` in the canonical order.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == holds_value(values@, *value)))]
+fn one_ties(values: &[Value], value: &Value) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        invariant
+            at <= values@.len(),
+            forall|i: int| 0 <= i < at ==> leaf::order(#[trigger] values@[i], *value) != Ordering::Equal,
+        decreases values@.len() - at,
+    ))]
+    while at < values.len() {
+        if matches!(leaf::compare(&values[at], value), Ordering::Equal) {
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            proof! { assert(leaf::order(values@[at as int], *value) == Ordering::Equal); }
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
 /// Whether `left` is known to be among `values`, or known not to be.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (membership(holds_null(values@), !null(*left), holds_value(values@, *left)) == Some(want)),
 ))]
 fn listed(left: &Value, values: &[Value], want: bool) -> bool {
-    within(!is_null(left), leaf::contains(values, left), values, want)
+    within(!is_null(left), one_ties(values, left), values, want)
 }
 
 /// Whether `left` is known to begin with `prefix`, or known not to.

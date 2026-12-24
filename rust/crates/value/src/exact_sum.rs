@@ -228,7 +228,7 @@ impl DecimalSum {
         if magnitude.iter().all(|&limb| limb == 0) {
             return Some("d:0".to_owned());
         }
-        let digits = wide::of_limbs(&magnitude).to_str_radix(10);
+        let digits = ratio::of_limbs(&magnitude).to_str_radix(10);
         let scale = usize::from(DEC_SCALE);
         let (whole, frac) = match digits.len().checked_sub(scale).and_then(|split| digits.split_at_checked(split)) {
             Some((whole, frac)) if !whole.is_empty() => (whole, Cow::Borrowed(frac)),
@@ -253,7 +253,7 @@ impl DecimalSum {
         if magnitude.iter().all(|&limb| limb == 0) {
             return Some((0, 0));
         }
-        let mut digits = wide::of_limbs(&magnitude).to_str_radix(10);
+        let mut digits = ratio::of_limbs(&magnitude).to_str_radix(10);
         let trailing = digits.len() - digits.trim_end_matches('0').len();
         let removable = trailing.min(usize::from(DEC_SCALE));
         digits.truncate(digits.len() - removable);
@@ -278,7 +278,7 @@ pub fn decimal_mean(sum: [u64; DEC_LIMBS], scale: u8, count: u64) -> Option<f64>
         return Some(0.0);
     }
     let denominator = BigUint::from(count) * BigUint::from(10_u128.pow(u32::from(scale)));
-    let near = ratio::rounded_ratio(&wide::of_limbs(&magnitude), &denominator, UNIT);
+    let near = ratio::rounded_ratio(&ratio::of_limbs(&magnitude), &denominator, UNIT);
     Some(f64::from_bits(answer::with_sign(negative, near)))
 }
 

@@ -15,7 +15,7 @@
         "rust/crates/typed/src/filter/leaf.rs"
       ],
       "require": {
-        "the evaluator compares values in the canonical order": "fn compare\\(left: &Value, right: &Value\\) -> Ordering \\{ compare_values\\(left, right\\) \\}\\s*pub\\(super\\) fn contains\\(values: &\\[Value\\], value: &Value\\) -> bool \\{\\s*values\\.iter\\(\\)\\.any\\(\\|held\\| compare\\(held, value\\)\\.is_eq\\(\\)\\)\\s*\\}"
+        "the evaluator compares values in the canonical order": "fn compare\\(left: &Value, right: &Value\\) -> Ordering \\{ compare_values\\(left, right\\) \\}"
       }
     },
     {

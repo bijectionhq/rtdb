@@ -29,6 +29,7 @@
     "rust/crates/typed/src/query/tuple_expr.rs"
   ],
   "required_functions": {
+    "proof::meaning::one_ties": "rust/crates/typed/src/filter/meaning.rs",
     "proof::expiry::a_test_follows_the_instants": "verification/verus/filter_meaning/expiry.rs",
     "proof::expiry::only_a_missing_expiry_is_null": "verification/verus/filter_meaning/expiry.rs",
     "proof::expiry::a_live_term_keeps_what_lives": "verification/verus/filter_meaning/expiry.rs",
@@ -72,6 +73,23 @@
     "proof::kind::fielded": "rust/crates/typed/src/filter/kind.rs"
   },
   "controls": {
+    "the_first_listed_value_alone_is_compared": {
+      "defect": "A value matches a list only where the first listed value ties with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "            proof! { assert(leaf::order(values@[at as int], *value) == Ordering::Equal); }\n            return true;",
+          "replace": "            proof! { assert(leaf::order(values@[at as int], *value) == Ordering::Equal); }\n            return at == 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "one_ties",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "two_values_are_compared_backwards": {
       "defect": "Two values are compared in the other order.",
       "mutate": [
@@ -629,7 +647,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
-          "find": "within(!is_null(left), leaf::contains(values, left), values, want)",
+          "find": "within(!is_null(left), one_ties(values, left), values, want)",
           "replace": "true"
         }
       ],

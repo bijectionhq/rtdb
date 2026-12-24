@@ -5,13 +5,15 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use vstd::{arithmetic::power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, lemma_pow2_unfold, pow2}, prelude::*};
+use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound}, arithmetic::power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, lemma_pow2_unfold, pow2}, prelude::*};
 
-use super::{nearest::nearest, wide::{at_least, bits, divided, shifted, Wide}};
+use super::{nearest::{nearest, Rest}, wide::{at_least, bits, of_halves, quotient, remainder, shifted, Wide}};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::{nearest::{normal, rounds, steps, Rest}, wide::number};
+use super::{nearest::{normal, rounds, steps}, state::place_is_a_power, wide::number};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::float_bits::{scale, scale_pow2};
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use crate::limbs::{base, low, place};
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
@@ -135,6 +137,98 @@ proof fn kept_bits(n: int, d: int, kept: int, rest: Rest, place: nat, high: nat)
     }
 }
 
+/// The value of the first `n` digits of 32 bits, the lowest first.
+pub open spec fn low_halves(halves: Seq<u32>, n: nat) -> int
+    decreases n,
+{
+    if n == 0 { 0 } else { low_halves(halves, (n - 1) as nat) + halves[n - 1] * pow2((32 * (n - 1)) as nat) }
+}
+
+proof fn low_halves_reads_its_digits(left: Seq<u32>, right: Seq<u32>, n: nat)
+    requires n <= left.len(), n <= right.len(), forall|i: int| 0 <= i < n ==> #[trigger] left[i] == right[i],
+    ensures low_halves(left, n) == low_halves(right, n),
+    decreases n,
+{
+    if n > 0 { low_halves_reads_its_digits(left, right, (n - 1) as nat); }
+}
+
+/// Two digits of 32 bits stand for one limb.
+proof fn one_more_limb_in_halves(halves: Seq<u32>, limbs: Seq<u64>, n: nat)
+    requires
+        halves.len() == 2 * n + 2, n < limbs.len(),
+        halves[2 * n as int] + halves[2 * n as int + 1] * 0x1_0000_0000 == limbs[n as int],
+        low_halves(halves, 2 * n) == low(limbs, n),
+    ensures low_halves(halves, 2 * n + 2) == low(limbs, n + 1),
+{
+    let (lower, upper, unit) = (halves[2 * n as int] as int, halves[2 * n as int + 1] as int, pow2(64 * n) as int);
+    place_is_a_power(n);
+    lemma2_to64();
+    lemma_pow2_adds(64 * n, 32);
+    let one = 2 * n + 1;
+    assert((one - 1) as nat == 2 * n && 32 * (one - 1) == 64 * n);
+    assert(low_halves(halves, one) == low_halves(halves, 2 * n) + lower * unit);
+    let two = 2 * n + 2;
+    assert((two - 1) as nat == one && 32 * (two - 1) == 64 * n + 32);
+    assert(low_halves(halves, two) == low_halves(halves, one) + upper * pow2(64 * n + 32));
+    assert(lower * unit + upper * (unit * 0x1_0000_0000) == (lower + upper * 0x1_0000_0000) * unit) by (nonlinear_arith);
+    assert((n + 1 - 1) as nat == n);
+    assert(low(limbs, n + 1) == low(limbs, n) + limbs[n as int] * place(n));
+}
+
+}
+
+/// The number in limbs, the lowest first.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires N <= 0x1000,
+    ensures number(out) == low(limbs@, N as nat),
+))]
+pub(super) fn of_limbs<const N: usize>(limbs: &[u64; N]) -> Wide {
+    let mut halves: Vec<u32> = Vec::with_capacity(2 * N);
+    let mut at: usize = 0;
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        invariant
+            N <= 0x1000, at <= N, halves@.len() == 2 * at,
+            low_halves(halves@, (2 * at) as nat) == low(limbs@, at as nat),
+        decreases N - at,
+    ))]
+    while at < N {
+        let limb = limbs[at];
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof_decl! { let ghost before = halves@; }
+        halves.push((limb % 0x1_0000_0000) as u32);
+        halves.push((limb / 0x1_0000_0000) as u32);
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof! {
+            low_halves_reads_its_digits(before, halves@, (2 * at) as nat);
+            one_more_limb_in_halves(halves@, limbs@, at as nat);
+        }
+        at += 1;
+    }
+    of_halves(halves.as_slice())
+}
+
+/// The quotient, and the rest against half of the divisor.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires number(*by) > 0, number(*n) < number(*by) * base(),
+    ensures steps(number(*n) as int, number(*by) as int, out.0 as int, 0, out.1),
+))]
+fn divided(n: &Wide, by: &Wide) -> (u64, Rest) {
+    let kept = quotient(n, by);
+    let twice = shifted(&remainder(n, by), 1);
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! {
+        let (whole, divisor) = (number(*n) as int, number(*by) as int);
+        lemma_fundamental_div_mod(whole, divisor);
+        lemma_mod_pos_bound(whole, divisor);
+        lemma2_to64();
+        assert(scale(0) == 1);
+        assert(divisor * scale(0) == divisor);
+        let times = whole / divisor;
+        assert(kept as int * divisor == divisor * times) by (nonlinear_arith) requires kept as int == times;
+        assert(number(twice) == 2 * (whole - kept as int * divisor));
+    }
+    let rest = if !at_least(&twice, by) { Rest::Less } else if at_least(by, &twice) { Rest::Half } else { Rest::More };
+    (kept, rest)
 }
 
 /// `numerator * 2^up / denominator` units rounded once to binary64 with ties to even.

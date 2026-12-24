@@ -1,8 +1,8 @@
 //! The specification that stands for `exact_sum/wide.rs`: whole numbers and their arithmetic.
 
 use vstd::{arithmetic::power2::pow2, prelude::*};
-use crate::nearest::{steps, Rest};
-use crate::limbs::{base, low};
+use crate::limbs::base;
+use crate::ratio::low_halves;
 
 verus! {
 
@@ -28,14 +28,20 @@ pub fn at_least(left: &Wide, right: &Wide) -> (out: bool)
 { unimplemented!() }
 
 #[verifier::external_body]
-pub fn divided(n: &Wide, by: &Wide) -> (out: (u64, Rest))
+pub fn quotient(n: &Wide, by: &Wide) -> (out: u64)
     requires number(*by) > 0, number(*n) < number(*by) * base(),
-    ensures steps(number(*n) as int, number(*by) as int, out.0 as int, 0, out.1),
+    ensures out == number(*n) / number(*by),
 { unimplemented!() }
 
 #[verifier::external_body]
-pub fn of_limbs<const N: usize>(limbs: &[u64; N]) -> (out: Wide)
-    ensures number(out) == low(limbs@, N as nat),
+pub fn remainder(n: &Wide, by: &Wide) -> (out: Wide)
+    requires number(*by) > 0,
+    ensures number(out) == number(*n) % number(*by),
+{ unimplemented!() }
+
+#[verifier::external_body]
+pub fn of_halves(halves: &[u32]) -> (out: Wide)
+    ensures number(out) == low_halves(halves@, halves@.len()),
 { unimplemented!() }
 
 #[verifier::external_body]

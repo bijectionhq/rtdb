@@ -23,10 +23,6 @@ pub(super) fn read<V: Cell, R: Fn(&Column) -> V>(read: &R, column: &Column) -> V
 /// The canonical order of values, which a predicate between two tables and the keys of an ordered index follow too.
 pub(super) fn compare(left: &Value, right: &Value) -> Ordering { compare_values(left, right) }
 
-pub(super) fn contains(values: &[Value], value: &Value) -> bool {
-    values.iter().any(|held| compare(held, value).is_eq())
-}
-
 /// A text begins a text, and bytes begin bytes or an id. Nothing else has a prefix.
 pub(super) fn starts_with(value: &Value, prefix: &Value) -> bool {
     match (value, prefix) {
