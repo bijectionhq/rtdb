@@ -1,7 +1,7 @@
 //! Which expressions can fail for a row, and predicates that keep one from failing for a row that another left out.
 
 use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
-use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, test_stages::{by_stage, held_before}};
+use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, test_stages::{Written, held_before, in_order}};
 
 /// Whether `expression` has a value for every row. False where that is not known.
 ///
@@ -112,6 +112,12 @@ fn then(first: Expr, next: Expr) -> Expr {
     Expr::binary(BinaryOp::And, first, next)
 }
 
+impl Written for Expr {
+    fn beside(self, next: Self) -> Self { Self::binary(BinaryOp::And, self, next) }
+
+    fn behind(self, next: Self) -> Self { then(self, next) }
+}
+
 /// One predicate that passes the rows that pass each of `conjuncts`, and fails for no row that an earlier one leaves out.
 pub fn tested_in_order(conjuncts: impl IntoIterator<Item = Expr>) -> Option<Expr> {
     conjuncts.into_iter().reduce(then)
@@ -166,8 +172,7 @@ impl Tests {
     /// reads the same stages back, so a condition that is lifted again and again does not grow.
     pub(crate) fn condition(mut self) -> Option<Expr> {
         self.0.sort_by_key(|(stage, _)| *stage);
-        tested_in_order(by_stage(self.0).into_iter().filter_map(|(_, tests)|
-            tests.into_iter().reduce(|first, next| Expr::binary(BinaryOp::And, first, next))))
+        in_order(self.0)
     }
 
     /// Whether one of the tests must run after another.

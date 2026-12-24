@@ -1,5 +1,5 @@
 {
-  "summary": "Tests that run one after another are written once each in one condition, stage by stage. Where each stands on its own, one that can fail holds the tests of the earlier stages, and n tests are written at most n * n times.",
+  "summary": "Tests that run one after another are written as one condition that holds each once: those of a stage beside each other and each stage behind the earlier ones. Where each stands on its own, one that can fail holds the tests of the earlier stages, and n tests are written at most n * n times.",
   "caller_sources": [
     "rust/crates/plan/src/can_fail.rs"
   ],
@@ -8,7 +8,9 @@
   ],
   "required_functions": {
     "proof::test_stages::by_stage": "rust/crates/plan/src/test_stages.rs",
-    "proof::test_stages::held_before": "rust/crates/plan/src/test_stages.rs"
+    "proof::test_stages::held_before": "rust/crates/plan/src/test_stages.rs",
+    "proof::test_stages::in_order": "rust/crates/plan/src/test_stages.rs",
+    "proof::test_stages::one_stage": "rust/crates/plan/src/test_stages.rs"
   },
   "controls": {
     "the_last_stage_is_lost": {
@@ -16,7 +18,7 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/test_stages.rs",
-          "find": "    if together.len() != 0 { stages.push((current, together)); }\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(all.take(all.len() as int) =~= all);\n",
+          "find": "    if held.len() != 0 { stages.push((current, held)); }\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(all.take(all.len() as int) =~= all);\n",
           "replace": "    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(all.take(all.len() as int) =~= all);\n"
         }
       ],
@@ -76,6 +78,23 @@
           "file": "rust/crates/plan/src/test_stages.rs",
           "function": "held_before",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_stage_runs_beside_the_earlier_ones": {
+      "defect": "1 / b > 1 of an outer query is written beside b <> 0 of its subquery, so the condition asks it for the zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "                Some(before) => before.behind(stage),\n",
+          "replace": "                Some(before) => before.beside(stage),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "function": "in_order",
+          "category": "assertion failed"
         }
       ]
     }

@@ -4,7 +4,8 @@
 //! A rule decides where a test may go. What it builds must then ask each test once: a test that is lost gives rows that the
 //! query leaves out, and one that is asked in two places can leave out rows that the query keeps. [`placed`] and
 //! [`stacked`] build the inputs, and their contracts speak of the plan that they give: it has the columns of its input, it
-//! asks what the input asked and each test once more, and each test reads columns that its input has.
+//! asks what the input asked and then each test once, in the order in which the tests came, and each test reads columns that
+//! its input has. The order counts where a test can fail: a lower one keeps rows from it.
 //!
 //! [`Selects`] says what a selection over a plan is. `rtdb_plan::Relation` keeps to it by reading: `Relation::filter`
 //! passes on the columns, and refuses a predicate that reads another one. Verus area `test_places` checks the code.
@@ -12,7 +13,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::{multiset::Multiset, prelude::*, std_specs::iter::IteratorSpec};
+use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 #[cfg(not(verus_keep_ghost))]
 pub trait Shaped<T> {}
@@ -22,11 +23,11 @@ impl<T, P> Shaped<T> for P {}
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// A plan by its columns, in order, and by the tests that it asks anywhere, each as often as it stands there.
+/// A plan by its columns, in order, and by the tests of the selections on top of it, the lowest first.
 pub trait Shaped<T>: Sized {
     spec fn columns(&self) -> Seq<int>;
 
-    spec fn tests(&self) -> Multiset<T>;
+    spec fn tests(&self) -> Seq<T>;
 
     spec fn reads(test: T) -> Set<int>;
 }
@@ -36,8 +37,16 @@ pub open spec fn binds<T, P: Shaped<T>>(plan: P, test: T) -> bool {
     forall|column: int| #[trigger] P::reads(test).contains(column) ==> plan.columns().contains(column)
 }
 
-pub open spec fn tests_in<T>(placed: Seq<(Place, T)>) -> Seq<T> {
-    placed.map_values(|test: (Place, T)| test.1)
+/// The tests that go to `place`, in their order.
+pub open spec fn going<T>(placed: Seq<(Place, T)>, place: Place) -> Seq<T>
+    decreases placed.len(),
+{
+    if placed.len() == 0 {
+        Seq::empty()
+    } else {
+        let before = going(placed.drop_last(), place);
+        if placed.last().0 == place { before.push(placed.last().1) } else { before }
+    }
 }
 
 /// The input that a test goes to has its columns.
@@ -60,7 +69,7 @@ pub trait Selects<T>: Shaped<T> + Sized {
         requires
             binds(self, test),
         ensures
-            out matches Ok(plan) ==> plan.columns() == self.columns() && plan.tests() == self.tests().insert(test),
+            out matches Ok(plan) ==> plan.columns() == self.columns() && plan.tests() == self.tests().push(test),
     ))]
     fn select(self, test: T) -> Result<Self, Self::Failure>;
 }
@@ -80,8 +89,9 @@ pub struct Placed<T, P> { pub left: P, pub right: P, pub above: Vec<T> }
         out matches Ok(plan) ==> {
             &&& plan.left.columns() == left.columns()
             &&& plan.right.columns() == right.columns()
-            &&& plan.left.tests().add(plan.right.tests()).add(plan.above@.to_multiset())
-                == left.tests().add(right.tests()).add(tests_in(tests@).to_multiset())
+            &&& plan.left.tests() == left.tests() + going(tests@, Place::Left)
+            &&& plan.right.tests() == right.tests() + going(tests@, Place::Right)
+            &&& plan.above@ == going(tests@, Place::Above)
         },
 ))]
 pub fn placed<T, P: Selects<T>>(left: P, right: P, tests: Vec<(Place, T)>) -> Result<Placed<T, P>, P::Failure> {
@@ -98,10 +108,10 @@ pub fn placed<T, P: Selects<T>>(left: P, right: P, tests: Vec<(Place, T)>) -> Re
     let mut waiting = tests.into_iter();
     #[cfg(verus_keep_ghost)]
     proof! {
-        nothing_is_asked::<T>();
         assert(all.skip(0) =~= all);
-        assert(tests_in(all.take(0)) =~= Seq::<T>::empty());
-        assert(above@ =~= Seq::<T>::empty());
+        assert(left.tests() =~= first_left.tests() + going(all.take(0), Place::Left));
+        assert(right.tests() =~= first_right.tests() + going(all.take(0), Place::Right));
+        assert(above@ =~= going(all.take(0), Place::Above));
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -110,19 +120,15 @@ pub fn placed<T, P: Selects<T>>(left: P, right: P, tests: Vec<(Place, T)>) -> Re
             bound(all, first_left, first_right),
             left.columns() == first_left.columns(),
             right.columns() == first_right.columns(),
-            left.tests().add(right.tests()).add(above@.to_multiset())
-                == first_left.tests().add(first_right.tests()).add(tests_in(all.take(count)).to_multiset()),
+            left.tests() == first_left.tests() + going(all.take(count), Place::Left),
+            right.tests() == first_right.tests() + going(all.take(count), Place::Right),
+            above@ == going(all.take(count), Place::Above),
         ensures
             count == all.len(),
         decreases all.len() - count,
     ))]
     loop {
         let Some((place, test)) = waiting.next() else { break };
-        #[cfg(verus_keep_ghost)]
-        proof_decl! {
-            let ghost before = left.tests().add(right.tests()).add(above@.to_multiset());
-            let ghost held = above@;
-        }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(all.skip(count)[0] == all[count]);
@@ -136,12 +142,11 @@ pub fn placed<T, P: Selects<T>>(left: P, right: P, tests: Vec<(Place, T)>) -> Re
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            broadcast use {vstd::multiset::group_multiset_axioms, vstd::seq_lib::group_to_multiset_ensures};
-            assert(tests_in(all.take(count + 1)) =~= tests_in(all.take(count)).push(test));
-            if place is Above { assert(above@ =~= held.push(test)); }
-            assert(left.tests().add(right.tests()).add(above@.to_multiset()) =~= before.insert(test));
-            assert(before.insert(test) =~= first_left.tests().add(first_right.tests())
-                .add(tests_in(all.take(count + 1)).to_multiset()));
+            assert(all.take(count + 1).drop_last() =~= all.take(count));
+            assert(all.take(count + 1).last() == all[count]);
+            assert(left.tests() =~= first_left.tests() + going(all.take(count + 1), Place::Left));
+            assert(right.tests() =~= first_right.tests() + going(all.take(count + 1), Place::Right));
+            assert(above@ =~= going(all.take(count + 1), Place::Above));
             count = count + 1;
         }
     }
@@ -156,7 +161,7 @@ pub fn placed<T, P: Selects<T>>(left: P, right: P, tests: Vec<(Place, T)>) -> Re
         forall|at: int| 0 <= at < tests@.len() ==> binds(input, #[trigger] tests@[at]),
     ensures
         out matches Ok(plan) ==> plan.columns() == input.columns()
-            && plan.tests() == input.tests().add(tests@.to_multiset()),
+            && plan.tests() == input.tests() + tests@,
 ))]
 pub fn stacked<T, P: Selects<T>>(input: P, tests: Vec<T>) -> Result<P, P::Failure> {
     #[cfg(verus_keep_ghost)]
@@ -169,10 +174,8 @@ pub fn stacked<T, P: Selects<T>>(input: P, tests: Vec<T>) -> Result<P, P::Failur
     let mut waiting = tests.into_iter();
     #[cfg(verus_keep_ghost)]
     proof! {
-        nothing_is_asked::<T>();
         assert(all.skip(0) =~= all);
-        assert(all.take(0) =~= Seq::<T>::empty());
-        assert(plan.tests() =~= first.tests().add(all.take(0).to_multiset()));
+        assert(plan.tests() =~= first.tests() + all.take(0));
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -180,15 +183,13 @@ pub fn stacked<T, P: Selects<T>>(input: P, tests: Vec<T>) -> Result<P, P::Failur
             IteratorSpec::remaining(&waiting) == all.skip(count),
             forall|at: int| 0 <= at < all.len() ==> binds(first, #[trigger] all[at]),
             plan.columns() == first.columns(),
-            plan.tests() == first.tests().add(all.take(count).to_multiset()),
+            plan.tests() == first.tests() + all.take(count),
         ensures
             count == all.len(),
         decreases all.len() - count,
     ))]
     loop {
         let Some(test) = waiting.next() else { break };
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost before = plan.tests(); }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(all.skip(count)[0] == all[count]);
@@ -198,10 +199,8 @@ pub fn stacked<T, P: Selects<T>>(input: P, tests: Vec<T>) -> Result<P, P::Failur
         plan = plan.select(test)?;
         #[cfg(verus_keep_ghost)]
         proof! {
-            broadcast use {vstd::multiset::group_multiset_axioms, vstd::seq_lib::group_to_multiset_ensures};
             assert(all.take(count + 1) =~= all.take(count).push(test));
-            assert(plan.tests() == before.insert(test));
-            assert(plan.tests() =~= first.tests().add(all.take(count + 1).to_multiset()));
+            assert(plan.tests() =~= first.tests() + all.take(count + 1));
             count = count + 1;
         }
     }
@@ -209,26 +208,6 @@ pub fn stacked<T, P: Selects<T>>(input: P, tests: Vec<T>) -> Result<P, P::Failur
     proof! { assert(all.take(all.len() as int) =~= all); }
     Ok(plan)
 }
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-proof fn nothing_is_asked<T>()
-    ensures
-        Seq::<T>::empty().to_multiset() == Multiset::<T>::empty(),
-        forall|held: Multiset<T>| #[trigger] held.add(Multiset::<T>::empty()) == held,
-{
-    broadcast use vstd::multiset::group_multiset_axioms;
-    let none = Seq::<T>::empty();
-    vstd::seq_lib::to_multiset_len(none);
-    vstd::multiset::lemma_multiset_empty_len(none.to_multiset());
-    assert(none.to_multiset() =~= Multiset::<T>::empty());
-    assert forall|held: Multiset<T>| #[trigger] held.add(Multiset::<T>::empty()) == held by {
-        assert(held.add(Multiset::<T>::empty()) =~= held);
-    }
-}
-
-} // verus!
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {

@@ -1,5 +1,5 @@
 {
-  "summary": "Each test of a selection or a condition goes to one place: the input that it reads or the operator above. The plan keeps the columns of each input, asks each test once and binds what the test reads.",
+  "summary": "Each test of a selection or a condition goes to one place: the input that it reads or the operator above. The plan keeps the columns of each input, asks each test once and in the order in which the tests came, and binds what the test reads.",
   "caller_sources": [
     "rust/crates/plan/src/rules/decorrelate.rs",
     "rust/crates/plan/src/rules.rs"
@@ -59,6 +59,23 @@
         {
           "file": "rust/crates/plan/src/test_places.rs",
           "function": "stacked",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_later_test_stands_before_an_earlier_one": {
+      "defect": "The tests that stay above are written in the reverse order, so a division is asked before the test that keeps the zero from it.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_places.rs",
+          "find": "            Place::Above => above.push(test),\n",
+          "replace": "            Place::Above => above.insert(0, test),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_places.rs",
+          "function": "placed",
           "category": "assertion failed"
         }
       ]
