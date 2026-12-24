@@ -13,8 +13,8 @@ use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_liv
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
 use crate::held_losses::{LossKind, LossTally};
 use crate::query::tuple_expr::compare_values;
-use crate::{erase::{HELD_IMAGE, HOLD_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::kept_parts, expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
-use rtdb_value::{place::{row_key, split_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_unit}};
+use crate::{erase::{HELD_IMAGE, HOLD_ID, SOURCE_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::kept_parts, expiry_live_at, legal_hold_definition, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use rtdb_value::{place::{row_key, split_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_source, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
 pub mod bounded_add;
@@ -1013,7 +1013,7 @@ pub fn held_copy(
         columns: [
             (HOLD_ID.to_owned(), Value::Id(hold.id.clone())),
             ("source_table".to_owned(), Value::Utf8(source.table.to_string())),
-            ("source_id".to_owned(), Value::Id(image.id.clone())),
+            (SOURCE_ID.to_owned(), Value::Id(image.id.clone())),
             ("source_place".to_owned(), Value::Binary(image.place.clone())),
             ("origin".to_owned(), Value::Int64(i64::try_from(source.origin).unwrap_or(i64::MAX))),
             (HELD_IMAGE.to_owned(), Value::Binary(held_image(image))),
@@ -1244,7 +1244,7 @@ fn unclosed(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, units: &BTreeS
 /// Refuses `Erased` for a unit this batch closes in either order, or that an earlier erase closed.
 fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write, mutation: usize) -> Result<(), Refusal> {
     let Write::Put { table, row } = write else { return Ok(()) };
-    let admitted = if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit)) };
+    let admitted = if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit) || is_held_source(unit)) };
     if !admitted { return Err(Refusal::InvalidMutation { mutation }); }
     unclosed(view, closing, &row.units, mutation)
 }

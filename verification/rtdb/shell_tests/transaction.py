@@ -624,8 +624,10 @@ class TransactionShellTests(ShellCase):
             ("a row has one generation per protection and bounds both attachment kinds",
              "if !protections.insert(generation.protection) { return false; }",
              "protections.insert(generation.protection);"),
-            ("held read membership is the hold unit",
-             "Cow::Owned([hold_unit(hold)].into())", "Cow::Borrowed(&row.units)"),
+            ("a filter over a held copy sees the unit of its hold and the unit of its record alone",
+             "Cow::Owned(source.into_iter().chain([hold_unit(hold)]).collect())", "Cow::Borrowed(&row.units)"),
+            ("a filter over a held copy sees the unit of its hold and the unit of its record alone",
+             "Some(Value::Id(source)) => Some(held_source(source))", "Some(Value::Id(source)) => Some(source.clone())"),
             ("unit posting membership uses the same held selection",
              "put_postings(unit_digests(table, &row.units), expires,", "put_postings(Vec::new(), expires,"),
             ("the erase judge selects held versions by the unit posting set",
@@ -4232,13 +4234,17 @@ class TransactionShellTests(ShellCase):
         shell = "held-copy-subject-erase"
         self.check_rejected_replacements(
             shell, "every judged held put checks attachment membership before its unit closures",
-            "if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit)) }",
+            "if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit) || is_held_source(unit)) }",
             ("true", "valid_held_attachments(row)", "if table.is_legal_hold() { valid_held_attachments(row) } else { true }",
-             "if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit)) }"),
+             "if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit)) }",
+             "if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit)) }"),
         )
-        law = "a held put carries its hold's unit and the held unit of every plain unit of its image, and nothing but the image's generations beside them"
+        law = "a held put carries the units of its hold and of its record and the held unit of every plain unit of its image, and nothing but the image's generations beside them"
         self.check_rejected_replacements(shell, law, "None => held_unit(unit),", ("None => unit.clone(),",))
         self.check_rejected_replacements(shell, law, "units.insert(hold_unit(hold));", ("",))
+        self.check_rejected_replacements(shell, law, "units.insert(held_source(&image.id));", ("", "units.insert(held_source(&image.place));"))
+        self.check_rejected_replacements(
+            shell, law, "if row.columns.get(SOURCE_ID) != Some(&Value::Id(image.id.clone())) { return false; }", ("",))
         self.check_rejected_replacements(shell, law, "row.units.is_subset(&expected)", ("true",))
         self.check_rejected_replacements(
             shell, law, "expected.difference(&row.units).all(|unit| GenerationUnit::from_unit(unit).is_some())", ("true",))
@@ -4263,12 +4269,15 @@ class TransactionShellTests(ShellCase):
             shell, "the judge refuses an erase whose held units do not stand beside their own units",
             "|| !crate::erase::names_its_held_units(erase)", ("",))
         self.check_rejected_replacements(
-            shell, "an erase names each held unit beside its own unit, and none under a hold",
+            shell, "an erase names each held unit beside its own unit, none under a hold, and no mark of a preparation and no record",
             "erase.hold.is_none() && held.all(|unit| named.contains(unit))",
             ("held.all(|unit| named.contains(unit))", "erase.hold.is_none()"))
         self.check_rejected_replacements(
+            shell, "an erase names each held unit beside its own unit, none under a hold, and no mark of a preparation and no record",
+            "is_held_preparation(unit) || is_held_source(unit)", ("is_held_preparation(unit)", "is_held_source(unit)"))
+        self.check_rejected_replacements(
             shell, "the evidence of a held erase covers every unit its copies would carry",
-            "None => rtdb_value::unit_digest::held_unit(unit),", ("None => unit.clone(),",))
+            ".flat_map(rtdb_typed::erase::source_attachments);", (".flat_map(|image| image.units.clone());",))
 
     def test_an_erase_tells_what_it_took_from_the_holds_and_its_commit_does_not(self):
         shell = "held-copy-subject-erase"

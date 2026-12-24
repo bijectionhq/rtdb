@@ -2453,7 +2453,9 @@ fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_ve
     assert_eq!(rows.iter().map(|(row, _)| row.columns[rtdb_typed::erase::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
     for (row, _) in rows {
         assert_eq!(row.place.as_slice(), b"one");
-        assert_eq!(row.units, BTreeSet::from([hold_unit.clone(), rtdb_value::unit_digest::held_unit(b"unit/subject")]));
+        assert_eq!(row.units, BTreeSet::from([
+            hold_unit.clone(), rtdb_value::unit_digest::held_unit(b"unit/subject"), rtdb_value::unit_digest::held_source(&[1]),
+        ]));
     }
 }
 
@@ -2629,6 +2631,54 @@ fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold
     assert!(child.state.tables[&legal_hold_definition().table].rows.values().flatten().all(|event| event.row().is_none()));
 }
 
+/// The unit of a record finds its copies under every hold and at every place, page by page, and no copy of another record.
+/// After a lift the pages of that hold are gone, and a restore brings none back.
+#[test]
+fn the_copies_of_one_record_are_found_at_every_place_and_under_every_hold() {
+    use rtdb_typed::{filter::{Column, Filter}, submit::{Hold, HoldAt}};
+
+    let erase = |unit: Vec<u8>, hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
+        units: [unit].into(), permit: [1; 32], hold: hold.map(|id| Hold { id: id.to_vec(), at: HoldAt::Source }), requested_at: None,
+    });
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![census_put(b"one", 1, b"unit/ada"), census_put(b"two", 1, b"unit/bob"), census_put(b"one", 2, b"unit/ada")]);
+    let before = db.head;
+    apply(&mut db, 3, vec![erase(b"unit/ada".to_vec(), Some(b"first")), erase(b"unit/bob".to_vec(), Some(b"second"))]);
+
+    let copies = |db: &MemoryDatabase, id: u8| {
+        let mut query = Query { shape: Shape::UnitRows { project: Projection::All, limit: 1, after: None }, ..text() };
+        query.predicate.table = legal_hold_definition().table;
+        query.predicate.places = Default::default();
+        query.predicate.filter = Some(Filter::Contains {
+            column: Column::Units, value: Value::Binary(rtdb_value::unit_digest::held_source(&[id])),
+        });
+        let mut found = BTreeSet::new();
+        loop {
+            let answer = complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None))
+                .unwrap().result.answers.remove(0).answer;
+            let Answer::Rows { rows, resume } = answer else { panic!("held rows") };
+            for (row, _) in rows {
+                assert_eq!(row.columns["source_id"], Value::Id(vec![id]));
+                assert!(found.insert((row.place.clone(), row.columns["hold"].clone())), "no copy comes twice");
+            }
+            let Some(next) = resume else { return found };
+            let Shape::UnitRows { after, .. } = &mut query.shape else { unreachable!("a page of unit rows") };
+            *after = Some(next);
+        }
+    };
+    let copy = |place: &[u8], hold: &[u8]| (place.to_vec(), Value::Id(hold.to_vec()));
+    assert_eq!(copies(&db, 1), [copy(b"one", b"first"), copy(b"two", b"second")].into());
+    assert_eq!(copies(&db, 2), [copy(b"one", b"first")].into());
+    assert_eq!(copies(&db, 3), BTreeSet::new());
+
+    apply(&mut db, 4, vec![erase(rtdb_typed::erase::hold_unit(b"first"), None)]);
+    assert_eq!(copies(&db, 1), [copy(b"two", b"second")].into());
+    assert_eq!(copies(&db, 2), BTreeSet::new());
+    db.restore(before, Timestamp(5)).unwrap();
+    assert_eq!(copies(&db, 1), [copy(b"two", b"second")].into());
+}
+
 /// The erase of a second person of a row whose copy a hold of the first person keeps: naming the plain unit alone leaves
 /// the copy until the lift, and naming the held unit too leaves none, whichever erase comes first or in one commit.
 #[test]
@@ -2737,7 +2787,9 @@ fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold(
     assert_eq!(rows.len(), 2);
     assert_eq!(rows.iter().map(|(row, _)| row.columns[rtdb_typed::erase::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
     for (row, _) in rows {
-        assert_eq!(row.units, BTreeSet::from([hold_unit.clone(), open.clone(), rtdb_value::unit_digest::held_unit(b"unit/subject")]));
+        assert_eq!(row.units, BTreeSet::from([
+            hold_unit.clone(), open.clone(), rtdb_value::unit_digest::held_unit(b"unit/subject"), rtdb_value::unit_digest::held_source(&[1]),
+        ]));
     }
     let Answer::Rows { rows, .. } = read(&db, &previous, &scope(b"other-hold"), None) else { panic!("held rows") };
     assert!(rows.is_empty());

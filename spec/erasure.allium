@@ -1125,14 +1125,15 @@ invariant ReplacedRegionIsOutstanding {
 -- Capture requires read authority over the source version.
 -- The canonical image preserves the original row, including all its units.
 -- A source-place hold places each copy at that version's own place in the history selected by the erase, including the restored cut when the erase is replayed after restore.
--- The held row's stored attachments are its hold unit, the held unit of every ordinary unit of the source version, and that version's exact generations that this decision leaves open.
+-- The held row's stored attachments are its hold unit, the unit of its record, the held unit of every ordinary unit of the source version, and that version's exact generations that this decision leaves open.
+-- The unit of a record is a digest of the source id alone. It is the same under every hold, at every place and for every source table, and it is there for the search only: an erase that names one is refused.
 -- The held unit of a unit is a digest of it that keeps its anchor. RTDB derives one for every ordinary unit of the image, whatever the unit stands for.
--- Only a held copy carries held units: a put of any other row that names one is refused.
+-- Only a held copy carries held units and the unit of a record: a put of any other row that names one is refused.
 -- R97 derives each attachment's anchor from that exact stored unit id.
 -- The held copy's source cell owns its attachment marker, and typed and storage operations use the same sys.held identity.
 -- Built-in visibility requires the copy's hold ID in the scoped reader's admitted labels.
 -- The image is a versioned encoding of the exact typed source row and is validated before admission.
--- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit and the held unit of every ordinary unit of its image, and admits only that image's exact generations alongside them.
+-- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit, the unit of its record and the held unit of every ordinary unit of its image, and admits only that image's exact generations alongside them. Its source id is the id of its image.
 -- Native transaction arms refuse row and catalog effects on sys.held and its backing indexes before materializing any effect.
 -- An erase that names only a subject's own unit cannot mask, purge or refuse a held copy.
 -- An erase that names the subject's held unit too closes that unit for every hold. It removes each standing copy of a version that carries the subject, and no later erase makes one. The caller decides which of the two an erase names.

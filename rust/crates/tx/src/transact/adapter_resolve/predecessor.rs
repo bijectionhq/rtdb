@@ -307,15 +307,12 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         }))?;
         predecessor.deadlines.extend(held);
         let read_units = predecessor.rows.values().flatten().flat_map(|row| row.units.iter().cloned());
-        // What a copy of each version would carry: its exact generations and the held unit of every other unit.
+        // What a copy of each version would carry beside the unit of its hold. A version without an image gets no copy.
         let held_attachments = predecessor.unit_versions.iter()
             .chain(predecessor.hold_family.iter().flat_map(|versions| versions.iter().map(|version| &version.source)))
             .filter(|version| !version.table.is_legal_hold())
-            .flat_map(|version| version.units.iter())
-            .map(|unit| match rtdb_value::unit_digest::GenerationUnit::from_unit(unit) {
-                Some(_) => unit.clone(),
-                None => rtdb_value::unit_digest::held_unit(unit),
-            });
+            .filter_map(|version| version.row.as_ref())
+            .flat_map(rtdb_typed::erase::source_attachments);
         let unique_units: BTreeSet<Vec<u8>> = submit.put_units().into_iter().chain(read_units).chain(held_attachments)
             .filter(|unit| !predecessor.erased.contains_key(unit)).collect();
         let closed_units = all_read(unique_units.into_iter().map(|unit| {

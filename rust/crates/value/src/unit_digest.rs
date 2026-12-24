@@ -88,6 +88,17 @@ pub fn held_preparation(preparation: &[u8; 32]) -> Vec<u8> { [HELD_PREPARATION, 
 /// Whether `unit` has the form of a [`held_preparation`]. Only the writer's own copies carry one, and no erase names one.
 pub fn is_held_preparation(unit: &[u8]) -> bool { unit.starts_with(HELD_PREPARATION) }
 
+const HELD_SOURCE: &[u8] = b"rtdb.held-source.v1\0";
+
+/// The unit that every copy of the record `source_id` carries under every hold, whatever its table and place. Its postings
+/// answer which copies of one record stand, at all places at once. It stands for no person: no erase names one.
+pub fn held_source(source_id: &[u8]) -> Vec<u8> {
+    [HELD_SOURCE, Sha256::new_with_prefix(HELD_SOURCE).chain_update(source_id).finalize().as_slice()].concat()
+}
+
+/// Whether `unit` has the form of a [`held_source`]. Only a copy under a hold carries one.
+pub fn is_held_source(unit: &[u8]) -> bool { unit.strip_prefix(HELD_SOURCE).is_some_and(|digest| digest.len() == 32) }
+
 /// The prefix of the entries that a receipt row keeps beside raw units (`rtdb_fold_core::erasure::dependency`).
 pub const RECEIPT_DEPENDENCY: &[u8] = b"rtdb.receipt-dependency.v1\0";
 
@@ -252,10 +263,22 @@ mod tests {
         for other in [ada.to_vec(), GenerationUnit { protection: [9; 32], generation: 1 }.to_unit(), held_unit(ada)[..40].to_vec()] {
             assert!(!is_held_unit(&other));
             assert!(!is_held_preparation(&other));
+            assert!(!is_held_source(&other));
         }
         let mark = held_preparation(&[7; 32]);
         assert!(is_held_preparation(&mark) && !is_held_unit(&mark) && !names_receipt_dependency(&mark));
         assert!(GenerationUnit::from_unit(&mark).is_none());
+    }
+
+    #[test]
+    fn a_held_source_names_one_record_and_is_no_other_form() {
+        let source = held_source(b"a");
+        assert!(is_held_source(&source) && !is_held_unit(&source) && !is_held_preparation(&source) && !names_receipt_dependency(&source));
+        assert!(GenerationUnit::from_unit(&source).is_none());
+        assert_ne!(source, held_source(b"b"));
+        assert_eq!(held_source(&[7; 4096]).len(), source.len(), "a long id gives no long unit");
+        assert!(!is_held_source(&source[..40]));
+        assert!(unit_anchor_cell(&source).is_ok());
     }
 
     #[test]

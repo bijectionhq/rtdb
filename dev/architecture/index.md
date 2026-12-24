@@ -194,7 +194,7 @@ The row test compares two values as their keys sort (Verus READ-KEY-7, link `lex
 | Vector, learned | The cell path of the committed model | The cells that the ranker opens | One model version for both; an answer that cannot be certified refuses | None for the seek |
 | Spatial, points | The leaf cell of the point | The leaf ranges of the area's cover | Every point of the area lies in a sought leaf | Verus `spatial_key`: a common leaf is sought. That the cover has the leaf is not proved |
 | Spatial, areas | The cover of the stored shape | The same, and the cells above each leaf | Both covers hold every leaf that the shapes meet | **Known to be false** until cell recipe v3 |
-| `_units`, `expires`, places | `seek/row_postings.rs` | `seek/reach.rs` | The digest or the instant, then the row's storage key | `RTDB.Read.IndexPostings.selected_version_is_found`, Verus `change_reach` |
+| `_units`, `expires`, places | `seek/row_postings.rs` | `seek/reach.rs` | The digest or the instant, then the row's storage key | `RTDB.Read.IndexPostings.selected_version_is_found`, Verus `change_reach`; for the copies of one record in `sys.held`, `RTDB.Erase.HeldSource` |
 
 Spatial areas are broken in rare cells: a stored area can lack a cell that it meets, so a read by region can miss it ([proposal](spatial-recipe-proposal.md)).
 No law is stated for them, because it would be false of the shipped recipe.

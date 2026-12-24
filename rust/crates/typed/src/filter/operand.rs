@@ -161,7 +161,7 @@ impl Filter {
 pub(crate) enum Unmet {
     /// Every operand of a conjunct over the id or the unit column is empty or longer than a key.
     Key(Column),
-    /// A conjunct asks a copy under a hold for a unit that is no hold's.
+    /// A conjunct asks a copy under a hold for a unit that is neither its hold's nor its record's.
     HeldUnit,
     /// The whole condition asks for a null in a column that holds none.
     Null(Column),
@@ -171,7 +171,7 @@ impl fmt::Display for Unmet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Key(column) => write!(f, "No row has the key that the test over column {} names, as it is empty or longer than {MAX_KEY_BYTES} bytes", column.name()),
-            Self::HeldUnit => write!(f, "A filter over {} sees only the unit of the hold on a copy, so no copy has the unit that the test names. Read the copies and compare their images", Column::Units.name()),
+            Self::HeldUnit => write!(f, "A filter over {} sees only the unit of the hold and the unit of the record on a copy, so no copy has the unit that the test names. Read the copies and compare their images", Column::Units.name()),
             Self::Null(column) => write!(f, "No row has a null in column {}, so no row meets the condition", column.name()),
         }
     }
@@ -203,7 +203,7 @@ impl Filter {
             Self::IsNull(column) => (Conjunct::Null(column.holds_null(def)), column.clone()),
             Self::Prefix { column: Column::Id, prefix: Value::Binary(prefix) } => (Conjunct::Key(prefix.len() <= MAX_KEY_BYTES), Column::Id),
             Self::Contains { column: Column::Units, value: Value::Binary(unit) } =>
-                (Conjunct::Key(held(unit) && (!def.table.is_legal_hold() || crate::erase::is_hold_unit(unit))), Column::Units),
+                (Conjunct::Key(held(unit) && (!def.table.is_legal_hold() || crate::erase::is_shown_on_a_copy(unit))), Column::Units),
             _ => (meaning::named_ids(self).map_or(Conjunct::Other, |ids| Conjunct::Key(ids.iter().any(|id| held(id)))), Column::Id),
         }
     }
@@ -323,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_under_a_hold_is_asked_for_no_unit_but_a_holds() {
+    fn a_copy_under_a_hold_is_asked_for_no_unit_but_its_holds_and_its_records() {
         let held = crate::model::legal_hold_definition();
         let unmet = |def: &TableDef, filter| Predicate {
             table: def.table.clone(), places: Default::default(), families: Default::default(), valid: crate::filter::ValidSelect::All, filter: Some(filter),
@@ -336,6 +336,7 @@ mod tests {
             assert_eq!(unmet(&held, Filter::Not(Box::new(unit(other)))), None);
         }
         assert_eq!(unmet(&held, unit(crate::erase::hold_unit(b"case"))), None);
+        assert_eq!(unmet(&held, unit(rtdb_value::unit_digest::held_source(b"record"))), None);
         assert_eq!(unmet(&def(), unit(subject)), None, "a row of another table shows each unit that it carries");
     }
 

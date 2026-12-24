@@ -2878,6 +2878,7 @@ impl Fixture {
             },
             ..shape(&def, Shape::Count)
         };
+        let record = held(rtdb_value::unit_digest::held_source(&[1]));
         let held = held(rtdb_typed::erase::hold_unit(&hold));
         let erase = |units: Vec<u8>, hold| Mutation::Erase(EraseUnits { units: [units].into(), permit: [1; 32], hold, requested_at: None });
         Vector {
@@ -2890,6 +2891,7 @@ impl Fixture {
                     id: hold.clone(), at: rtdb_typed::submit::HoldAt::Source,
                 }))]), "held"),
                 read(Some("held"), held.clone(), Expected::Read(ReadAnswer::Count(1))),
+                read(Some("held"), record, Expected::Read(ReadAnswer::Count(1))),
                 read(Some("held"), shape(&def, Shape::Count), Expected::Read(ReadAnswer::Count(0))),
                 applied(self.batch(4, vec![erase(rtdb_typed::erase::hold_unit(&hold), None)]), "released"),
                 read(Some("released"), held, Expected::Read(ReadAnswer::Count(0))),

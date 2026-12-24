@@ -974,8 +974,10 @@ A reseal replaces the whole row with the current wrapping generations.
 Closing a generation through family erasure selects every version wrapped under that exact generation, even when other protections also wrap it.
 Fork and restore preserve the original bytes and the inherited closure.
 The erase writes each selected source version's canonical image to sys.held before masking the source, and one decision makes the copies final and masks the source.
-A held copy stores its hold unit, the held unit of each ordinary unit of its source and that version's exact generations that the decision leaves open.
-It can carry up to 64 held units beside its hold unit and its generations.
+A held copy stores its hold unit, the unit of its record, the held unit of each ordinary unit of its source and that version's exact generations that the decision leaves open.
+It can carry up to 64 held units beside these two and its generations.
+The unit of the record (`held_source`) is a digest of the source id. Its posting stands and goes with the copy, so one seek finds the copies of a record at every place and under every hold (`RTDB.Erase.HeldSource`). No erase may name it.
+Whoever puts a copy takes its units from `rtdb_typed::erase::held_attachments`.
 An erase that names a unit and its held unit takes the copies from every hold and lets no later erase make one. An erase that names the unit alone leaves them.
 EraseStatus tells how many versions each hold lost to the erase: versions closed under a hold without a copy, and standing copies ended.
 A kind that is missing in `counted` was not counted, and `omitted` above zero means that a bound cut the list.

@@ -25,7 +25,7 @@ The typed table, source-cell registration and first-split scan share the exact `
 Built-in read visibility uses that same identity and scopes reads of the stored copies by their `hold` label.
 Owner routing also uses that identity for the base table of held index entries, whose writes follow the copy's source cell.
 Native transaction arms reject row and catalog effects targeting the hold table or its backing indexes.
-The typed hold judge validates the outer hold unit, held units and exact generation attachments before emitting the row and its derived entries.
+The typed hold judge validates the outer hold unit, the unit of the record, held units and exact generation attachments before emitting the row and its derived entries.
 
 ## Retirement evidence
 
@@ -517,11 +517,12 @@ The first gives no error. The second is refused in its usual form.
   Once the key is destroyed, the hold keeps a copy that nobody can read.
   Close the generation in a later batch, after the copies are wrapped again. While a hold stands anywhere in the family, close no old generation at all: an erase that comes later no longer sees the versions that the closed unit hides, so it makes no copy of them and counts no loss.
 - **A guard asks whether a unit is absent from `sys.held`.**
-  In that table a filter on `_units` sees only the unit of the hold (`row_units`), not the units that the copy brought with it.
+  In that table a filter on `_units` sees only the unit of the hold and the unit of the record (`row_units`), not the units that the copy brought with it.
   So `Absent` with a filter for any other unit would always hold, although copies carry that unit.
   Such a guard is refused as `InvalidPredicate` where the test is the whole filter or a term of its top conjunction (`Unmet::HeldUnit`).
   Inside an `Or` it is not refused, and there it still tests nothing. A read with such a filter answers no rows.
-  To look for copies, read the table and compare their images.
+  To look for the copies of one record, read by its unit (`rtdb_value::unit_digest::held_source` of the record's id). A `UnitRows` page serves every place and every hold at once.
+  To look for the copies of a person, read the table and compare their images.
 
 **A possible design, not planned: a floor for copies.**
 A mutation would raise the lowest key generation that a copy may carry, for each protection.

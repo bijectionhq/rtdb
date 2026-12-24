@@ -13,7 +13,7 @@
         "rust/crates/typed/src/erase.rs"
       ],
       "require": {
-        "held read membership is the hold unit": "let Some\\(Value::Id\\(hold\\)\\) = row\\.columns\\.get\\(HOLD_ID\\) else \\{ return Cow::Owned\\(BTreeSet::new\\(\\)\\) \\};\\s*Cow::Owned\\(\\[hold_unit\\(hold\\)\\]\\.into\\(\\)\\)"
+        "a filter over a held copy sees the unit of its hold and the unit of its record alone": "let Some\\(Value::Id\\(hold\\)\\) = row\\.columns\\.get\\(HOLD_ID\\) else \\{ return Cow::Owned\\(BTreeSet::new\\(\\)\\) \\};\\s*let source = match row\\.columns\\.get\\(SOURCE_ID\\) \\{ Some\\(Value::Id\\(source\\)\\) => Some\\(held_source\\(source\\)\\), _ => None \\};\\s*Cow::Owned\\(source\\.into_iter\\(\\)\\.chain\\(\\[hold_unit\\(hold\\)\\]\\)\\.collect\\(\\)\\)"
       }
     },
     {

@@ -256,11 +256,19 @@ An Attach needs a chain that covers the pool where the fork was prepared.
 `PoolClosed` for a Create or an Attach now carries `EFFECT_MAY_HAVE_APPLIED`, because an earlier attempt can have borne the database before the pool closed.
 A client of an earlier build reads the two new kinds as an internal fault, and the two new refusals as a refusal without a reason.
 
-=== A guard on `sys.held` for a unit that is no hold's is refused
+=== The copies of one record in `sys.held` are found by one unit
 
-In `sys.held` a filter over `_units` sees only the unit of the hold.
+Each copy carries one more unit, the digest of its source id (`rtdb_value::unit_digest::held_source`).
+A `UnitRows` read or a filter by that unit finds the copies of the record at every place and under every hold.
+The ordered index `by_source` is gone, because it answered for one place at a time.
+A put into `sys.held` without this unit, or whose `source_id` is not the id of its image, is refused, and so is an erase that names such a unit. `rtdb_typed::erase::held_attachments` gives the units of a copy.
+The stored form of `sys.held` changed: reset a database that holds a copy.
+
+=== A guard on `sys.held` for a unit that no filter sees is refused
+
+In `sys.held` a filter over `_units` sees only the unit of the hold and the unit of the record.
 An `Absent` guard for another unit therefore always held, whatever the copies carried. It is now refused as `InvalidPredicate`.
-To look for the copies of a subject, read the table and compare their images.
+To look for the copies of a person, read the table and compare their images.
 
 === Units to erase again
 

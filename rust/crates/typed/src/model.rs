@@ -1084,8 +1084,8 @@ pub fn legal_hold_definition() -> TableDef {
             column("origin", ColumnType::Int64),
             column("image", ColumnType::Binary),
         ],
-        // The copies of one record may name several tables, since a relation can be replaced, so its id comes first.
-        indexes: [("by_hold", ["hold", "source_table", "source_id"].as_slice()), ("by_source", ["source_id", "source_table"].as_slice())]
+        // The copies of one record are found by its unit (`held_source`), at every place at once.
+        indexes: [("by_hold", ["hold", "source_table", "source_id"].as_slice())]
             .map(|(name, columns)| IndexDef {
                 name: name.to_owned(),
                 kind: IndexKind::Ordered { columns: columns.iter().map(|&column| column.to_owned()).collect() },

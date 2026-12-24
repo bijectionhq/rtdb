@@ -1159,10 +1159,15 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
     assert_eq!(copies.len(), 2);
     assert_eq!(copies.iter().map(|row| row.place.as_slice()).collect::<BTreeSet<_>>(),
         BTreeSet::from([b"alpha".as_slice(), b"beta".as_slice()]));
+    let source_of = |copy: &Row| {
+        let Value::Id(source) = &copy.columns["source_id"] else { panic!("a source id") };
+        source.clone()
+    };
     for row in copies {
         assert_eq!(row.columns["source_place"], Value::Binary(row.place.clone()));
         assert_eq!(row.units, BTreeSet::from([
             rtdb_typed::erase::hold_unit(b"hold"), rtdb_value::unit_digest::held_unit(b"unit/subject"),
+            rtdb_value::unit_digest::held_source(&source_of(row)),
         ]));
         assert_eq!(row.expires, None);
     }
@@ -1211,7 +1216,9 @@ fn an_erase_that_names_a_held_unit_leaves_no_copy_of_its_versions_in_either_orde
 
     let contradictory = erase(&[ada.clone(), held_unit(&ada)], Some(b"hold"));
     let alone = erase(&[ada, held_unit(&bob)], None);
-    for refused in [contradictory, alone] {
+    // The unit of a record finds its copies, and no erase takes them by it.
+    let record = erase(&[rtdb_value::unit_digest::held_source(b"a")], None);
+    for refused in [contradictory, alone, record] {
         assert_eq!(decide(&view, &submit(vec![refused])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
     }
 }
@@ -1232,17 +1239,47 @@ fn a_table_of_series_declares_no_domain() {
 #[test]
 fn a_copy_of_a_row_at_the_unit_limit_is_admitted_and_an_ordinary_row_carries_no_held_unit() {
     use rtdb_typed::{judge::held_copy, model::MAX_ROW_UNITS};
-    use rtdb_value::unit_digest::held_unit;
+    use rtdb_value::unit_digest::{held_source, held_unit};
 
     let units: Vec<Vec<u8>> = (0..MAX_ROW_UNITS).map(|id| (id as u64).to_be_bytes().to_vec()).collect();
     let source = row(b"a", "wide", &units.iter().map(Vec::as_slice).collect::<Vec<_>>());
     let hold = Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source };
     let copy = held_copy(&hold, &carrying(source.clone(), 50), &source, &BTreeSet::new(), None);
-    assert_eq!(copy.units.len(), MAX_ROW_UNITS + 1);
+    assert_eq!(copy.units.len(), MAX_ROW_UNITS + 2, "beside them the units of its hold and of its record");
     copy.conforms(&legal_hold_definition()).unwrap();
 
-    let put = put_in(b"b", &[held_unit(b"unit/ada").as_slice()]);
-    assert_eq!(decide(&defined(), &submit(vec![put])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    for reserved in [held_unit(b"unit/ada"), held_source(b"a")] {
+        let put = put_in(b"b", &[reserved.as_slice()]);
+        assert_eq!(decide(&defined(), &submit(vec![put])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    }
+}
+
+#[test]
+fn a_put_of_a_copy_carries_the_unit_of_the_record_that_its_image_and_its_row_name() {
+    use rtdb_value::unit_digest::held_source;
+
+    let held = legal_hold_definition();
+    let mut view = defined();
+    view.definitions.insert(held.table.clone(), Defined::fresh(held.clone()));
+    let source = row(b"a", "ada", &[b"unit/ada"]);
+    let hold = Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source };
+    let copy = rtdb_typed::judge::held_copy(&hold, &carrying(source.clone(), 50), &source, &BTreeSet::new(), None);
+    assert_eq!(copy.units, rtdb_typed::erase::held_attachments(b"hold", &source));
+    let put = |copy: Row| submit(vec![Mutation::Put { table: held.table.clone(), row: PutRow {
+        bound_debits: Default::default(), id: copy.id, place: copy.place, units: copy.units, valid_from: None, valid_to: None, expires: None,
+        columns: copy.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
+    } }]);
+    assert!(decide(&view, &put(copy.clone())).is_ok());
+
+    let mut unnamed = copy.clone();
+    unnamed.units.remove(&held_source(b"a"));
+    let mut misnamed = unnamed.clone();
+    misnamed.units.insert(held_source(b"b"));
+    let mut other = copy;
+    other.columns.insert("source_id".into(), Value::Id(b"b".to_vec()));
+    for refused in [unnamed, misnamed, other] {
+        assert_eq!(decide(&view, &put(refused)).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    }
 }
 
 #[test]
