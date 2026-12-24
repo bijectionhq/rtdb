@@ -1529,7 +1529,7 @@ impl WriteCall {
             rtdb_typed::purge::ErasureState::Unproven { erased, requested_at, target, erase_by, held, missing, may_remain } => {
                 let mut unproven = proto::EraseUnproven {
                     erased: Some(cut(erased)), target_micros: target.0, erase_by_micros: erase_by.0,
-                    missing: missing.into_iter().map(missing_line_to_wire).collect(), held,
+                    missing: missing.into_iter().map(missing_line_to_wire).collect(), held: Some(held),
                     may_remain: may_remain.into_iter().map(|(database, since)| proto::erase_unproven::MayRemain {
                         database_id: to_wire(database), since_micros: since.0,
                     }).collect(),
@@ -1853,7 +1853,7 @@ fn standing_holds_to_wire(standing: rtdb_database::standing_holds::StandingHolds
         }),
     }) }).collect();
     holds.dedup();
-    proto::EraseHolds { holds, more: standing.more }
+    proto::EraseHolds { holds, more: Some(standing.more) }
 }
 
 fn missing_line_to_wire(line: rtdb_typed::purge::MissingLine) -> proto::erase_unproven::Line {
@@ -1887,10 +1887,10 @@ fn held_losses_to_wire(losses: rtdb_typed::held_losses::HeldLosses) -> proto::He
     proto::HeldLosses {
         counted: losses.counted().iter().copied().map(kind).collect(),
         losses: losses.lines().iter().map(|line| proto::held_losses::Loss {
-            hold: bytes::Bytes::copy_from_slice(line.hold.as_bytes()), kind: kind(line.kind), versions: line.versions,
+            hold: bytes::Bytes::copy_from_slice(line.hold.as_bytes()), kind: kind(line.kind), versions: Some(line.versions),
         }).collect(),
-        omitted: losses.omitted(), copies: losses.copies(), outside: losses.outside(),
-        unfound: losses.unfound().to_vec(), unfound_omitted: losses.unfound_omitted(), holds_digested: losses.holds_digested(),
+        omitted: Some(losses.omitted()), copies: Some(losses.copies()), outside: Some(losses.outside()),
+        unfound: losses.unfound().to_vec(), unfound_omitted: Some(losses.unfound_omitted()), holds_digested: Some(losses.holds_digested()),
     }
 }
 
@@ -2040,7 +2040,7 @@ mod tests {
         let kinds = vec![
             Hold { held: Some(Held::Wake(Wake { enrollment: None })) }, Hold { held: Some(Held::Census(CensusName { name: None })) },
         ];
-        assert_eq!(standing_holds_to_wire(standing.clone(), false), proto::EraseHolds { holds: kinds, more: true });
+        assert_eq!(standing_holds_to_wire(standing.clone(), false), proto::EraseHolds { holds: kinds, more: Some(true) });
         let named = standing_holds_to_wire(standing, true);
         assert_eq!(named.holds.len(), 4);
         assert!(named.holds.iter().all(|hold| match hold.held.as_ref().unwrap() {

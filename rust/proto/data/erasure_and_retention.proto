@@ -300,8 +300,8 @@ message PurgeReceipt {
   // The 16-byte ids of every database of the fork family the erase reached,
   // root first.
   repeated bytes databases = 10;
-  // The held copies the erase made in sys.held.
-  uint64 held = 11;
+  // The held copies the erase made in sys.held. Always said, zero as well: a receipt without it is refused.
+  optional uint64 held = 11;
   // 32 bytes: the digest of the erase's audit record.
   bytes audit = 12;
   // The pool signer's COSE_Sign1 seal, domain "rtdb.data.v1/purge-receipt/v1",
@@ -422,7 +422,8 @@ message EraseUnproven {
   AnswerEvidence evidence = 5;
   optional sint64 requested_micros = 6;
   // The copies that the erase made in sys.held, as in PurgeReceipt.held. Their custodian can still read those that stand.
-  uint64 held = 7;
+  // Always said, zero as well. If it is not there, the number is unknown.
+  optional uint64 held = 7;
   // One for each database, in the order of their ids.
   repeated MayRemain may_remain = 8;
 }
@@ -437,7 +438,8 @@ message EraseStatusReply {
     EraseUnproven unproven = 8;
   }
   // What the erase took from the legal holds. Beside pending, purged, retired and unproven alike, and the same at every read: the
-  // erase's own decision fixed it. Absent beside a refusal, and where the erase counted nothing.
+  // erase's own decision fixed it. Absent beside a refusal, and where the erase counted no kind of loss. That says that the
+  // losses are unknown, and never that there were none.
   // It is no part of the pending statement nor of the receipt's seal.
   HeldLosses held_losses = 5;
   // What can hold the erase. Beside pending alone. It is no part of the pending statement, so no signature covers it.
@@ -480,11 +482,13 @@ message EraseHolds {
   // At most 32. A caller who may not see the names gets each kind once.
   repeated Hold holds = 1;
   // More can stand than the list names: a bound ended the look, or a part of it could not be read.
-  bool more = 2;
+  // Always said. If it is not there, more can stand.
+  optional bool more = 2;
 }
 
 // What one erase took from the legal holds. For the service that erases. A hold's id in it must never reach the caller of
 // the commit nor an app: it tells that a person is under a hold.
+// Every number and holds_digested are always said, zero and false as well. One that is not there is unknown, and never none.
 message HeldLosses {
   enum Kind {
     KIND_UNSPECIFIED = 0;
@@ -500,27 +504,27 @@ message HeldLosses {
     bytes hold = 1;
     Kind kind = 2;
     // Above zero.
-    uint64 versions = 3;
+    optional uint64 versions = 3;
   }
   // The kinds the erase counted, ascending. A kind missing here was NOT COUNTED, which is not the same as none.
   repeated Kind counted = 1;
   // Ascending by kind and hold, each pair once. A counted kind without a line lost nothing, where omitted is zero.
   repeated Loss losses = 2;
   // How many further lines a bound left out. The list is whole only at zero.
-  uint64 omitted = 3;
+  optional uint64 omitted = 3;
   // The copies that the erase made. Each counts once.
-  uint64 copies = 4;
+  optional uint64 copies = 4;
   // The versions that the erase closed without a copy because they carry no unit that its hold is on. Those that the hold
   // covers and that an erase of a held unit took are KIND_NOT_COPIED and are not counted here.
-  uint64 outside = 5;
+  optional uint64 outside = 5;
   // The units of the hold that no version closed by the erase carries. A unit is named by its place in the ascending byte order
   // of the units in Hold.on, from zero, so keep what was sent. Strictly ascending, at most the first 256.
   repeated uint32 unfound = 6;
   // How many further units were found nowhere.
-  uint64 unfound_omitted = 7;
+  optional uint64 unfound_omitted = 7;
   // Loss.hold is a digest and not the id: SHA-256 over the ASCII text "rtdb.held-loss.hold.v1", a zero byte, the 16 bytes of the
   // database that issued the erase, and the id. A replacement of a lost region answers so, because no hold's id leaves its region.
-  bool holds_digested = 8;
+  optional bool holds_digested = 8;
 }
 
 // Current recovery evidence for the exact database and writer generation.

@@ -80,7 +80,7 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
     use proto::purge_receipt::member_settlement::Discharge;
     use proto::surface_purge::Status;
     let mut hash = Sha256::new();
-    hash.update(b"rtdb.data.v1.purge-receipt.v1");
+    hash.update(b"rtdb.data.v1.purge-receipt.v2");
     put_bytes(&mut hash, &receipt.erasure);
     match &receipt.erased {
         None => hash.update([0]),
@@ -113,7 +113,13 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
     for database in &receipt.databases {
         put_bytes(&mut hash, database);
     }
-    hash.update(receipt.held.to_be_bytes());
+    match receipt.held {
+        None => hash.update([0]),
+        Some(held) => {
+            hash.update([1]);
+            hash.update(held.to_be_bytes());
+        }
+    }
     put_bytes(&mut hash, &receipt.audit);
     if !receipt.kept_totals.is_empty() {
         hash.update(b"kept-totals\0");
@@ -253,7 +259,7 @@ mod tests {
             }],
             key_posture: Bytes::from_static(&[4; 32]),
             databases: vec![Bytes::from_static(&[2; 16])],
-            held: 1,
+            held: Some(1),
             audit: Bytes::from_static(&[5; 32]),
             seal: Bytes::new(),
             kept_totals: vec![proto::purge_receipt::KeptTotal {
@@ -318,9 +324,11 @@ mod tests {
             asked.requested_micros = requested;
             assert!(verify(&asked, &signer.slot()).is_err(), "nobody changes when the erasure was asked for");
         }
-        let mut rehead = sealed.clone();
-        rehead.held = 0;
-        assert!(verify(&rehead, &signer.slot()).is_err());
+        for held in [None, Some(0)] {
+            let mut rehead = sealed.clone();
+            rehead.held = held;
+            assert!(verify(&rehead, &signer.slot()).is_err());
+        }
         let mut rewrote_total = sealed.clone();
         rewrote_total.kept_totals[0].generation += 1;
         assert!(verify(&rewrote_total, &signer.slot()).is_err());

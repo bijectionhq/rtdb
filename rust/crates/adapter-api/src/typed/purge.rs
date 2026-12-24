@@ -10,7 +10,7 @@ use rtdb_typed::purge::{DestroyedLostRegion, DurableSettlement, FramesHeld, LogH
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
-use crate::{data::v1 as proto, status::invalid_request_status};
+use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
 
 /// Encode the receipt payload for an admitting adapter or an embedded database.
 pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
@@ -52,7 +52,7 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
         surfaces,
         key_posture: bytes::Bytes::copy_from_slice(&evidence.key_posture),
         databases: evidence.databases.iter().map(|id| bytes::Bytes::copy_from_slice(&id.0)).collect(),
-        held: evidence.held,
+        held: Some(evidence.held),
         audit: bytes::Bytes::copy_from_slice(&evidence.audit),
         seal: bytes::Bytes::new(),
         kept_totals: evidence.kept_totals.iter().map(|total| proto::purge_receipt::KeptTotal {
@@ -192,7 +192,7 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
             surfaces,
             key_posture: receipt.key_posture.as_ref().try_into().map_err(|_| invalid())?,
             databases,
-            held: receipt.held,
+            held: present("receipt.held", receipt.held).map_err(field_refused)?,
             audit: receipt.audit.as_ref().try_into().map_err(|_| invalid())?,
             kept_totals,
             durable_settlement,
@@ -503,7 +503,9 @@ mod tests {
         assert!(matches!(receipt.surfaces[2].status, Some(proto::surface_purge::Status::Pending(_))));
         assert_eq!((receipt.surfaces[0].deleted_count, receipt.surfaces[2].punctured_count), (3, 4));
         assert_eq!(receipt.databases, [root, child, retired, clear].map(|database| Bytes::copy_from_slice(&database.0)));
-        assert_eq!((receipt.key_posture.len(), receipt.audit.len(), receipt.held), (32, 32, 0));
+        assert_eq!((receipt.key_posture.len(), receipt.audit.len(), receipt.held), (32, 32, Some(0)));
+        let uncounted = proto::PurgeReceipt { held: None, ..receipt.clone() };
+        assert_eq!(from_wire(&uncounted).unwrap_err().message(), "receipt.held is missing", "an unknown number is not none");
         assert_eq!(receipt.kept_totals, [proto::purge_receipt::KeptTotal {
             database_id: bytes::Bytes::copy_from_slice(&child.0), table: Some(proto::Table { schema: "app".into(), name: "events".into() }),
             index: "events_by_place".into(), generation: 3, projection: bytes::Bytes::from_static(&[7; 32]),

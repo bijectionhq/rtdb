@@ -2967,15 +2967,15 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
     let losses = proto::HeldLosses {
         counted: vec![proto::held_losses::Kind::NotCopied as i32, proto::held_losses::Kind::Removed as i32],
         losses: vec![proto::held_losses::Loss {
-            hold: Bytes::from_static(b"hold"), kind: proto::held_losses::Kind::Removed as i32, versions: 3,
+            hold: Bytes::from_static(b"hold"), kind: proto::held_losses::Kind::Removed as i32, versions: Some(3),
         }],
-        omitted: 0, copies: 4, outside: 2, unfound: vec![1], unfound_omitted: 0, holds_digested: false,
+        omitted: Some(0), copies: Some(4), outside: Some(2), unfound: vec![1], unfound_omitted: Some(0), holds_digested: Some(false),
     };
     let holds = proto::EraseHolds {
         holds: vec![proto::erase_holds::Hold {
             held: Some(proto::erase_holds::hold::Held::Wake(proto::erase_holds::Wake { enrollment: Some(Bytes::from_static(&[7; 16])) })),
         }],
-        more: false,
+        more: Some(false),
     };
     let answer = |status| {
         let holds = matches!(status, EraseStatus::Pending(_)).then(|| holds.clone());
@@ -3006,7 +3006,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         }],
         key_posture: Bytes::from_static(&[8; 32]),
         databases: vec![Bytes::from_static(&DATABASE)],
-        held: 1,
+        held: Some(1),
         audit: Bytes::from_static(&[9; 32]),
         seal: Bytes::new(),
         kept_totals: Vec::new(),
