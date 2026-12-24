@@ -66,7 +66,7 @@ impl FeedPort {
         let basis = self.family_basis.get_or_try_init(|| attachment.adapter_feed_family_basis()).await
             .map_err(|error| refusal_of(&error))?;
         attachment.adapter_clear_feed(basis.as_ref(), read).await.map_err(|error| refusal_of(&error))?
-            .ok_or(Reason::IncompleteHistory(proto::Empty {}))
+            .ok_or(Reason::ReadOvertaken(proto::Empty {}))
     }
 
     async fn floor_delivery(
@@ -498,7 +498,7 @@ impl ChangeFeedPort for FeedPort {
             read.after, witnessed, through, read.interests.next_witness_premise(), watch, family, &self.opened.cancellation,
         ).await.map_err(|error| refusal_of(&error))? {
             FeedAdvance::Applied => Ok(()),
-            FeedAdvance::FamilyMaskAdvanced => Err(Reason::IncompleteHistory(proto::Empty {})),
+            FeedAdvance::FamilyMaskAdvanced => Err(Reason::ReadOvertaken(proto::Empty {})),
         }
     }
 

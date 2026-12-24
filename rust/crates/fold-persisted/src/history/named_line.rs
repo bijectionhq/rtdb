@@ -3,6 +3,7 @@
 //! The firing gate and the keyed feed read the same rule here. So the loss that a page states is the one that a firing over
 //! the same range has to give up.
 
+mod judged_step;
 mod named_step;
 mod unwoken_step;
 
@@ -11,6 +12,7 @@ use rtdb_value::{coord::Version, id::TableRef};
 
 use super::DbHead;
 use crate::meta::BranchTable;
+use judged_step::Judged;
 use named_step::{Line, Unnamed};
 use unwoken_step::{Defined, Unwoken};
 
@@ -64,18 +66,58 @@ impl DbHead {
     }
 }
 
+/// Why a firing over a range does not go on: it does not state exactly what the range lost.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Misstated {
+    /// It gives up history, and the line can name all of it.
+    NothingLost,
+    /// This is lost, and the caller states nothing or something else.
+    Owed(LostHistory),
+}
+
+/// A loss as the step of the line tells it.
+fn told((last, why): (u64, Unnamed)) -> LostHistory {
+    LostHistory {
+        through: Version(last),
+        reason: match why {
+            Unnamed::BelowFloor => LossReason::BelowFloor,
+            Unnamed::Inherited => LossReason::Inherited,
+            Unnamed::Unsigned => LossReason::Unsigned,
+        },
+    }
+}
+
+/// What a caller states, as the step of the line reads it.
+fn read(stated: LostHistory) -> (u64, Unnamed) {
+    let why = match stated.reason {
+        LossReason::BelowFloor => Unnamed::BelowFloor,
+        LossReason::Inherited => Unnamed::Inherited,
+        LossReason::Unsigned => Unnamed::Unsigned,
+    };
+    (stated.through.0, why)
+}
+
 impl NamedLine {
+    fn line(self) -> Line {
+        Line { floor: self.floor.0, inherited: self.inherited.0, signed_from: self.signed_from.map(|from| from.0) }
+    }
+
     /// What the range `(after, through]` holds at its start that nobody can name: exactly what its firing gives up.
     pub fn lost(self, after: WriterChangeCursor, through: Version) -> Option<LostHistory> {
-        let line = Line { floor: self.floor.0, inherited: self.inherited.0, signed_from: self.signed_from.map(|from| from.0) };
-        line.lost(after.first_version().0, through.0).map(|(last, why)| LostHistory {
-            through: Version(last),
-            reason: match why {
-                Unnamed::BelowFloor => LossReason::BelowFloor,
-                Unnamed::Inherited => LossReason::Inherited,
-                Unnamed::Unsigned => LossReason::Unsigned,
-            },
-        })
+        self.line().lost(after.first_version().0, through.0).map(told)
+    }
+
+    /// Where the judged part of the range `(after, through]` starts, if `stated` is exactly what the range lost. A loss that
+    /// nobody states, one stated short, long or for another reason, and one stated where nothing is lost do not pass.
+    pub fn judged(
+        self, after: WriterChangeCursor, through: Version, stated: Option<LostHistory>,
+    ) -> Result<WriterChangeCursor, Misstated> {
+        match self.line().judged(after.first_version().0, through.0, stated.map(read)) {
+            Judged::Whole => Ok(after),
+            Judged::After(last) => Ok(WriterChangeCursor::commit(Version(last))),
+            Judged::NothingLost => Err(Misstated::NothingLost),
+            Judged::Owed(last, why) => Err(Misstated::Owed(told((last, why)))),
+        }
     }
 
     /// What a page over `(after, through]` that lists changes by their signed addresses leaves out. A line that records no

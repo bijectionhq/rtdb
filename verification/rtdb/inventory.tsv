@@ -9436,3 +9436,13 @@ rust/crates/columnar/src/values.rs	coercion	verus	keep	r-w4-query	One judge says
 rust/crates/value/src/scalar_list.rs	coercion	verus	keep	r-w4-query	One judge says what is refused when a number or a local time enters a type, and why (coercion)	design	active
 rust/crates/codec-derive/Cargo.toml	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: the macro that writes the codec of a stored floor, which the area compiles (generation_floor)	design	active
 rust/crates/codec-derive/src/lib.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: the macro that writes the codec of a stored floor, which the area compiles (generation_floor)	design	active
+rust/crates/fold-persisted/src/history/named_line/judged_step.rs	stated_loss	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
+rust/crates/fold-persisted/src/history/named_line/named_step.rs	stated_loss	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
+rust/crates/fold-persisted/src/history/named_line.rs	stated_loss	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
+rust/crates/writer/src/pipeline/writer/firing_sources.rs	stated_loss	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
+verification/verus/stated_loss/area.json	-	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
+verification/verus/stated_loss/area.json	stated_loss	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
+verification/verus/stated_loss/laws.rs	-	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
+verification/verus/stated_loss/laws.rs	stated_loss	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
+verification/verus/stated_loss/proof.rs	-	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active
+verification/verus/stated_loss/proof.rs	stated_loss	verus	keep	r-w2-fold	a firing passes changes that nobody can name only by the exact statement of what is lost	design	active

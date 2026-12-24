@@ -1,0 +1,88 @@
+{
+  "summary": "How a firing gets past changes that nobody can name. Its caller states a loss, and only the exact one passes: the last version that the line cannot name and the reason of it. A loss that ends elsewhere, has another reason or is not stated is refused with the true one, and a statement where the line names every version is refused as nothing lost. So a reaction's cursor passes changes that its handler never saw only over a loss that the writer confirms.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/named_line.rs",
+    "rust/crates/writer/src/pipeline/writer/firing_sources.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::judged_step::Line::judged": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+    "proof::judged_step::Unnamed::same_as": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+    "proof::named_step::Line::lost": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
+    "proof::laws::a_firing_gives_up_what_nobody_can_name_and_nothing_else": "verification/verus/stated_loss/laws.rs",
+    "proof::laws::one_statement_passes": "verification/verus/stated_loss/laws.rs",
+    "proof::laws::what_the_refusal_names_passes": "verification/verus/stated_loss/laws.rs"
+  },
+  "controls": {
+    "a_loss_with_another_end_passes": {
+      "defect": "A caller gives up more or less than the range lost, and the writer takes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+          "find": "end == last && reason.same_as(why)",
+          "replace": "reason.same_as(why)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_with_another_reason_passes": {
+      "defect": "A caller states a reason that does not hold, and the record of the firing keeps it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+          "find": "end == last && reason.same_as(why)",
+          "replace": "end == last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_where_nothing_is_lost_passes": {
+      "defect": "A caller gives up changes that the writer can name, and its handler never sees them.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+          "find": "if stated.is_none() { Judged::Whole } else { Judged::NothingLost }",
+          "replace": "Judged::Whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_that_nobody_states_passes": {
+      "defect": "A range with a gap is taken for one without a change.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

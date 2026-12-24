@@ -149,7 +149,8 @@ fn class(reason: &Reason) -> Class {
         Reason::Unsupported(_) | Reason::ReservationDisabled(_) => Class::Unsupported,
         Reason::StagingExhausted(_) | Reason::ErasureBehind(_) | Reason::Overloaded(_) | Reason::SpanBusy(_)
         | Reason::ReservationStockExhausted(_) => Class::Exhausted,
-        Reason::ScopedEvidenceMoved(_) | Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_) => Class::Overtaken,
+        Reason::ScopedEvidenceMoved(_) | Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_)
+        | Reason::ReadOvertaken(_) => Class::Overtaken,
         Reason::FounderUndeclared(_) | Reason::UnknownTable(_) | Reason::CutRetired(_) | Reason::CutUnsealable(_) =>
             Class::Absent,
         Reason::Withdrawn(_) => Class::Withdrawn,
@@ -159,7 +160,7 @@ fn class(reason: &Reason) -> Class {
         Reason::Fenced(Fenced { fence: Some(_), .. })
         | Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_) | Reason::FencesUnconfirmed(_)
         | Reason::LayoutGenerationStale(_) | Reason::ReactionFiringNotPending(_) | Reason::ReactionSourcesRetired(_)
-        | Reason::HistoryLost(_) | Reason::GlobalChanged(_) | Reason::RankedContinuationStale(_)
+        | Reason::HistoryLost(_) | Reason::NothingLost(_) | Reason::GlobalChanged(_) | Reason::RankedContinuationStale(_)
         | Reason::FusionImageConflict(_) | Reason::BindingClosed(_) | Reason::BindingConflict(_)
         | Reason::BindingProposalExpired(_) | Reason::IncarnationChanged(_) | Reason::FenceLineageSuperseded(_)
         | Reason::NotAfterPredecessor(_) | Reason::LeadsTooFar(_) | Reason::AssertFailed(_) | Reason::KeyConflict(_)

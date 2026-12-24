@@ -1623,6 +1623,10 @@ The answer `member` has one of three forms, and holds as long as that wake is pe
 A server of an earlier build ignores the field and refuses the address, so look for the capability first.
 Write the cursor in the same commit as every `Advance`, also when there was nothing to deliver, or the answer is `owes_through` later.
 An `Advance` with effects over such a quiet range no longer has to state it as lost history. Stating it is still accepted.
+
+An `Advance` that gives up history in `lost` where the writer can name every change is refused with `nothing_lost`, and no longer with `invalid_request`. Send it again without `lost`.
+A live feed of a fork that an ancestor's erase overtakes ends with `read_overtaken` (`ABORTED`), and no longer with `incomplete_history` (`UNAVAILABLE`). It is no loss of history. Read the rows that you keep again, and open the feed at the same cursor.
+A client that does not know the two answers must not take them for lost history.
 The embedded engine has no such call.
 
 The embedded engine follows the same rule now. An erase there no longer waits for a quiet lane, only for one that has a wake.

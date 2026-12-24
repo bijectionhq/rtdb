@@ -992,7 +992,8 @@ The caller has one way on: it gives those changes up and says so in `lost` of th
 The value holds the last lost version, at most the version of `through`, and the reason of that version.
 The refusal names it. On the wire it is `HistoryLost`; in process it is `rtdb.adapter/cut-retired` with the current floor or `rtdb/changes-unsigned`, and `LostHistory::of_anomaly` reads the value from either.
 A caller therefore sends the firing without a statement first, and states only what RTDB answered.
-Any other statement is refused, also one over history that the writer can name.
+Any other statement is refused. One over history that the writer can name entirely is refused as `NothingLost` (`rtdb.adapter/nothing-lost`), and the caller then consumes the range.
+So a cursor passes changes that its caller never saw only over a loss that the writer confirms (Verus area `stated_loss`).
 The changes after the loss are judged as always, and only they count against the 4,096. The recorded request keeps the statement.
 Only an Advance beside an effect can state a loss.
 In a fork, the first firing of each inherited place of a non-keyed reaction needs one, because the place starts at its enrollment. A keyed reaction starts at the birth cut and needs none.
@@ -1008,7 +1009,7 @@ An erase blanks a retained edit down to its table, so its commit is named for ev
 Where that entry is no longer retained, the commit counts as an erased source of the place, so no effect rests on it.
 An erase that takes a sample wakes every reaction of the sample's place, at the version of the erase (`InterestIndex::observe_places`).
 The writer takes the places from the fold of the erase (`StagedWrite::erased_series`), and the head keeps only the table. They name no series and no time, so a reaction on a part of the key range is woken as well.
-A page from before the erase then answers an expired cursor with the applied head as its floor. This names no erase and no row. The reaction does not stop: its handler rebuilds once, and the next page starts at that floor.
+A page from before the erase then answers an expired cursor with the applied head as its floor. This names no erase and no row. That the cursor has expired rests on the server's word: no evidence shows the reader that an erase was the cause. The reaction does not stop: its handler rebuilds once, and the next page starts at that floor.
 The page sends no erased range, because such a range promises that the rows it leaves standing follow it.
 The firing gate judges no source for the erase, since the erase edits no series.
 An erase that a fork takes over from its parent wakes the fork's reactions as well.

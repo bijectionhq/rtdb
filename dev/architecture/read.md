@@ -1381,7 +1381,8 @@ Projected reads fetch the unit column for the mask even when the caller omits it
 An unsharded feed page uses the same admission and rechecks the closure before delivery.
 A put masked by its attachment carries a payload-free tombstone, and its original writer receipt can be emitted where the address is independently admitted.
 An open typed feed holds its first page's inherited mask and rechecks it on each page and during the 30-second applied wait.
-A new ancestor mask ends the stream with `IncompleteHistory`, so the reader can rebuild from a fresh snapshot.
+A new ancestor mask ends the stream with `ReadOvertaken`. It is no loss of history: the same read can be sent again.
+A reader that keeps rows of earlier pages rebuilds them from a fresh snapshot first, because the mask can have taken some.
 The ancestor's commit keeps its own position outside the member's version line.
 Signed sections apply the same mask to assertions and retractions by the original version's IID, system time and ordinal.
 The reader checks the attachment column in candidate segments, including where the retraction lives in another segment.

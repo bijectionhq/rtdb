@@ -25,7 +25,7 @@ use std::{collections::BTreeMap, ops::Bound};
 
 use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, NamedLine, ReactionRetirements}};
+use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, Misstated, NamedLine, ReactionRetirements}};
 use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, ResolvedTransact}};
@@ -416,19 +416,20 @@ pub(super) fn series_commits<'a>(
     })
 }
 
-/// Where the judged part of the range `(after, through]` starts. Only a caller that states exactly what the range lost gets
-/// past it: a loss that nobody states, one stated short, long or for another reason, and one stated where nothing is lost
-/// are refused. The refusal names the loss, so the caller can state it.
+/// Where the judged part of the range `(after, through]` starts ([`NamedLine::judged`]). A refusal names the loss, so the caller
+/// can state it, or says that nothing is lost, so the caller consumes the range.
 fn judged_after(
     head: &DbHead, line: NamedLine, after: WriterChangeCursor, through: Version, stated: Option<LostHistory>,
 ) -> Result<WriterChangeCursor> {
-    let lost = line.lost(after, through);
-    if lost == stated { return Ok(lost.map_or(after, |lost| WriterChangeCursor::commit(lost.through))); }
-    let Some(lost) = lost else {
-        return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "The firing gives up history that is not lost"));
-    };
-    head.check_retained_version(after.first_version()).map_err(|refusal| lost.named_in(refusal))?;
-    Err(lost.named_in(unsigned()))
+    match line.judged(after, through, stated) {
+        Ok(judged) => Ok(judged),
+        Err(Misstated::NothingLost) =>
+            Err(Anomaly::from_code(crate::errors::NOTHING_LOST, "The firing gives up history that is not lost")),
+        Err(Misstated::Owed(lost)) => {
+            head.check_retained_version(after.first_version()).map_err(|refusal| lost.named_in(refusal))?;
+            Err(lost.named_in(unsigned()))
+        }
+    }
 }
 
 /// Refuses a range after `after` whose changes the signed line cannot all name: one that starts below the raised history
@@ -605,7 +606,7 @@ mod tests {
         assert_eq!(judged(1, owed).unwrap(), at(4), "a change after the loss is judged");
         assert_eq!(judged(4, None).unwrap(), at(4));
         let refused = judged(4, owed).unwrap_err();
-        assert_eq!((refused.code.clone(), LostHistory::of_anomaly(&refused)), (crate::errors::ROW_DEADLINE_EDIT, None),
+        assert_eq!((refused.code.clone(), LostHistory::of_anomaly(&refused)), (crate::errors::NOTHING_LOST, None),
             "history that can be judged is never given up");
     }
 

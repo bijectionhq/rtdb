@@ -1382,7 +1382,7 @@ class ProtocolsShellTests(ShellCase):
              "applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;",
              ("applied.local_changed().await?;",)),
             ("a family advance invalidates live change delivery and the idle wait under the original baseline",
-             "FeedAdvance::FamilyMaskAdvanced => Err(Reason::IncompleteHistory(proto::Empty {})),",
+             "FeedAdvance::FamilyMaskAdvanced => Err(Reason::ReadOvertaken(proto::Empty {})),",
              ("FeedAdvance::FamilyMaskAdvanced => Ok(()),",)),
             ("a family advance invalidates live change delivery and the idle wait under the original baseline",
              "self.family_basis.get_or_try_init(|| attachment.adapter_feed_family_basis()).await",

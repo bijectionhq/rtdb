@@ -342,7 +342,8 @@ message ReactionEdit {
     // The consumed database version, at or after enrollment and below the cursor commit.
     optional uint64 through = 4;
     // What the caller gives up at the start of the range, where the writer cannot name every change. Only an arm with
-    // effects states it, and only exactly: any other value is refused with history_lost, which names the value to state.
+    // effects states it, and only exactly: any other value is refused with history_lost, which names the value to state, or
+    // with nothing_lost, where the writer can name every change of the range.
     // Absent, the caller claims to have consumed the whole range, which is refused where part of it is lost.
     LostHistory lost = 5;
   }

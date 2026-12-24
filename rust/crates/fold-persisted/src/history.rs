@@ -100,7 +100,7 @@ pub(crate) use expiry_carries::GroupedExpiryCarries;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
 pub use signed_line::Coverage as AddressCoverage;
-pub use named_line::NamedLine;
+pub use named_line::{Misstated, NamedLine};
 pub use fork_child::{BirthRoot, fork_depth_overflow};
 use rtdb_history::{SectionFamily, history_pin::HistoryPinState};
 pub use scoped_hold::scoped_publication_version;
