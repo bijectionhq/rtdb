@@ -438,13 +438,12 @@ impl<K: Clone, R> Part<K, R> {
             if full.is_some() {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    let at = full->0;
                     split_at(l, n, rows@, stop, full, row.0, first);
                     split_at(r, m, rows@, stop, full, row.0, first);
                     assert(rows@[rows@.len() - 1] == rows@.last());
                     assert(within(rows@[rows@.len() - 1].0, stop, first));
-                    if let Some(held) = self.stop { not_after(first, at, stop->0, held); }
-                    if let Some(held) = other.stop { not_after(first, at, stop->0, held); }
+                    if self.stop is Some { not_after(first, full->0, stop->0, self.stop->0); }
+                    if other.stop is Some { not_after(first, full->0, stop->0, other.stop->0); }
                 }
                 return Self { rows, stop: full };
             }
