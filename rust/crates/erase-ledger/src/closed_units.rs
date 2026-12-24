@@ -21,6 +21,7 @@
 
 use bytes::Bytes;
 use rtdb_blob::{error::Error as BlobError, key::ObjectKey};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::RunsOfUnits;
 use rtdb_format::{timeseries::PackedBits, trie::{read_filter, write_filter}};
 use rtdb_store::ObjectRead;
@@ -32,13 +33,14 @@ use uuid::Uuid;
 use crate::{
     erase_ledger::{corrupt, entry, entry_key, put_once, put_unit, stored_positions}, retirement::{self, window::following}, settled::Settled,
 };
-use kept::{MOST_KEPT, Slot, Step, may_leave, step};
+use kept::{LEAST_KEPT, LONGEST_LINE, SLOT_BYTES, Slot, Step, Waiting, call, may_leave, most_kept, price, room, stand, step};
 use pages::{Answer, Said, answer, asks_for, dealt, filter_of, gather, is_in, page_with, pages_for};
 pub(crate) use relied::{Relied, Uncounted, relied_on};
 use runs::{Cover, Span, cover, is_due, joined_from, reaches};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod pages;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod kept;
 mod relied;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -229,33 +231,91 @@ impl ClosedUnits {
     }
 }
 
-/// What was asked of some runs, by unit.
-#[derive(Default)]
-struct Answers(Mutex<BTreeMap<[u8; 32], Slot>>);
+/// What was asked of some runs, by unit, and the units that wait for a place.
+struct Place {
+    slots: BTreeMap<[u8; 32], Slot>,
+    line: Vec<Waiting>,
+    /// How many slots there are at most ([`most_kept`]).
+    most: usize,
+    /// Pays for the slots beyond the least ([`price`]). A reader whose memory nobody counts has none, and only the least slots.
+    charge: Option<Arc<MemoryReservation>>,
+}
 
-impl Answers {
-    fn slots(&self) -> MutexGuard<'_, BTreeMap<[u8; 32], Slot>> { self.0.lock().unwrap_or_else(PoisonError::into_inner) }
-
-    /// Takes the step of a question about `unit`. Of all who ask at once, one is told to fetch.
-    fn step(&self, unit: &[u8; 32], now: u64) -> Step {
-        let mut slots = self.slots();
-        if slots.len() >= MOST_KEPT && !slots.contains_key(unit) { slots.retain(|_, slot| !may_leave(*slot, now)); }
-        let step = step(slots.get(unit).copied(), slots.len() < MOST_KEPT, now);
-        match step {
-            Step::Say(closed) => { slots.insert(*unit, Slot::Known { closed, asked: now }); }
-            Step::Fetch => { slots.insert(*unit, Slot::Fetching { since: now }); }
-            Step::Wait => {}
-        }
-        step
+impl Place {
+    /// How many slots are free for those in the line. Slots that may leave go first, and only then more memory is asked for. A node
+    /// that has none left keeps the line waiting.
+    fn room(&mut self, now: u64) -> usize {
+        let wanted = self.slots.len().saturating_add(self.line.len());
+        if wanted > self.paid_for(0) { self.slots.retain(|_, slot| !may_leave(*slot, now)); }
+        let wanted = self.slots.len().saturating_add(self.line.len()).min(self.most);
+        let paid = self.pay(wanted);
+        room(self.slots.len(), self.most, paid)
     }
 
-    /// Keeps what a fetch found. One that found nothing leaves the place free, so that the next question fetches again.
-    fn found(&self, unit: [u8; 32], closed: Option<bool>, now: u64) {
-        let mut slots = self.slots();
-        match closed {
-            Some(closed) => { slots.insert(unit, Slot::Known { closed, asked: now }); }
-            None => if let Some(Slot::Fetching { .. }) = slots.get(&unit) { slots.remove(&unit); },
+    /// How many slots there can be with the memory for `places`.
+    fn paid_for(&mut self, places: usize) -> usize {
+        let paid = self.pay(places);
+        room(0, self.most, paid)
+    }
+
+    /// Asks for the memory of `places`, and answers how much is held.
+    fn pay(&mut self, places: usize) -> usize {
+        self.charge.as_mut().and_then(Arc::get_mut).map_or(0, |charge| {
+            charge.cover(price(places)).ok();
+            charge.bytes()
+        })
+    }
+}
+
+struct Answers(Mutex<Place>);
+
+impl Answers {
+    fn charged_to(memory: Option<&Arc<MemoryBudget>>) -> Self {
+        Self(Mutex::new(Place {
+            slots: BTreeMap::new(), line: Vec::new(), most: most_kept(memory.map_or(0, |memory| memory.limit_bytes())),
+            charge: memory.and_then(|memory| memory.try_reserve(0)),
+        }))
+    }
+
+    fn place(&self) -> MutexGuard<'_, Place> { self.0.lock().unwrap_or_else(PoisonError::into_inner) }
+
+    /// Answers a question about `unit`, or enters it in the line. Then it gives the free slots to the first of those who wait, and
+    /// tells the caller to fetch them all. Of all who ask for a unit, one is told.
+    fn ask(&self, unit: &[u8; 32], now: u64) -> (Option<bool>, Vec<[u8; 32]>) {
+        let mut place = self.place();
+        match step(place.slots.get(unit).copied(), now) {
+            Step::Say(closed) => return (Some(closed), Vec::new()),
+            Step::Wait => return (None, Vec::new()),
+            Step::Stand => {}
         }
+        place.slots.remove(unit);
+        // A full line does not take the unit. Those in it go on all the same.
+        stand(&mut place.line, unit, now);
+        let room = place.room(now);
+        let called = call(&mut place.line, room, now);
+        for one in &called { place.slots.insert(one.unit, Slot::Fetching { since: now }); }
+        (None, called.into_iter().map(|one| one.unit).collect())
+    }
+
+    /// Keeps what a fetch found. One that found nothing leaves the slot free, so that the unit is fetched again. A fetch whose slot
+    /// was given away meanwhile keeps nothing.
+    fn found(&self, unit: [u8; 32], closed: Option<bool>, now: u64) {
+        let mut place = self.place();
+        if !matches!(place.slots.get(&unit), Some(Slot::Fetching { .. })) { return; }
+        match closed {
+            Some(closed) => { place.slots.insert(unit, Slot::Known { closed, read: now }); }
+            None => { place.slots.remove(&unit); }
+        }
+    }
+
+    /// Gives back the memory of the slots that may leave.
+    fn give_back(&self, now: u64) {
+        let mut place = self.place();
+        let Place { slots, charge, .. } = &mut *place;
+        let Some(charge) = charge.as_mut().and_then(Arc::get_mut) else { return };
+        if charge.bytes() == 0 { return; }
+        slots.retain(|_, slot| !may_leave(*slot, now));
+        charge.settle_to(price(slots.len())).ok();
     }
 }
 
@@ -272,17 +332,25 @@ pub(crate) struct OpenRuns {
 
 impl OpenRuns {
     /// Opens the runs of `issuer` for the reading that counted `relied`. `known` are those of the reading before.
+    /// `memory` pays for the answers.
     pub(crate) async fn open(
         store: &UnitStore, domain: &str, issuer: Uuid, relied: Relied, known: Option<&Self>, clock: Arc<dyn LeaseClock>,
+        memory: Option<&Arc<MemoryBudget>>,
     ) -> Result<Self> {
         let closed = ClosedUnits::open(store, domain, issuer, relied, known.map(|known| known.closed.as_ref())).await?;
         let same = known.filter(|known| known.closed.standing.chosen.iter().map(|run| run.run).eq(closed.standing.chosen.iter().map(|run| run.run)));
-        let answers = same.map(|known| Arc::clone(&known.answers)).unwrap_or_default();
+        let answers = same.map_or_else(|| Arc::new(Answers::charged_to(memory)), |known| Arc::clone(&known.answers));
         Ok(Self { closed: Arc::new(closed), relied, answers, clock, runtime: tokio::runtime::Handle::current() })
     }
 
-    /// The memory of the filters.
-    pub(crate) fn bytes(&self) -> usize { self.closed.filters.iter().map(|filter| filter.len().div_ceil(8)).sum() }
+    /// The memory of the filters, of the least slots and of the line. The slots beyond the least pay for themselves.
+    pub(crate) fn bytes(&self) -> usize {
+        let filters: usize = self.closed.filters.iter().map(|filter| filter.len().div_ceil(8)).sum();
+        filters + LEAST_KEPT * SLOT_BYTES + LONGEST_LINE * size_of::<Waiting>()
+    }
+
+    /// Gives back the memory of the answers that were kept long enough.
+    pub(crate) fn give_back(&self) { self.answers.give_back(millis(self.clock.as_ref())); }
 
     /// Reads the page of `unit` beside the caller and keeps the answer.
     fn fetch(&self, unit: [u8; 32]) {
@@ -309,14 +377,9 @@ impl RunsOfUnits for OpenRuns {
     fn admits(&self, unit: &[u8; 32]) -> bool { self.closed.filters.iter().any(|filter| asks_for(filter, unit)) }
 
     fn ask(&self, unit: &[u8; 32]) -> Option<bool> {
-        match self.answers.step(unit, millis(self.clock.as_ref())) {
-            Step::Say(closed) => Some(closed),
-            Step::Fetch => {
-                self.fetch(*unit);
-                None
-            }
-            Step::Wait => None,
-        }
+        let (said, called) = self.answers.ask(unit, millis(self.clock.as_ref()));
+        for unit in called { self.fetch(unit); }
+        said
     }
 }
 
@@ -740,25 +803,54 @@ mod tests {
         assert!(Run::parse(&directory, &directory.object(format!("{}.0", run.name())).unwrap()).is_err());
     }
 
+    fn numbered(number: usize) -> [u8; 32] {
+        let mut unit = [0; 32];
+        unit[..8].copy_from_slice(&number.to_be_bytes());
+        unit
+    }
+
     /// Unrun.
     #[test]
-    fn one_question_fetches_and_an_answer_stays_while_it_is_asked_for() {
+    fn one_question_fetches_and_whoever_waits_gets_the_next_place_in_turn() {
         use kept::KEPT_MILLIS;
 
-        let numbered = |number: usize| { let mut unit = [0; 32]; unit[..8].copy_from_slice(&number.to_be_bytes()); unit };
-        let answers = Answers::default();
-        assert_eq!([answers.step(&unit(1), 5), answers.step(&unit(1), 5), answers.step(&unit(1), 6)], [Step::Fetch, Step::Wait, Step::Wait]);
+        let answers = Answers::charged_to(None);
+        assert_eq!(answers.ask(&unit(1), 5), (None, vec![unit(1)]));
+        assert_eq!(answers.ask(&unit(1), 6), (None, vec![]));
         answers.found(unit(1), None, 7);
-        assert_eq!(answers.step(&unit(1), 8), Step::Fetch, "a fetch that failed is not kept");
+        assert_eq!(answers.ask(&unit(1), 8), (None, vec![unit(1)]), "a fetch that failed is not kept");
         answers.found(unit(1), Some(true), 9);
-        assert_eq!(answers.step(&unit(1), 9 + KEPT_MILLIS), Step::Say(true));
+        assert_eq!(answers.ask(&unit(1), 9 + 2 * KEPT_MILLIS), (Some(true), vec![]), "nobody needs its slot");
 
-        // Everybody else asks at once. What was asked for stays, and a new unit has to wait until something goes.
-        let now = 10 + KEPT_MILLIS;
-        for number in 1..MOST_KEPT { assert_eq!(answers.step(&numbered(number), now), Step::Fetch); }
-        assert_eq!(answers.step(&unit(2), now), Step::Wait, "nothing that was asked for lately is pushed out");
-        assert_eq!(answers.step(&unit(1), now), Step::Say(true));
-        assert_eq!(answers.step(&unit(2), now + KEPT_MILLIS + 1), Step::Fetch);
+        // Everybody else asks at once. Nothing goes before its time, and whoever came first goes first.
+        for number in 1..LEAST_KEPT { assert_eq!(answers.ask(&numbered(number), 10), (None, vec![numbered(number)])); }
+        for number in [2, 3, 2] { assert_eq!(answers.ask(&unit(number), 11), (None, vec![]), "it waits"); }
+        assert_eq!(answers.ask(&unit(1), 12), (Some(true), vec![]));
+        assert_eq!(answers.ask(&unit(3), 10 + KEPT_MILLIS), (None, vec![unit(2)]), "unit 1 was asked for a moment ago, and goes all the same");
+        assert_eq!(answers.ask(&unit(2), 10 + KEPT_MILLIS), (None, vec![]), "its fetch runs");
+        answers.found(unit(1), Some(false), 10 + KEPT_MILLIS);
+        assert_eq!(answers.ask(&unit(1), 10 + KEPT_MILLIS), (None, vec![]), "a late fetch takes no slot, and unit 3 is ahead");
+        assert_eq!(answers.ask(&unit(1), 11 + KEPT_MILLIS), (None, vec![unit(3), unit(1)]));
+    }
+
+    /// Unrun.
+    #[test]
+    fn the_answers_are_paid_for_and_a_node_without_memory_keeps_the_line_waiting() {
+        let memory = MemoryBudget::new(8 << 30);
+        let answers = Answers::charged_to(Some(&memory));
+        let ask = |numbers: std::ops::Range<usize>, now| numbers.map(|number| answers.ask(&numbered(number), now).1.len()).sum::<usize>();
+        assert_eq!((ask(0..LEAST_KEPT, 1), memory.used_bytes()), (LEAST_KEPT, 0));
+        assert_eq!((ask(LEAST_KEPT..LEAST_KEPT + 10, 1), memory.used_bytes()), (10, 10 * SLOT_BYTES));
+
+        let others = memory.reserve(memory.available_bytes()).unwrap();
+        assert_eq!(ask(300..310, 1), 0);
+        drop(others);
+        assert_eq!(ask(300..301, 2), 10, "those who wait go on as soon as there is memory");
+
+        answers.give_back(3);
+        assert_eq!(memory.used_bytes(), 20 * SLOT_BYTES);
+        answers.give_back(3 + kept::KEPT_MILLIS);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     /// Unrun.
@@ -769,7 +861,7 @@ mod tests {
         let clock: Arc<dyn LeaseClock> = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
         let open = async |known: Option<&OpenRuns>| {
             let relied = relied_on(DatabaseId(*ISSUER.as_bytes()), &[10, 20], Some(20), 2, None).ok().unwrap();
-            OpenRuns::open(&ledger.store, DOMAIN, ISSUER, relied, known, Arc::clone(&clock)).await.unwrap()
+            OpenRuns::open(&ledger.store, DOMAIN, ISSUER, relied, known, Arc::clone(&clock), None).await.unwrap()
         };
         let runs = open(None).await;
         for (number, closed) in [(1, true), (9, false)] {

@@ -1,5 +1,5 @@
 {
-  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and whoever relies on an entry that no run holds is refused, so no entry leaves the ledger before a run holds it and a lost marker is never a \"no\". The number of entries that a reader relies on is made only where the listing and the head of the retirement account together for each entry that the masking mark counts, so a lost head is not a ledger that retired nothing. Runs that were opened before an entry was retired refuse whoever relies on it. The masks of a database have three answers, and they never call a unit open that a retired erase closed: where a filter admits it, no run is open or the runs end too early, the runs have to be asked. A question reads no page: the first one starts a fetch, a second one starts none, nobody is told before the page was read, and a repeat within half a minute finds the answer. That a fetch is started beside the turn stays with the callers. That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers. Premise, by name \"a mark is not lost without a trace\": a mark at no position is refused where its only entry carries a later number or where a run or a settled marker stands, and a mark that counts fewer entries than a settled marker is refused too. A ledger that lost its mark, its head, its entries, its runs and its settled markers together reads as one that never erased, and only the log says otherwise.",
+  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and whoever relies on an entry that no run holds is refused, so no entry leaves the ledger before a run holds it and a lost marker is never a \"no\". The number of entries that a reader relies on is made only where the listing and the head of the retirement account together for each entry that the masking mark counts, so a lost head is not a ledger that retired nothing. Runs that were opened before an entry was retired refuse whoever relies on it. The masks of a database have three answers, and they never call a unit open that a retired erase closed: where a filter admits it, no run is open or the runs end too early, the runs have to be asked. A question reads no page: the first one starts a fetch, a second one starts none, nobody is told before the page was read, and a repeat within half a minute finds the answer. The answers have places, whose number follows from the memory of the node, and each one beyond the least is paid for. A unit without a place stands in one line of bounded length. The first one there gets the next place, so nobody who goes on asking is overtaken, and a place is free again after a minute at most. That a fetch is started beside the turn stays with the callers. That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers. Premise, by name \"a mark is not lost without a trace\": a mark at no position is refused where its only entry carries a later number or where a run or a settled marker stands, and a mark that counts fewer entries than a settled marker is refused too. A ledger that lost its mark, its head, its entries, its runs and its settled markers together reads as one that never erased, and only the log says otherwise.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/closed_units.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs",
@@ -59,7 +59,18 @@
     "proof::kept::may_leave": "rust/crates/erase-ledger/src/closed_units/kept.rs",
     "proof::kept::step": "rust/crates/erase-ledger/src/closed_units/kept.rs",
     "proof::laws::no_question_guesses": "verification/verus/closed_units/laws.rs",
-    "proof::laws::a_repeat_finds_the_answer": "verification/verus/closed_units/laws.rs"
+    "proof::laws::a_repeat_finds_the_answer": "verification/verus/closed_units/laws.rs",
+    "proof::kept::is_over": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+    "proof::kept::most_kept": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+    "proof::kept::price": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+    "proof::kept::room": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+    "proof::kept::stand": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+    "proof::kept::call": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+    "proof::laws::no_line_grows": "verification/verus/closed_units/laws.rs",
+    "proof::laws::keeps_its_turn": "verification/verus/closed_units/laws.rs",
+    "proof::laws::nobody_is_overtaken": "verification/verus/closed_units/laws.rs",
+    "proof::laws::a_place_is_free_again": "verification/verus/closed_units/laws.rs",
+    "proof::laws::the_places_are_paid_for": "verification/verus/closed_units/laws.rs"
   },
   "controls": {
     "a_gap_is_passed_over": {
@@ -522,12 +533,29 @@
       ]
     },
     "an_answer_goes_before_the_repeat": {
-      "defect": "An answer is pushed out although it was asked for a moment ago.",
+      "defect": "An answer is pushed out although it was read a moment ago.",
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
-          "find": "now > at && now - at > KEPT_MILLIS\n}",
-          "replace": "now > at\n}"
+          "find": "bool { now > from && now - from > KEPT_MILLIS }\n\n/// Whether the place",
+          "replace": "bool { now > from }\n\n/// Whether the place"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_never_free": {
+      "defect": "The place of an answer that was kept long enough is not given away.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "Slot::Known { read, .. } => read }, now)\n}",
+          "replace": "Slot::Known { .. } => now }, now)\n}"
         }
       ],
       "expect": [
@@ -538,13 +566,13 @@
         }
       ]
     },
-    "a_full_place_admits": {
-      "defect": "A unit that finds no room is called open.",
+    "a_running_fetch_admits": {
+      "defect": "A unit whose page is being read is called open.",
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
-          "find": "None => if room { Step::Fetch } else { Step::Wait }",
-          "replace": "None => if room { Step::Fetch } else { Step::Say(false) }"
+          "find": "{ Step::Stand } else { Step::Wait }",
+          "replace": "{ Step::Stand } else { Step::Say(false) }"
         }
       ],
       "expect": [
@@ -556,12 +584,12 @@
       ]
     },
     "each_question_fetches": {
-      "defect": "Each question starts a fetch of its own beside the one that runs.",
+      "defect": "Each question asks for a fetch of its own beside the one that runs.",
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
-          "find": "{ Step::Fetch } else { Step::Wait },\n        None",
-          "replace": "{ Step::Fetch } else { Step::Fetch },\n        None"
+          "find": "{ Step::Stand } else { Step::Wait }",
+          "replace": "{ Step::Stand } else { Step::Stand }"
         }
       ],
       "expect": [
@@ -569,6 +597,125 @@
           "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
           "function": "step",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_places_take_all_memory": {
+      "defect": "The places beyond the least may take the whole memory of the node.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "LEAST_KEPT + limit_bytes / 4096 / 128 }",
+          "replace": "LEAST_KEPT + limit_bytes / 128 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "function": "most_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_costs_nothing": {
+      "defect": "A place beyond the least is not paid for.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "{ 0x100_0000 } else { beyond }) * 128",
+          "replace": "{ 0x100_0000 } else { 0 }) * 128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "function": "price",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unpaid_place_is_free": {
+      "defect": "A place is given away without the memory for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "if paid_for < most { paid_for } else { most }",
+          "replace": "if paid_for < most { most } else { most }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "function": "room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_newcomer_goes_first": {
+      "defect": "A new unit stands ahead of those who wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "    line.push(Waiting { unit: *unit, asked: now });",
+          "replace": "    line.insert(0, Waiting { unit: *unit, asked: now });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "function": "stand",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_line_has_no_end": {
+      "defect": "A full line takes one more unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "if line.len() >= LONGEST_LINE { return false; }",
+          "replace": "if line.len() > LONGEST_LINE { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "function": "stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_in_the_line_is_passed_over": {
+      "defect": "The first unit in the line is left there, and the next ones get a place.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "if called.len() < room { called",
+          "replace": "if at > 0 && called.len() < room { called"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "function": "call",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "who_gave_up_takes_a_place": {
+      "defect": "A unit for which nobody asks any more gets a place.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "if !is_over(one.asked, now) {",
+          "replace": "if now >= one.asked || !is_over(one.asked, now) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "function": "call",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

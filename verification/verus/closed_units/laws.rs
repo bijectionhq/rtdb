@@ -2,7 +2,7 @@ use crate::closes_step;
 use crate::pages::{self, Said, among};
 use crate::coord::DatabaseId;
 use crate::decision::{cuts, numbers};
-use crate::kept::{self, Slot, Step};
+use crate::kept::{self, LEAST_KEPT, Slot, Step, Waiting, asks, entered};
 use crate::record::Retirement;
 use crate::relied::{Relied, relied_on};
 use crate::runs::{self, Cover, Span, chained, goes_on, holds, reached};
@@ -243,29 +243,132 @@ fn a_unit_of_a_retired_entry_is_never_called_open(
 
 /// CLOSED-13: nobody is told before the page was read, and nobody starts a second fetch beside one that runs. So a decision
 /// that lacks the page refuses, however full the place is.
-fn no_question_guesses(slot: Option<Slot>, room: bool, now: u64)
+fn no_question_guesses(slot: Option<Slot>, now: u64)
     requires !(slot matches Some(Slot::Known { .. })),
 {
-    let step = kept::step(slot, room, now);
+    let step = kept::step(slot, now);
     assert(!(step is Say));
     if let Some(Slot::Fetching { since }) = slot {
         if now <= since || now - since <= kept::KEPT_MILLIS { assert(step is Wait); }
     }
 }
 
-/// CLOSED-14: a question ends after one repeat. The first one has the page fetched, where there is room. The fetch keeps what it
-/// read, and whoever repeats within the time finds that, however full the place became. A failed fetch leaves no slot, so the
+/// CLOSED-14: where there is room, a question ends after one repeat. The first one has the page fetched. The fetch keeps what it
+/// read, and whoever repeats within the time finds that, however long the line became. A failed fetch leaves no slot, so the
 /// next question is a first one again.
-fn a_repeat_finds_the_answer(closed: bool, first: u64, read: u64, again: u64, room: bool)
-    requires first <= read <= again, again - read <= kept::KEPT_MILLIS,
+fn a_repeat_finds_the_answer(unit: [u8; 32], closed: bool, room: usize, first: u64, read: u64, again: u64)
+    requires room > 0, first <= read <= again, again - read <= kept::KEPT_MILLIS,
 {
-    let started = kept::step(None, true, first);
-    assert(started is Fetch);
-    let slot = Slot::Known { closed, asked: read };
+    let started = kept::step(None, first);
+    assert(started is Stand);
+    let mut line: Vec<Waiting> = Vec::new();
+    let ghost none = line@;
+    let stands = kept::stand(&mut line, &unit, first);
+    assert(stands);
+    let ghost at = choose|at: int| #[trigger] entered(none, line@, unit@, first, at);
+    assert(at == 0 && line@.len() == 1);
+    proof { keeps_its_turn(line@, 0, first); }
+    let called = kept::call(&mut line, room, first);
+    assert(called@[0].unit@ == unit@);
+    let slot = Slot::Known { closed, read };
     let leaves = kept::may_leave(slot, again);
     assert(!leaves);
-    let told = kept::step(Some(slot), room, again);
+    let told = kept::step(Some(slot), again);
     assert(told == Step::Say(closed));
+}
+
+/// Leaving out those who ask no more makes a line no longer.
+proof fn no_line_grows(line: Seq<Waiting>, now: u64)
+    ensures line.filter(asks(now)).len() <= line.len(),
+    decreases line.len(),
+{
+    if line.len() == 0 {
+        reveal(Seq::filter);
+    } else {
+        let front = line.drop_last();
+        assert(line =~= front.push(line.last()));
+        front.lemma_filter_push(line.last(), asks(now));
+        no_line_grows(front, now);
+    }
+}
+
+/// Who still asks stands, among those who do, behind exactly those of them who stood before it.
+proof fn keeps_its_turn(line: Seq<Waiting>, at: int, now: u64)
+    requires 0 <= at < line.len(), asks(now)(line[at]),
+    ensures ({
+        let asking = line.filter(asks(now));
+        let ahead = line.take(at).filter(asks(now));
+        &&& ahead.len() <= at && ahead.len() < asking.len()
+        &&& asking[ahead.len() as int] == line[at]
+        &&& asking.take(ahead.len() as int) == ahead
+    }),
+    decreases line.len(),
+{
+    let front = line.drop_last();
+    assert(line =~= front.push(line.last()));
+    front.lemma_filter_push(line.last(), asks(now));
+    let ahead = line.take(at).filter(asks(now));
+    if at == front.len() {
+        assert(line.take(at) =~= front);
+        no_line_grows(front, now);
+        assert(line.filter(asks(now)).take(ahead.len() as int) =~= ahead);
+    } else {
+        keeps_its_turn(front, at, now);
+        assert(front.take(at) =~= line.take(at));
+        assert(line.filter(asks(now)).take(ahead.len() as int) =~= front.filter(asks(now)).take(ahead.len() as int));
+    }
+}
+
+/// CLOSED-15: first come, first served. `line` has a unit at `at` for which somebody still asks, and then anybody else asks for
+/// any unit. Where places are free, the first unit gets one or moves on in the line. Those who get one before it all stood
+/// ahead of it, so nobody overtakes it.
+fn nobody_is_overtaken(line: Vec<Waiting>, unit: [u8; 32], room: usize, now: u64, Ghost(at): Ghost<int>)
+    requires 0 <= at < line@.len(), asks(now)(line@[at]), room > 0,
+{
+    let mut line = line;
+    let ghost before = line@;
+    let stands = kept::stand(&mut line, &unit, now);
+    proof {
+        if stands {
+            let new = choose|new: int| #[trigger] entered(before, line@, unit@, now, new);
+            if new != at { assert(line@[at] == before[at]); }
+        }
+    }
+    assert(line@[at].unit@ == before[at].unit@);
+    assert(asks(now)(line@[at]));
+    let ghost stood = line@;
+    let ghost turn = stood.take(at).filter(asks(now)).len() as int;
+    proof { keeps_its_turn(stood, at, now); }
+    let called = kept::call(&mut line, room, now);
+    assert(turn < room ==> called@[turn] == stood[at]);
+    assert(turn >= room ==> {
+        &&& called@ =~= stood.take(at).filter(asks(now)).take(room as int)
+        &&& line@[turn - room] == stood[at]
+        &&& turn - room < at
+    });
+}
+
+/// CLOSED-16: a place is free again after twice the time at most, whoever asks for its unit meanwhile. So the first in the line
+/// never waits longer than that for the next question.
+fn a_place_is_free_again(closed: bool, since: u64, read: u64, now: u64)
+    requires since <= read, read - since <= kept::KEPT_MILLIS, now - since > 2 * kept::KEPT_MILLIS,
+{
+    let unread = kept::may_leave(Slot::Fetching { since }, now);
+    let known = kept::may_leave(Slot::Known { closed, read }, now);
+    assert(unread && known);
+}
+
+/// CLOSED-17: the places never pass the bound that follows from the memory of the node, and each one beyond the least is paid for.
+fn the_places_are_paid_for(limit_bytes: usize, held: usize, places: usize)
+    requires held <= places <= LEAST_KEPT + 0x100_0000,
+{
+    let most = kept::most_kept(limit_bytes);
+    let paid = kept::price(places);
+    let room = kept::room(held, most, paid);
+    if room > 0 {
+        assert(held + room <= most);
+        assert(held + room <= places || held + room <= LEAST_KEPT);
+    }
 }
 
 }

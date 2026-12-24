@@ -1842,6 +1842,7 @@ impl ErasureReader {
     /// Charges the node for what the cache holds now. No read can go without a mask, so a node that has no room keeps the
     /// ledgers all the same: the charge stays at what fitted, and the next refresh asks again.
     fn charge(&self, cache: &mut LedgerCache) {
+        for runs in cache.ledgers.values().filter_map(|ledger| ledger.runs.as_ref()) { runs.give_back(); }
         let Some(memory) = &self.memory else { return };
         let bytes = cache.bytes();
         if cache.charge.is_none() { cache.charge = memory.try_reserve(0); }
@@ -1928,7 +1929,7 @@ impl ErasureReader {
     async fn with_runs(&self, db: Uuid, ledger: Arc<CapturedLedger>, known: Option<&Arc<CapturedLedger>>) -> Arc<CapturedLedger> {
         let (Some(marks), Some(relied)) = (&self.marks, ledger.relied.filter(|_| ledger.lacks_runs())) else { return ledger };
         let known = known.and_then(|known| known.runs.as_deref());
-        match OpenRuns::open(self.store.as_ref(), &self.domain, db, relied, known, Arc::clone(&marks.clock)).await {
+        match OpenRuns::open(self.store.as_ref(), &self.domain, db, relied, known, Arc::clone(&marks.clock), self.memory.as_ref()).await {
             Ok(runs) => {
                 let (runs, mut ledger) = (Arc::new(runs), Arc::unwrap_or_clone(ledger));
                 ledger.masks.open_runs(*db.as_bytes(), Arc::clone(&runs) as Arc<dyn RunsOfUnits>);
@@ -2242,7 +2243,7 @@ pub fn closes_one(masks: &LineageErasures, units: impl IntoIterator<Item = [u8; 
 
 /// The refusal of a write whose unit has to be looked for. It is the same for a closed unit and for one that a filter admitted by
 /// mistake, and it names neither the unit nor the reason.
-fn unit_not_known() -> Anomaly {
+pub fn unit_not_known() -> Anomaly {
     Anomaly::from_code(crate::errors::ERASES_NOT_KNOWN, "What the older erases closed is not known now. Nothing was written. Try again")
 }
 
@@ -3244,7 +3245,7 @@ mod tests {
     fn a_ledger_never_falls_back_to_a_shorter_one_under_a_higher_frontier() {
         let own = Uuid::from_u128(68);
         let ledger = |positions: &[u64], retired| BTreeMap::from([(own, Arc::new(CapturedLedger {
-            positions: positions.to_vec(), retired, masks: LineageErasures::default(), left: None,
+            positions: positions.to_vec(), retired, masks: LineageErasures::default(), left: None, relied: None, runs: None,
         }))]);
         for longer_first in [true, false] {
             let mut cache = LedgerCache::default();
