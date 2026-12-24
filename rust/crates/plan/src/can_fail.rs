@@ -132,9 +132,11 @@ impl Tests {
         self
     }
 
+    pub(crate) fn each(&self) -> impl Iterator<Item = &Expr> { self.0.iter().map(|(_, conjunct)| conjunct) }
+
     pub(crate) fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    pub(crate) fn any(&self, holds: impl Fn(&Expr) -> bool) -> bool { self.0.iter().any(|(_, conjunct)| holds(conjunct)) }
+    pub(crate) fn any(&self, holds: impl Fn(&Expr) -> bool) -> bool { self.each().any(holds) }
 
     pub(crate) fn map(self, mut change: impl FnMut(Expr) -> Expr) -> Self {
         Self(self.0.into_iter().map(|(stage, conjunct)| (stage, change(conjunct))).collect())
@@ -156,8 +158,26 @@ impl Tests {
         (Self(above), Self(below))
     }
 
+    /// The tests as one predicate that holds each of them once, a stage behind a test for true of those before it. `of`
+    /// reads the same stages back, so a condition that is lifted again and again does not grow.
+    pub(crate) fn condition(mut self) -> Option<Expr> {
+        self.0.sort_by_key(|(stage, _)| *stage);
+        let mut stages: Vec<(usize, Expr)> = Vec::new();
+        for (stage, conjunct) in self.0 {
+            match stages.pop() {
+                Some((last, tests)) if last == stage => stages.push((stage, Expr::binary(BinaryOp::And, tests, conjunct))),
+                earlier => stages.extend(earlier.into_iter().chain([(stage, conjunct)])),
+            }
+        }
+        tested_in_order(stages.into_iter().map(|(_, tests)| tests))
+    }
+
+    /// Whether one of the tests must run after another.
+    pub(crate) fn in_stages(&self) -> bool { self.0.iter().any(|(stage, _)| *stage > 0) }
+
     /// The tests as conjuncts that may run in any order, and each on its own: in a side of a join or in its condition. One
-    /// that can fail holds the tests that a row must pass before it, each once: `n` tests give at most `n * n` copies.
+    /// that can fail holds the tests that a row must pass before it, each once: `n` tests give at most `n * n` copies. So
+    /// only the last step of decorrelation writes them, and nothing reads them back into stages.
     pub(crate) fn into_conjuncts(mut self) -> Vec<Expr> {
         self.0.sort_by_key(|(stage, _)| *stage);
         self.0.iter().flat_map(|(stage, conjunct)| {
@@ -274,6 +294,21 @@ mod tests {
         for conjunct in &conjuncts { conjunct.visit(&mut |_| nodes += 1); }
         assert_eq!(conjuncts.len(), 40);
         assert!(nodes < 40 * 40 * 8);
+        // Written as one condition and read again, the tests are the same.
+        let mut tests = (0..40).fold(Tests::default(), |tests, id| tests.then(Tests::of(Expr::binary(BinaryOp::And, positive(id), divides(id)))));
+        let mut written = tests.condition().unwrap();
+        let mut nodes = 0;
+        written.visit(&mut |_| nodes += 1);
+        assert!(nodes < 40 * 12);
+        for _ in 0..30 {
+            tests = Tests::of(written.clone());
+            assert!(tests.in_stages());
+            let again = tests.condition().unwrap();
+            let mut read = 0;
+            again.visit(&mut |_| read += 1);
+            assert!(read <= nodes);
+            (written, nodes) = (again, read);
+        }
         assert_eq!(staged_conjuncts(Expr::binary(BinaryOp::And, positive(0), divides(1))), [(0, positive(0)), (0, divides(1))]);
     }
 }

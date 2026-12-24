@@ -9,8 +9,10 @@
 //! a join beneath it leaves out (`selection_step`). The conjuncts of one WHERE may be tested in any order.
 //!
 //! Lean `RTDB.Query.Plan` lists the same rules (`Rule`) and proves that each allows no answer that its query did not
-//! (`rule_refines`), wherever and however often they are made (`Rewrites`, `rewrites_refine`). Each rule here names its
-//! Lean law. Two rules hold a whole pass and have no single law: `without_unused_columns` and `decorrelated`.
+//! (`rule_refines`), wherever and however often they are made (`Rewrites`, `rewrites_refine`). `RTDB.Query.Failures` has
+//! them over predicates that can fail (`Step`), with the conditions that a rule here checks, and proves that the plan fails
+//! only if its query could (`step_faithful`, `steps_faithful`). Each rule here names its Lean law. Two rules hold a whole
+//! pass and have no single law: `without_unused_columns` and `decorrelated`.
 //! That a rule here builds the plan of its Lean namesake is by reading and by test.
 
 mod columns;
@@ -22,7 +24,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_value::{error::{Anomaly, Result}, value::Value};
 use crate::{BinaryOp, ColumnId, Expr, Ids, JoinKind, NamedExpr, Relation, RelationNode, join_push, row_need, with_children};
 use crate::backfill::{beneath_backfill, passes_rows};
-use crate::can_fail::{infallible, staged_conjuncts, tested_in_order};
+use crate::can_fail::{Tests, infallible, staged_conjuncts, tested_in_order};
 use crate::selection_step::moves_below;
 use equalities::{constant_equality, equality_constants, input_equalities};
 pub(crate) use equalities::EqualityClasses;
@@ -419,6 +421,19 @@ pub(crate) fn without_unused_columns(query: &Arc<Relation>) -> Result<Rewrite> {
 /// `a_selected_mark_is_its_join` and the laws beside them).
 pub(crate) fn decorrelated(query: &Arc<Relation>, ids: &mut Ids) -> Result<Rewrite> {
     Ok(Rewrite::to(query, crate::decorrelate(Arc::clone(query), ids)?))
+}
+
+/// `Rule.restateCondition`: a condition whose tests stand in stages (`Tests::condition`) as conjuncts, so that a join finds
+/// its keys and each conjunct moves on its own.
+pub(crate) fn condition_by_conjuncts(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+    let mut node = match query.node() {
+        node @ (RelationNode::Join { .. } | RelationNode::Mark { .. }) => node.clone(),
+        _ => return Ok(None),
+    };
+    let (RelationNode::Join { condition, .. } | RelationNode::Mark { condition, .. }) = &mut node else { return Ok(None) };
+    let Some(tests) = condition.clone().map(Tests::of).filter(Tests::in_stages) else { return Ok(None) };
+    *condition = all_of(tests.into_conjuncts());
+    Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
 }
 
 /// Folds a projection that only selects distinct columns of an inner projection into that inner projection.

@@ -460,3 +460,27 @@ fn an_error_building_a_rewrite_fails_the_plan_rather_than_keeping_the_apply() {
     let error = rtdb_value::error::Anomaly::from_code(rtdb_plan::errors::QUERY_TOO_LARGE, "Column identifier space is exhausted");
     assert_eq!(decorrelate(relation, &mut ids).unwrap_err(), error);
 }
+
+#[test]
+fn a_condition_does_not_grow_with_each_lateral_around_it() {
+    const LEVELS: u32 = 30;
+    let outer = |level: u32| integer(level + 1, &format!("o{level}"));
+    let row = integer(0, "v");
+    // SELECT * FROM (SELECT * FROM r WHERE r.v = COALESCE(o0.v, o1.v, ...)) WHERE 1 / COALESCE(o0.v, o1.v, ...) > 0
+    let first = || Expr::Coalesce((0..LEVELS).map(|level| parameter(level as usize, &outer(level))).collect());
+    let matching = select(values(vec![row.clone()], &[&[Some(1)], &[Some(2)]]), equals(row.expression(), first()));
+    let inverse = Expr::binary(BinaryOp::Divide, literal(1), first());
+    let innermost = select(matching, Expr::binary(BinaryOp::Gt, inverse, literal(0)));
+    let nested = (0..LEVELS).fold(innermost, |dependent, level| {
+        let input = values(vec![outer(level)], &[&[Some(1)], &[None]]);
+        apply(&input, dependent, vec![(level as usize, outer(level).expression())], ApplyKind::Inner, None)
+    });
+    let prepared = prepare(nested).unwrap();
+    let mut nodes = 0;
+    for relation in prepared.nodes() {
+        assert!(!matches!(relation.node(), RelationNode::Apply { .. }));
+        if let RelationNode::Join { condition: Some(condition), .. } = relation.node() { condition.visit(&mut |_| nodes += 1); }
+    }
+    // The equality, and the division behind it.
+    assert!((LEVELS as usize..5 * LEVELS as usize).contains(&nodes), "{nodes}");
+}

@@ -13,7 +13,7 @@ pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relati
     let mut ids = Ids::after(&relation)?;
     let mut rewrite = Rewrite::same(&relation);
     if decorrelates {
-        rewrite = rewrite.then(select_memberships)?.then(|query| rules::decorrelated(query, &mut ids))?;
+        rewrite = rewrite.then(select_memberships)?.then(|query| rules::decorrelated(query, &mut ids))?.then(take_conditions_apart)?;
     }
     const MAX_PASSES: usize = 6;
     for _ in 0..MAX_PASSES {
@@ -35,6 +35,11 @@ fn select_memberships(query: &Arc<Relation>) -> Result<Rewrite> {
         Some(selected) => selected.then(|extended| Rewrite::beneath(extended, select)),
         None => Ok(Rewrite::same(query)),
     })
+}
+
+/// Decorrelation lifts a condition once for each dependent plan around it, and keeps it as one until none is left.
+fn take_conditions_apart(query: &Arc<Relation>) -> Result<Rewrite> {
+    Rewrite::from_the_leaves(query, (), &|_, _, ()| Some(()), &|query, ()| Ok(or_same(query, rules::condition_by_conjuncts(query)?)))
 }
 
 /// Moves selections, conditions and bounds towards the scans, from the leaves up. The outermost of a run of inner and
