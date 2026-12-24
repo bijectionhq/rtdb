@@ -762,7 +762,8 @@ class TransactionShellTests(ShellCase):
     def test_witness_admission_requires_its_cut_above_both_floors(self):
         law = "both witness modes require a retained floor and the authenticated exact cut"
         for original, mutants in (
-            ("meta.raised_floor().is_some_and(|floor| since < floor.position)", ("false",)),
+            ("meta.raised_floor().map(|floor| floor.position), view.head.erases_named_from()", ("None, view.head.erases_named_from()",)),
+            ("view.head.erases_named_from().map(|named| named.0))", ("None)",)),
             ("rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()", ("false",)),
             ("match view.exact(at.basis) {", ("match Ok(at) {",)),
             ("if confirmed != at {", ("if false {",)),
@@ -961,13 +962,12 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, at_cut,
-            "let needed = |at: &u64| *at <= through.0 && first_change.is_none_or(|change| *at < change.0);",
-            ("let needed = |at: &u64| first_change.is_none_or(|change| *at < change.0);",
-             "let needed = |at: &u64| *at <= through.0;",
-             "let needed = |at: &u64| *at <= through.0 && first_change.is_none_or(|change| *at <= change.0);"),
+            "let needed = |at: &u64| witness_line::is_judged(*at, first_change, through.0);",
+            ("let needed = |at: &u64| witness_line::is_judged(*at, first_change, u64::MAX);",
+             "let needed = |at: &u64| witness_line::is_judged(*at, None, through.0);"),
         )
         self.check_rejected_replacements(
-            shell, at_cut, ".min().filter(|at| *at <= through);", (".min();",),
+            shell, at_cut, "witness_line::first_change(&changes, through.0);", ("witness_line::first_change(&changes, u64::MAX);",),
         )
         self.check_rejected_replacements(
             shell, "a part's stale definition, erase or restore invalidates at any version",
@@ -1844,8 +1844,8 @@ class TransactionShellTests(ShellCase):
             (work, "self.progress.audits.settle_with(&member.progress.audits);", ""),
             (logs, "records.issuer, position, database, &progress).await?",
              "records.issuer, position, records.issuer, &progress).await?"),
-            (logs, "held.logged &= log.logged;", "held.logged |= log.logged;"),
-            (logs, "held.frames_destroyed.zip(log.frames_destroyed)", "held.frames_destroyed.or(log.frames_destroyed)"),
+            (logs, "member_log::holds(self.facts, self.found)?", "member_log::holds(self.facts, None)?"),
+            (logs, "member_log::joined(held.facts, log.facts);", "log.facts;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2007,8 +2007,9 @@ class TransactionShellTests(ShellCase):
              "if held.is_some_and(|prior| prior.lease.owner != lease.owner) {",
              ("if false {",)),
             ("a refused record carries no metadata, and write effects only beside its typed frame",
-             "&& (!tx.metadata.is_empty() || (tx.adapter_frame.is_none() && !tx.effects.is_empty())))",
-             ("&& (tx.adapter_frame.is_none() && !tx.effects.is_empty()))", "&& !tx.metadata.is_empty())")),
+             "record_shape::is_outcome_kept(refused, !tx.metadata.is_empty(), tx.adapter_frame.is_some(), !tx.effects.is_empty())",
+             ("record_shape::is_outcome_kept(refused, false, tx.adapter_frame.is_some(), !tx.effects.is_empty())",
+              "record_shape::is_outcome_kept(refused, !tx.metadata.is_empty(), true, !tx.effects.is_empty())")),
             ("a coverage request not held is a miss the next round reads",
              "self.held(ReadKey::Coverage { table: table.clone(), identity, generation })?;",
              ("",)),

@@ -1,0 +1,319 @@
+{
+  "summary": "What the writer seat shows of its prefix and its writer, and how it leaves a tenure. A writer always stands over a ready prefix. A fault is told until the seat holds another health. An open never takes a seat from its own writer, a departure hands the writer back for its withdrawal, and a park stops admission first and is recorded only after a fence.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/seat.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::view::Health::prefix": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::prefix": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::ready": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::regressed": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::occupant": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::occupancy": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::handed_off": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::parking": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::install": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::hold": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::reopen": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::depart": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::hold_batches": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::view::Phase::end_parking": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::laws::a_writer_has_a_ready_prefix": "verification/verus/seat_view/laws.rs",
+    "proof::laws::a_departed_seat_holds_no_epoch": "verification/verus/seat_view/laws.rs",
+    "proof::laws::no_writer_starts_over_a_fault": "verification/verus/seat_view/laws.rs"
+  },
+  "controls": {
+    "a_fault_hides_the_prefix_it_left": {
+      "defect": "A reader is told that no prefix is there although a fault left one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Health::Regressed { prefix: Some(prefix), .. } => Some(prefix),",
+          "replace": "Health::Regressed { prefix: Some(_), .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parked_prefix_is_not_read": {
+      "defect": "A parked seat hides its prefix from readers.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "            Phase::Parked { prefix, .. } => prefix.prefix(),",
+          "replace": "            Phase::Parked { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_vacant_seat_is_not_ready": {
+      "defect": "A vacant seat over a ready prefix says that nothing is ready.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "            Phase::Vacant { prefix: Health::Ready(prefix), .. } => Some(prefix),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fault_of_a_parked_seat_is_not_told": {
+      "defect": "A regressed log is not reported on a parked seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "            Phase::Parked { prefix: Health::Regressed { error, .. }, .. } => Some(error),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "regressed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parked_seat_redirects": {
+      "defect": "A parked seat is judged as handed off, so its residency is never released.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Phase::Parked { .. } => SeatOccupancy::Vacated,",
+          "replace": "Phase::Parked { .. } => SeatOccupancy::HandedOff,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "occupancy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parking_writer_is_not_seen": {
+      "defect": "A park that is flushing the seat is not seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Admits::NothingWhileParking => true,",
+          "replace": "Admits::NothingWhileParking => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "parking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_install_forgets_a_handoff": {
+      "defect": "A prefix installed on a handed-off seat takes the redirection away.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Phase::HandedOff { prefix: _ } => Phase::HandedOff { prefix: Health::Ready(prefix) },",
+          "replace": "Phase::HandedOff { prefix: _ } => Phase::Unseated { prefix: Health::Ready(prefix) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "install",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fault_forgets_the_opened_seat": {
+      "defect": "A fault takes the opened seat away from the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Phase::Vacant { prefix: _, opened } => Phase::Vacant { prefix: health, opened },",
+          "replace": "Phase::Vacant { prefix: _, opened: _ } => Phase::Unseated { prefix: health },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_forgets_a_fault": {
+      "defect": "An open on a seat that holds a fault drops the fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "            }\n            Phase::Unseated { prefix } => prefix,\n",
+          "replace": "            }\n            Phase::Unseated { .. } => Health::Unloaded,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_departed_writer_is_not_handed_back": {
+      "defect": "A writer that leaves the seat is not handed back, so nobody withdraws its decisions.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "(Health::Ready(prefix), Some(occupant))",
+          "replace": "(Health::Ready(prefix), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "depart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_handoff_does_not_redirect": {
+      "defect": "A seat that was handed off is left as one without a successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Departure::HandedOff => Phase::HandedOff { prefix },",
+          "replace": "Departure::HandedOff => Phase::Unseated { prefix },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "depart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_park_leaves_admission_open": {
+      "defect": "A park starts and its writer still takes batches.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "mode, admits: Admits::NothingWhileParking, seated };",
+          "replace": "mode, admits: Admits::Batches, seated };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "hold_batches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_park_starts": {
+      "defect": "A park starts on a seat that another park holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "                    *self = Phase::Writing { prefix, occupant };\n                    None",
+          "replace": "                    let opened = occupant.opened;\n                    *self = Phase::Writing { prefix, occupant };\n                    Some(opened)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "hold_batches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seat_is_parked_without_a_fence": {
+      "defect": "A seat is recorded as parked although no fence withdrew its writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "if fenced { Phase::Parked { prefix, opened } }",
+          "replace": "if true { Phase::Parked { prefix, opened } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "end_parking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_park_never_admits_again": {
+      "defect": "A park that failed leaves its writer refusing every batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "occupant: Occupant { writer, opened, mode, admits: Admits::Batches, seated } }",
+          "replace": "occupant: Occupant { writer, opened, mode, admits: Admits::NothingWhileParking, seated } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "end_parking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seated_writer_is_not_shown": {
+      "defect": "A seat that has a writer answers that it has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "    pub(crate) fn occupant(&self) -> Option<&Occupant<W, O, M>> {\n        match self {\n            Phase::Writing { occupant, .. } => Some(occupant),\n",
+          "replace": "    pub(crate) fn occupant(&self) -> Option<&Occupant<W, O, M>> {\n        match self {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "occupant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_handed_off_seat_reads_as_kept": {
+      "defect": "A seat that was handed off does not say so.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "    pub(crate) fn handed_off(&self) -> bool {\n        match self {\n            Phase::HandedOff { .. } => true,\n",
+          "replace": "    pub(crate) fn handed_off(&self) -> bool {\n        match self {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "handed_off",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

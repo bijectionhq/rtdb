@@ -185,6 +185,8 @@ message ChangesOpen {
   // head that the server saw when the feed opened then does not end the feed: every page is served after it and shows
   // nothing that it took. An erase above that head ends the feed as before, and the retained floor stays.
   // A reader who opens again and still holds rows of an earlier feed must leave it out.
+  // Rows that were read at a head below that one, also after the opening and from another server, must not be combined
+  // with this feed: it says nothing of an erase between the two heads.
   // InvalidRequest together with event_pages.after, cursor_pin_id or owner_scope. The feed follows selections of rows
   // and latest rows only, and refuses any other interest InvalidRequest.
   bool holds_nothing = 15;

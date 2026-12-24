@@ -8,6 +8,7 @@
 //! statement that its storage is destroyed is on record.
 
 pub(crate) mod lost_regions;
+mod member_log;
 mod source_region;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -173,8 +174,8 @@ impl<'a> ErasureRecords<'a> {
             .filter(|db| *db != self.issuer).map(DatabaseId::from_uuid)).collect();
         let log_holds = purge.logs.iter().filter_map(|(&database, log)| log.hold(DatabaseId::from_uuid(database))).collect();
         let logs = purge.logs.iter().map(|(&database, log)| (DatabaseId::from_uuid(database), LogReview {
-            logged: log.logged, frames_destroyed_at: log.frames_destroyed.map(Timestamp),
-            images_retired_at: log.images_retired.map(Timestamp),
+            logged: log.facts.logged, frames_destroyed_at: log.facts.frames_destroyed.map(Timestamp),
+            images_retired_at: log.facts.images_retired.map(Timestamp),
         })).collect();
         let mut evidence = purge.progress;
         evidence.audited.extend(evidence.physical_reviews.iter().map(|(at, digest)| {
@@ -302,7 +303,7 @@ impl<'a> ErasureRecords<'a> {
             if at != own && !progress.settle_keyrings(self.store, 0).await? { return Ok(None); }
             let source = MemberPurge::read(self, at, progress).await?;
             if !source.landings_judged || source.logs.iter().any(|(db, log)| {
-                !log.logged || log.frames_destroyed.is_none() || log.images_retired.is_none()
+                !member_log::settled(log.facts)
                     || (at == own && !reviewed.contains(&DatabaseId::from_uuid(*db)))
             }) || records.evidence(self.issuer, at).await? != source.progress {
                 return Ok(None);
@@ -517,14 +518,9 @@ struct MemberPurge {
     landings_judged: bool,
 }
 
-/// What is proven of one member's log and stored state. No fact here is evidence for another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct MemberLog {
-    logged: bool,
-    /// When the frames were proved destroyed, `None` while owed or where no time was recorded.
-    frames_destroyed: Option<i64>,
-    /// When the images were proved retired, `None` while owed or where no time was recorded.
-    images_retired: Option<i64>,
+    facts: member_log::Facts,
     /// What the last review found holding the frames, while they are not destroyed.
     found: Option<(i64, FramesHeld)>,
 }
@@ -532,18 +528,19 @@ struct MemberLog {
 impl MemberLog {
     fn read(progress: &EraseEvidence, database: Uuid, logged: bool) -> Self {
         Self {
-            logged, frames_destroyed: progress.frames_destroyed_at(database), images_retired: progress.images_retired_at(database),
+            facts: member_log::Facts {
+                logged, frames_destroyed: progress.frames_destroyed_at(database), images_retired: progress.images_retired_at(database),
+            },
             found: progress.frames_held(database),
         }
     }
 
     /// Why the log still holds the receipt's Log line, or `None` once it does not.
     fn hold(&self, database: DatabaseId) -> Option<LogHold> {
-        let (held, since) = match (self.frames_destroyed.is_some(), self.found) {
-            (true, _) if self.logged => return None,
-            (true, _) => (FramesHeld::Unlogged, None),
-            (false, Some((since, held))) => (held, Some(Timestamp(since))),
-            (false, None) => (FramesHeld::Unreviewed, None),
+        let (held, since) = match member_log::holds(self.facts, self.found)? {
+            member_log::Open::Unlogged => (FramesHeld::Unlogged, None),
+            member_log::Open::Found { since, held } => (held, Some(Timestamp(since))),
+            member_log::Open::Unreviewed => (FramesHeld::Unreviewed, None),
         };
         Some(LogHold { database, held, since })
     }
@@ -559,7 +556,7 @@ impl MemberPurge {
         let covered = progress.covered.keys().copied();
         for database in crate::passes::erasure::frames::lost_databases(records.store, records.issuer, covered).await? {
             // A lost log takes no further record, so only the destruction of its frames and its stored state is owed.
-            logs.entry(database).and_modify(|log: &mut MemberLog| log.logged = true)
+            logs.entry(database).and_modify(|log: &mut MemberLog| log.facts.logged = true)
                 .or_insert_with(|| MemberLog::read(&progress, database, true));
         }
         let landings_judged = progress.landings_judged();
@@ -592,10 +589,8 @@ impl MemberPurge {
         self.landings_judged &= member.landings_judged;
         for (database, log) in member.logs {
             self.logs.entry(database).and_modify(|held| {
-                held.logged &= log.logged;
-                held.frames_destroyed = held.frames_destroyed.zip(log.frames_destroyed).map(|(left, right)| left.max(right));
+                held.facts = member_log::joined(held.facts, log.facts);
                 held.found = held.found.max(log.found);
-                held.images_retired = held.images_retired.zip(log.images_retired).map(|(left, right)| left.max(right));
             }).or_insert(log);
         }
         Ok(())
@@ -745,7 +740,7 @@ mod tests {
         let ring = |id| KeyringId { lineage: LineageId([id; 16]), keyring: [id; 16] };
         let log = |logged, gone: bool| {
             let at = gone.then_some(1);
-            MemberLog { logged, frames_destroyed: at, images_retired: at, found: None }
+            MemberLog { facts: member_log::Facts { logged, frames_destroyed: at, images_retired: at }, found: None }
         };
         let mut purge = MemberPurge {
             progress: EraseEvidence {

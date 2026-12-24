@@ -13,7 +13,10 @@ impl Damage {
 
     pub fn code(self) -> Code { self.0 }
 
-    pub fn because(self, error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(self.0, error.to_string()) }
+    pub fn because(self, error: impl std::fmt::Display) -> Anomaly { self.says(error.to_string()) }
+
+    /// The same for a message that is a text already.
+    pub fn says(self, message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(self.0, message) }
 
     /// `error` of a read of a stored object through a decoder that ingested bytes pass too. The codes of such a decoder blame
     /// the caller that gave the bytes, and here nobody gave them. Any other error is unchanged.

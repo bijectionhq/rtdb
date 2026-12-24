@@ -1,0 +1,73 @@
+//! What the receipt of a record says of an erase, and what the record of a refusal may hold.
+//!
+//! A record that does not pass is refused before its append, and one that the log holds is refused when it is opened. So the
+//! decision and the check have to agree. `verification/verus/record_shape` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The time that the deadline of an erase runs from: its commit, or the earlier time that it was `asked` for at.
+pub(super) open spec fn runs_from(committed: i64, asked: Option<i64>) -> i64 {
+    match asked {
+        Some(at) => if at < committed { at } else { committed },
+        None => committed,
+    }
+}
+
+} // verus!
+
+/// Whether the receipt states the legal deadline of an erase exactly where the record `erases`, and none before the time that
+/// it runs from.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out ==> (stated is Some <==> erases),
+        out ==> (stated matches Some(deadline) ==> runs_from(committed, asked) <= deadline),
+        !out ==> (stated is Some) != erases || (stated matches Some(deadline) && deadline < runs_from(committed, asked)),
+))]
+pub(super) fn is_erasure_stated(stated: Option<i64>, erases: bool, committed: i64, asked: Option<i64>) -> bool {
+    let from = match asked {
+        Some(at) if at < committed => at,
+        _ => committed,
+    };
+    match stated {
+        Some(deadline) => erases && deadline >= from,
+        None => !erases,
+    }
+}
+
+/// Whether a record holds no more than its outcome allows. A refusal changes no `metadata`, and only a `framed` one, whose frame
+/// is checked against them, can have `effects`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !refused ==> out,
+        refused && out ==> !metadata && (effects ==> framed),
+        refused && !out ==> metadata || effects && !framed,
+))]
+pub(super) fn is_outcome_kept(refused: bool, metadata: bool, framed: bool, effects: bool) -> bool {
+    !refused || !metadata && (framed || !effects)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_deadline_runs_from_the_earlier_of_the_commit_and_the_request() {
+        assert!(is_erasure_stated(Some(5), true, 9, Some(5)) && !is_erasure_stated(Some(4), true, 9, Some(5)));
+        assert!(is_erasure_stated(Some(9), true, 9, Some(12)) && !is_erasure_stated(Some(8), true, 9, None));
+        assert!(is_erasure_stated(None, false, 9, None));
+        assert!(!is_erasure_stated(None, true, 9, None) && !is_erasure_stated(Some(9), false, 9, None));
+    }
+
+    #[test]
+    fn a_refusal_writes_only_what_its_frame_states() {
+        assert!(is_outcome_kept(false, true, false, true));
+        assert!(is_outcome_kept(true, false, true, true) && is_outcome_kept(true, false, false, false));
+        assert!(!is_outcome_kept(true, true, true, false) && !is_outcome_kept(true, false, false, true));
+    }
+}

@@ -19,6 +19,9 @@ use rtdb_reclaim_ledger::{collection::{CollectionRecords, DisposalEnd}, seal_arc
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod gaps;
+
 /// Coverage of what a database admitted to disposal still stores. A drop admitted with a durable unread incident has
 /// nothing left to certify: its ending, and not its coverage, released its objects.
 pub(super) async fn disposing(store: &UnitStore, domain: &str, database: Uuid) -> Result<Coverage> {
@@ -128,16 +131,11 @@ impl StoredGenerations {
     /// where the evidence contradicts the end or leaves no gap, which no exemption may explain. `stored_through` is `end`, or
     /// the position after it where a restore that ended with the database stored its record.
     pub(super) fn uncovered(&self, end: u64, stored_through: u64, held_from: Option<u64>) -> Option<Vec<(u64, u64)>> {
-        if self.sealed_through > stored_through || self.newest_root.is_some_and(|root| root > stored_through) { return None; }
+        if !gaps::stays_within(self.sealed_through, self.newest_root, stored_through) { return None; }
         let mut ranges = self.ranges.clone();
-        if let Some(first) = held_from.filter(|&first| first != 0 && first <= end) { ranges.push((first, end)); }
+        ranges.extend(gaps::last_segment(held_from, end));
         ranges.sort_unstable();
-        let (mut gaps, mut next) = (Vec::new(), 1);
-        for (first, last) in ranges {
-            if first > next && last >= first && next <= end { gaps.push((next, (first - 1).min(end))); }
-            if last >= first { next = next.max(last.saturating_add(1)); }
-        }
-        if next <= end { gaps.push((next, end)); }
+        let gaps = gaps::gaps(&ranges, end);
         (!gaps.is_empty()).then_some(gaps)
     }
 

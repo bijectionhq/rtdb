@@ -54,6 +54,7 @@ fn entity_id(id: &[u8]) -> EntityId {
     EntityId::Binary(id.to_vec())
 }
 
+mod basis_held;
 mod binding;
 mod judgment;
 mod licence;
@@ -85,6 +86,7 @@ pub(crate) use replay::check_decision;
 
 pub(super) mod erasure;
 mod witness;
+mod witness_line;
 mod deadlines;
 mod expiry;
 mod receipt_admission;
@@ -99,7 +101,7 @@ pub(super) use expiry::{expired_event, verify_expiry_transfers};
 use deadlines::{deadline_ranges, held_deadlines};
 use expiry::{expired_put, expiry_group, expiring_rows};
 use rows::{
-    before_a_retired_erase, change_basis_time, changed_points, changed_rows, definition_at_or_before, entity_rows, family_members,
+    change_basis_time, changed_points, changed_rows, definition_at_or_before, entity_rows, family_members,
     place_changes, points, prefix_eligible, rows_since, seeks, selected_rows, sought_rows, staged_absence_rows,
     staged_place_changes, standing, unmasked, unmasked_generation,
 };

@@ -77,7 +77,7 @@ fn field(tag: u32, body: &[u8]) -> Vec<u8> {
 
 #[test]
 fn the_base_operation_preserves_the_whole_opaque_field() {
-    for &tag in PLACED_TAGS {
+    for tag in (0..100).filter(|tag| operation::is_placed(u64::from(*tag))) {
         let bytes = field(tag, &[0xff, 0x00, 0x80]);
         let extension = Record::try_decode(&bytes).unwrap();
         assert_eq!(extension, Record::Extension { tag, bytes: bytes.clone() });

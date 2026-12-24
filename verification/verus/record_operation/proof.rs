@@ -1,0 +1,13 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/format/src/log_record/operation.rs"]
+mod operation;
+
+mod laws;
+
+#[path = "../../../rust/crates/value/src/varint.rs"]
+pub mod varint;
+
+fn main() {}

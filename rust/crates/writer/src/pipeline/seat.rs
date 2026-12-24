@@ -142,26 +142,6 @@ impl WriterState {
 /// The prefix a phase without a writer holds of its log ([`phase::Health`]).
 pub(super) type Health = phase::Health<Committed, Anomaly>;
 
-impl Health {
-    fn prefix(&self) -> Option<&Committed> {
-        match self {
-            Self::Ready(prefix) => Some(prefix),
-            Self::Regressed { prefix, .. } | Self::Unavailable(prefix) => prefix.as_ref(),
-            Self::Unloaded => None,
-        }
-    }
-
-    fn take_ready(&mut self) -> Option<Committed> {
-        match std::mem::replace(self, Self::Unloaded) {
-            Self::Ready(prefix) => Some(prefix),
-            other => {
-                *self = other;
-                None
-            }
-        }
-    }
-}
-
 /// The writer epoch and opened root position of the seat this database's open won. A parked seat still publishes under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SeatOpened {
@@ -173,12 +153,15 @@ mod mode;
 mod recovery_cause;
 mod phase;
 mod roll_step;
+mod tenure_step;
+mod view;
 mod warm_prefix;
 use roll_step::{AfterFailure, after_failure};
+use tenure_step::{RollCause, next_cause, read_stands, reads_on, roll_starts};
+use view::Departure;
 use warm_prefix::{Branch, Warm, WonLog, reusable};
 pub(super) use mode::{ServesNow, WriterMode};
 pub(super) use recovery_cause::RecoveryCause;
-pub(super) use phase::Admits;
 
 /// A writer on the seat it opened, apart from the prefix it appends over ([`phase::Occupant`]).
 pub(super) type Occupant = phase::Occupant<super::Speculation, SeatOpened, WriterMode>;
@@ -201,72 +184,17 @@ pub(super) type SeatPhase = phase::Phase<Committed, Anomaly, SeatOpened, super::
 
 mod occupancy;
 pub use occupancy::{SeatEpochs, SeatOccupancy};
-pub(super) use occupancy::{FenceSent, fence_follows, move_keeps_writer};
+pub(super) use occupancy::{fence_follows, move_keeps_writer};
+pub(super) use tenure_step::fence_sent;
+#[cfg(test)]
+pub(super) use tenure_step::roll_waits;
 
 impl SeatPhase {
-    /// The seat's occupancy: the only place a phase is judged for residency.
-    pub(super) fn occupancy(&self) -> SeatOccupancy {
-        match self {
-            Self::Writing { occupant, .. } => SeatOccupancy::Occupied(occupant.writer.writer_epoch.epoch),
-            Self::HandedOff { .. } => SeatOccupancy::HandedOff,
-            Self::Unseated { .. } | Self::Vacant { .. } | Self::Parked { .. } => SeatOccupancy::Vacated,
-        }
-    }
-
-    fn health(&self) -> Option<&Health> {
-        match self {
-            Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => Some(prefix),
-            Self::Writing { .. } => None,
-        }
-    }
-
-    fn health_mut(&mut self) -> Option<&mut Health> {
-        match self {
-            Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => Some(prefix),
-            Self::Writing { .. } => None,
-        }
-    }
-
-    /// The recovered prefix this database reads, also one a fault left standing.
-    pub(super) fn prefix(&self) -> Option<&Committed> {
-        match self {
-            Self::Writing { prefix, .. } => Some(prefix),
-            phase => phase.health().and_then(Health::prefix),
-        }
-    }
-
-    /// The prefix, while it is a ready one: a writer's, or a reader's no fault left behind.
-    pub(super) fn ready(&self) -> Option<&Committed> {
-        match self {
-            Self::Writing { prefix, .. } => Some(prefix),
-            phase => match phase.health() {
-                Some(Health::Ready(prefix)) => Some(prefix),
-                _ => None,
-            },
-        }
-    }
-
     pub(super) fn ready_mut(&mut self) -> Option<&mut Committed> {
         match self {
             Self::Writing { prefix, .. } => Some(prefix),
-            phase => match phase.health_mut() {
-                Some(Health::Ready(prefix)) => Some(prefix),
-                _ => None,
-            },
-        }
-    }
-
-    /// The fault a regressed log left: sticky until the database is opened afresh.
-    pub(super) fn regressed(&self) -> Option<&Anomaly> {
-        match self.health() {
-            Some(Health::Regressed { error, .. }) => Some(error),
-            _ => None,
-        }
-    }
-
-    pub(super) fn occupant(&self) -> Option<&Occupant> {
-        match self {
-            Self::Writing { occupant, .. } => Some(occupant),
+            Self::Unseated { prefix: Health::Ready(prefix) } | Self::Vacant { prefix: Health::Ready(prefix), .. }
+            | Self::Parked { prefix: Health::Ready(prefix), .. } | Self::HandedOff { prefix: Health::Ready(prefix) } => Some(prefix),
             _ => None,
         }
     }
@@ -325,37 +253,12 @@ impl SeatPhase {
     }
 
     /// The seat this database opened, while it holds one.
-    pub(super) fn opened(&self) -> Option<SeatOpened> {
-        match self {
-            Self::Vacant { opened, .. } | Self::Parked { opened, .. } => Some(*opened),
-            Self::Writing { occupant, .. } => Some(occupant.opened),
-            Self::Unseated { .. } | Self::HandedOff { .. } => None,
-        }
-    }
-
-    pub(super) fn handed_off(&self) -> bool {
-        matches!(self, Self::HandedOff { .. })
-    }
-
-    pub(super) fn parking(&self) -> bool {
-        self.occupant().is_some_and(|occupant| occupant.admits == Admits::NothingWhileParking)
-    }
-
-    /// Installs `prefix` as the ready prefix, keeping any writer on it.
-    pub(super) fn install(&mut self, prefix: Committed) {
-        match self {
-            Self::Writing { prefix: held, .. } => *held = prefix,
-            Self::Unseated { prefix: held } | Self::Vacant { prefix: held, .. } | Self::Parked { prefix: held, .. }
-            | Self::HandedOff { prefix: held } => *held = Health::Ready(prefix),
-        }
-    }
+    pub(super) fn opened(&self) -> Option<SeatOpened> { self.opened_seat() }
 
     /// Withdraws the writer, if one is on the seat: the seat stays opened and vacant, its prefix ready
     /// ([`SeatPhase::vacate`], the machine's withdrawal).
     pub(super) fn withdraw(&mut self) {
-        if let Some(occupant) = self.vacate() {
-            occupant.withdraw();
-        }
+        let _ = self.vacate().map(Occupant::withdraw);
     }
 
     /// Takes the prefix, and the writer with it, for a replay or an apply that may leave none: what is not put back
@@ -377,23 +280,14 @@ impl SeatPhase {
     /// Withdraws any writer and records `health` as the prefix the seat keeps.
     pub(super) fn fail(&mut self, health: impl FnOnce(Option<Committed>) -> Health) {
         self.withdraw();
-        #[allow(clippy::expect_used, reason = "`withdraw` leaves no phase with a writer. A seat that kept its prefix after a fault would serve it, so it must stop.")]
-        let held = self.health_mut().expect("a withdrawn seat holds a health");
-        let prefix = held.take_ready();
-        *held = health(prefix);
+        let (prefix, _) = self.take_prefix();
+        self.hold(health(prefix));
     }
 
     /// Opens the seat a won head names, keeping the prefix this database read until the open installs its own.
     pub(super) fn open_seat(&mut self, opened: SeatOpened) -> Result<()> {
-        let prefix = match self.take() {
-            Self::Writing { prefix, occupant } => {
-                *self = Self::Writing { prefix, occupant };
-                return Err(Anomaly::from_code(crate::errors::OPEN_WRITER, "An active writer reopens only through a fresh database"));
-            }
-            Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => prefix,
-        };
-        *self = Self::Vacant { prefix, opened };
-        Ok(())
+        self.reopen(opened)
+            .map_err(|()| Anomaly::from_code(crate::errors::OPEN_WRITER, "An active writer reopens only through a fresh database"))
     }
 
     /// Starts `writer` serving on the vacant seat this database opened, over the ready prefix `serving` replayed, when its
@@ -422,57 +316,25 @@ impl SeatPhase {
     /// Stops the writer on this seat deciding until a recovery forms it a new token. A reservation owed to the head stays
     /// the cause until then.
     pub(super) fn recover(&mut self, cause: RecoveryCause) {
-        if let Self::Writing { occupant, .. } = self
-            && !matches!(occupant.mode, WriterMode::Recovering(RecoveryCause::Reservation))
-        {
-            occupant.mode = WriterMode::Recovering(cause);
+        let held = self.recovery_cause();
+        if let Self::Writing { occupant, .. } = self {
+            occupant.mode = WriterMode::Recovering(next_cause(held, cause));
         }
-    }
-
-    /// Withdraws any writer and leaves the opened seat for the writer-less phase `left` builds over its prefix.
-    fn leave_seat(&mut self, left: impl FnOnce(Health) -> Self) {
-        self.withdraw();
-        let prefix = match self.take() {
-            Self::Unseated { prefix } | Self::Vacant { prefix, .. } | Self::Parked { prefix, .. } | Self::HandedOff { prefix } => prefix,
-            #[allow(clippy::unreachable, reason = "`withdraw` leaves no phase with a writer, and a writer still here would have lost its seat unwithdrawn.")]
-            Self::Writing { .. } => unreachable!("withdrawn above"),
-        };
-        *self = left(prefix);
     }
 
     /// Leaves the seat this database opened, withdrawing any writer on it.
     pub(super) fn unseat(&mut self) {
-        self.leave_seat(|prefix| Self::Unseated { prefix });
+        let _ = self.depart(Departure::Unseated).map(Occupant::withdraw);
     }
 
     /// An adapter handoff or quarantine withdrew the writer: no writer opens here until the next open.
     pub(super) fn hand_off(&mut self) {
-        self.leave_seat(|prefix| Self::HandedOff { prefix });
+        let _ = self.depart(Departure::HandedOff).map(Occupant::withdraw);
     }
 
     /// Starts a park of the serving writer: admission refuses new batches until [`Self::end_parking`].
     pub(super) fn begin_parking(&mut self) -> Result<Lsn> {
-        match self {
-            Self::Writing { occupant, .. } if occupant.admits == Admits::Batches => {
-                occupant.admits = Admits::NothingWhileParking;
-                Ok(occupant.opened.at)
-            }
-            _ => Err(rtdb_log::no_writer()),
-        }
-    }
-
-    /// Ends the park [`Self::begin_parking`] started: parked once its fence withdrew the writer, else admitting again.
-    pub(super) fn end_parking(&mut self, fenced: bool) {
-        match self {
-            Self::Writing { occupant, .. } => occupant.admits = Admits::Batches,
-            Self::Vacant { .. } if fenced => {
-                *self = match self.take() {
-                    Self::Vacant { prefix, opened } => Self::Parked { prefix, opened },
-                    other => other,
-                };
-            }
-            _ => {}
-        }
+        self.hold_batches().map(|opened| opened.at).ok_or_else(rtdb_log::no_writer)
     }
 }
 
@@ -765,21 +627,17 @@ impl SeatLifecycle<'_> {
         database.seat.opening_root = Some(opening);
         database.install_committed(state, observed).await?;
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
-        if read_head == ReadHead::Recorded {
-            if database.db_log.seat().is_some() && database.require_prefix()?.head < through {
-                database.catch_up(through).await?;
-            }
-            if database.require_prefix()?.head != through {
-                return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
-            }
+        let (at_recorded, seated) = (read_head == ReadHead::Recorded, database.db_log.seat().is_some());
+        if reads_on(at_recorded, seated, database.require_prefix()?.head.0, through.0) {
+            database.catch_up(through).await?;
+        }
+        if !read_stands(at_recorded, database.require_prefix()?.head.0, through.0) {
+            return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
+        }
+        if at_recorded || !seated {
             database.erasure_work().refresh_ledgers_now().await?;
-        } else if database.db_log.seat().is_some() {
-            if database.require_prefix()?.head != through {
-                database.catch_up(through).await?;
-            }
-            database.erasure_work().refresh_ledgers().await?;
         } else {
-            database.erasure_work().refresh_ledgers_now().await?;
+            database.erasure_work().refresh_ledgers().await?;
         }
         Ok(())
     }
@@ -1314,11 +1172,8 @@ impl SeatLifecycle<'_> {
 
     async fn roll_for(&mut self, cause: RollCause) -> Result<Roll> {
         let status = self.database.seat_status();
-        if cause == RollCause::Segment && !status.needs_reseal() {
-            return Ok(Roll::NotDue);
-        }
         let cut_pending = self.database.seat.phase.prefix().is_some_and(|state| state.cut.is_some());
-        if roll_waits(cut_pending, status.reseal_forced() || cause == RollCause::Raise) {
+        if !roll_starts(cause, status.needs_reseal(), cut_pending, status.reseal_forced()) {
             return Ok(Roll::NotDue);
         }
         let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
@@ -1496,23 +1351,6 @@ fn take_reusable_prewarmed(
     let warm = Warm { image: prefix.replayed().map(|replayed| replayed.image()), head: prefix.head.0, epoch: prefix.epoch.0 };
     let won = WonLog { opened: opened.0, through: through.0, epoch: writer_epoch.0 };
     reusable(warm, won, root_matches, branch).then_some(prefix)
-}
-
-/// Why a writer rolls its segment in place.
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum RollCause {
-    /// The segment is at its lifetime or record count, or lost a member ([`SeatStatus::needs_reseal`]).
-    Segment,
-    /// The log must release bytes.
-    Space,
-    /// The root of the unpublished cut is too large to store, and a raise after the cut makes it smaller.
-    Raise,
-}
-
-/// Whether a due roll waits: only one the segment's age or the log's bytes call for, while a cut is unpublished, since the fresh
-/// segment's boundary cut would supersede that cut and discard its upload. A liveness rule; safety never rests on it.
-pub(super) fn roll_waits(cut_pending: bool, forced: bool) -> bool {
-    cut_pending && !forced
 }
 
 /// The head version a seal over `seat` expects: the head's, while it still matches `seat`'s active segment and tenure,

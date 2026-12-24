@@ -96,6 +96,8 @@ mod held;
 mod record_floor;
 pub use record_floor::least_put_bytes;
 pub use rtdb_log::segment_log::RecordRoom;
+mod record_shape;
+mod row_shown;
 mod row_step;
 pub(crate) mod judged;
 pub(crate) mod state;

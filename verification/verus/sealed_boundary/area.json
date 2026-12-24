@@ -1,0 +1,105 @@
+{
+  "summary": "What a boundary root without a writer rests on. The scan for the last erase of the sealed segment reads every record that the opening image does not cover and forgets no erase that is known. Only a root at exactly the sealed end is the boundary, and masks cover an erase only where a mark reaches it.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/fork/boundary.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::sealed_step::scan_start": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+    "proof::sealed_step::published_end": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+    "proof::sealed_step::masked_through": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+    "proof::laws::no_record_is_left_out": "verification/verus/sealed_boundary/laws.rs",
+    "proof::laws::no_known_erase_is_forgotten": "verification/verus/sealed_boundary/laws.rs",
+    "proof::laws::a_boundary_is_at_one_end": "verification/verus/sealed_boundary/laws.rs",
+    "proof::laws::masks_cover_a_prefix": "verification/verus/sealed_boundary/laws.rs"
+  },
+  "controls": {
+    "the_scan_skips_a_record": {
+      "defect": "The scan of a segment that the image covers nowhere starts at its end, so an erase in an earlier record is not seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+          "find": "if through < base { return Some((masking_base, base)); }",
+          "replace": "if through < base { return Some((masking_base, end)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+          "function": "scan_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_image_hides_an_older_erase": {
+      "defect": "The last erase that the segment's genesis names is dropped for an earlier one of the image.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+          "find": "let last = if masking_base < erased { erased } else { masking_base };",
+          "replace": "let last = erased;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+          "function": "scan_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_past_the_end_is_taken": {
+      "defect": "A reader opens from a root above the sealed end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+          "find": "if through > end || erased > through",
+          "replace": "if erased > through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+          "function": "scan_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_newer_root_is_taken_for_the_boundary": {
+      "defect": "A root above the sealed end is answered as the boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+          "find": "        PublishedEnd::Newer\n",
+          "replace": "        PublishedEnd::Boundary\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+          "function": "published_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_without_a_mark_is_covered": {
+      "defect": "An erase that no mark names is taken as masked.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fork/sealed_step.rs",
+          "function": "masked_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

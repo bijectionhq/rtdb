@@ -1,0 +1,139 @@
+{
+  "summary": "When the entry of an erase may be retired. Every witness, every decision under its lease and every captured answer from before the erase is over, on the lower bound of the time. Past its due time no window keeps an entry that still stands. Entries retire in order of position with consecutive numbers, so a missing entry stops the retirement. That the bound comes from the keeper and that the receipt is settled stays with the callers.",
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/retirement.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::window::elapsed": "rust/crates/erase-ledger/src/retirement/window.rs",
+    "proof::window::after": "rust/crates/erase-ledger/src/retirement/window.rs",
+    "proof::window::due": "rust/crates/erase-ledger/src/retirement/window.rs",
+    "proof::window::following": "rust/crates/erase-ledger/src/retirement/window.rs",
+    "proof::laws::nothing_holds_an_entry_past_its_due_time": "verification/verus/retirement_window/laws.rs",
+    "proof::laws::a_usable_witness_keeps_the_entry": "verification/verus/retirement_window/laws.rs",
+    "proof::laws::no_entry_is_skipped": "verification/verus/retirement_window/laws.rs"
+  },
+  "controls": {
+    "a_witness_outlives_the_entry": {
+      "defect": "An entry goes in the last microsecond in which a witness from before the erase counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "age > witness && age >= lease",
+          "replace": "age >= witness && age >= lease"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "function": "elapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lease_outlives_the_entry": {
+      "defect": "An entry goes while a decision from before the erase still has its lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "age > witness && age >= lease && lower",
+          "replace": "age > witness && lower"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "function": "elapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_captured_answer_outlives_the_entry": {
+      "defect": "An entry goes at the instant until which a captured answer may be delivered.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "&& lower > inflight\n}\n\n#",
+          "replace": "&& lower >= inflight\n}\n\n#"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "function": "elapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_is_cut_short": {
+      "defect": "A window that passes the last time ends before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "if erased > i64::MAX - window { i64::MAX }",
+          "replace": "if erased > i64::MAX - window { erased }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_lease_is_not_waited_for": {
+      "defect": "The alert for a late retirement fires while a lease still runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "    if leased > due { due = leased; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "function": "due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_entry_is_passed_over": {
+      "defect": "The retirement goes past an entry that no listing shows.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "number != retired + 1 ||",
+          "replace": "number <= retired ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_position_retires_again": {
+      "defect": "An entry at a retired position is counted once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "if position <= through { return None; }",
+          "replace": "if position < through { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

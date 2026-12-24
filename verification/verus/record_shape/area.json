@@ -1,0 +1,136 @@
+{
+  "summary": "What the receipt of a record says of an erase and what a refusal may hold. is_erasure_stated passes a record that states a legal deadline exactly where it erases, no earlier than the time that the deadline runs from, which is the commit or the earlier request. is_outcome_kept passes a refusal only without metadata, and with effects only beside its frame.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/checked.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::record_shape::is_erasure_stated": "rust/crates/tx/src/transact/record_shape.rs",
+    "proof::record_shape::is_outcome_kept": "rust/crates/tx/src/transact/record_shape.rs",
+    "proof::laws::a_deadline_at_or_after_the_commit_passes": "verification/verus/record_shape/laws.rs",
+    "proof::laws::an_erase_without_a_deadline_never_passes": "verification/verus/record_shape/laws.rs"
+  },
+  "controls": {
+    "an_erase_states_no_deadline": {
+      "defect": "A record that erases may state no deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "None => !erases,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "function": "is_erasure_stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deadline_without_an_erase": {
+      "defect": "A record that erases nothing may state a deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "erases && deadline >= from",
+          "replace": "deadline >= from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "function": "is_erasure_stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deadline_runs_from_the_later_time": {
+      "defect": "A deadline is held to the commit although the erase was asked for earlier.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "Some(at) if at < committed => at,",
+          "replace": "Some(at) if at < committed => committed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "function": "is_erasure_stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_changes_metadata": {
+      "defect": "The record of a refusal changes metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "!refused || !metadata && (framed || !effects)",
+          "replace": "!refused || (framed || !effects)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "function": "is_outcome_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_writes_without_a_frame": {
+      "defect": "The record of a refusal has effects that no frame states.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "!refused || !metadata && (framed || !effects)",
+          "replace": "!refused || !metadata"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "function": "is_outcome_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sound_record_can_be_refused": {
+      "defect": "The check does not promise to pass a record that states its deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "        !out ==> (stated is Some) != erases || (stated matches Some(deadline) && deadline < runs_from(committed, asked)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_shape/laws.rs",
+          "function": "a_deadline_at_or_after_the_commit_passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_may_hide_its_deadline": {
+      "defect": "The check does not promise that a record states a deadline exactly where it erases.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/record_shape.rs",
+          "find": "        out ==> (stated is Some <==> erases),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_shape/laws.rs",
+          "function": "an_erase_without_a_deadline_never_passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

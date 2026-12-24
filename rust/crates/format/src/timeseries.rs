@@ -1469,7 +1469,7 @@ impl<'a> TimeSeriesExtents<'a> {
             let values = TimeSeriesColumn::decode_raw(column.value_type, rows, &column.payload()?)?;
             columns.push((column.name.to_owned(), values, column.validity(rows)?));
         }
-        let mut block = TimeSeriesBlock::new_bundle(timestamps, columns).map_err(damaged)?;
+        let mut block = TimeSeriesBlock::new_bundle(timestamps, columns).map_err(|error| damaged(error.to_string()))?;
         block.retractions = self.retractions()?;
         Ok(block)
     }
@@ -1538,7 +1538,7 @@ fn encode_delta(version: Version, retracted: &RoaringBitmap, out: &mut Vec<u8>) 
 /// The bitmap whose portable form `bytes` are.
 fn roaring(bytes: &[u8]) -> Result<RoaringBitmap> {
     let mut cursor = Cursor::new(bytes);
-    let bitmap = RoaringBitmap::deserialize_from(&mut cursor).map_err(damaged)?;
+    let bitmap = RoaringBitmap::deserialize_from(&mut cursor).map_err(|error| damaged(error.to_string()))?;
     if cursor.position() != bytes.len() as u64 {
         return Err(damaged("Trailing bytes inside RoaringBitmap payload"));
     }
@@ -1585,7 +1585,7 @@ pub(crate) fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, message.to_string())
 }
 
-pub(crate) fn damaged(message: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_SERIES_BLOCK.because(message) }
+pub(crate) fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_SERIES_BLOCK.says(message) }
 
 #[cfg(test)]
 mod tests {

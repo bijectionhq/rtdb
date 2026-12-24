@@ -3,9 +3,7 @@
 //! The constructor and the reader of a fact stand together here, so the site that raises a refusal and the adapter that
 //! answers it cannot name a fact in two ways. A fact travels in the context of the anomaly between the nodes of a cell.
 
-use serde_json::Value;
-
-use super::{Anomaly, Code, ConflictKind, HEAD_MOVED, Kind, SUSPENDED};
+use super::{Anomaly, Code, ConflictKind, HEAD_MOVED, Kind, SUSPENDED, reading};
 use crate::ordered_hex::{hex_bytes, parse_hex_bytes};
 
 const DATABASE: &str = "database";
@@ -25,7 +23,7 @@ const NAME: &str = "name";
 const EPOCH: &str = "epoch";
 const TABLE: &str = "table";
 const MISSING_EVIDENCE: &str = "missing-evidence";
-const ROOT_VERSION: &str = "current-root-version";
+pub(super) const ROOT_VERSION: &str = "current-root-version";
 const LINEAGE: &str = "fence-lineage";
 const LINEAGE_GENERATION: &str = "fence-generation";
 const LINEAGE_STORE_EPOCH: &str = "fence-store-epoch";
@@ -78,16 +76,13 @@ pub struct CurrentLineage {
 impl Anomaly {
     /// The database is suspended under `scope`, fenced at `fence` (version and recorded time) once the suspension is decided.
     pub fn suspended(scope: &HeldScope, fence: Option<(u64, Option<i64>)>) -> Self {
-        let suspended = Self::from_code(
+        Self::from_code(
             Code::new(SUSPENDED, Kind::Conflict(ConflictKind::Suspended)),
             "The database is suspended until a resume",
-        ).with_held_scope(scope);
-        match fence {
-            Some((position, time)) => suspended
-                .with_context(FENCE_POSITION, position.into())
-                .with_context(FENCE_TIME, time.map_or(Value::Null, Value::from)),
-            None => suspended,
-        }
+        )
+        .with_held_scope(scope)
+        .with_known(FENCE_POSITION, fence.map(|(position, _)| position.into()))
+        .with_known(FENCE_TIME, fence.map(|(_, time)| time.into()))
     }
 
     pub fn suspension_fence(&self) -> Option<(u64, Option<i64>)> {
@@ -96,18 +91,16 @@ impl Anomaly {
 
     /// The head of the database is `head`, where the order expected another one. Nothing was applied.
     pub fn head_moved(head: &MovedHead) -> Self {
-        let moved = Self::from_code(
+        Self::from_code(
             Code::new(HEAD_MOVED, Kind::Conflict(ConflictKind::HeadMoved)),
             "The database head moved past the expected cut",
         )
         .with_context(DATABASE, hex_bytes(&head.database).into())
         .with_context(HEAD_POSITION, head.position.into())
-        .with_context(HEAD_TIME, head.time_micros.map_or(Value::Null, Value::from))
-        .with_context(HEAD_VERSION, head.version.into());
-        match &head.held {
-            Some(held) => moved.with_held_scope(&held.scope).with_context(SUSPENSION_KEY, hex_bytes(&held.retry_key).into()),
-            None => moved,
-        }
+        .with_context(HEAD_TIME, head.time_micros.into())
+        .with_context(HEAD_VERSION, head.version.into())
+        .with_scope(head.held.as_ref().map(|held| &held.scope))
+        .with_known(SUSPENSION_KEY, head.held.as_ref().map(|held| hex_bytes(&held.retry_key).into()))
     }
 
     /// The head that [`Self::head_moved`] told. A head that moved in a race of two seals is raised without one.
@@ -125,11 +118,13 @@ impl Anomaly {
     }
 
     /// Adds the scope that is in force, or the suspended one, so that the caller can go on with it.
-    pub fn with_held_scope(self, scope: &HeldScope) -> Self {
-        self.with_context(DATABASE, hex_bytes(&scope.database).into())
-            .with_context(WRITER_EPOCH, scope.writer_epoch.into())
-            .with_context(POOL, scope.pool.as_str().into())
-            .with_context(CELL, scope.cell.as_str().into())
+    pub fn with_held_scope(self, scope: &HeldScope) -> Self { self.with_scope(Some(scope)) }
+
+    fn with_scope(self, scope: Option<&HeldScope>) -> Self {
+        self.with_known(DATABASE, scope.map(|scope| hex_bytes(&scope.database).into()))
+            .with_known(WRITER_EPOCH, scope.map(|scope| scope.writer_epoch.into()))
+            .with_known(POOL, scope.map(|scope| scope.pool.as_str().into()))
+            .with_known(CELL, scope.map(|scope| scope.cell.as_str().into()))
     }
 
     pub fn held_scope(&self) -> Option<HeldScope> {
@@ -140,11 +135,11 @@ impl Anomaly {
     }
 
     pub(super) fn with_undone(self, undone: UndoneBy) -> Self {
-        let cap_time = (undone.cap > 0).then_some(undone.cap_time_micros).flatten();
+        let cap_time = reading::cut_time(undone.cap, undone.cap_time_micros);
         self.with_context(DATABASE, hex_bytes(&undone.database).into())
             .with_context(RESTORED_MARKER, undone.marker.into())
             .with_context(CAP_POSITION, undone.cap.into())
-            .with_context(CAP_TIME, cap_time.map_or(Value::Null, Value::from))
+            .with_context(CAP_TIME, cap_time.into())
     }
 
     pub fn undone(&self) -> Option<UndoneBy> {

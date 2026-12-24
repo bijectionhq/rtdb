@@ -356,10 +356,10 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record.rs"
+        "rust/crates/format/src/log_record/operation.rs"
       ],
       "require": {
-        "the old outer Reservation tag 59 refuses before decoding (P11)": "fn extension_tag\\(bytes: &\\[u8\\]\\)[\\s\\S]*?if tag == 59 \\{\\s*return Err\\(invalid\\(\"The log record carries a retired reservation event\"\\)\\);\\s*\\}[\\s\\S]*?if !PLACED_TAGS\\.contains\\(&tag\\)"
+        "the old outer Reservation tag 59 refuses before decoding (P11)": "if tag == 59 \\{ return Err\\(Misread::Reservation\\); \\}[\\s\\S]*?if !is_placed\\(tag\\)"
       }
     },
     {

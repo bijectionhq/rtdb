@@ -5631,6 +5631,89 @@ async fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
     assert!(matches!(page(cap, Some(later)).await.unwrap(), AdapterChanges::Restored { .. }));
 }
 
+/// The first version of a row is replaced, the replacement is erased, and a merge drops the first version before the feed reaches
+/// the erase. The reader of the first version learns at the replacement that it ended. The erase cannot tell: it passes a feed that
+/// opened empty after it, and it names only the label of the replacement.
+#[tokio::test]
+async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it() {
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::{model::{ColumnDef, ColumnType, Value as TypedValue}, submit::{EraseUnits, Mutation, Term}};
+    use rtdb_value::labels::{LabelScope, Visibility};
+
+    let scoped = |label: u8| ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![label]]), write: BTreeSet::new() });
+    // The label of the replacement, the reader, whether the feed says that it opened empty, and whether the reader could read
+    // the first version, which has label 7.
+    for (replacement, reader, empty, reads) in [(7, 7, true, true), (8, 7, true, true), (8, 7, false, true), (7, 9, true, false), (8, 8, true, false)] {
+        let (cell, clock) = HostedClock::new(100);
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = cell.writer(id, 1).await;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+        let put = |key: &[u8], text: &str, label: u8, units: &[&[u8]]| {
+            let mut mutation = note_write(key, Some(text));
+            let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+            row.columns.insert("label".to_owned(), Term::Value(TypedValue::Binary(vec![label])));
+            row.units = units.iter().map(|unit| unit.to_vec()).collect();
+            mutation
+        };
+        let start = submit_typed!(&writer, epoch, 0, vec![
+            Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } },
+        ]).basis.position();
+        clock.advance_by(10);
+        let first = submit_typed!(&writer, epoch, 1, vec![put(b"a", "first", 7, &[])]).basis.position();
+        writer.retained_root(None).await.unwrap();
+        clock.advance_by(10);
+        let replaced = submit_typed!(&writer, epoch, 2, vec![put(b"a", "second", replacement, &[b"unit/gone"])]).basis.position();
+        writer.retained_root(None).await.unwrap();
+        clock.advance_by(10);
+        let between = submit_typed!(&writer, epoch, 3, vec![put(b"other", "other", 1, &[])]).basis.position();
+        writer.retained_root(None).await.unwrap();
+        clock.advance_by(10);
+        cell.pass_writes();
+        let erased = submit_typed!(&writer, epoch, 4, vec![Mutation::Erase(EraseUnits {
+            units: [b"unit/gone".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+        })]).basis.position();
+        assert!(first < replaced && replaced < between && between < erased);
+
+        let seat = Seat::new(writer);
+        let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+        let cancel = CancellationToken::new();
+        let page = async |after, through| driver.adapter_changes(AdapterChangesRequest {
+            columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(through), after_event: None,
+            pinned_rows: Default::default(), scan_events: None, holds_nothing_at: empty.then_some(erased), scope: scoped(reader),
+        }, &cancel).await.unwrap();
+        // What the page builder delivers to this reader.
+        let told = |answer| {
+            let AdapterChanges::Touches { touches, .. } = answer else { panic!("the feed goes on: {answer:?}") };
+            touches.into_iter().filter(|touch| touch.visible || !touch.before.is_empty()).collect::<Vec<_>>()
+        };
+        let opening = told(page(start, first).await);
+        assert_eq!(opening.len(), usize::from(reads));
+        assert!(opening.iter().all(|touch| matches!(touch.change, AdapterChange::Put { .. })));
+
+        let ending = told(page(first, between).await);
+        assert_eq!(ending.len(), usize::from(reads), "{ending:?}");
+        for touch in &ending {
+            assert_eq!((touch.at, &touch.change), (replaced, &AdapterChange::Delete));
+            assert!(matches!(touch.before.as_slice(), [(_, cells)] if cells.get("text") == Some(&Value::Utf8("first".into()))));
+            assert!(touch.admission.is_none() && touch.transition_cut.is_none() && !touch.origin.masked());
+        }
+
+        // The floor passes the replacement, and the merge drops the version that it ended.
+        clock.advance_by(10);
+        assert_eq!(seat.handle().raise_floor(between).await.unwrap().raised_to, between);
+        seat.maintenance().retained_root(None).await.unwrap();
+        rewrite_erasures(&cell, id, &seat).await;
+        let answer = page(between, erased).await;
+        // The erase names only the label of the replacement, so a feed that is not known to be empty passes it as well, or ends.
+        if empty || matches!(answer, AdapterChanges::Touches { .. }) {
+            assert!(told(answer).is_empty(), "nothing is left that could tell the reader at the erase");
+        }
+    }
+}
+
 /// An edit over an erased sample is told without its series. A removal keeps its own while the history holds what it removed.
 #[tokio::test]
 async fn a_series_feed_names_no_series_of_an_erased_sample() {

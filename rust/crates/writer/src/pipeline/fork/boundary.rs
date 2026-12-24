@@ -52,7 +52,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use super::{Projection, Selection, WriterCore};
+use super::{Projection, Selection, WriterCore, sealed_step::{PublishedEnd, masked_through, published_end, scan_start}};
 use crate::pipeline::{AppendAuthority, erasure::HotTenure, flush::DROP_ATTEMPTS};
 
 impl WriterCore {
@@ -146,8 +146,11 @@ impl WriterCore {
             return Ok(None);
         };
         let (through, _) = winner.identity();
-        if through.0 < end.0 { return Ok(None); }
-        if through.0 > end.0 { return Err(ambiguous("A newer root overtook the boundary")); }
+        match published_end(through.0, end.0) {
+            PublishedEnd::Older => return Ok(None),
+            PublishedEnd::Newer => return Err(ambiguous("A newer root overtook the boundary")),
+            PublishedEnd::Boundary => {}
+        }
         let (image, _) = winner.image(self.store.as_ref()).await?;
         crate::recovery::check_boundary_image(log, hot, &image)?;
         let RootBasis::Checkpoint(checkpoint) = image.basis else {
@@ -185,7 +188,7 @@ impl WriterCore {
     /// committed at or below it: no ledger would ever name its versions to an erase job.
     pub(super) fn require_boundary_masked(&self, masked_under: &LedgerMark) -> Result<()> {
         if let Some(owed) = self.require_prefix()?.transactions.owed_notice()
-            && masked_under.newest(*self.options.database.as_bytes()).is_none_or(|marked| marked < owed.at().0)
+            && !masked_through(owed.at().0, masked_under.newest(*self.options.database.as_bytes()))
         {
             return Err(Anomaly::from_code(crate::errors::LOSS_BOUNDARY_PENDING,
                 format!("The erase at {} below the sealed end has no published ledger entry", owed.at().0)));
@@ -250,15 +253,13 @@ impl WriterCore {
     /// attempt's marker or skip records that this reader actually replayed.
     async fn sealed_last_masking(&self, log: &DatabaseLog, sealed: &logkeeper_contract::SegmentRef, end: Lsn) -> Result<Lsn> {
         let opened = self.seat.opening_root.as_ref().ok_or_else(|| ambiguous("The reader has no opening image"))?;
-        let mut last = sealed.genesis.masking_base;
-        let mut next = sealed.genesis.base;
-        if let ColdRoot::Root(root) = opened.root.root() && root.through >= next {
-            if root.through > end || opened.last_masking > root.through {
-                return Err(ambiguous("The opening image is outside the sealed prefix"));
-            }
-            last = last.max(opened.last_masking);
-            next = Lsn(root.through.0.checked_add(1).ok_or_else(|| ambiguous("The opening position has no successor"))?);
-        }
+        let image = match opened.root.root() {
+            ColdRoot::Root(root) => Some((root.through.0, opened.last_masking.0)),
+            _ => None,
+        };
+        let (last, next) = scan_start(sealed.genesis.masking_base.0, sealed.genesis.base.0, image, end.0)
+            .ok_or_else(|| ambiguous("The opening image is outside the sealed prefix"))?;
+        let (mut last, mut next) = (Lsn(last), Lsn(next));
         while next <= end {
             let want = usize::try_from(end.0 - next.0 + 1).unwrap_or(usize::MAX).min(logkeeper_contract::MAX_APPEND_RECORDS);
             let page = log.segments.read(sealed, next, want).await.map_err(|refusal| {

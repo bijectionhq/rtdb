@@ -32,6 +32,7 @@ use rtdb_typed::{
 };
 use crate::{claim_step::{EraseSeen, erase_after}, index_derive::DueRoom, record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
+use super::row_shown::{Did, Stored, shown};
 use super::row_step::RowStep;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_ADMISSION, RECEIPT_BODY, RECEIPT_DECISION, RECEIPT_KEY, RECEIPT_NAMESPACE, RECEIPT_UNITS, anchored_receipt_id, is_receipts_table, receipt_anchor, receipts_columns};
@@ -182,16 +183,18 @@ impl Version {
     }
 
     pub(super) fn visible_event(events: &[StoredEvent], generation: u64, at: Timestamp) -> Option<Self> {
-        for event in events {
-            match &event.operation {
-                StoredOperation::Erase => break,
-                _ if !event.valid_time.contains(at) => continue,
-                StoredOperation::Put(cells) if rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells)) => continue,
-                StoredOperation::Put(_) => return Self::from_event(event),
-                StoredOperation::Delete(_) | StoredOperation::Redacted => break,
-            }
-        }
-        None
+        let read = |event: &StoredEvent| {
+            let covers = event.valid_time.contains(at);
+            let did = match &event.operation {
+                StoredOperation::Erase => Did::Erase,
+                StoredOperation::Put(cells) => Did::Put {
+                    earlier: covers && rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells)),
+                },
+                StoredOperation::Delete(_) | StoredOperation::Redacted => Did::End,
+            };
+            Stored { did, covers }
+        };
+        shown(events, read).and_then(|at| events.get(at)).and_then(Self::from_event)
     }
 
     fn from_event(event: &StoredEvent) -> Option<Self> {
@@ -249,7 +252,10 @@ fn point_probe_matches_generation_filtered_history_at_delete_and_erase_edges() {
 
 /// The version visible at valid time `at` in a newest-first history.
 pub(crate) fn visible(history: &[Version], at: Timestamp) -> Option<&Version> {
-    history.iter().find(|version| version.valid.contains(at)).filter(|version| version.cells.is_some())
+    let read = |version: &Version| Stored {
+        did: if version.cells.is_some() { Did::Put { earlier: false } } else { Did::End }, covers: version.valid.contains(at),
+    };
+    shown(history, read).and_then(|at| history.get(at))
 }
 
 /// A decision's reads include every key it asked for that the set lacks.

@@ -39,6 +39,7 @@ mod import;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod owed_step;
 mod projection;
+mod sealed_step;
 
 use projection::{Projection, Selection};
 

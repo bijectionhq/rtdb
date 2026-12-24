@@ -8,6 +8,8 @@ use crate::{catalog::entry::combine_hll_registers, ipc::funded::sole_grant};
 use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 pub(crate) mod register_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod registers;
 
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;
 
@@ -26,14 +28,7 @@ impl Hll {
     }
 
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
-        let whole = bytes.len() % 4 == 0;
-        let Some(bits) = register_step::index_bits(bytes.len() / 4).filter(|_| whole) else {
-            return Err(damaged("HLL must contain a power-of-two array of big-endian i32 registers"));
-        };
-        for register in bytes.chunks_exact(4) {
-            let value = i32::from_be_bytes(register.try_into().map_err(damaged)?);
-            if !register_step::is_register(value, bits) { return Err(damaged("HLL register is outside its hash-width range")); }
-        }
+        registers::check(&bytes).map_err(|why| crate::errors::CORRUPT_HLL.says(why.reason()))?;
         Ok(Self { bytes })
     }
 
@@ -203,8 +198,6 @@ fn cell_hash(reader: &ColumnPresence<'_>, field: &Field, array: &dyn Array, row:
     }
     Ok(None)
 }
-
-fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_HLL.because(error) }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_HLL, error.to_string())

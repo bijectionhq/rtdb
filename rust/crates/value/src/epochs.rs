@@ -19,6 +19,7 @@ use crate::{
     cut_selection::{CutSelection, select_epoch},
     domain::{DOMAIN_BUCKETS, DomainBucket, DomainDecl, DomainName, DomainShape},
     error::Anomaly,
+    lookup,
 };
 
 /// The most entries one expectation names.
@@ -118,7 +119,7 @@ impl StructuralEpochs {
     pub fn new(catalog: u64, erasure: u64, domains: BTreeMap<DomainName, DomainEpoch>) -> Self { Self { catalog, erasure, domains } }
 
     /// The epochs of `name`, `None` when no change has declared it by this cut.
-    pub fn domain(&self, name: &DomainName) -> Option<&DomainEpoch> { self.domains.get(name) }
+    pub fn domain(&self, name: &DomainName) -> Option<&DomainEpoch> { lookup::at(&self.domains, name) }
 
     pub fn domains(&self) -> impl Iterator<Item = (&DomainName, &DomainEpoch)> { self.domains.iter() }
 

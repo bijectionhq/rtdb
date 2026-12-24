@@ -21,6 +21,8 @@ use super::{
     purge_archive::ArchivedPurge,
 };
 
+mod window;
+
 const RECORD: &[u8] = format_tag::named(b"rtdb/erase-retirement/v1\0");
 const HEAD: &[u8] = format_tag::named(b"rtdb/erase-retirement-head/v1\0");
 
@@ -107,18 +109,16 @@ impl Windows {
     fn elapsed(self, entry: &Entry, lower: Timestamp) -> bool {
         // Under CU1, the latest admissible mint before the erase is t_e + MINT_SKEW.
         // The proposal horizon consumes the same MINT_SKEW, giving t_e + witness as the upper expiry bound.
-        let age = i128::from(lower.0) - i128::from(entry.t_e.0);
-        u128::try_from(age).is_ok_and(|age| {
-            age > self.witness.as_micros() && age >= self.decision.as_micros() + self.skew.as_micros()
-        }) && entry.inflight().is_ok_and(|inflight| lower > inflight.deadline(entry.t_e))
+        entry.inflight().is_ok_and(|inflight| window::elapsed(entry.t_e.0, lower.0, self.witness.as_micros(),
+            self.decision.as_micros() + self.skew.as_micros(), inflight.deadline(entry.t_e).0))
     }
 
     /// From when an entry that still stands waits too long: every window is over, and so is the deadline of the erase, by
     /// which its receipt has to settle.
     pub fn due(self, entry: &Entry) -> Timestamp {
-        let after = |window: Duration| Timestamp(entry.t_e.0.saturating_add(i64::try_from(window.as_micros()).unwrap_or(i64::MAX)));
         let inflight = entry.inflight().map_or(entry.t_e, |inflight| inflight.deadline(entry.t_e));
-        after(self.witness).max(after(self.decision.saturating_add(self.skew))).max(inflight).max(entry.erase_by)
+        Timestamp(window::due(entry.t_e.0, self.witness.as_micros(), self.decision.saturating_add(self.skew).as_micros(),
+            inflight.0, entry.erase_by.0))
     }
 }
 
@@ -309,13 +309,9 @@ fn eligible(
     issuer: Uuid, position: u64, entry: &Entry, digest: [u8; 32], windows: Windows, lower: Timestamp,
     previous: Option<Retirement>,
 ) -> Option<EligibleRetirement> {
-    if previous.is_some_and(|record| position <= record.through) || !windows.elapsed(entry, lower) {
-        return None;
-    }
+    if !windows.elapsed(entry, lower) { return None; }
     // An entry that is missing before this one keeps the count short, so every reader goes on refusing the ledger.
-    let entries = entries(previous).checked_add(1)?;
-    if entry.number != entries { return None; }
-    let floor = position.checked_add(1)?;
+    let (floor, entries) = window::following(previous.map(|record| (record.through, record.entries)), position, entry.number)?;
     Some(EligibleRetirement {
         issuer, previous, record: Retirement { through: position, floor, digest, entries },
         generations: entry.purged_generations.clone(),

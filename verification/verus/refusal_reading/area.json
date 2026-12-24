@@ -1,0 +1,464 @@
+{
+  "summary": "What a refusal in rtdb_value::error tells: which dimension, pool or unit it names, whether the request is to blame, its retry, effect and fate under a doubt about an earlier use of the key, and which name of it is told. A doubt is only ever added, and wins over the kind. A cancellation or deadline that a peer reports is never told as a refusal. The kinds themselves are proved in area anomaly_kind.",
+  "caller_sources": [
+    "rust/crates/value/src/error.rs",
+    "rust/crates/value/src/error/facts.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::kind::Kind::overload": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::moved_to": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::erased_unit": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::is_gone": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::is_not_here": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::admits_calibration_bound": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::judges_grant_root": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::is_caller_error": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::retry_under": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::effect_under": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::fate_under": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::fate_of_reply": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::busy_name": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::told_name": "rust/crates/value/src/error/reading.rs",
+    "proof::kind::Kind::kept_name": "rust/crates/value/src/error/reading.rs",
+    "proof::reading::is_sendable": "rust/crates/value/src/error/reading.rs",
+    "proof::reading::doubt_after": "rust/crates/value/src/error/reading.rs",
+    "proof::reading::told_end": "rust/crates/value/src/error/reading.rs",
+    "proof::reading::cut_time": "rust/crates/value/src/error/reading.rs",
+    "proof::reading::words": "rust/crates/value/src/error/reading.rs",
+    "proof::reading::batch_doubt": "rust/crates/value/src/error/reading.rs",
+    "proof::laws::a_doubt_stays": "verification/verus/refusal_reading/laws.rs",
+    "proof::laws::a_reply_claims_no_more": "verification/verus/refusal_reading/laws.rs",
+    "proof::laws::a_reported_cancellation_is_unknown": "verification/verus/refusal_reading/laws.rs",
+    "proof::laws::a_move_is_no_end": "verification/verus/refusal_reading/laws.rs"
+  },
+  "controls": {
+    "an_overload_names_no_dimension": {
+      "defect": "An overload names no dimension, so its caller cannot tell which limit refused it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "Self::Busy(BusyKind::Overloaded(dimension)) => Some(*dimension),",
+          "replace": "Self::Busy(BusyKind::Overloaded(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "overload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_database_names_no_pool": {
+      "defect": "A database that moved does not say where it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "Self::Route(RouteRefusal::Moved { pool, generation }) => Some((pool.as_str(), *generation)),",
+          "replace": "Self::Route(RouteRefusal::Moved { pool: _, generation: _ }) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "moved_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_unit_is_not_named": {
+      "defect": "A write that an erase refused does not name the unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "Self::Conflict(ConflictKind::Erased { unit }) => Some(unit.as_slice()),",
+          "replace": "Self::Conflict(ConflictKind::Erased { unit: _ }) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "erased_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_database_is_gone": {
+      "defect": "A database that moved is told as ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "matches!(self, Self::Route(RouteRefusal::Gone))",
+          "replace": "matches!(self, Self::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closing_writer_is_elsewhere": {
+      "defect": "A writer that closes is told as a database on another node.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "matches!(self, Self::Route(RouteRefusal::NotHere { .. }))",
+          "replace": "matches!(self, Self::Route(RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "is_not_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_limit_admits_a_bound": {
+      "defect": "A refusal for any limit can name a vector bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "| Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)))\n    }",
+          "replace": "| Self::Incorrect(IncorrectKind::LimitExceeded(_)))\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "admits_calibration_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_forbidden_request_names_its_root": {
+      "defect": "A request out of scope names a grant root that nobody judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "matches!(self, Self::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed))",
+          "replace": "matches!(self, Self::Forbidden(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "judges_grant_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unjudged_request_is_blamed": {
+      "defect": "A busy node blames the request.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "{ !self.category().leaves_unjudged() }",
+          "replace": "{ self.category().leaves_unjudged() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "is_caller_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_doubtful_request_is_sent_again": {
+      "defect": "A request in doubt is sent again as its kind says.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "if doubt { Retry::ResolveFirst } else { self.retry() }",
+          "replace": "self.retry()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "retry_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_doubtful_request_did_nothing": {
+      "defect": "The effect forgets the doubt of an earlier use.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "if doubt { OutcomeEffect::MayHaveApplied } else { self.effect() }",
+          "replace": "self.effect()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "effect_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fate_forgets_the_doubt": {
+      "defect": "The fate is read from the kind alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "classify(self.effect_under(doubt), self.retry_under(doubt), doubt, false)",
+          "replace": "classify(self.effect(), self.retry(), false, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "fate_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reported_deadline_is_a_refusal": {
+      "defect": "A deadline that the other side reports says that nothing was applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "InterruptedKind::CompletionUnknown | InterruptedKind::Cancelled | InterruptedKind::DeadlineExceeded));",
+          "replace": "InterruptedKind::CompletionUnknown | InterruptedKind::Cancelled));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "fate_of_reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_peer_name_is_lost": {
+      "defect": "The name that a peer sent is replaced by the own one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "Some(sent) => Some(sent),",
+          "replace": "Some(_) => Some(own),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "busy_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_refusal_tells_the_other_name": {
+      "defect": "A Busy refusal tells the name of its kind and not its producer's.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "            Some(name) => name,\n            None => otherwise,",
+          "replace": "            Some(_) => otherwise,\n            None => otherwise,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "told_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_kind_keeps_a_peer_name": {
+      "defect": "A refusal that is not Busy keeps the name that a peer sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "if self.busy_name(None, own).is_none() || sent.as_str() == own",
+          "replace": "if sent.as_str() == own"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "kept_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_with_an_end_byte_is_kept": {
+      "defect": "A name that holds the end byte of a text is sent on.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "if name[at] == 0 { return false; }",
+          "replace": "if name[at] == 0 && at == 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "is_sendable",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_doubt_is_taken_away": {
+      "defect": "An effect that says nothing was applied takes an earlier doubt away.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "OutcomeEffect::NotApplied => held,",
+          "replace": "OutcomeEffect::NotApplied => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "doubt_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stopped_write_did_nothing": {
+      "defect": "A call that was stopped after its commit is told that nothing was applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "(told(reason), effect)",
+          "replace": "(told(reason), OutcomeEffect::NotApplied)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "told_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_empty_cut_has_a_time": {
+      "defect": "The cut before the first record has a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "if position > 0 { time } else { None }",
+          "replace": "time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "cut_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_message_is_replaced_by_a_name": {
+      "defect": "A refusal loses its message.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "Some(words) => words,",
+          "replace": "Some(_) => name.to_owned(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_batch_in_doubt_is_not_told": {
+      "defect": "The end of a load does not say that its last batch is in doubt.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "if in_doubt { \"; the batch that stopped may be committed too\" } else { \"\" }",
+          "replace": "\"\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "batch_doubt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_doubt_rule_only_bounds_it": {
+      "defect": "The rule allows a doubt to be forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "ensures out == (held || effect is MayHaveApplied)",
+          "replace": "ensures out ==> (held || effect is MayHaveApplied)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_reading/laws.rs",
+          "function": "a_doubt_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reply_may_claim_more": {
+      "defect": "The rule allows a reply that tells an unknown fate as a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "out is Unknown <==> doubt || waiting_ended(*self) || self.may_have_applied(),",
+          "replace": "out is Unknown ==> doubt || waiting_ended(*self) || self.may_have_applied(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_reading/laws.rs",
+          "function": "a_reply_claims_no_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cancellation_has_any_recourse": {
+      "defect": "The rule does not say how a reported cancellation is settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "!doubt && waiting_ended(*self) ==> out == (Fate::Unknown { recourse: Recourse::SameKey }),",
+          "replace": "!doubt && waiting_ended(*self) ==> out is Unknown,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_reading/laws.rs",
+          "function": "a_reported_cancellation_is_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "gone_only_means_left": {
+      "defect": "The rule allows a database that moved to be told as ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "out == (self.left() && !(*self matches Kind::Route(route) && route is Moved)),",
+          "replace": "out ==> self.left(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_reading/laws.rs",
+          "function": "a_move_is_no_end",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

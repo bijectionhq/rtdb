@@ -141,7 +141,7 @@
         "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "a refused record carries no metadata, and write effects only beside its typed frame": "matches!\\(&receipt\\.outcome, Outcome::Refused \\{ \\.\\. \\}\\)\\s*&& \\(!tx\\.metadata\\.is_empty\\(\\) \\|\\| \\(tx\\.adapter_frame\\.is_none\\(\\) && !tx\\.effects\\.is_empty\\(\\)\\)\\)"
+        "a refused record carries no metadata, and write effects only beside its typed frame": "let refused = matches!\\(&receipt\\.outcome, Outcome::Refused \\{ \\.\\. \\}\\);\\s*if !erasure_stated\\s*\\|\\| !record_shape::is_outcome_kept\\(refused, !tx\\.metadata\\.is_empty\\(\\), tx\\.adapter_frame\\.is_some\\(\\), !tx\\.effects\\.is_empty\\(\\)\\)"
       }
     },
     {

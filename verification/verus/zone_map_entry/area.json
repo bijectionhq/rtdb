@@ -1,0 +1,91 @@
+{
+  "summary": "The summary of a page has one stored form of 57 bytes. The reader gives back the summary that was written, and refuses every other byte string: an unknown flag, a flag that says other than its field, bounds out of order, and a byte in a field that the flags leave out.",
+  "caller_sources": [
+    "rust/crates/format/src/zone_map.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::entry::check": "rust/crates/format/src/zone_map/entry.rs",
+    "proof::entry::write_entry": "rust/crates/format/src/zone_map/entry.rs",
+    "proof::entry::is_blank": "rust/crates/format/src/zone_map/entry.rs",
+    "proof::entry::read_entry": "rust/crates/format/src/zone_map/entry.rs",
+    "proof::entry::one_reading": "rust/crates/format/src/zone_map/entry.rs",
+    "proof::entry::an_instant_keeps_its_bits": "rust/crates/format/src/zone_map/entry.rs",
+    "proof::entry::sound_flags_are_told": "rust/crates/format/src/zone_map/entry.rs",
+    "proof::laws::bytes_name_one_summary": "verification/verus/zone_map_entry/laws.rs",
+    "proof::laws::a_sound_summary_is_stored": "verification/verus/zone_map_entry/laws.rs",
+    "proof::laws::a_stored_summary_reads_back": "verification/verus/zone_map_entry/laws.rs"
+  },
+  "controls": {
+    "an_unknown_flag_is_sound": {
+      "defect": "A flag that no build knows is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "    if page.flags >= 0x80 { return Err(Unsound::UnknownFlag); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bytes_of_an_absent_epoch_are_ignored": {
+      "defect": "An epoch that the flags leave out may have bytes, so one summary has many forms.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "    } else if epoch == 0 {\n",
+          "replace": "    } else if true {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "function": "read_entry",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_tag_is_blank": {
+      "defect": "A tag that the flags leave out may have bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "function": "is_blank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stated_epoch_has_no_flag": {
+      "defect": "A summary with an epoch is written with flags that leave it out, so the reader refuses it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "find": "    let epoch_flag = if page.all_erased_before_epoch.is_some() { EPOCH } else { 0 };\n",
+          "replace": "    let epoch_flag = 0u8;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/zone_map/entry.rs",
+          "function": "write_entry",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

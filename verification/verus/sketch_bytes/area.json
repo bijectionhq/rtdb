@@ -1,0 +1,87 @@
+{
+  "summary": "Stored bytes are a sketch only where they hold a power of two of registers and each register is one that a hash can say. The union of two stored sketches has the greater register at each place, and a reader accepts it.",
+  "caller_sources": [
+    "rust/crates/format/src/hll.rs",
+    "rust/crates/format/src/catalog/entry.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::registers::one_size": "rust/crates/format/src/hll/registers.rs",
+    "proof::registers::register_at": "rust/crates/format/src/hll/registers.rs",
+    "proof::registers::check": "rust/crates/format/src/hll/registers.rs",
+    "proof::registers::union_of": "rust/crates/format/src/hll/registers.rs",
+    "proof::laws::a_union_of_sketches_is_read": "verification/verus/sketch_bytes/laws.rs"
+  },
+  "controls": {
+    "a_register_is_read_backwards": {
+      "defect": "The last byte of a register is read as its first.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/registers.rs",
+          "find": "    (((bytes[start] as u32) << 24u32)",
+          "replace": "    (((bytes[start + 3] as u32) << 24u32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/registers.rs",
+          "function": "register_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_register_is_ignored": {
+      "defect": "Bytes behind the last whole register are ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/registers.rs",
+          "find": "    if bytes.len() % 4 != 0 { return Err(Unsound::Shape); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/registers.rs",
+          "function": "check",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_last_register_is_not_checked": {
+      "defect": "A sketch is accepted before its registers are read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/registers.rs",
+          "find": "            return Err(Unsound::Rank);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/registers.rs",
+          "function": "check",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_union_keeps_the_left_side": {
+      "defect": "The union forgets what only the right sketch saw.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/hll/registers.rs",
+          "find": "if raise(held, other) == held { left } else { right }",
+          "replace": "if raise(held, other) == held { left } else { left }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/hll/registers.rs",
+          "function": "union_of",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
