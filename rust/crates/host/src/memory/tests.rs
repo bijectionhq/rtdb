@@ -828,6 +828,43 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     }).await;
 }
 
+/// The account beside each chain owns the installation, so a refusal here is about the chain alone.
+#[tokio::test]
+async fn a_hosted_chain_swaps_a_fence_lineage_only_with_write_on_the_next_ledger() {
+    use rtdb_adapter_api::data::v1::{SwapFenceLineageRequest, swap_fence_lineage_reply::Outcome};
+    use rtdb_domain::names::PoolName;
+    use rtdb_trust::{access::Access, rights::{Right, RightSet}};
+    use rtdb_typed::fence::FenceLineage;
+    use super::family_ingress::{FamilyIngress, with_family_ingress};
+
+    with_family_ingress(async |FamilyIngress { authorization, channel, root_id, local_id, grant, .. }| {
+        let mut client = rtdb_adapter_api::DataClient::new(channel);
+        let pool = PoolName::try_from("pool-a".to_owned()).unwrap();
+        let first = FenceLineage::first(rtdb_value::coord::DatabaseId(root_id.0.into_bytes()));
+        let next = bytes::Bytes::copy_from_slice(&first.bytes());
+        let swap = |chain: &rtdb_trust::capability::Chain| {
+            let mut call = with_chain(SwapFenceLineageRequest {
+                next: next.clone(), sealed_ids: Vec::new(), sealed_below: next.clone(), lineage: "custody".into(),
+            }, chain);
+            call.metadata_mut().insert("authorization", authorization.parse().unwrap());
+            rtdb_wire::grpc::pool::target(&mut call, &pool);
+            call
+        };
+        let read = RightSet::only(Right::Read);
+        let write = read.with(Right::Write);
+        let both = Access::READ.union(Access::WRITE);
+        for refused in [grant(root_id, read, Access::READ), grant(local_id, write, both)] {
+            assert_eq!(client.swap_fence_lineage(swap(&refused)).await.unwrap_err().code(), tonic::Code::Unauthenticated);
+        }
+        let writer = grant(root_id, write, both);
+        let swapped = client.swap_fence_lineage(swap(&writer)).await.unwrap().into_inner();
+        assert!(matches!(swapped.outcome, Some(Outcome::Swapped(_))), "{swapped:?}");
+        assert_eq!(swapped.stamp.as_ref().unwrap().stamp.as_ref().unwrap().lineage, next);
+        assert_eq!(client.swap_fence_lineage(swap(&writer)).await.unwrap().into_inner(), swapped, "a repeated swap changes nothing");
+        drop(client);
+    }).await;
+}
+
 #[tokio::test]
 async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_refuses_non_control_pool() {
     let media = media();
