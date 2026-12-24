@@ -562,6 +562,7 @@ A row that holds such a value stays readable. A client must declare enough digit
 * An unsigned integer above the largest signed integer of its width is refused with `rtdb/unsigned-range`, and the refusal names the column and the value.
 It was accepted and read as a negative number: a `UINT64` of 18446744073709551615 was stored as `-1`, and `WHERE _id = ?` with it found the row `-1`.
 This holds for the same inputs as the line above: 127 is the largest `UINT8`, and 2147483647 the largest `UINT32`. Send a wider type for a larger number.
+It holds for the parameters of XTQL too: a `UINT8` of 255 was read as `-1` there.
 Rows are read as before. Look for negative numbers in columns that were filled from unsigned Arrow columns.
 * `SQRT`, `LN`, `LOG`, `LOG10`, `POWER`, `ASIN`, `ACOS`, `SIN`, `COS` and `TAN` refuse an argument outside their domain with `rtdb.lang/overflow-error`.
 `SQRT(-1)` and `POWER(-1, 0.5)` were NaN, and `LN(0)` was minus infinity.
