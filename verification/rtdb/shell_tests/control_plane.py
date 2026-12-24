@@ -4583,6 +4583,9 @@ class ControlPlaneShellTests(ShellCase):
              "decided <= cut && cut <= head", ("decided <= head", "cut <= head")),
             ("a split judges the parked parent by the version it was decided through",
              "if split && !matches!(&observed.head.value, Head::Cold(_)) {", ("if false {",)),
+            # A child of a split takes over no counter, so the parent's would be lost.
+            ("a split judges the parked parent by the version it was decided through",
+             "if folded.owes_owner_counters {", ("if !split && folded.owes_owner_counters {",)),
             ("only a confirmed fork admits the successor order",
              " if forks_at(at, as_of, version.0, evidence.cut_time_micros) => Ok(()),",
              (" => Ok(()),",)),

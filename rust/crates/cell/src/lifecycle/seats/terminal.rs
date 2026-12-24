@@ -42,7 +42,7 @@ impl Seats {
     /// a version that the parent answered at, and RTDB sweeps expired rows and publishes the park after it. The parked parent
     /// of a split ends only when its own records decided nothing later ([`ends_past_cut`]).
     ///
-    /// A parent with one successor is refused while it still owes owner counters.
+    /// A parent is refused while it still owes owner counters, whether one successor follows it or the children of a split.
     pub async fn verify_terminal_children(
         &self,
         db: Db,
@@ -71,8 +71,13 @@ impl Seats {
         let cold = self.checked_restore_root(db, &observed.head.value).await?;
         let (recorded_at, head_time) = (observed.head.value.recorded(), observed.cut.time_micros);
         let reader = self.databases.opener().recorded_reader_at_head(log, observed.head).await?;
+        let folded = reader.applied_frontier().await?;
+        // Whoever follows is a fork, and a fork takes over no counter: its parent delivers them while it lives.
+        if folded.owes_owner_counters {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING,
+                format!("{db} still owes owner counters, which nobody that follows it would deliver; settle them before the seal")));
+        }
         let version = if split {
-            let folded = reader.applied_frontier().await?;
             if !ends_past_cut(folded.decided_through.map(|version| version.0), evidence.cut_version.0, folded.version.0) {
                 return Err(moved(head_time));
             }
@@ -82,7 +87,6 @@ impl Seats {
             // record the root's authenticated frontier in their lineage.
             root.root_publish.frontier
         } else {
-            let folded = reader.applied_frontier().await?;
             folded.inherited_birth_version
                 .filter(|_| folded.birth_root_lsn.is_some_and(|root| root.0 == recorded_at.0))
                 .unwrap_or_else(|| folded.cut.basis.version())
@@ -95,11 +99,6 @@ impl Seats {
             return Err(moved(recorded));
         }
         if !evidence.is_split() {
-            // The successor is a fork, and a fork takes over no counter: its parent delivers them while it lives.
-            if reader.applied_frontier().await?.owes_owner_counters {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING,
-                    format!("{db} still owes owner counters, which its successor would not deliver; settle them before the seal")));
-            }
             let successor = Db(evidence.successor);
             let buffers = self.databases.opener().buffers();
             let birth = rtdb_lineage::lineage::child_birth(

@@ -4423,7 +4423,8 @@ async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_wa
 // 1. Fork both halves at L while the parent stays awake, and seal the parent over them: its own park moves the head past L,
 //    and the split still ends, with the exact seal of the batch at L in its evidence.
 // 2. The same with a write after L: refused as a moved head, since neither child has it.
-// Must NOT happen: an end without a seal, or an end over a write that no child has.
+// 3. The same where the parent still owes an owner counter from before L: refused, since no child would deliver it.
+// Must NOT happen: an end without a seal, an end over a write that no child has, or a counter that nobody owes any more.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
     use rtdb_history::{fork_filter::ForkFilter, frame_facts::AlignedFacts};
@@ -4431,8 +4432,9 @@ async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    for (name, written) in [("quiet", false), ("written", true)] {
+    for (name, written, owing) in [("quiet", false, false), ("written", true, false), ("owing", false, true)] {
         let parent = cell.create(name, &node).await.unwrap();
+        if owing { node.add_owner_counter(parent).await.unwrap(); }
         node.put_fork_docs(parent, &[(&[1, 0, b'a'], b"left", "one"), (&[2, 0, b'b'], b"right", "two")], true).await.unwrap();
         let (position, time) = node.put_recorded(parent, &[(1, "closing")]).await.unwrap();
         let mut split_children = Vec::new();
@@ -4456,6 +4458,11 @@ async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
         if written {
             assert_eq!(sealed.unwrap_err().code.name, rtdb_value::error::HEAD_MOVED);
             assert!(!matches!(head(&node, parent).await, Head::End { .. }));
+            continue;
+        }
+        if owing {
+            assert_eq!(sealed.unwrap_err().code, rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING);
+            assert!(!matches!(head(&node, parent).await, Head::End { .. }), "nothing ended");
             continue;
         }
         let LifecycleOutcome::TerminalSplit { children, end_position, .. } = sealed.unwrap() else { panic!("expected a split end") };
