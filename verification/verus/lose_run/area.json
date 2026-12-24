@@ -147,6 +147,116 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_segments_are_held_before_the_case_is_judged": {
+      "defect": "The run holds segments before it judged the evidence of the loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "Next::Ask(Act::Judge { over }, LoseRun { over, stage: Stage::Judging })",
+          "replace": "Next::Ask(Act::Hold, LoseRun { over, stage: Stage::Judging })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_leaves_the_slot_under_an_open_mark": {
+      "defect": "The model frees a hold while the mark of the lost database is open, so also before the pass is due.",
+      "mutate": [
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "find": "call_ensures(leaves_slot, (left.closed, left.record), true)",
+          "replace": "call_ensures(leaves_slot, (true, left.record), true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "function": "only_a_closed_mark_frees",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "function": "nothing_is_freed_before_the_pass_is_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_without_an_answer_counts_as_refused": {
+      "defect": "The contract and the step give the seat back after an End that may have landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "                (_, Told::Failed(why)) => out ==",
+          "replace": "                (Stage::Sealing, Told::Failed(why)) => out == next::<C, L, O, F>(Act::Release, self.over, Stage::Refused(why)),\n                (_, Told::Failed(why)) => out =="
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(",
+          "replace": "            (Stage::Sealing, Told::Failed(why)) => Next::Ask(Act::Release, LoseRun { over, stage: Stage::Refused(why) }),\n            (_, Told::Failed(why)) => Next::Done("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "function": "a_seal_without_an_answer_ends_the_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_is_told_without_its_reason": {
+      "defect": "The contract and the step hide why the End was refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "(Stage::Refused(why), Told::Released) => out == fails::<C, L, O, F>(Unfinished::Failed(why)),",
+          "replace": "(Stage::Refused(_), Told::Released) => out == fails::<C, L, O, F>(Unfinished::Unsettled),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "(Stage::Refused(why), Told::Released) => Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "(Stage::Refused(_), Told::Released) => Next::Done(Err(Unfinished::Unsettled)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "function": "a_refused_end_arms_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_older_segment_may_go_unasked": {
+      "defect": "The contract and the step seal the End without asking the members of the older segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "Told::Held) => out == if gives_up {",
+          "replace": "Told::Held) => out == if false {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "Told::Held) => if gives_up {",
+          "replace": "Told::Held) => if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "function": "the_members_are_asked_right_before_the_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

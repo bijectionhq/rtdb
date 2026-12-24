@@ -104,6 +104,126 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_head_is_read_before_the_turn_is_settled": {
+      "defect": "The Drop reads the head before it finished what another caller left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "find": "Next::Ask(Act::Settle, DropRun { stage: Stage::Settling })",
+          "replace": "Next::Ask(Act::Read, DropRun { stage: Stage::Reading })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeat_may_drop_again": {
+      "defect": "The contract and the step judge a dropped database for a second End, and the repeat is not told the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "find": "Found::Dropped => next(Act::Finish(due), Stage::Finishing),",
+          "replace": "Found::Dropped => next(Act::Check { under_restore, due }, Stage::Checking),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "find": "Found::Dropped => Next::Ask(Act::Finish(due), DropRun { stage: Stage::Finishing }),",
+          "replace": "Found::Dropped => Next::Ask(Act::Check { under_restore, due }, DropRun { stage: Stage::Checking }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/drop_run/laws.rs",
+          "function": "a_repeat_is_told_the_drop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_doubt_about_the_restore_lets_the_drop_go_on": {
+      "defect": "The contract and the step read and end the head although a restore over it may still finish.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "find": "                (_, Told::Failed(why)) => out ==",
+          "replace": "                (Stage::Proving, Told::Failed(_)) => out == next::<B, D, C, O, F>(Act::Read, Stage::Reading),\n                (_, Told::Failed(why)) => out =="
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(",
+          "replace": "            (Stage::Proving, Told::Failed(_)) => Next::Ask(Act::Read, DropRun { stage: Stage::Reading }),\n            (_, Told::Failed(why)) => Next::Done("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/drop_run/laws.rs",
+          "function": "a_restore_that_may_still_finish_stops_the_drop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_order_for_any_standing_is_carried_out": {
+      "defect": "The contract and the step end a database that was suspended or quarantined after its order was made.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "find": "        Found::Open { observed: false } => fails(Unfinished::Unobserved),\n        Found::Open { observed: true } | Found::Over =>",
+          "replace": "        Found::Open { .. } | Found::Over =>"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "find": "                Found::Open { observed: false } => Next::Done(Err(Unfinished::Unobserved)),\n                Found::Open { observed: true } | Found::Over =>\n",
+          "replace": "                Found::Open { .. } | Found::Over =>\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/drop_run/laws.rs",
+          "function": "an_order_over_another_standing_ends_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_without_an_answer_is_told_as_never_sent": {
+      "defect": "The contract and the step say that the order fits no standing, where the End may have landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "find": "                (_, Told::Failed(why)) => out ==",
+          "replace": "                (Stage::Sealing, Told::Failed(_)) => out == fails::<B, D, C, O, F>(Unfinished::Unobserved),\n                (_, Told::Failed(why)) => out =="
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(",
+          "replace": "            (Stage::Sealing, Told::Failed(_)) => Next::Done(Err(Unfinished::Unobserved)),\n            (_, Told::Failed(why)) => Next::Done("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_run/laws.rs",
+          "function": "a_seal_without_an_answer_is_told_as_such",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

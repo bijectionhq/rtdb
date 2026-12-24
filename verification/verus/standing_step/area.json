@@ -202,6 +202,28 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_step_may_take_a_publication_back": {
+      "defect": "The contract and the judgement let a suspension or a quarantine mark a published birth as unpublished, and its timer ends the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "find": "        &&& to.unbound == from.unbound || act is End\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "find": "    if to.retired < from.retired || to.unbound != from.unbound { return false; }\n",
+          "replace": "    if to.retired < from.retired { return false; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/standing_step/laws.rs",
+          "function": "a_published_birth_stays_published",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

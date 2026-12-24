@@ -138,6 +138,121 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_fork_is_claimed_before_it_was_looked_at": {
+      "defect": "The discard writes its claim before it read what stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "Next::Ask(Act::Look, DiscardRun { stage: Stage::Looking })",
+          "replace": "Next::Ask(Act::Claim, DiscardRun { stage: Stage::Claiming })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attached_fork_may_be_claimed": {
+      "defect": "The contract and the step claim a fork that an attach has.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "                ==> out == Next::<Act<P, H, F>, DiscardRun<P, F>, Result<F, Undone<E>>>::Done(Err(Undone::Attached)),",
+          "replace": "                ==> out is Ask,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "                Found::Attached => Next::Done(Err(Undone::Attached)),",
+          "replace": "                Found::Attached => Next::Ask(Act::Claim, DiscardRun { stage: Stage::Claiming }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/discard_run/laws.rs",
+          "function": "an_attached_fork_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_that_ends_itself_may_get_a_birth_record": {
+      "defect": "The contract and the step write a birth record for an expired fork, and nothing ends that record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "            self.stage matches Stage::Asking { ends_itself } && ends_itself && told is Spent ==> out is Done,\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "                if ends_itself { return Next::Done(Err(Undone::EndsItself)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/discard_run/laws.rs",
+          "function": "a_fork_that_ends_itself_gets_no_birth_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_may_be_told_without_a_record": {
+      "defect": "The contract and the step tell the drop before the disposition holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "            self.stage is Ending ==> (told matches Told::Ended(claim, end) ==>\n                (out matches Next::Ask(act, _) && act == Act::<P, H, F>::Record(claim, end))),\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "            (Stage::Ending, Told::Ended(claim, end)) => Next::Ask(Act::Record(claim, end), DiscardRun { stage: Stage::Recording }),",
+          "replace": "            (Stage::Ending, Told::Ended(_, end)) => Next::Done(Ok(end)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/discard_run/laws.rs",
+          "function": "an_end_is_recorded_before_it_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_claim_without_an_answer_is_told_as_lost": {
+      "defect": "The contract and the step say that another write came first where nobody knows whether the claim landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "told matches Told::Failed(why)\n",
+          "replace": "told matches Told::Failed(why) && !(self.stage is Claiming)\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(",
+          "replace": "            (Stage::Claiming, Told::Failed(_)) => Next::Done(Err(Undone::Moved)),\n            (_, Told::Failed(why)) => Next::Done("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/discard_run/laws.rs",
+          "function": "a_failure_stops_the_discard",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

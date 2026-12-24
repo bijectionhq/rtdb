@@ -122,6 +122,111 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_head_is_read_before_anything_was_sent": {
+      "defect": "The run asks what became of an envelope that it never sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/end_run.rs",
+          "find": "Next::Ask(Act::Send, EndRun { more, stage: Stage::Sending })",
+          "replace": "Next::Ask(Act::Look, EndRun { more, stage: Stage::Sending })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/end_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_head_takes_another_write": {
+      "defect": "The model lets a write land on a head that has its End.",
+      "mutate": [
+        {
+          "file": "verification/verus/end_run/laws.rs",
+          "find": "    if head.selects is Some {\n",
+          "replace": "    if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/end_run/laws.rs",
+          "function": "a_head_never_goes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_does_not_name_its_envelope": {
+      "defect": "The End names the version that it replaced in place of its envelope, so a repeat cannot tell whose End stands.",
+      "mutate": [
+        {
+          "file": "verification/verus/end_run/laws.rs",
+          "find": "selects: Some(envelope) }",
+          "replace": "selects: Some(over) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/end_run/laws.rs",
+          "function": "a_landed_envelope_stands_whatever_is_sent_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_own_end_is_told_as_that_of_another": {
+      "defect": "The contract and the step tell the caller that another act passed, over the End that selects its own envelope.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/end_run.rs",
+          "find": "(Stage::Selecting, Told::Selected { same, head }) => out == if same {",
+          "replace": "(Stage::Selecting, Told::Selected { same, head }) => out == if !same {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/end_run.rs",
+          "find": "(Stage::Selecting, Told::Selected { same, head }) => if same {",
+          "replace": "(Stage::Selecting, Told::Selected { same, head }) => if !same {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/end_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/end_run/laws.rs",
+          "function": "a_delayed_send_that_beats_the_next_one_is_told_as_sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_send_is_told_as_passed": {
+      "defect": "The contract and the step say that the act never lands, although its last send still can.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/end_run.rs",
+          "find": "else { fails(Unfinished::Unsettled(sent)) },",
+          "replace": "else { fails(Unfinished::Passed(head)) },"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/end_run.rs",
+          "find": "                } else {\n                    Next::Done(Err(Unfinished::Unsettled(sent)))\n",
+          "replace": "                } else {\n                    Next::Done(Err(Unfinished::Passed(head)))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/end_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/end_run/laws.rs",
+          "function": "the_last_send_without_an_answer_is_told_as_such",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
