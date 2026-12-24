@@ -54,6 +54,7 @@ use rtdb_domain::cell::CellMask;
 use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
+mod absorb_read;
 mod floor_step;
 mod publication_step;
 pub mod publication_view;
@@ -394,7 +395,25 @@ pub trait OutputSketches: Send + Sync {
 #[derive(Debug)]
 pub struct AbsorbedSketches {
     outputs: Vec<ObjectName>,
-    sketches: BTreeMap<String, Vec<u8>>,
+    sketches: ColumnSketches,
+}
+
+/// The stored registers of each column's sketch.
+type ColumnSketches = BTreeMap<String, Vec<u8>>;
+
+/// The sketches that an output's meta file brings are read, and nothing is changed.
+impl rtdb_effects::plan::MayStop<Anomaly> for absorb_read::Ask<ColumnSketches> {}
+
+/// The union of `held` and the sketches that one output carries.
+fn joined(mut held: ColumnSketches, read: Option<ColumnSketches>) -> Result<ColumnSketches> {
+    for (name, sketch) in read.into_iter().flatten() {
+        let sketch = match held.get(&name) {
+            Some(previous) => rtdb_format::catalog::entry::combine_hll_registers(previous, &sketch)?,
+            None => sketch,
+        };
+        held.insert(name, sketch);
+    }
+    Ok(held)
 }
 
 impl AbsorbedSketches {
@@ -822,18 +841,11 @@ impl BoundedCatalog {
             CatalogEvent::Removed(names) => return self.remove_loaded(at, names).await,
             _ => return self.resident_step(at, event),
         };
-        let mut candidate = self.clone();
+        let mut candidate = self.with_absorbed_sketches(event, reader).await?;
         if let Some(body) = self.load_resident(table).await? {
             candidate.tables.get_mut(table).ok_or_else(|| corrupt("A loaded table is absent from its catalog"))?.body = Some(body);
         }
-        match candidate.resident_step(at, event)? {
-            Ok(next) => match event {
-                CatalogEvent::Publish(record) if record.absorbs_erase_rewrite() =>
-                    Ok(Ok(next.reading_absorbed_sketches(record, table, reader).await?)),
-                _ => Ok(Ok(next)),
-            },
-            Err(refusal) => Ok(Err(refusal)),
-        }
+        candidate.resident_step(at, event)
     }
 
     /// This catalog holding the column sketches of `event`'s outputs when it is a `Publish` that absorbs an erase, read
@@ -841,31 +853,34 @@ impl BoundedCatalog {
     /// A meta file written without sketches adds none, so the table's estimate can only come out low.
     /// A publication the table already records is not read again, since its outputs may since have been collected.
     pub async fn with_absorbed_sketches(&self, event: &CatalogEvent, reader: &dyn OutputSketches) -> Result<Self> {
+        use absorb_read::{Ask, End, Stray, Told};
+
         let CatalogEvent::Publish(record) = event else { return Ok(self.clone()); };
         if !record.absorbs_erase_rewrite() || self.absorbed_sketches(record).is_some() { return Ok(self.clone()); }
         let Ok(table) = self.published_table(record) else { return Ok(self.clone()); };
-        let recorded = self.load_resident(table).await?.is_some_and(|body| {
-            record.publication().outputs.iter().any(|output| body.cat.life_of(&output.name).is_some())
-        });
-        if recorded { return Ok(self.clone()); }
-        self.reading_absorbed_sketches(record, table, reader).await
-    }
-
-    async fn reading_absorbed_sketches(&self, record: &PublishRecord, table: &TableRef, reader: &dyn OutputSketches) -> Result<Self> {
-        let outputs: Vec<ObjectName> = record.publication().outputs.iter().map(|output| output.name).collect();
-        let slug = &self.schema.entry(table)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::ABSORBED_SKETCHES, "A published table has no registry entry"))?.slug;
-        let mut sketches = BTreeMap::<String, Vec<u8>>::new();
-        for descriptor in &record.wire().outputs {
-            for (name, sketch) in reader.read(self.store.objects.as_ref(), &self.cache.reads, slug, descriptor).await?.into_iter().flatten() {
-                let joined = match sketches.get(&name) {
-                    Some(previous) => rtdb_format::catalog::entry::combine_hll_registers(previous, &sketch)?,
-                    None => sketch,
-                };
-                sketches.insert(name, joined);
+        let outputs = &record.wire().outputs;
+        let port = |ask: Ask<ColumnSketches>| async move {
+            Ok::<_, Anomaly>(match ask {
+                Ask::OnRecord => Told::OnRecord(self.load_resident(table).await?.is_some_and(|body| {
+                    record.publication().outputs.iter().any(|output| body.cat.life_of(&output.name).is_some())
+                })),
+                Ask::Join { output, so_far } => {
+                    let descriptor = outputs.get(output).ok_or_else(|| corrupt("A sketch read names no output of its publication"))?;
+                    let slug = &self.schema.entry(table)
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::ABSORBED_SKETCHES, "A published table has no registry entry"))?.slug;
+                    let read = reader.read(self.store.objects.as_ref(), &self.cache.reads, slug, descriptor).await?;
+                    Told::Joined(joined(so_far, read)?)
+                }
+            })
+        };
+        match rtdb_effects::plan::drive(absorb_read::begin(outputs.len(), ColumnSketches::new()), port).await? {
+            Ok(End::OnRecord) => Ok(self.clone()),
+            Ok(End::Read(sketches)) => {
+                let outputs = record.publication().outputs.iter().map(|output| output.name).collect();
+                Ok(Self { absorbed: Some(Arc::new(AbsorbedSketches { outputs, sketches })), ..self.clone() })
             }
+            Err(Stray) => Err(corrupt("A sketch read answered another request")),
         }
-        Ok(Self { absorbed: Some(Arc::new(AbsorbedSketches { outputs, sketches })), ..self.clone() })
     }
 
     /// The column sketches [`BoundedCatalog::with_absorbed_sketches`] read for `record`'s outputs, if it read them.
