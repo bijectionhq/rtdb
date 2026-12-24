@@ -656,6 +656,83 @@ fn reclamation_and_expiry_are_irreversible_across_restore_and_historical_fork_wh
 }
 
 #[test]
+fn a_fork_inherits_each_recorded_answer_at_its_cut_and_a_filtered_fork_inherits_none() {
+    use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
+    use rtdb_value::place::Selector;
+
+    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut parent, 1, vec![definition()]);
+    apply(&mut parent, 2, vec![put(1, "fox", b"unit/one")]);
+    let cut = parent.head;
+    apply(&mut parent, 3, vec![put(2, "later", b"unit/two")]);
+    // The same caller sends the key again, now to the child.
+    let again = |db: &mut MemoryDatabase, key, time| {
+        let request = Submit {
+            fence_lineage: None, blinding: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
+            guards: Vec::new(), alternative: None, within: None, ops: vec![put(3, "twice", b"unit/one")],
+        };
+        let before = db.head;
+        (db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(time)), db.head > before)
+    };
+    for (id, share) in [(2, ForkShare::Continue), (3, ForkShare::Branch(None))] {
+        let child = parent.fork([id; 16], cut, [8; 32], share).unwrap();
+        let mut reopened = MemoryDatabase::from_full_snapshot_bytes([8; 32], &child.export_full_snapshot_bytes().unwrap()).unwrap();
+        let mut grandchild = child.fork([id + 10; 16], cut, [7; 32], share).unwrap();
+        let mut child = child;
+        for db in [&mut child, &mut reopened, &mut grandchild] {
+            // The fingerprint names the database, so the child does not repeat the parent's answer. It applies nothing.
+            assert_eq!(again(db, 2, 5), (Err(Refusal::KeyConflict), false));
+            assert!(matches!(again(db, 3, 6), (Ok(Evidence::Applied { .. }), true)), "the cut has no decision under this key");
+        }
+    }
+
+    let filter = ForkFilter::new(vec![ForkFilterEntry::new(
+        table().table_ref(), Selector::Places([b"one".to_vec()].into()), None,
+    ).unwrap()]).unwrap();
+    let mut filtered = parent.fork([4; 16], cut, [8; 32], ForkShare::Branch(Some(&filter))).unwrap();
+    assert!(matches!(again(&mut filtered, 2, 5), (Ok(Evidence::Applied { .. }), true)));
+
+    let used = parent.head;
+    parent.restore(cut, Timestamp(7)).unwrap();
+    let mut child = parent.fork([5; 16], parent.head, [8; 32], ForkShare::Continue).unwrap();
+    assert_eq!(again(&mut child, 3, 8), (Err(Refusal::RetryUnverifiable { position: Version(used) }), false),
+        "an undone answer stays occupied in the child");
+
+    let mut child = parent.fork([6; 16], cut, [8; 32], ForkShare::Continue).unwrap();
+    apply(&mut parent, 9, vec![erase_unit(b"unit/one")]);
+    child.purge(Timestamp(10)).unwrap();
+    assert_eq!(again(&mut child, 2, 11), (Err(Refusal::RetryUnverifiable { position: Version(cut) }), false),
+        "an erase of the parent reaches the answer that the child inherited");
+}
+
+#[test]
+fn a_restore_ends_each_pin_above_its_cap_and_keeps_the_others() {
+    use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    for time in 1..=3 { apply(&mut db, time, if time == 1 { vec![definition()] } else { vec![put(time, "fox", b"unit/one")] }); }
+    let enroll = |db: &mut MemoryDatabase, after, id, time| {
+        db.enroll_cursor(ChangeCursor::Commit(Version(after)), id, b"reader", Timestamp(time), None).unwrap()
+    };
+    let kept = enroll(&mut db, 2, 1, 4);
+    let undone = enroll(&mut db, 3, 2, 5);
+    db.pin_feed(FeedPinRequest {
+        database: DatabaseId(db.id), client_id: 3, after: Version(3), until: Timestamp(1000), class: PinClass::Read,
+    }, b"reader", PinTerms::default(), Timestamp(6)).unwrap();
+    db.restore(2, Timestamp(7)).unwrap();
+    assert!(db.live_feed_pin(b"reader", 3).is_none());
+    assert!(db.release_cursor_pin(undone, Timestamp(8)).is_err(), "the restore ended it");
+    let marker = db.head;
+    let mut again = enroll(&mut db, 2, 2, 9);
+    assert!(again.enrollment().0 > marker, "the name is free for a new enrollment below the old cursor");
+    db.advance_cursor_pin(&mut again, ChangeCursor::Commit(Version(marker)), Timestamp(10)).unwrap();
+    assert_eq!(db.reclaim(Version(db.head)).unwrap().basis.version(), Version(2), "a pin at the cap still holds it");
+    db.release_cursor_pin(kept, Timestamp(11)).unwrap();
+    assert_eq!(db.reclaim(Version(db.head)).unwrap().basis.version(), Version(marker), "no undone pin holds the floor");
+}
+
+#[test]
 fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
     use rtdb_typed::submit::GlobalRef;
 

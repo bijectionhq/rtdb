@@ -173,6 +173,14 @@ impl Retention {
         for request in past { self.settle_refused(&request); }
     }
 
+    /// Ends the pins that stand above `cap`, as the hosted register does (`end_undone_claims`): the restore is their durable
+    /// end. Every pin here stands at a position. An ended name is free, so its holder enrolls it again below its old cursor.
+    pub(super) fn end_undone(&mut self, cap: u64) {
+        let undone: Vec<_> = self.holds.iter().filter(|(_, pin)| pin.after.is_some_and(|after| after > cap))
+            .map(|(name, _)| name.clone()).collect();
+        for name in undone { self.remove(&name); }
+    }
+
     /// Settle only this request's pins, returning the latest live placement it freed.
     fn settle_request(&mut self, request: &[u8; 32], committed: bool) -> Option<Timestamp> {
         let names = self.armed.remove(request)?;
