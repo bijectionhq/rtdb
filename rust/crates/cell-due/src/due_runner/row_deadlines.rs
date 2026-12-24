@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_value::coord::HOME_OWNER;
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_row_deadlines::{ErasedPlaces, EventTimer, LaneHistory, RowDeadlineIndex, RowDeadlineTimer, TimerId};
+use rtdb_row_deadlines::{ErasedPlaces, ErasedRows, EventTimer, LaneHistory, RowDeadlineIndex, RowDeadlineTimer, TimerId};
 use rtdb_history::row_deadline::RowRange;
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, KeptHistory, ReviewedCopies, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
 use rtdb_store::register::{Cell, Db, Pool};
@@ -322,6 +322,24 @@ pub async fn clear_ended_copies(
     let mut damaged = std::collections::BTreeSet::new();
     let left = clear_copies(registers, local, cell, db, log, basis, memory, &mut damaged).await?;
     Ok(ReviewedCopies { left, damaged })
+}
+
+/// Whether `db` has a deadline of a row that `erased` names, at its head or in the slots that its head retains. A head whose
+/// append or move is not decided answers yes, and is asked again.
+pub async fn holds_deadline_of(
+    registers: &DueStore, cell: &str, db: Db, log: &DatabaseLog, erased: &ErasedRows, memory: &Arc<MemoryBudget>,
+) -> Result<bool> {
+    let head = match log.head().await {
+        Ok(head) => head,
+        Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => return Ok(false),
+        Err(error) => return Err(rtdb_log::log_error(error)),
+    };
+    if log.move_control(&head).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(true); }
+    let annex = log.read_annex(&head).await.map_err(rtdb_log::log_error)?;
+    if annex.has_pending_row_deadline_append() { return Ok(true); }
+    let index = RowDeadlineIndex::new(registers.deadlines(), memory, cell, db).over(log, head.version);
+    let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
+    Ok(index.deadline_of(annex.row_deadlines, erased).await? || index.deadline_of(retained, erased).await?)
 }
 
 /// [`clear_ended_copies`], which adds each root that it could not open to `damaged`.

@@ -767,7 +767,9 @@ impl Predecessor for PredecessorView<'_> {
         if !self.db.state.deadlines.contains_key(&row) { return Ok(Vec::new()); }
         let nothing_left = !erased.is_empty() && self.db.state.tables.get(table).is_some_and(|table| {
             table.rows.get(key).is_some_and(|events| {
-                table.visible(events, |event| event.erased(self.erased)).all(|(_, event)| erased.contains(&version_at(event.version)))
+                let taken: Vec<_> = table.visible(events, |event| event.erased(self.erased))
+                    .map(|(_, event)| erased.contains(&version_at(event.version))).collect();
+                !rtdb_history::row_deadline::removal::names_row(&taken)
             })
         });
         if !nothing_left && !self.db.state.deadline_row_ended(&row, self.erased, self.commit_time) { return Ok(Vec::new()); }

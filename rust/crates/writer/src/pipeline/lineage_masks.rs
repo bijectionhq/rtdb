@@ -281,7 +281,7 @@ impl WriterCore {
             let mut rows = index.table_rows(roots, table).await?;
             rows.extend(index.automatic_expiry_rows(roots, table).await?);
             for row in rows {
-                if head.deadline_row_removed_by_mask(&row, &masks)? {
+                if head.deadline_row_removed_by_mask(&row, &masks)? || head.deadline_row_gone_under(&self.buffers, &row, &masks).await? {
                     removals.rows.insert(row);
                 }
             }

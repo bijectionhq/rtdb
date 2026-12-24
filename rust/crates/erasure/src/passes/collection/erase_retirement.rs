@@ -19,6 +19,12 @@ enum HeldBy {
     Sources,
     /// A window of the policy is not over, or the receipt does not cover the entry.
     Window,
+    /// A row of which the erase named a version still has a deadline in a database of the family. Whether that deadline ended
+    /// is asked of the time at which the erase took the version ([`rtdb_history::row_deadline::ended_slot`]), and a retired
+    /// entry gives none: a deadline whose row had shown the version only before the erase would end without a reason. The
+    /// entry keeps nothing that is not there anyway, since the slot names the row by itself. A deadline that is armed after this
+    /// look is younger than the erase and does not need the time.
+    Deadline,
     /// A fork or another relative is neither fenced nor disposed.
     Family,
     /// A database of the family stores an image, a page or an upload that the erase covers.
@@ -104,6 +110,20 @@ impl Reclamation<'_> {
                 result.pending += 1;
                 break;
             };
+            *held = Some((position, HeldBy::Deadline));
+            let versions = subjects.versions.iter().flat_map(|(table, rows)| rows.keys().map(|iid| (table.clone(), *iid)));
+            let named = rtdb_keys::lineage::ErasedRows::of(self.storage.lineage_keys(issuer).await?, versions);
+            if !named.is_empty() {
+                let disposals = CollectionRecords::new(store);
+                for &member in &scope {
+                    if disposals.disposal_settled(member).await?.is_none()
+                        && self.storage.holds_deadline_of(self.time.cell().as_str(), &self.time.log_of(member), &named).await?
+                    {
+                        result.pending += 1;
+                        break 'positions;
+                    }
+                }
+            }
             *held = Some((position, HeldBy::Family));
             // A racing birth either acquired permanent custody before its parent's
             // CAS (so the rescan must cover it), or inherited the new floor.

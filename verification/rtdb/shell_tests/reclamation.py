@@ -1111,6 +1111,11 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (changed,))
 
+    def test_an_entry_waits_for_the_deadlines_of_the_rows_that_it_names(self):
+        self.check_rejected_replacements(
+            "erase-retirement", "no entry retires while a database of the family has a deadline of a row that it names",
+            "            if !named.is_empty() {\n", ("            if false {\n",))
+
     def test_an_erase_is_settled_only_once_every_recorded_keyring_settles_in_both_regions(self):
         law = "the two leading slots are drawn from this and the preceding wrapping turn"
         self.check_rejected_replacements("page-successors", law, "    let prior = (turn.wrapping_sub(1) % width", ("    let prior = (turn % width",))

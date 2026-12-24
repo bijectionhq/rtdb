@@ -6,8 +6,8 @@
 //!
 //! A deadline transition copies the pages it changes and leaves the old ones, and a reaction checkpoint keeps the whole
 //! slot tree of its version. Both still name every row that had a deadline then, an erased one included.
-//! The slot tree at the head never does: the append that erases a row ends its deadlines
-//! ([`RowDeadlineIndex::removed`]).
+//! The slot tree at the head never does: the append that takes the last version of a row ends its deadlines
+//! ([`RowDeadlineIndex::removed`], [`rtdb_history::row_deadline::removal::names_row`]).
 //!
 //! A reaction wake names its row's place, and a place can equal the row's key. The erase wakes the reaction too, so a
 //! wake on an erased row's place stays until its handler consumes it or its enrollment is withdrawn ([`RowDeadlineIndex::wake_of_erased`]).
@@ -23,7 +23,7 @@ use futures::{StreamExt, TryStreamExt};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_format::cow_page::{PageDigest, RootRef, Row};
 use rtdb_history::row_deadline::{KeyNamespace, RowAddress, RowRange, Slots};
-use rtdb_keys::lineage::ErasedPlaces;
+use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
 use rtdb_log::deadline::{KeptHistory, RowDeadlineRoots, UnreadHead};
 use rtdb_store::{register::{ListContinuation, ListingCursors, Tag, observe_token}, value_envelope::decode_value};
 use rtdb_typed::submit::reaction::ReactionAddress;
@@ -141,6 +141,22 @@ impl RowDeadlineIndex<'_> {
             if let Some(found) = self.wake_in(&base, kept.erased, places).await? { return Ok(Some(found)); }
         }
         Ok(None)
+    }
+
+    /// Whether a slot in `roots` is a deadline of a row that `erased` names.
+    pub async fn deadline_of(&self, roots: RowDeadlineRoots, erased: &ErasedRows) -> Result<bool> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(false) };
+        let mut found = false;
+        for table in erased.tables() {
+            let slots = RowRange { table: Some(table), start: &[], end: None }.fired_keys();
+            rtdb_cow_tree::visit(&self.pages, &root, slots, self.memory, |row| {
+                let (address, _): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+                found = ReactionAddress::parts(&address.row_key).is_none() && erased.names(&address.table, &address.row_key);
+                Ok(!found)
+            }).await?;
+            if found { return Ok(true); }
+        }
+        Ok(false)
     }
 
     async fn wake_in(&self, root: &RootRef, erased: Version, places: &ErasedPlaces) -> Result<Option<Uuid>> {

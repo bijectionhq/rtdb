@@ -6936,6 +6936,73 @@ async fn a_put_over_a_slice_that_an_erase_took_ends_the_deadline_in_its_record()
     assert!(slots(&writer).await.is_empty(), "before the put the row had shown the erased version already");
 }
 
+/// A compaction may drop the slice that showed the erased version once a put covers it. The horizon of the compaction is the
+/// floor of a restore, so a restore to a cut before the put is refused where the slice could be gone. A pin on that cut keeps
+/// both: the restore finds the slice, and with it that the deadline had ended.
+#[tokio::test]
+async fn a_restore_to_the_cut_before_a_covering_put_is_refused_after_a_compaction_or_finds_the_ended_deadline() {
+    use rtdb_history::row_deadline::{Edit, RowAddress};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::Db;
+
+    for pinned in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.options.due_reporter = Some(Arc::new(SilentTimers));
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let mut definition = adapter_definition();
+        definition.valid_mode = (true).into();
+        let within = |put, from, to| {
+            let adapter::Mutation::Put { table, mut row } = put else { unreachable!() };
+            row.valid_from = Some(adapter::Instant::At(from));
+            row.valid_to = Some(adapter::Instant::At(to));
+            adapter::Mutation::Put { table, row }
+        };
+        let row_key = deadline_key(b"seat");
+        let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
+        let arm = adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+            address: adapter::RowDeadlineAddress { key: row_key, role: "expire".into() },
+            edit: Edit::Set { at_micros: 900_000 },
+        });
+        let steps = [
+            (10_000, vec![adapter::Mutation::Define(definition), within(put_value(b"seat", b"now"), 0, 45_000), arm]),
+            (20_000, vec![within(put_unit(b"seat", b"later", b"subject"), 50_000, 80_000)]),
+            (30_000, vec![erase_unit(b"subject")]),
+            (60_000, vec![within(put_value(b"other", b"value"), 0, 80_000)]),
+            (70_000, vec![within(put_value(b"seat", b"new"), 0, 800_000)]),
+            (80_000, vec![within(put_value(b"other", b"last"), 0, 800_000)]),
+        ];
+        let mut cuts = Vec::new();
+        for (step, (time, mutations)) in steps.into_iter().enumerate() {
+            cell.at(time);
+            let request = submission(&cell, &writer, step as u128 + 1, vec![], mutations);
+            let written = submit(&mut writer, epoch, request).await;
+            assert!(matches!(written.adapter, Some(Evidence::Applied { .. })), "{written:?}");
+            writer.flush_writer().flush().await.unwrap();
+            if pinned && time == 60_000 {
+                writer.forks().pin_time("before", written.system_time, Timestamp(100_000_000)).await.unwrap();
+            }
+            cuts.push(written);
+        }
+        writer.raise_floor(cuts[5].basis.position()).await.unwrap();
+        compact_until_done(&cell, DATABASE, &mut writer).await;
+
+        cell.at(90_000);
+        let restored = writer.forks().restore_to(cuts[3].system_time).await;
+        if !pinned {
+            assert_eq!(restored.err().unwrap().code.name, "rtdb/history-window");
+            continue;
+        }
+        restored.unwrap();
+        let log = cell.logs.observer(DATABASE);
+        let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap() else { panic!("an open head") };
+        let index = RowDeadlineIndex::new(writer.options.row_deadline_store.as_ref().unwrap(), &writer.options.memory, log.db.cell.as_str(), Db(DATABASE));
+        assert!(index.slots(roots, &row).await.unwrap().is_empty(), "the row had shown the erased version before the cut");
+    }
+}
+
 /// The record of a restore and its rewound row deadlines settle together, so a writer lost right after the record leaves
 /// no deadline of the undone history armed.
 #[tokio::test]

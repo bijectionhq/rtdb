@@ -1,5 +1,5 @@
 {
-  "summary": "When the deadlines of a row end with it. An erase ends them where it takes the version that the row shows (ShownRow), and an arm of the folded table stands unless a removal of its row or a drop of its table was committed later (stands). What a birth reads back is what the live index held after the same records (a_rebuild_finds_what_live_held), and a restore to a cut before an erase brings back no deadline of the erased row (a_restore_brings_back_no_deadline_of_an_erased_row). Read in the source: that the live index applies a record's removals before its edits, that the folded table keeps the newest entry of each key, that the arms which an ancestor's mask ended are dropped by their event, and that no version is left to name the key after an erase of the whole row.",
+  "summary": "When the deadlines of a row end with it. An erase ends them where it takes the version that the row shows (ShownRow), and an arm of the folded table stands unless a removal of its row or a drop of its table was committed later (stands). What a birth reads back is what the live index held after the same records (a_rebuild_finds_what_live_held), and a restore to a cut before an erase brings back no deadline of the erased row (a_restore_brings_back_no_deadline_of_an_erased_row). A slot ends with the last version of its row (no_slot_names_a_row_that_is_gone). Read in the source: that every record and every mask that takes a version asks names_row, that the live index applies a record's removals before its edits, that the folded table keeps the newest entry of each key, that the arms which an ancestor's mask ended are dropped by their event, and that no version is left to name the key after an erase of the whole row.",
   "flags": [
     "--edition",
     "2024",
@@ -11,6 +11,9 @@
     "rust/crates/history/src/row_deadline/armings.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/scan.rs",
     "rust/crates/fold-persisted/src/census/fold.rs",
+    "rust/crates/fold-persisted/src/head/row_lookup.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/deadlines.rs",
+    "rust/crates/typed-memory/src/memory/predecessor.rs",
     "rust/crates/typed-memory/src/memory/deadlines.rs"
   ],
   "required_functions": {
@@ -18,11 +21,30 @@
     "proof::removal::ShownRow::of_masked": "rust/crates/history/src/row_deadline/removal.rs",
     "proof::removal::ShownRow::keeps_deadlines": "rust/crates/history/src/row_deadline/removal.rs",
     "proof::removal::stands": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::names_row": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::laws::no_slot_names_a_row_that_is_gone": "verification/verus/deadline_rebuild/laws.rs",
     "proof::laws::a_rebuild_finds_what_live_held": "verification/verus/deadline_rebuild/laws.rs",
     "proof::laws::a_restore_brings_back_no_deadline_of_an_erased_row": "verification/verus/deadline_rebuild/laws.rs",
     "proof::laws::live_and_rebuild_judge_alike": "verification/verus/deadline_rebuild/laws.rs"
   },
   "controls": {
+    "a_slot_outlives_the_last_version": {
+      "defect": "An erase takes every version of a row and its deadline stays, so the index names the erased row after the purge.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "        v += 1;\n    }\n    false",
+          "replace": "        v += 1;\n    }\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "names_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_erased_version_counts_as_none": {
       "defect": "A restore to a cut before an erase arms the deadline of the erased row again, because an older version still names its key.",
       "mutate": [

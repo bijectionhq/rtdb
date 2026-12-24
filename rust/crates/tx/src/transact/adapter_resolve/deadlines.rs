@@ -86,7 +86,8 @@ pub(super) struct AskedRow {
 impl AskedRow {
     /// The deadlines that had ended, and all of them where an erase of `erased` leaves the row without a version that stands.
     pub(super) fn ended(&self, erased: &BTreeSet<EraseMark>) -> Vec<HeldDeadline> {
-        let nothing_left = !erased.is_empty() && self.standing.is_subset(erased);
+        let taken: Vec<_> = self.standing.iter().map(|version| erased.contains(version)).collect();
+        let nothing_left = !erased.is_empty() && !rtdb_history::row_deadline::removal::names_row(&taken);
         self.held.iter().filter(|(_, ended)| nothing_left || *ended).map(|(held, _)| held.clone()).collect()
     }
 }

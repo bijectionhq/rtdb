@@ -824,6 +824,15 @@ pub trait DueReporter: Send + Sync {
         &'a self, cell: &'a str, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, basis: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>,
         memory: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::ReviewedCopies>> + Send + 'a>>;
+
+    /// Whether the database of `log` has a deadline of a row that `erased` names. A reporter that reads no deadline index
+    /// can't tell, so it refuses.
+    fn holds_deadline_of<'a>(
+        &'a self, _cell: &'a str, _log: &'a rtdb_log::DatabaseLog, _erased: &'a rtdb_row_deadlines::ErasedRows,
+        _memory: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
+        Box::pin(async { Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy)) })
+    }
 }
 
 /// Arms leases before the append carrying them can become durable.

@@ -21,7 +21,7 @@ mod page_sweep;
 pub use page_sweep::PageSweep;
 mod store;
 pub use store::{DeadlineStore, EventTimer, NamedSlot, TimerId, TimerNames};
-pub use rtdb_keys::lineage::ErasedPlaces;
+pub use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
 mod head_fence;
 pub use head_fence::fences_publication;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
@@ -1414,6 +1414,23 @@ mod tests {
         }
         assert!(!index.slots(next, &rows[3]).await.unwrap().is_empty());
         assert_eq!(next.fired, None);
+    }
+
+    #[tokio::test]
+    async fn a_deadline_of_a_row_that_an_erase_named_is_found_and_no_other_one() {
+        let objects = DeadlineStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
+        let mut slots = Slots::default();
+        slots.edit("expire", Edit::Set { at_micros: 1_000 }, || Uuid::from_u128(1)).unwrap();
+        let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row(b"a"), slots)])).await.unwrap();
+        let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
+        for (key, held) in [(b"a", true), (b"b", false)] {
+            let table = row(key).table;
+            let iid = keys.table(&table).of(&rtdb_value::id::EntityId::Binary(key.to_vec()));
+            let erased = ErasedRows::of(keys.clone(), [(table, iid)]);
+            assert_eq!(index.deadline_of(roots, &erased).await.unwrap(), held);
+        }
     }
 
     #[tokio::test]

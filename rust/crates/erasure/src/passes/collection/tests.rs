@@ -413,6 +413,10 @@ impl crate::DeadlineCopies for DamagedDeadlineRoots {
             left: rtdb_log::deadline::EndedCopies::Cleared, damaged: ["roots/one".to_owned(), "roots/two".to_owned()].into(),
         })
     }
+
+    async fn holds_deadline_of(
+        &self, _: &str, _: &rtdb_log::DatabaseLog, _: &rtdb_keys::lineage::ErasedRows,
+    ) -> rtdb_value::error::Result<bool> { Ok(false) }
 }
 
 #[tokio::test]

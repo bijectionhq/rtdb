@@ -876,6 +876,13 @@ impl DueReporter for CellDueReporter {
         Box::pin(row_deadlines::clear_ended_copies(&self.registers, &self.pool, cell, Db(database), log, basis, memory))
     }
 
+    fn holds_deadline_of<'a>(
+        &'a self, cell: &'a str, log: &'a rtdb_log::DatabaseLog, erased: &'a rtdb_row_deadlines::ErasedRows,
+        memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
+        Box::pin(row_deadlines::holds_deadline_of(&self.registers, cell, Db(log.database()), log, erased, memory))
+    }
+
     fn arm_reaction_conversion(
         &self, database: Uuid, enrollment: Uuid, generation: rtdb_value::coord::Version,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {

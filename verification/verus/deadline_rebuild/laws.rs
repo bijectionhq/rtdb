@@ -5,7 +5,7 @@
 // (`rtdb_tx::transact::db_writer`). `live_folded_slots` and `folded_row_deadlines` read the entries back. `live` and
 // `folded` below say the first two in one slot's terms, by reading. The functions that judge are the shipped ones.
 use crate::mask_step::{EventMask, Slot};
-use crate::removal::{after, beside, stands, ShownRow, Written};
+use crate::removal::{after, beside, names_row, stands, ShownRow, Written};
 use crate::time::EventOp;
 use vstd::prelude::*;
 
@@ -171,6 +171,16 @@ pub fn a_restore_brings_back_no_deadline_of_an_erased_row<A>(
         EventMask::Delete => judged(entries, ShownRow::of_masked(Some(EventOp::Delete))),
         EventMask::Retain => judged(entries, ShownRow::of_masked(Some(EventOp::Put))),
     }
+}
+
+/// What a record or a mask leaves of a slot, where `taken` says of each version of the row whether an erase takes it then. No
+/// slot is left where every version is taken, so the slots that a review finds name no row that the purged erase took whole.
+pub fn no_slot_names_a_row_that_is_gone<A>(slot: Option<A>, taken: &[bool]) -> (out: Option<A>)
+    ensures
+        (forall|v: int| 0 <= v < taken@.len() ==> #[trigger] taken@[v]) ==> out is None,
+        out is Some ==> out == slot && exists|v: int| 0 <= v < taken@.len() && !#[trigger] taken@[v],
+{
+    if names_row(taken) { slot } else { None }
 }
 
 /// The live index and a rebuild ask one question of the version that the row shows, and an erase that does not take it

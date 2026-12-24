@@ -38,21 +38,19 @@ enum Ended {
 /// The counters of `declarations` whose key is that of a row one of `erases` reached, each with its table and the iids
 /// the row was reached under.
 ///
-/// A row's iid holds the same twelve bytes of its key's digest at every place, so no placement has to be known. Where
-/// nothing records what the erase ended (`None`), it can have reached any row, and every counter is given with no iid.
+/// No placement has to be known ([`LineageKeys::row_at_any_place`]). Where nothing records what the erase ended (`None`), it can have reached any row, and every counter is given with no iid.
 fn erased_counters<'a>(
     declarations: impl IntoIterator<Item = &'a CensusRegister>, keys: &LineageKeys, erases: Option<&[ErasedSubjects]>,
 ) -> BTreeSet<(&'a str, &'a TableRef, BTreeMap<Iid, Ended>)> {
     declarations.into_iter().flat_map(|declaration| declaration.counters()).filter_map(|counter| {
         let Some(erases) = erases else { return Some((counter.name.as_str(), &counter.table, BTreeMap::new())) };
-        let home = keys.table(&counter.table).of(&EntityId::Binary(counter.key.clone()));
-        let names = |iid: &Iid| *iid == home || iid.0[4..] == home.0[..12];
+        let names = keys.row_at_any_place(&counter.table, &counter.key);
         let mut erased = BTreeMap::new();
         for subjects in erases {
-            for iid in subjects.versions_of(&counter.table).into_iter().flat_map(BTreeMap::keys).copied().filter(names) {
+            for iid in subjects.versions_of(&counter.table).into_iter().flat_map(BTreeMap::keys).copied().filter(&names) {
                 erased.entry(iid).or_insert(Ended::Versions);
             }
-            for iid in subjects.of(&counter.table).into_iter().flat_map(BTreeMap::keys).copied().filter(names) {
+            for iid in subjects.of(&counter.table).into_iter().flat_map(BTreeMap::keys).copied().filter(&names) {
                 erased.insert(iid, Ended::Whole);
             }
         }
