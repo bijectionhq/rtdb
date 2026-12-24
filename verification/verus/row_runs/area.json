@@ -134,6 +134,159 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_row_lies_in_the_run_before_its_own": {
+      "defect": "A row is looked up in the run before the one that holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "        let out = cut::partition_point(self.runs.as_slice(), test);\n",
+          "replace": "        let out = cut::partition_point(self.runs.as_slice(), test);\n        let out = if out > 0 { out - 1 } else { out };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "at",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_rows_count_as_runs": {
+      "defect": "The rows are given for the number of runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "pub fn count(&self) -> usize { self.runs.len() }",
+          "replace": "pub fn count(&self) -> usize { self.rows() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_ends_where_it_starts": {
+      "defect": "The end of a run is its first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "pub fn end(&self, run: usize) -> usize { self.runs[run].end }",
+          "replace": "pub fn end(&self, run: usize) -> usize { self.start(run) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_run_has_the_first_item": {
+      "defect": "What is kept for the first run is read for every run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "{ &self.runs[run].item }",
+          "replace": "{ &self.runs[0].item }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "item",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_longer_run_keeps_its_end": {
+      "defect": "A run that grows still ends where it did.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "RowRun { end, item: last.item }",
+          "replace": "RowRun { end: last.end, item: last.item }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "lengthen",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_run_ends_at_its_own_length": {
+      "defect": "A run that is added ends as if no run lay before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "self.runs.push(RowRun { end, item });",
+          "replace": "self.runs.push(RowRun { end: rows, item });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "push",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "only_the_first_run_counts": {
+      "defect": "The rows after the first run are not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "if count == 0 { 0 } else { self.runs[count - 1].end }",
+          "replace": "if count == 0 { 0 } else { self.runs[0].end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "function": "rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_added_row_is_told_by_the_page": {
+      "defect": "An added row is told at its place in the page and not in its run.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_runs/laws.rs",
+          "find": "    out\n}\n\n/// A run that is added moves no row that was there.\n",
+          "replace": "    (out.0, first + offset)\n}\n\n/// A run that is added moves no row that was there.\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_runs/laws.rs",
+          "function": "an_added_row_is_found_where_it_was_added",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_row_is_told_by_the_page": {
+      "defect": "A row that was there is told at its place in the page after a run is added.",
+      "mutate": [
+        {
+          "file": "verification/verus/row_runs/laws.rs",
+          "find": "    out\n}\n\n}\n",
+          "replace": "    (old.0, row)\n}\n\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_runs/laws.rs",
+          "function": "an_added_run_moves_no_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

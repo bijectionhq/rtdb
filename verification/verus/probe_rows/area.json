@@ -89,6 +89,142 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_empty_output_has_a_row": {
+      "defect": "An output that no probe row wrote to has a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "Self { identity: 0, runs: RowRuns::new() }",
+          "replace": "Self { identity: 1, runs: RowRuns::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_identity_is_not_counted": {
+      "defect": "The output rows that are their own probe rows are not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "pub fn rows(&self) -> usize { self.identity + self.runs.rows() }",
+          "replace": "pub fn rows(&self) -> usize { self.runs.rows() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "function": "rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_added_row_is_told_refused": {
+      "defect": "Output rows are added, and the answer says that they were not.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "        added\n    }\n",
+          "replace": "        !added\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "function": "push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_row_lies_in_the_first_run": {
+      "defect": "Where each run has one row, every row is placed in the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "            return tail;\n",
+          "replace": "            return 0;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "function": "run_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_read_as_a_row": {
+      "defect": "The place of a probe row among those that matched is read as the probe row.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "{ self.placed(output).1 }",
+          "replace": "{ self.placed(output).0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "function": "input_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_between_probe_rows_is_contiguous": {
+      "defect": "Probe rows with an unmatched one between them count as adjacent.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "let adjacent = last_place - first_place == last - start && last_row - first_row == last - start;",
+          "replace": "let adjacent = last_place - first_place == last - start;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "function": "contiguous",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_range_starts_at_the_first_run": {
+      "defect": "A range of output rows is read from the first run on.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "self.run_at(if start < self.identity { 0 } else { start - self.identity })",
+          "replace": "self.run_at(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "function": "first_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rows_of_an_ended_row_are_dropped": {
+      "defect": "A probe row ends, and the output rows that it wrote are not added.",
+      "mutate": [
+        {
+          "file": "verification/verus/probe_rows/laws.rs",
+          "find": "        let _ = out.push(row, count);\n",
+          "replace": "        let _ = count;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/probe_rows/laws.rs",
+          "function": "an_ended_row_wrote_the_rows_up_to_its_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -212,6 +212,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_appended_run_overwrites_the_first_bits": {
+      "defect": "A run of set bits is written at the start of the bitmap and not behind its last bit.",
+      "mutate": [
+        {
+          "file": "verification/verus/bit_run/laws.rs",
+          "find": "set_run(bytes, len, len + count);",
+          "replace": "set_run(bytes, 0, count);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bit_run/laws.rs",
+          "function": "a_run_reads_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "appended_flags_overwrite_the_first_bits": {
+      "defect": "Flags are written at the start of the bitmap and not behind its last bit.",
+      "mutate": [
+        {
+          "file": "verification/verus/bit_run/laws.rs",
+          "find": "set_flags(bytes, len, flags);",
+          "replace": "set_flags(bytes, 0, flags);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bit_run/laws.rs",
+          "function": "flags_read_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

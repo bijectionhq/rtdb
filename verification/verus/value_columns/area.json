@@ -107,6 +107,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_union_row_reads_the_first_cell": {
+      "defect": "Every row of a union gets the offset of the first cell of its leg.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_columns/laws.rs",
+          "find": "offsets.push(at);",
+          "replace": "offsets.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_columns/laws.rs",
+          "function": "a_union_row_reads_its_own_value",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "every_row_opens_a_run": {
+      "defect": "A writer offers each row as one that differs from the row before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_columns/laws.rs",
+          "find": "let _ = runs.row(joins[row]);",
+          "replace": "let _ = runs.row(false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_columns/laws.rs",
+          "function": "the_ends_written_separate_the_runs",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     }
   }
 }
