@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/partner.rs"
       ],
       "require": {
-        "an import records the regions its image carries and then the lost source": "let replaced = image\\.base\\(\\)\\.replaced\\.followed_by\\(\\(\\*lost\\)\\.clone\\(\\)\\)\\?;[\\s\\S]{0,200}?self\\.root\\.inherit\\(\\*replacement, lineage\\.founder\\(\\), &replaced\\)\\.await\\?;"
+        "an import records the regions its image carries and then the lost source": "let replaced = image\\.base\\(\\)\\.replaced\\.followed_by\\(\\(\\*lost\\)\\.clone\\(\\)\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*self\\.root\\.inherit\\(\\*replacement, lineage\\.founder\\(\\), &replaced\\)\\.await\\?;\\s*self\\.require_images\\(\\*replacement\\)\\.await\\?;\\s*self\\.families\\.adopt\\(lineage\\)\\.await\\?;"
       }
     },
     {

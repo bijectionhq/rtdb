@@ -1525,6 +1525,7 @@ struct RecordingPoolWork {
     /// Whether fork staging collection still owes unfenced physical obligations (`LogicallyClosed`).
     fork_staging_pending: Mutex<bool>,
     disposal_under_way: Mutex<std::collections::BTreeSet<Db>>,
+    import_windows: Mutex<std::collections::BTreeMap<Db, rtdb_reclaim::ImportWindow>>,
 }
 
 #[async_trait]
@@ -1585,6 +1586,9 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
     async fn withdraw_late_birth(&self, db: Db) -> Result<bool> {
         self.ops.lock().push(format!("withdraw_late_birth:{db}"));
         Ok(!self.disposal_under_way.lock().contains(&db))
+    }
+    async fn import_window(&self, db: Db) -> Result<Option<rtdb_reclaim::ImportWindow>> {
+        Ok(self.import_windows.lock().get(&db).copied())
     }
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
         self.ops.lock().push(format!("collect_fork_staging:{child}:{attempt}"));
@@ -2173,4 +2177,18 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     work.disposal_under_way.lock().clear();
     assert_eq!(runner.fire_purpose(imported, &late).await.unwrap(), FireOutcome::Done);
     assert!(matches!(heads.heads.lock().get(&imported).unwrap().3, Standing::Live { .. }));
+
+    // An import that recorded its birth and stopped is ended unborn once its images have ended, and not before. One that was
+    // born and that Control never recorded is left to an operator.
+    let (refused, unrecorded) = (Db(Uuid::from_u128(808)), Db(Uuid::from_u128(809)));
+    heads.insert_live(unrecorded, 1, 5, 1);
+    let images = rtdb_reclaim::ImportWindow::until(rtdb_value::timestamp::Timestamp(9_000));
+    for db in [refused, unrecorded] { work.import_windows.lock().insert(db, images); }
+    assert_eq!(runner.fire_purpose(refused, &late).await.unwrap(), FireOutcome::NotYet);
+    assert!(!heads.retired_unborn.lock().contains(&refused), "a repeat can still bear it");
+    *heads.fork_time_lo.lock() = 9_000;
+    assert_eq!(runner.fire_purpose(refused, &late).await.unwrap(), FireOutcome::Done);
+    assert!(heads.retired_unborn.lock().contains(&refused) && heads.unborn_disposals.lock().contains(&refused));
+    assert_eq!(runner.fire_purpose(unrecorded, &late).await.unwrap(), FireOutcome::NotYet);
+    assert!(!heads.retired_unborn.lock().contains(&unrecorded));
 }

@@ -967,6 +967,7 @@ The table says what is registered. A run record says what passed.
 | [`feed_freshness`](../verus/feed_freshness/area.json) | 23 | 14 | `rust/crates/pool-feed/src/head_read.rs` |
 | [`feed_hold`](../verus/feed_hold/area.json) | 7 | 4 | `rust/crates/typed/src/changes/feed_hold_step.rs` |
 | [`feed_wait`](../verus/feed_wait/area.json) | 10 | 7 | `rust/crates/database/src/read_progress/watched.rs`, `rust/crates/database/src/serving/feed_wait.rs` |
+| [`family_end`](../verus/family_end/area.json) | 9 | 6 | `rust/crates/reclaim/src/family_end.rs` |
 | [`fence_claims`](../verus/fence_claims/area.json) | 4 | 3 | `rust/crates/typed/src/judge/fence/claims.rs` |
 | [`fence_mark`](../verus/fence_mark/area.json) | 13 | 8 | `rust/crates/typed/src/fence/mark.rs`, `rust/crates/typed/src/fence/spans.rs` |
 | [`fence_premise`](../verus/fence_premise/area.json) | 4 | 6 | `rust/crates/tx/src/transact/fence_premise.rs` |

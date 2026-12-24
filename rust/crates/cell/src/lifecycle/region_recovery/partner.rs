@@ -28,11 +28,12 @@ use rtdb_keys::family_head::recovery::{
 use logkeeper_contract::OnlineBounds;
 use rtdb_log::database_scope::PoolLog;
 use rtdb_lineage::lineage_secrets::{
-    KeyHomeLineageSecrets, RegionDestruction, family_root, lineage_of, record_region_destruction,
+    KeyHomeLineageSecrets, RegionDestruction, family_root, lineage_of, record_region_destruction, replaced_regions,
 };
+use rtdb_reclaim::ImportWindow;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
-    error::{Anomaly, Result},
+    error::{Anomaly, Kind, NotFoundKind, Result},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -161,18 +162,23 @@ pub enum PartnerAnswer {
     Destroyed(RegionDestruction),
 }
 
-/// The storage plane of this Cell: wraps the inherited family key under this Cell's key home, roots the family at the
-/// replacement and bears the replacement's catalog through the [`ReplacementRoot`]. Every step is idempotent.
+/// The storage plane of this Cell: roots the family at the replacement, wraps the inherited family key under this Cell's
+/// key home and bears the replacement's catalog through the [`ReplacementRoot`]. Every step is idempotent.
 pub struct ReplacementPlane {
     cell: CellName,
     units: Arc<UnitStore>,
     families: KeyHomeLineageSecrets,
     root: Arc<dyn ReplacementRoot>,
+    clock: Arc<dyn KeeperClock>,
 }
 
 impl ReplacementPlane {
-    pub fn new(cell: CellName, units: Arc<UnitStore>, families: KeyHomeLineageSecrets, root: Arc<dyn ReplacementRoot>) -> Self {
-        Self { cell, units, families, root }
+    /// `clock` is the keepers' clock that ends the imports of a family ([`Self::require_images`]).
+    pub fn new(
+        cell: CellName, units: Arc<UnitStore>, families: KeyHomeLineageSecrets, root: Arc<dyn ReplacementRoot>,
+        clock: Arc<dyn KeeperClock>,
+    ) -> Self {
+        Self { cell, units, families, root, clock }
     }
 
     /// Check the birth against its image, then inherit the family and bear the replacement. Nothing is written before
@@ -199,8 +205,11 @@ impl ReplacementPlane {
         };
         let bound = binding.digest()?;
         let replaced = image.base().replaced.followed_by((*lost).clone())?;
-        self.families.adopt(lineage).await?;
+        // The birth goes first, so that a member leads to the adopted key wherever this attempt stops, and so that the clock is
+        // read after it. A repeat takes the same steps and reads the clock again.
         self.root.inherit(*replacement, lineage.founder(), &replaced).await?;
+        self.require_images(*replacement).await?;
+        self.families.adopt(lineage).await?;
         let committed_birth_digest = self.root.bear(&birth).await?;
         self.require_inherited_lineage(*replacement, binding.lineage).await?;
         Ok(PartnerBirth {
@@ -216,6 +225,26 @@ impl ReplacementPlane {
             founder: lineage.founder(),
             founder_bound: image.base().founder.into(),
             destroyed: image.base().destroyed.clone(),
+        })
+    }
+
+    /// Refuses an import once the images of its family may have ended. From when they certainly have, the disposal of the
+    /// family's last member destroys the lineage key for good ([`ImportWindow`]). It lists the members after that, so it
+    /// finds every import that passes here. One that is refused is ended unborn by the timer that it armed
+    /// ([`crate::lifecycle::acts::LifecycleActs::end_unborn_import`]).
+    async fn require_images(&self, replacement: Uuid) -> Result<()> {
+        let Some(images_end) = replaced_regions(&self.units, replacement).await?.images_end() else {
+            return Err(fault("An imported family names no lost region"));
+        };
+        let window = ImportWindow::until(images_end);
+        let round = self.clock.round().await?;
+        let (lower, upper) = (Timestamp(round.earliest_end_us()), Timestamp(round.latest_begin_us()));
+        if window.admits(lower, upper) { return Ok(()); }
+        Err(if window.has_ended(lower, upper) {
+            Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery images of this family have ended")
+        } else {
+            Anomaly::from_code(rtdb_keys::errors::ROUND_UNDETERMINED,
+                "The keeper round straddles the end of the family's recovery images; a fresh round decides")
         })
     }
 

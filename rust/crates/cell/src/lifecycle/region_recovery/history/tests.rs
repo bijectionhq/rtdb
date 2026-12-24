@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, num::NonZeroU64};
+use std::{collections::BTreeSet, num::NonZeroU64, sync::atomic::{AtomicI64, Ordering}};
 
 use parking_lot::Mutex;
 
@@ -9,7 +9,7 @@ use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::recovery::{
     Bucket, CertificateReadRefusal, Generation, Object, RecoveryImage,
     RecoveryImageBuilder, RegionalKey,
-    cell::{BirthBinding, RegionLoss, WriterFence},
+    cell::{BirthBinding, RegionLoss, WriterFence, keeper_rounds::KeeperAt},
     image::{
         CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBinding, ImageBirth, ImageClass,
         ImageRecord, ImageSuffix,
@@ -188,6 +188,8 @@ struct Fixture {
     units: Arc<UnitStore>,
     families: KeyHomeLineageSecrets,
     root: Arc<CountingRoot>,
+    /// What the keepers answer. The images of the family end at the time of the certified cut.
+    clock: Arc<AtomicI64>,
 }
 
 impl Fixture {
@@ -208,15 +210,17 @@ async fn fixture() -> Fixture {
     )));
     let families = KeyHomeLineageSecrets::new(Arc::clone(&units), Arc::clone(units.keys().lineages()));
     let root = Arc::new(CountingRoot { units: Arc::clone(&units), born: Mutex::new(BTreeSet::new()) });
+    let clock = Arc::new(AtomicI64::new(0));
     let plane = ReplacementPlane::new(
         realm("partner"), Arc::clone(&units), families.clone(), Arc::clone(&root) as Arc<dyn ReplacementRoot>,
+        Arc::new(KeeperAt(Arc::clone(&clock))),
     );
     let node = Arc::new(StagedNode { plane, staged: Mutex::new(None), opened_pool: Mutex::new(Pool::new("partner")) });
     let founders = FounderCommission { control: partner_control().await, pool: Pool::new("partner") };
     let history = ImportedHistory::new(
         RegisterStore::in_memory(), Cell::new("partner"), records.clone(), founders, Arc::clone(&node) as Arc<dyn PartnerNode>,
     );
-    Fixture { history, node, records, units, families, root }
+    Fixture { history, node, records, units, families, root, clock }
 }
 
 /// This Cell's Control member identity, which signs the re-established founder entry.
@@ -449,6 +453,29 @@ async fn a_replacement_refuses_a_family_key_other_than_the_one_this_cell_holds()
     fixture.families.adopt(&LineageKey::new(FOUNDER, rtdb_keys::keyrings::Key32::new([1; 32]))).await.unwrap();
     assert!(fixture.bear(birth(&image), &intent()).await.is_err());
     assert_eq!(fixture.root.births(), 0);
+}
+
+/// The first attempt records its birth and stops before the keepers answer. The images end, and the disposal of the family's
+/// last member can destroy the key from then on. The repeat reads the clock again, adopts nothing and bears nothing.
+#[tokio::test]
+async fn an_import_that_recorded_its_birth_goes_on_only_before_the_images_end() {
+    let fixture = fixture().await;
+    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let end = point(&image).cut.system_time;
+    let source = ReplacedRegion::new("source", Uuid::from_u128(4), "east", end, end).unwrap();
+    fixture.root.inherit(REPLACEMENT, FOUNDER, &ReplacedRegions::default().followed_by(source).unwrap()).await.unwrap();
+
+    fixture.clock.store(end.0, Ordering::SeqCst);
+    for _ in 0..2 {
+        assert!(fixture.bear(birth(&image), &intent()).await.is_err());
+        assert_eq!(fixture.root.births(), 0);
+        assert!(!fixture.families.holds(FOUNDER).await.unwrap(), "a refused import holds no key");
+    }
+    assert!(rtdb_lineage::lineage_secrets::has_birth(&fixture.units, REPLACEMENT).await.unwrap(), "its timer ends it unborn");
+
+    fixture.clock.store(end.0 - 1, Ordering::SeqCst);
+    fixture.bear(birth(&image), &intent()).await.unwrap();
+    assert!(fixture.families.holds(FOUNDER).await.unwrap());
 }
 
 #[tokio::test]

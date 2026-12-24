@@ -1,0 +1,135 @@
+{
+  "summary": "The lineage key of a fork family is destroyed only by a permission that one decision makes. For a family imported from a lost region it needs a keeper round by which every image has certainly ended, and a list of the members, begun after that round answered, that names no other. An import goes on only by a round, begun after its birth was recorded, by which the images have certainly not ended. So an import that went on is on the list (FAMILY-END-1), no repeat goes on once they have ended (FAMILY-END-2), and the permission names one family and one last member (FAMILY-END-3). That a round's bounds enclose the true time is a premise, and so is that the list is complete.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "family_end",
+    "--verify-module",
+    "laws"
+  ],
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/collection.rs",
+    "rust/crates/lineage/src/lineage_secrets.rs",
+    "rust/crates/cell/src/lifecycle/region_recovery/partner.rs",
+    "rust/crates/cell/src/lifecycle/acts/terminal.rs"
+  ],
+  "required_functions": {
+    "proof::family_end::ImportWindow::until": "rust/crates/reclaim/src/family_end.rs",
+    "proof::family_end::ImportWindow::admits": "rust/crates/reclaim/src/family_end.rs",
+    "proof::family_end::ImportWindow::has_ended": "rust/crates/reclaim/src/family_end.rs",
+    "proof::family_end::CondemnedFamily::decide": "rust/crates/reclaim/src/family_end.rs",
+    "proof::family_end::CondemnedFamily::founder": "rust/crates/reclaim/src/family_end.rs",
+    "proof::family_end::CondemnedFamily::last": "rust/crates/reclaim/src/family_end.rs",
+    "proof::laws::an_import_that_went_on_is_on_the_list": "verification/verus/family_end/laws.rs",
+    "proof::laws::an_ended_window_admits_no_repeat": "verification/verus/family_end/laws.rs",
+    "proof::laws::a_condemned_family_has_no_member_and_no_import_left": "verification/verus/family_end/laws.rs"
+  },
+  "controls": {
+    "both_sides_on_the_lower_bound": {
+      "defect": "The import and the disposal judge by the same bound, so an import can record its birth after the list and still go on.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "        upper.0 < self.images_end.0\n",
+          "replace": "        lower.0 < self.images_end.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "both_sides_on_the_upper_bound": {
+      "defect": "The disposal takes the images as ended while an import can still be admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "        self.images_end.0 <= lower.0\n",
+          "replace": "        self.images_end.0 <= upper.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "has_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_list_from_before_the_wait": {
+      "defect": "The key goes by a list of members that was read before the imports had ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "                if !listed.follows(judged) { return Err(FamilyKept::ListedEarly); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_with_open_imports": {
+      "defect": "The key goes while an image of the family can still be imported.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "                if !window.has_ended(lower, upper) { return Err(FamilyKept::ImportsOpen); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_with_a_member": {
+      "defect": "The key goes while another member of the family can need it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "                if others { return Err(FamilyKept::Members); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_member_names_the_family": {
+      "defect": "The permission for an imported family names its last member as the founder.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "                Ok(Self { founder, last })\n",
+          "replace": "                Ok(Self { founder: last, last })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

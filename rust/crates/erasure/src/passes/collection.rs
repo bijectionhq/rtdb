@@ -23,8 +23,8 @@ use crate::storage::{DisposalStep, ErasureStorage};
 use rtdb_store::ObjectRead;
 use super::reach::{BirthEdges, CatalogRoot, ReaderReads};
 use rtdb_reclaim::{
-    Abandoned, BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, DisposalVerdict, KeepReason, MissingEvidence, ReachEvidence,
-    ReachReaders, RemovalDecision, RootSet, Word, decide_abandoned, decide_object_removal_from_reach,
+    Abandoned, BirthReference, ClaimEvidence, ClaimantKind, Claims, CondemnedFamily, Coverage, DisposalVerdict, FamilyEvidence, FamilyKept,
+    ImportWindow, KeepReason, MissingEvidence, ReachEvidence, ReachReaders, RemovalDecision, RootSet, Word, decide_abandoned, decide_object_removal_from_reach,
     decide_swap_discard,
 };
 use std::{
@@ -298,6 +298,14 @@ pub(crate) async fn disposal(store: &UnitStore, db_id: Uuid) -> Result<Disposal>
 fn series_retirement(retirement: Option<&rtdb_keys::KeyRetirement>) -> Result<&rtdb_keys::KeyRetirement> {
     retirement.ok_or_else(|| Anomaly::from_code(crate::errors::DISPOSAL_WITHOUT_RETIREMENT,
         "This process cannot destroy the key series of a database, so it cannot dispose of one"))
+}
+
+/// Why the disposal of a family's last member leaves the lineage key.
+enum FamilyWait {
+    /// A database of the family can still be imported until then.
+    Until(Timestamp),
+    /// Another member came. The key goes with that one.
+    Member,
 }
 
 pub struct Reclamation<'a> {
@@ -3766,12 +3774,6 @@ impl Reclamation<'_> {
         refuse_owner_references(store, db_id).await?;
         let reference = lineage::incoming_birth_catalog(store, db_id).await?;
         let parent = tombstone.parent();
-        // The family's last member here: its founder, or a regional replacement that inherited a family founded elsewhere.
-        let rooted = match parent {
-            None => self.last_root(db_id).await?,
-            Some(_) => None,
-        };
-        let last_member = rooted.is_some();
         if let Some(parent) = parent {
             lineage::hold_disposing_child(store, parent, db_id).await?;
             if !lineage::forget_child(store, parent, db_id).await? {
@@ -3784,6 +3786,13 @@ impl Reclamation<'_> {
         if !lineage::spend(store, db_id).await? {
             return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
+        // The family's last member here: its founder, or a regional replacement that inherited a family founded elsewhere.
+        // Asked once this id is spent, so of two members that end together the later one finds itself the last.
+        let rooted = match parent {
+            None => self.last_root(db_id).await?,
+            Some(_) => None,
+        };
+        let last_member = rooted.is_some();
         if !last_member {
             lineage_secrets::forget_birth(store, db_id).await?;
         }
@@ -3842,15 +3851,21 @@ impl Reclamation<'_> {
                 return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
             }
         }
-        if last_member && let Some(until) = self.awaited_imports(db_id).await? {
-            return Ok((deleted, DisposalProgress::Remaining { until }));
-        }
+        let family = match rooted {
+            None => None,
+            Some(founder) => match self.condemn_family(db_id, founder).await? {
+                Ok(condemned) => Some(condemned),
+                Err(FamilyWait::Until(until)) => return Ok((deleted, DisposalProgress::Remaining { until })),
+                // It was imported while this disposal waited. Its own disposal asks again.
+                Err(FamilyWait::Member) => None,
+            },
+        };
         lineage::remove(store, db_id).await?;
-        if let Some(founder) = rooted {
+        if let Some(condemned) = family {
             // The root's birth record lets a retry find this step until the secret and slot are both gone.
-            self.storage.families().destroy_last_member(db_id, founder).await?;
-            lineage_secrets::forget_birth(store, db_id).await?;
+            self.storage.families().destroy_last_member(condemned).await?;
         }
+        if last_member { lineage_secrets::forget_birth(store, db_id).await?; }
         if let Some(parent) = parent {
             collection.forget_left_child(parent, db_id).await?;
         } else {
@@ -3869,30 +3884,57 @@ impl Reclamation<'_> {
     }
 
     /// The family that `database` roots in this storage domain, if it is the last to do so. Several databases of one family
-    /// can be imported from a lost region, and all of them and their forks read under the one key that was adopted. Each is
-    /// admitted to disposal for good before it asks, so of two that end together at least one finds itself the last.
+    /// can be imported from a lost region, and all of them and their forks read under the one key that was adopted. Each
+    /// has spent its id before it asks, so of two that end together at least one finds itself the last.
     async fn last_root(&self, database: Uuid) -> Result<Option<Uuid>> {
         let store = self.storage.store().as_ref();
         let Some(founder) = lineage_secrets::family_root(store, database).await? else { return Ok(None) };
         if founder == database { return Ok(Some(founder)); }
-        let records = CollectionRecords::new(store);
-        for member in lineage::descendants(store, founder).await? {
-            if member != database && lineage_secrets::has_birth(store, member).await? && !records.disposal_admitted(member).await? {
-                return Ok(None);
-            }
-        }
-        Ok(Some(founder))
+        Ok(if self.has_other_member(database, founder).await? { None } else { Some(founder) })
     }
 
-    /// Until when the disposal of `database`, the last member of its family here, waits for other databases of the family that
-    /// can still be imported from a lost region. They need the adopted lineage key, and a destroyed one is never adopted
-    /// again. `None` for a family founded here, and once every image has ended for certain.
-    async fn awaited_imports(&self, database: Uuid) -> Result<Option<Timestamp>> {
-        let regions = lineage_secrets::replaced_regions(self.storage.store().as_ref(), database).await?;
-        let Some(end) = regions.images_end() else { return Ok(None) };
-        let now = self.time.witness_scope().await?;
-        if rtdb_log::WitnessedDeadline::from_micros(end.0).judge(now) == rtdb_log::DeadlineVerdict::Past { return Ok(None); }
-        Ok(Some(end.max(self.next_disposal_pass())))
+    /// Whether the family of `founder` has another member here that can still need its key. A member stops counting once its
+    /// id is spent: before that a branch can still join it, also while its disposal is under way.
+    async fn has_other_member(&self, database: Uuid, founder: Uuid) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let members = lineage::descendants(store, founder).await?;
+        for &member in &members {
+            if member != database && lineage_secrets::has_birth(store, member).await? && !lineage::lineage(store, member).await?.is_spent() {
+                return Ok(true);
+            }
+        }
+        // A member can have joined through one that this walk then found spent. A spent id takes no other, so a list that
+        // did not grow is whole.
+        Ok(lineage::descendants(store, founder).await? != members)
+    }
+
+    /// The permission to destroy the key of the family of `founder`, whose last member here is `database`. Other databases of
+    /// the family can still be imported from a lost region. They need the adopted key, and a destroyed one is never adopted
+    /// again. So the members are listed again once a keeper round shows that every image has ended.
+    async fn condemn_family(&self, database: Uuid, founder: Uuid) -> Result<std::result::Result<CondemnedFamily, FamilyWait>> {
+        let evidence = if founder == database {
+            FamilyEvidence::FoundedHere
+        } else {
+            let regions = lineage_secrets::replaced_regions(self.storage.store().as_ref(), database).await?;
+            // An imported family always names a region.
+            let Some(images_end) = regions.images_end() else {
+                return Err(Anomaly::from_code(rtdb_lineage::errors::BIRTH_RECORD, format!("The imported family of {founder} names no lost region")));
+            };
+            let window = ImportWindow::until(images_end);
+            let now = Dated::read(self.time.witness_scope()).await?;
+            if !window.has_ended(now.lower(), now.upper()) {
+                return Ok(Err(FamilyWait::Until(images_end.max(self.next_disposal_pass()))));
+            }
+            let others = Dated::read(self.has_other_member(database, founder)).await?;
+            FamilyEvidence::Imported {
+                founder: rtdb_value::coord::DatabaseId::from_uuid(founder), window,
+                lower: now.lower(), upper: now.upper(), judged: now.answered(), others: *others, listed: others.since(),
+            }
+        };
+        Ok(CondemnedFamily::decide(rtdb_value::coord::DatabaseId::from_uuid(database), evidence).map_err(|kept| match kept {
+            FamilyKept::Members => FamilyWait::Member,
+            FamilyKept::ImportsOpen | FamilyKept::ListedEarly => FamilyWait::Until(self.next_disposal_pass()),
+        }))
     }
 
     /// The pages and published files each root reaches.

@@ -3292,8 +3292,8 @@ class HistoryShellTests(ShellCase):
                 ("Some(_) => self.last_root(db_id).await?,\n        };",),
             )
             self.check_rejected_replacements(
-                shell, law, "self.storage.families().destroy_last_member(db_id, founder).await?;",
-                ("self.storage.families().destroy_last_member(db_id, db_id).await?;",),
+                shell, law, "Err(FamilyWait::Member) => None,",
+                ("Err(FamilyWait::Member) => Some(condemned),",),
             )
 
     def test_missing_key_remask_reads_fresh_ancestor_erase_marks_and_fails_closed(self):
