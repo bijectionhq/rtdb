@@ -9,7 +9,7 @@ It was written on 2026-12-23 from the source. Nothing was run, and every size is
 Add one small record for each settled erase of a database: "every erase through position X is settled".
 A database that opens after that record was written keeps the closed units of those erases, and leaves their rows in the bucket.
 
-- **It saves** memory: a row of one version with a unit of its own costs 960 bytes today and about 225 after it. A row that shares its unit with others costs about nothing. The default of 256 MiB then holds about 1,200,000 such rows in place of 280,000.
+- **It saves** memory: an erase of a unit of its own that carried one row of one version costs 1,728 bytes today and 768 after it, of which 576 belong to its entry, its place in the family and its own list of units. A row that shares its unit with others costs about nothing. The default of 256 MiB then holds about 350,000 such erases in place of 150,000.
 - **It costs** one new stored record, one more read for each ledger at an opening, and a longer read for a request that starts before an old erase.
 - **It can wait.** The record only adds something, and a missing one means "nothing is settled". So it can come at any later time and closes no database.
 - **When:** once `rtdb_erase_ledger_filling_total` rises in a real deployment. Until then the operator can raise `domainStorage.eraseLedgerBytes`.

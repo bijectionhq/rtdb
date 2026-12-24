@@ -15,8 +15,8 @@ async fn an_erase_that_its_ledger_has_no_room_for_is_refused_before_it_is_record
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     for (key, id) in [(1, 1), (2, 2), (3, 3)] { writer.apply_transaction(&put(key, id, "row")).await.unwrap(); }
-    // A row and its boundary.
-    let one_erase = 2 * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
+    // A row, its boundary and the entry.
+    let one_erase = 3 * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
     writer.options.erase_ledger_bytes = one_erase;
     cell.erase(&mut writer, &erase(4, 1)).await.expect("an erase that fills the setting exactly fits");
     assert_eq!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FILLING_TOTAL), 1, "the operator is told before the first refusal");

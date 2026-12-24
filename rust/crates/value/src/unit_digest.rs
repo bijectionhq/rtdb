@@ -157,6 +157,9 @@ pub struct PurgedGenerations(BTreeMap<UnitDigest, u64>);
 impl PurgedGenerations {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
+    /// Of how many protections a generation was purged.
+    pub fn len(&self) -> usize { self.0.len() }
+
     pub fn get(&self, protection: &[u8; 32]) -> Option<u64> {
         if self.is_empty() { return None; }
         self.0.get(&UnitDigest::of(protection)).copied()

@@ -2,11 +2,13 @@
 //! erasure policy. No `async`, no store, no clock, and no ports.
 
 pub mod dependency;
+mod held_step;
 mod ledger_mark;
 mod mask;
 mod mask_step;
 pub mod policy;
 
+pub use held_step::Held;
 pub use ledger_mark::{LedgerMark, admit_publication};
 pub use mask::{EraseMark, ErasedIids, ErasedSubjects, FamilyErase, LedgerBoundary, LedgerTarget, LineageErasures, MissingPage, ResolutionParts, RowBoundaries};
 pub use mask_step::{EventMask, PublicationAdmission, Slot};

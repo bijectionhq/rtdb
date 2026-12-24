@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::{dependency, mask_step::Slot};
+use super::{dependency, held_step::Held, mask_step::Slot};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -173,6 +173,26 @@ fn name_row(rows: &mut BTreeMap<Iid, RowBoundaries>, iid: Iid, boundary: LedgerB
     }
 }
 
+/// The units of one erase, ascending, in one allocation that every copy of the masks shares. Most erases close one unit, and a
+/// set of its own would spend a whole node on it in every copy.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct EraseUnits(Arc<[[u8; 32]]>);
+
+impl EraseUnits {
+    fn extend(&mut self, units: impl IntoIterator<Item = [u8; 32]>) {
+        let mut joined: BTreeSet<[u8; 32]> = self.0.iter().copied().collect();
+        joined.extend(units);
+        if joined.len() != self.0.len() { self.0 = joined.into_iter().collect(); }
+    }
+
+    /// Adds the units of `other`, and shares its list where this one has none yet.
+    fn join(&mut self, other: &Self) {
+        if self.0.is_empty() { self.0 = Arc::clone(&other.0); } else { self.extend(other.0.iter().copied()); }
+    }
+
+    fn contains(&self, unit: &[u8; 32]) -> bool { self.0.binary_search(unit).is_ok() }
+}
+
 /// Every erased `(table, iid)` of a lineage chain, with the latest admission time of an erase that named it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineageErasures {
@@ -191,7 +211,7 @@ pub struct LineageErasures {
     issuers: BTreeSet<[u8; 16]>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
     /// reading database owes a resolution of its own history.
-    family: BTreeMap<([u8; 16], u64), BTreeSet<[u8; 32]>>,
+    family: BTreeMap<([u8; 16], u64), EraseUnits>,
     /// The legal deadline of each of them, which every resolution of it takes.
     family_due: BTreeMap<([u8; 16], u64), Timestamp>,
     /// First local resolution version for each (issuer, issuer position) in the member’s own ledger.
@@ -665,7 +685,7 @@ impl LineageErasures {
         }
         for (key, units) in &self.family {
             if !self.resolved.contains_key(key) {
-                for unit in units {
+                for unit in units.0.iter() {
                     masks.closed.remove(unit);
                 }
             }
@@ -773,7 +793,7 @@ impl LineageErasures {
     /// carrying one of its units their masking and purge. One of its own is among them while its rows are owed.
     pub fn unresolved(&self) -> Vec<FamilyErase> {
         self.family.iter().filter(|(erase, _)| !self.resolved.contains_key(*erase))
-            .map(|(&(issuer, position), units)| FamilyErase { issuer, position, units: units.clone() })
+            .map(|(&(issuer, position), units)| FamilyErase { issuer, position, units: units.0.iter().copied().collect() })
             .collect()
     }
 
@@ -843,7 +863,7 @@ impl LineageErasures {
         for erase in &other.rows_owed {
             self.rows_owed.insert(*erase);
             if let Some(units) = other.family.get(erase) {
-                self.family.entry(*erase).or_default().extend(units.iter().copied());
+                self.family.entry(*erase).or_default().join(units);
             }
         }
         let (family, resolved) = (&mut self.family, &self.resolved);
@@ -916,7 +936,7 @@ impl LineageErasures {
     pub fn extend_inherited(&mut self, other: &Self) {
         self.merge(other);
         for (&key, units) in &other.family {
-            self.family.entry(key).or_default().extend(units.iter().copied());
+            self.family.entry(key).or_default().join(units);
         }
         for (table, iids) in &other.tables {
             let whole = iids.erased.values().map(|mark| mark.time);
@@ -1066,8 +1086,9 @@ impl LineageErasures {
 
     pub fn is_empty(&self) -> bool { self.tables.values().all(ErasedIids::is_empty) && !self.has_closed_units() }
 
-    /// How many subjects, exact versions, feed boundaries and closed units the ledger view holds.
-    pub fn subjects(&self) -> usize {
+    /// What the ledger view holds, by kind. The tables, the ledgers of the chain and how far each was read or retired are not
+    /// counted: no erase adds one without end.
+    pub fn held(&self) -> Held {
         let masked: usize = self.tables.values().map(|iids| iids.erased.len() + iids.versions.len()).sum();
         let boundaries: usize = self.boundaries.values().flat_map(BTreeMap::values).flatten().map(|boundary| {
             match &boundary.target {
@@ -1075,8 +1096,21 @@ impl LineageErasures {
                 LedgerTarget::Exact(sources) => 1 + sources.len(),
             }
         }).sum();
-        masked + boundaries + self.closed.len() + self.custody_edeps.len()
+        Held {
+            rows: masked + boundaries,
+            entries: self.entries.len(),
+            custody: self.custody_edeps.len(),
+            closed: self.closed.len(),
+            erases: self.family.len(),
+            erase_units: self.family.values().map(|units| units.0.len()).sum(),
+            resolutions: self.resolved.len(),
+            parts: self.parts.len() + self.closings.len(),
+            generations: self.purged_generations.len(),
+        }
     }
+
+    /// [`Self::held`] in subjects, which the limit of a ledger is stated in.
+    pub fn subjects(&self) -> usize { self.held().subjects() }
 
     /// One table's erases grouped by mark, each the set of iids whose latest erase it is.
     #[cfg(test)]
@@ -1349,7 +1383,7 @@ mod tests {
             issuer: [1; 16], version: Version(version), time, target: LedgerTarget::Whole { ordinal: 0 },
         });
         assert_eq!(masks.boundaries(&table).unwrap()[&iid].to_vec(), expected.to_vec());
-        assert_eq!(masks.subjects(), 3);
+        assert_eq!(masks.subjects(), 5, "a mask, two boundaries and two entries");
         let mut descendant = LineageErasures::default();
         descendant.extend_inherited(&own);
         assert_eq!(descendant.boundaries(&table).unwrap()[&iid].to_vec(), expected.to_vec());
@@ -1401,6 +1435,25 @@ mod tests {
         let mut own = LineageErasures::default();
         own.extend(&root);
         assert!(own.closes(&gone), "the issuer's own ledger closes it too");
+    }
+
+    /// Unrun.
+    #[test]
+    fn every_record_that_an_erase_leaves_in_memory_counts_though_it_named_no_row() {
+        let (issuer, unit) = ([1; 16], [7; 32]);
+        let mut masks = LineageErasures::default();
+        for position in [5, 6] {
+            masks.record_boundaries(issuer, &ErasedSubjects { t_e: Timestamp(10), version: position, tables: BTreeMap::new(), versions: BTreeMap::new() });
+            masks.close_units([unit], Timestamp(40));
+            masks.issue_family(issuer, position, Timestamp(900), [unit]);
+        }
+        let none = Held::default();
+        assert_eq!(masks.held(), Held { entries: 2, closed: 1, erases: 2, erase_units: 2, ..none }, "the second erase closed the unit again");
+        masks.owe_rows(issuer, 6);
+        masks.record_part(issuer, 6, Timestamp(900));
+        masks.resolve(issuer, 6, Version(7));
+        assert_eq!(masks.held(), Held { entries: 2, closed: 1, erases: 2, erase_units: 2, resolutions: 1, parts: 2, ..none });
+        assert_eq!(masks.subjects(), 10);
     }
 
     #[test]

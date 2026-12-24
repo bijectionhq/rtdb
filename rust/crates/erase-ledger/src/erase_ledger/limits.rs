@@ -6,10 +6,11 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What one subject costs a database that reads its chain's ledgers (`LineageErasures::subjects`). A row or a version stands
+/// What one subject costs a database that reads its chain's ledgers (`rtdb_fold_core::erasure::Held`). A row or a version stands
 /// in the ledger as read, in the masks merged from the chain and, in a fork, in the masks bound to its own history. Each copy
-/// is a map entry of at most 56 bytes in nodes at least half full, and the copies share one allocation of about 100 bytes
-/// that names the row's ledger entries.
+/// is a map entry of at most 56 bytes, and the copies share one allocation of about 80 bytes that names the row's ledger
+/// entries. An entry, a closed unit and an erase of the family stand in the ledger as read and in the merged masks, in entries
+/// of at most 80 bytes. The nodes of a map are taken as 70 percent full, which keys without an order fill on average.
 pub const SUBJECT_BYTES: u64 = 192;
 
 /// How full `subjects` make the ledgers of a chain that new erases may fill to `limit` bytes. The limit stops a new erase

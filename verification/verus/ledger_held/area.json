@@ -1,0 +1,69 @@
+{
+  "summary": "What the erases of a ledger cost the memory of its readers is the sum over every kind of record that they hold, so an erase that was let in by its count takes no more than was counted. How many records of each kind there are, and what one of them costs in bytes, stay with the callers.",
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/mask.rs",
+    "rust/crates/tx/src/transact.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::held_step::Held::subjects": "rust/crates/fold-core/src/erasure/held_step.rs",
+    "proof::laws::an_erase_takes_no_more_than_was_counted": "verification/verus/ledger_held/laws.rs",
+    "proof::laws::an_erase_that_reached_no_row_still_counts": "verification/verus/ledger_held/laws.rs",
+    "proof::laws::a_count_past_every_number_is_the_greatest": "verification/verus/ledger_held/laws.rs"
+  },
+  "controls": {
+    "an_entry_costs_nothing": {
+      "defect": "The entries are held and not counted, as they were before.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/held_step.rs",
+          "find": "self.rows.saturating_add(self.entries)",
+          "replace": "self.rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/held_step.rs",
+          "function": "subjects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_units_of_each_erase_cost_nothing": {
+      "defect": "An erase keeps a list of its own units, and the count leaves it out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/held_step.rs",
+          "find": ".saturating_add(self.erase_units)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/held_step.rs",
+          "function": "subjects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_count_wraps_around": {
+      "defect": "A count past the greatest number starts again at nothing, and a full ledger has room.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/held_step.rs",
+          "find": ".saturating_add(self.generations)\n",
+          "replace": ".wrapping_add(self.generations)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/held_step.rs",
+          "function": "subjects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
