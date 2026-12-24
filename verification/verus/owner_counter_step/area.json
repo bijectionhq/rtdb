@@ -1,5 +1,5 @@
 {
-  "summary": "When an owner counter is due and what a decision may do with it. A counter that a page gives as closed is one that a settlement at the same floor accepts, for both take its due time from one function. The page names the earliest time at which another one closes. A retry is the next attempt at a time that fits. An actor opens no counter above its quota, and an add to one that stands is never refused for it.",
+  "summary": "When an owner counter is due and what a decision may do with it. A counter that a page gives as closed is one that a settlement at the same floor accepts, for both take its due time from one function. A settlement that ends a counter of another tenure waits for no retry. The page names the earliest time at which another one closes. A retry is the next attempt at a time that fits. An actor opens no counter above its quota, and an add to one that stands is never refused for it.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/owner_counters.rs"
   ],
@@ -8,6 +8,7 @@
   ],
   "required_functions": {
     "proof::step::due": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::step::settles_from": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::closed": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::stand": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::earliest": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
@@ -28,6 +29,23 @@
         {
           "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
           "function": "due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retry_of_an_old_tenure_keeps_a_counter_owed": {
+      "defect": "A counter that an older tenure tried can not be retired or parked before its retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if ends && other_tenure { i64::MIN } else",
+          "replace": "if ends && other_tenure && attempt == 0 { i64::MIN } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "function": "settles_from",
           "category": "postcondition not satisfied"
         }
       ]

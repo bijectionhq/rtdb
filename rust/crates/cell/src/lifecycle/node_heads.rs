@@ -24,7 +24,7 @@ use rtdb_value::coord::{TerminalCut, Version};
 use super::drop_park_step::{AfterFailedPark, after_failed_park};
 use super::ledger_loss::LedgerReads;
 use super::pool_heads::{PoolHeads, ResumeWrite, RetireOutcome};
-use super::seats::{KeptLook, Reopening, Rolled, Seats};
+use super::seats::{KeptLook, Reopening, Rolled, Seats, can_pass, counters_pending};
 use super::tenure::Permit;
 use crate::PoolLogs;
 use crate::decide::Place;
@@ -76,6 +76,31 @@ impl NodeHeads {
             Some((_, Place::Writer(_))) => Err(written_elsewhere(db)),
             _ => Ok(expected_version),
         }
+    }
+
+    /// How many owner counters `db` owes at `version`. `None` where nobody can tell or deliver them any more: no writer opens the
+    /// head, or its history can not be read. An error is one that passes, so only then may a Drop wait for the answer.
+    async fn owed_counters(&self, db: Db, version: u64, ledgers: LedgerReads<'_>) -> Result<Option<u64>> {
+        let told = async {
+            if self.heads.never_opens(db, version, ledgers).await? { return Ok(None); }
+            self.seats.owed_counters(db, version).await.map(Some)
+        };
+        match told.await {
+            Err(error) if !can_pass(&error.kind) => {
+                tracing::warn!(database = %db, code = %error.code.name, "A dropped database can not be read, so an owner counter that it may owe is lost");
+                Ok(None)
+            }
+            told => told,
+        }
+    }
+}
+
+/// Whether an ordered Drop waits until the database owes no owner counter. The owner of the database can say that they are given
+/// up. Nobody is asked about a discarded fork or a database that no caller was told of, since none had one to write to.
+fn waits_for_counters(evidence: &super::acts::DropEvidence) -> bool {
+    match evidence {
+        super::acts::DropEvidence::Named { record, .. } => !record.counters.abandoned,
+        super::acts::DropEvidence::Unbound { .. } | super::acts::DropEvidence::ForkDiscard { .. } => false,
     }
 }
 
@@ -154,15 +179,17 @@ impl HeadAuthority for NodeHeads {
                 let parked = self.seats.park_suspended(db, expected_version, identity).await?;
                 Ok(parked.sealed())
             }
-            SealOp::Drop { expected_version, standing, evidence } => {
+            SealOp::Drop { expected_version, standing, mut evidence } => {
                 let ledgers = LedgerReads::of(self.seats.opener());
                 let (expected_version, standing) = if standing.is_quarantined() {
                     (expected_version, standing)
                 } else {
-                    // Asked before the mark, since after it no caller can resume the database and deliver them.
-                    let named = matches!(&evidence, super::acts::DropEvidence::Named { .. });
-                    if named && !self.heads.ends_from_hot(db, expected_version, ledgers).await? {
-                        self.seats.require_counters_settled(db, expected_version).await?;
+                    // Asked before the mark, since after it no caller can resume the database and deliver them. An order whose
+                    // suspension carries the mark already goes on.
+                    if waits_for_counters(&evidence) && !standing.is_relied_on()
+                        && self.owed_counters(db, expected_version, ledgers).await?.is_some_and(|owed| owed != 0)
+                    {
+                        return Err(counters_pending(db).into());
                     }
                     self.heads.rely_for_drop(db, expected_version, &evidence, ledgers).await?
                 };
@@ -187,10 +214,19 @@ impl HeadAuthority for NodeHeads {
                     match parked {
                         Ok(version) => {
                             // Without a suspension a writer can have added one until the park. A suspended database was asked
-                            // before its mark, and is not refused after it.
-                            let open = matches!(standing.writer_admission(), WriterAdmission::Serving { .. });
-                            if open && matches!(&evidence, super::acts::DropEvidence::Named { .. }) {
-                                self.seats.require_counters_settled(db, version).await?;
+                            // before its mark, and is not refused after it. Then the count is only reported.
+                            let refuses = waits_for_counters(&evidence)
+                                && matches!(standing.writer_admission(), WriterAdmission::Serving { .. });
+                            if let super::acts::DropEvidence::Named { record, .. } = &mut evidence {
+                                record.counters.lost = match self.owed_counters(db, version, ledgers).await {
+                                    Ok(Some(owed)) if refuses && owed != 0 => return Err(counters_pending(db).into()),
+                                    Ok(owed) => owed,
+                                    Err(error) if refuses => return Err(error.into()),
+                                    Err(error) => {
+                                        tracing::warn!(database = %db, code = %error.code.name, "A database is dropped without a count of the owner counters that it owed");
+                                        None
+                                    }
+                                };
                             }
                             version
                         }

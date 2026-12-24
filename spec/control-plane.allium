@@ -1925,6 +1925,7 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- A terminal seal at another cut than the head, or of a split parent that recorded a decision past the cut, is refused HeadMoved with the head that stands.
     -- One of a suspended database is refused Suspended with the scope and the fence that stand.
     -- One with a single successor is refused as rtdb.multi/terminal-counters-pending while the head still owes an owner counter (transaction.allium R126). A successor is a fork, and a fork takes over no counter. A counter that a settlement retired or parked is owed no more.
+    -- An ordered Drop is refused the same way only if the counters were read and one is owed, or if the read failed for a reason that passes. The order can give them up (DropRecord.counters.abandoned), and a suspension that carries the mark, a head that no writer can open and a history that nobody can read refuse nothing. The answer tells how many were lost where somebody could count them.
     -- LifecycleActs refuses a terminal seal while quarantined or suspended, verifies the successor fork or ordered filtered split children and cut time, and measures retain_until from keeper upper time when retain_for is positive.
     -- A held writer first parks, and the terminal order verifies the resulting Cold predecessor.
     -- That predecessor must hold the full history on Home's log.

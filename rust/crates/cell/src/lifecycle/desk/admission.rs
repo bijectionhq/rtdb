@@ -74,11 +74,13 @@ impl LifecycleDesk {
     }
 
     /// Opens an authenticated scope's original Drop before resolving a fresh name or deadline. A replay keeps the
-    /// original's hold decision. The decision must name `database`, also in a replay.
+    /// original's hold decision. The decision must name `database`, also in a replay. A repeat that says something else about the
+    /// owner counters is another order, and needs a key of its own.
     #[allow(clippy::too_many_arguments)]
     pub async fn admit_scoped_drop(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
         pool: Pool, database: Db, writer_epoch: u64, caller_label: Vec<u8>, holds: rtdb_cell_records::records::HoldStatement,
+        counters_abandoned: bool,
     ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let budget = &DispatchBudget::standard(&self.monotonic);
         if caller.in_pool(&pool, Some(receipt_key)) != CallerStep::Held {
@@ -88,14 +90,15 @@ impl LifecycleDesk {
         let key = self.records.receipt_key(&pool, receipt_key)?;
         let original = self.records.receipts().read(&key).await?.and_then(|record| record.value.drop_plan);
         let origin = rtdb_cell_records::records::DropOrigin { caller_label, retry: None, scope_epoch: Some(writer_epoch) };
+        let counters = rtdb_cell_records::records::DropCounters::ordered(counters_abandoned);
         let (name, record) = match original {
-            Some(plan) if plan.database == database => (plan.name, DropRecord { origin, ..plan.record }),
+            Some(plan) if plan.database == database => (plan.name, DropRecord { origin, counters, ..plan.record }),
             Some(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "The original Drop names another database").into()),
             None => {
                 let name = self.recorded_name(database).await?;
                 let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::fork_time(), budget).await?
                     else { return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the keeper time for Drop").into()); };
-                (name, self.drop_record(lo_micros, origin, holds))
+                (name, self.drop_record(lo_micros, origin, holds, counters))
             }
         };
         self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Drop {

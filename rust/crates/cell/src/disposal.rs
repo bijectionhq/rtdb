@@ -469,7 +469,7 @@ pub(crate) fn disposal_retry(step: DisposalStep, deferrals: u32, now: Millis) ->
 fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     use rtdb_cell_records::records::DropOrigin;
 
-    let drop = |holds| DropRecord { admitted_at_micros: None, unreadable_by_micros: 7, origin: DropOrigin::default(), holds };
+    let drop = |holds| DropRecord { admitted_at_micros: None, unreadable_by_micros: 7, counters: Default::default(), origin: DropOrigin::default(), holds };
     let (dropped, ledger) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(4)));
     let said = |decision| DropHolds::ordered(HoldStatement { dropped, listed: dropped, decision }, dropped).unwrap();
     let ordered_holds = |stored: Option<&DropRecord>, selected: &SelectedOrder| self::ordered_holds(dropped, stored, selected);
@@ -961,7 +961,7 @@ impl DatabaseHeads for Dropped {
         Ok(Some(ObservedHead::Head {
             head: test_head(pool, 2, drop_end()),
             drop: Some(DropRecord {
-                admitted_at_micros: Some(4), unreadable_by_micros: 10, origin: Default::default(), holds: DropHolds::Unbound,
+                admitted_at_micros: Some(4), unreadable_by_micros: 10, counters: Default::default(), origin: Default::default(), holds: DropHolds::Unbound,
             }),
         }))
     }
@@ -1035,7 +1035,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     timers.arm(&other, "node").await.unwrap();
     let claim = claimed(&node, &disposal, &node_id).await;
     let key = claim.marker.key();
-    let drop = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let drop = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10, counters: Default::default(), origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
     records.record_drop(&pool, db, &drop).await.unwrap();
     assert!(RegisterDisposer(&node).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.is_err());
     let elsewhere = Pool::new("other");

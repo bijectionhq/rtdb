@@ -199,7 +199,7 @@ impl LifecycleApi {
         let lo_micros = self.fork_time_lower(caller).await.map_err(|e| refusal(&e))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(request.writer_epoch),
-        }, holds);
+        }, holds, rtdb_cell_records::records::DropCounters::ordered(request.owed_counters_abandoned));
         let (now, key) = self.fresh_receipt_key(caller);
         let req = LifecycleRequest::Drop {
             name,
@@ -465,7 +465,7 @@ impl LifecycleApi {
                 self.require_reach_or_own_order(capability, creator, database, &key, OwnOrder::Drop(database)).await?;
                 match self.desk.admit_scoped_drop(
                     caller, &key, now, self.pool.clone(), database,
-                    req.scope.writer_epoch, req.caller_label.to_vec(), req.holds,
+                    req.scope.writer_epoch, req.caller_label.to_vec(), req.holds, req.owed_counters_abandoned,
                 ).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),
                     Err(refused) => Err(desk_refusal(&refused)),
@@ -764,6 +764,7 @@ impl LifecycleApi {
                     database_id: wire(*database),
                     unreadable_by_micros: record.unreadable_by_micros,
                     caller_label: Some(Bytes::copy_from_slice(&record.origin.caller_label)),
+                    owner_counters_lost: record.counters.lost,
                 })
             }
             LifecycleOutcome::Restored { database, kept, receipt, .. } => {

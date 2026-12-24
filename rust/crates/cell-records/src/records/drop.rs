@@ -20,6 +20,27 @@ pub struct DropRecord {
     pub admitted_at_micros: Option<i64>,
     pub origin: DropOrigin,
     pub holds: DropHolds,
+    pub counters: DropCounters,
+}
+
+/// What a drop does with the owner counters that the database still owes. They are reported, and no failing receiver decides
+/// over a deletion.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DropCounters {
+    /// Whoever ordered the drop gives up the counters that are still owed. Without this statement the drop is refused while a
+    /// read shows that one is owed and the database can still be resumed to deliver it.
+    pub abandoned: bool,
+    /// How many counters were owed when the database ended, so that their receiver never hears of them. `None` where nobody
+    /// could count them, or nobody was asked: a damaged history, a quarantine, a restore that hides the head, a head that no
+    /// writer can open, and a drop that nobody ordered.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub lost: Option<u64>,
+}
+
+impl DropCounters {
+    /// What an order says before anybody counted.
+    pub fn ordered(abandoned: bool) -> Self { Self { abandoned, lost: None } }
 }
 
 /// What the owner of the legal holds decided before it ordered a drop. RTDB keeps no record of the holds in force, so it
@@ -138,7 +159,7 @@ impl DropRecord {
         let bound = i64::try_from(legal_erasure_bound.as_micros()).unwrap_or(i64::MAX);
         Self {
             unreadable_by_micros: fork_time_lo_micros.saturating_add(bound), admitted_at_micros: Some(fork_time_lo_micros),
-            origin, holds,
+            origin, holds, counters: DropCounters::default(),
         }
     }
 

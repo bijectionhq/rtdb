@@ -2424,6 +2424,8 @@ rule RefuseIncompatibleDefinition {
 -- A caller without them is refused Unauthorized before any counter is read, and a retained receipt still answers its retry.
 -- A settlement that names no incarnation, or that a publication carries, is refused InvalidMutation and applies nothing.
 -- A settlement that names a different revision of an existing pending counter is an invalid request and applies nothing.
+-- A retry waits at most one hour, and a decision refuses a longer delay as invalid. A replay does not ask, so a record keeps its meaning.
+-- A settlement that retires or parks a counter of another tenure waits for no retry: no add of that tenure can come any more.
 -- It retires one counter, re-arms its immutable amount, or parks the amount with a cause.
 -- A failed settlement leaves its counter discoverable and does not change any other counter.
 -- Retained revisions rewind with restore and retired histories expire with the retained history floor.

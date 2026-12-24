@@ -657,6 +657,7 @@ pub(crate) use birth::arm_late_birth;
 pub(super) use fork::fork_time;
 mod quarantine;
 mod terminal;
+pub(super) use terminal::{can_pass, counters_pending};
 
 #[cfg(test)]
 mod tests {

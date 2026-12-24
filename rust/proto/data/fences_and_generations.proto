@@ -181,6 +181,8 @@ message OwnerCounterAddress {
 // A standalone Submit mutation. The exact revision names the closed image.
 message OwnerCounterSettlement {
   message Retry {
+    // At most one hour. In the same tenure the counter is settled again only after it. A later tenure may retire or park the
+    // counter at once.
     uint64 delay_micros = 1;
     uint32 attempt = 2;
   }

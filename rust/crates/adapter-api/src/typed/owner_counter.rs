@@ -121,5 +121,8 @@ pub fn settlement_from_wire(wire: &proto::OwnerCounterSettlement) -> Result<Sett
     if !settlement.valid() {
         return Err(invalid_request_status("Invalid counter settlement"));
     }
+    if !settlement.waits_within_bound() {
+        return Err(invalid_request_status("An owner counter is tried again within one hour"));
+    }
     Ok(settlement)
 }

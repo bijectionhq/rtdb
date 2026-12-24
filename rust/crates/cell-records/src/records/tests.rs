@@ -781,12 +781,12 @@ fn a_hold_decision_drops_only_the_database_it_names() {
         assert_eq!(DropHolds::ordered(statement.clone(), dropped).unwrap(), DropHolds::Ordered(statement.clone()));
         for (scope_epoch, admitted) in [(None, false), (Some(0), false), (Some(3), true)] {
             let order = DropRecord {
-                admitted_at_micros: None, unreadable_by_micros: 7, origin: DropOrigin { scope_epoch, ..DropOrigin::default() },
+                admitted_at_micros: None, unreadable_by_micros: 7, counters: Default::default(), origin: DropOrigin { scope_epoch, ..DropOrigin::default() },
                 holds: DropHolds::Ordered(statement.clone()),
             };
             assert_eq!(order.require_writer().map_err(|refused| refused.code), if admitted { Ok(()) } else { Err(crate::errors::DROP_WRITER) });
         }
-        DropRecord { admitted_at_micros: None, unreadable_by_micros: 7, origin: DropOrigin::default(), holds: DropHolds::Unbound }.require_writer().unwrap();
+        DropRecord { admitted_at_micros: None, unreadable_by_micros: 7, counters: Default::default(), origin: DropOrigin::default(), holds: DropHolds::Unbound }.require_writer().unwrap();
         assert_eq!(DropHolds::ordered(statement, other).unwrap_err().code, crate::errors::DROP_STATEMENT);
     }
 }
@@ -815,7 +815,7 @@ async fn the_first_recorded_drop_stands() {
     let db2 = Db(Uuid::from_u128(2));
     let first = DropRecord {
         admitted_at_micros: None, unreadable_by_micros: 10,
-        origin: DropOrigin { caller_label: vec![0, 255], ..DropOrigin::default() },
+        counters: Default::default(), origin: DropOrigin { caller_label: vec![0, 255], ..DropOrigin::default() },
         holds: DropHolds::ordered(HoldStatement {
             dropped: db1, listed: db1, decision: HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7, fence_version: Some(Version(40)) },
         }, db1).unwrap(),
@@ -823,7 +823,7 @@ async fn the_first_recorded_drop_stands() {
     assert_eq!(records.record_drop(&pool, db1, &first).await.unwrap(), first);
     assert_eq!(
         records
-            .record_drop(&pool, db1, &DropRecord { admitted_at_micros: None, unreadable_by_micros: 20, origin: DropOrigin::default(), holds: crate::records::DropHolds::Unbound })
+            .record_drop(&pool, db1, &DropRecord { admitted_at_micros: None, unreadable_by_micros: 20, counters: Default::default(), origin: DropOrigin::default(), holds: crate::records::DropHolds::Unbound })
             .await
             .unwrap(),
         first

@@ -292,6 +292,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
                 let edit = OwnerCounterEdit { tenure, decision };
                 view.meta().check_owner_counter_edit(&edit, cut.system_time)?;
                 view.meta().require_owner_counter_room(&edit)?;
+                rtdb_fold_persisted::history::DbHead::require_owner_counter_retry_bound(&edit)?;
                 decided.metadata.set_owner_counter_edit(Some(edit));
             }
             decided.metadata.set_generation_floors(rtdb_typed::generation_floor::GenerationFloors::of_arm(selected));

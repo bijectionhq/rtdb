@@ -429,6 +429,7 @@ impl LifecycleRequest {
                 h.update(db.0.as_bytes());
                 json(&mut h, &record.origin.caller_label)?;
                 json(&mut h, &record.origin.scope_epoch)?;
+                json(&mut h, &record.counters.abandoned)?;
                 json(&mut h, scope)?;
                 json(&mut h, lost)?;
             }
@@ -958,8 +959,10 @@ impl LifecycleDesk {
     /// bound (K11: stamped per drop, never recomputed).
     pub fn drop_record(
         &self, fork_time_lo_micros: i64, origin: rtdb_cell_records::records::DropOrigin, holds: rtdb_cell_records::records::DropHolds,
+        counters: rtdb_cell_records::records::DropCounters,
     ) -> rtdb_cell_records::records::DropRecord {
-        rtdb_cell_records::records::DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin, holds)
+        let stamped = rtdb_cell_records::records::DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin, holds);
+        rtdb_cell_records::records::DropRecord { counters, ..stamped }
     }
 
     pub(crate) fn entropy(&self) -> &dyn logkeeper_contract::effects::Entropy { self.entropy.as_ref() }

@@ -30,6 +30,9 @@ pub const FEATURE: &str = "typed.owner-counters";
 pub const PAGE_SIZE: usize = 64;
 /// The counters that one actor may hold pending in one database.
 pub const MAX_ACTOR_COUNTERS: usize = 1024;
+/// The longest time that a retry may wait: one hour. A counter whose retry waits can be settled in the same tenure only at its
+/// time, so a delay without a bound would keep it owed for ever.
+pub const MAX_RETRY_DELAY_MICROS: u64 = 3_600_000_000;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Tenure {
@@ -69,6 +72,14 @@ impl Key {
 }
 
 impl Settlement {
+    /// Whether a retry waits no longer than it may. A recorded settlement is replayed without this question.
+    pub fn waits_within_bound(&self) -> bool {
+        match &self.outcome {
+            Outcome::Retry { delay_micros, .. } => *delay_micros <= MAX_RETRY_DELAY_MICROS,
+            Outcome::Retire | Outcome::Park { .. } => true,
+        }
+    }
+
     pub fn valid(&self) -> bool {
         self.address.tenure.epoch > 0
             && self.address.key.valid()

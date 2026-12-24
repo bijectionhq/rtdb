@@ -238,7 +238,8 @@ message CreateReply {
 // serving writer is refused. That refusal is WriterEpochStale, whose current_scope is the suspended scope, or the head's
 // if nothing suspends it. It is final for that order: look at the legal holds again before a new one.
 // A database that still owes owner counters is refused with rtdb.multi/terminal-counters-pending, and nothing changes:
-// settle them, after a resume if it is suspended, and order the drop again.
+// settle them, after a resume if it is suspended, and order the drop again. Or give them up with owed_counters_abandoned,
+// in an order with another retry key. Counters that nobody can read or deliver any more refuse nothing.
 
 message DropRequest {
   reserved 1;
@@ -249,6 +250,8 @@ message DropRequest {
   bytes caller_label = 3;
   // Required. A retry keeps the decision the first call recorded.
   rtdb.admission.v1.HoldDecision holds = 5;
+  // Gives up the owner counters that the database still owes, so that they do not refuse the drop. Dropped tells how many.
+  bool owed_counters_abandoned = 6;
 }
 
 message Dropped {
@@ -266,6 +269,9 @@ message Dropped {
   // The label in the first Drop record, returned to the authenticated principal and retry key that admitted it.
   // Present even when empty.
   optional bytes caller_label = 3;
+  // How many owner counters the database still owed when it ended. Their receivers never hear of them. Absent where nobody
+  // could count them, because the history is damaged, or no writer or read could open the database. Absent is not zero.
+  optional uint64 owner_counters_lost = 4;
 }
 
 message DropReply {

@@ -312,7 +312,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
             name: name.clone(),
             pool: Pool::new("p"),
             db,
-            record: DropRecord { admitted_at_micros: None, unreadable_by_micros: 100, origin: DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound },
+            record: DropRecord { admitted_at_micros: None, unreadable_by_micros: 100, counters: Default::default(), origin: DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound },
             scope: DropScope::Ordinary,
             lost: None,
         },

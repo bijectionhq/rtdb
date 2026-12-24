@@ -654,6 +654,13 @@ impl PoolHeads {
         Ok(unparkable(db, &committed, ledgers).await?.is_some())
     }
 
+    /// Whether no writer can open `db` from its head at `version`, parked or not, so that nobody can deliver an owner counter that
+    /// it owes. A head that moved says nothing, and whoever reads it next finds that.
+    pub(super) async fn never_opens(&self, db: Db, version: u64, ledgers: LedgerReads<'_>) -> Result<bool> {
+        let Some(committed) = self.read(db).await?.filter(|committed| committed.version() == version) else { return Ok(false) };
+        Ok(only_ends(&committed.head) || ledgers.lost_entry(db, &committed.head.value).await?.is_some())
+    }
+
     /// Judges a Drop of `db` over the head at `version`, and marks the suspension it was judged over as relied on. From then
     /// on no hosted caller resumes the database or restores it, so nobody can keep an ordered Drop from its end. It answers
     /// the head version and the standing that the Drop goes on from.
@@ -1790,7 +1797,7 @@ mod tests {
         let version = heads.read(db).await.unwrap().unwrap().version();
         let evidence = DropEvidence::Named {
             name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
-            record: DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, origin: DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound },
+            record: DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound },
             scope: DropScope::Quarantined { version, evidence_digest },
         };
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
@@ -2222,7 +2229,7 @@ mod tests {
             let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
             let pool = Pool::new("pool");
             let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), log.pool(), Arc::new(Local(log.pool())), records.clone());
-            let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, origin: DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+            let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
             let evidence = DropEvidence::Named {
                 name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
                 record: record.clone(), scope: DropScope::Ordinary,
@@ -2321,7 +2328,7 @@ mod tests {
         }
 
         fn drop_record(unreadable_by_micros: i64) -> rtdb_cell_records::records::DropRecord {
-            rtdb_cell_records::records::DropRecord { admitted_at_micros: None, unreadable_by_micros, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound }
+            rtdb_cell_records::records::DropRecord { admitted_at_micros: None, unreadable_by_micros, counters: Default::default(), origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound }
         }
 
         fn evidence(&self, record: rtdb_cell_records::records::DropRecord) -> DropEvidence {
@@ -3000,7 +3007,7 @@ mod tests {
         let evidence = crate::lifecycle::acts::DropEvidence::Named {
             name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
             record: rtdb_cell_records::records::DropRecord {
-                admitted_at_micros: None, unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default(),
+                admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(),
                 holds: rtdb_cell_records::records::DropHolds::Unbound,
             },
             scope: DropScope::Quarantined { version: 6, evidence_digest: [9; 32] },

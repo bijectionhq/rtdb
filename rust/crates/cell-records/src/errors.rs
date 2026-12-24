@@ -213,7 +213,7 @@ pub const STORAGE_UNAVAILABLE: Code = Code::new("rtdb.census/storage-unavailable
 pub const TAKEOVER: Code = Code::new("rtdb.multi/takeover", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TERMINAL_EVIDENCE: Code = Code::new("rtdb.multi/terminal-evidence", Kind::Incorrect(IncorrectKind::Invalid));
 /// A `seal_terminal` with one successor over a database that still owes owner counters to their receiver. A fork takes over
-/// none, so the seal would lose them.
+/// none, so the seal would lose them. Also an ordered drop of such a database that does not give them up.
 pub const TERMINAL_COUNTERS_PENDING: Code = Code::new("rtdb.multi/terminal-counters-pending", Kind::Conflict(ConflictKind::Conflict));
 /// A terminal decision's evidence is still settling: its `End` names a successor whose create-only
 /// evidence record is not readable yet.

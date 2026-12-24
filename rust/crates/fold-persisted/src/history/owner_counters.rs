@@ -9,7 +9,7 @@ use std::{
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 use rtdb_typed::{
     fence::FenceActor,
-    owner_counter::{Add, Address, MAX_ACTOR_COUNTERS, Outcome, PAGE_SIZE, Settlement, Tenure},
+    owner_counter::{Add, Address, MAX_ACTOR_COUNTERS, MAX_RETRY_DELAY_MICROS, Outcome, PAGE_SIZE, Settlement, Tenure},
 };
 use rtdb_value::{
     coord::Version,
@@ -252,8 +252,12 @@ impl OwnerCounterSnapshot {
                         "A settlement must name the exact pending owner counter revision",
                     ));
                 }
-                let due = step::due(settlement.address.tenure != edit.tenure, *due_micros, *attempt);
-                if !step::closed(due, witnessed_lo.0) {
+                let ends = match settlement.outcome {
+                    Outcome::Retire | Outcome::Park { .. } => true,
+                    Outcome::Retry { .. } => false,
+                };
+                let from = step::settles_from(ends, settlement.address.tenure != edit.tenure, *due_micros, *attempt);
+                if !step::closed(from, witnessed_lo.0) {
                     return Err(moved());
                 }
                 let image = match &settlement.outcome {
@@ -465,6 +469,18 @@ impl DbHead {
         Ok(())
     }
 
+    /// Refuses a retry that would wait longer than [`MAX_RETRY_DELAY_MICROS`]. The decision asks it and a replay does not, as for
+    /// the room of an actor.
+    pub fn require_owner_counter_retry_bound(edit: &OwnerCounterEdit) -> Result<()> {
+        match &edit.decision {
+            CounterDecision::Settle { settlement, .. } if !settlement.waits_within_bound() => Err(Anomaly::from_code(
+                Kind::Incorrect(IncorrectKind::Invalid).code(),
+                format!("An owner counter is tried again within {MAX_RETRY_DELAY_MICROS} microseconds"),
+            )),
+            CounterDecision::Settle { .. } | CounterDecision::Add { .. } => Ok(()),
+        }
+    }
+
     pub fn with_owner_counter_edit(&self, edit: &OwnerCounterEdit) -> Result<Self> {
         let mut next = self.clone();
         let cut = next.head();
@@ -476,8 +492,8 @@ impl DbHead {
         Ok(next)
     }
 
-    /// Whether a counter is owed to its receiver: no settlement retired or parked it.
-    pub fn owes_owner_counters(&self) -> bool { !self.index.owner_counters.0.pending.is_empty() }
+    /// How many counters are owed to their receivers: no settlement retired or parked them.
+    pub fn owed_owner_counters(&self) -> usize { self.index.owner_counters.0.pending.len() }
 
     pub fn owner_counter_due(&self, serving: Tenure) -> Option<i64> {
         let counters = &self.index.owner_counters.0;

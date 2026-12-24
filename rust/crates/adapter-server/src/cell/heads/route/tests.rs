@@ -1603,7 +1603,7 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     let hot = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
     let record = DropRecord {
-        unreadable_by_micros: 9_000_000, admitted_at_micros: Some(2_000_000), origin: DropOrigin::default(), holds: DropHolds::Unbound,
+        unreadable_by_micros: 9_000_000, admitted_at_micros: Some(2_000_000), counters: Default::default(), origin: DropOrigin::default(), holds: DropHolds::Unbound,
     };
     let order = serde_json::json!({
         "predecessor": hot.version.0, "database": db, "cut": 0, "over_restore": null, "evidence": { "Unbound": { "record": &record } },

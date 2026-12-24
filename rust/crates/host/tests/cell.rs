@@ -2183,7 +2183,7 @@ async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_i
     tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             let (_, version) = second.head_version(db).await.unwrap();
-            let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: now_micros() + 60_000_000, origin: Default::default(), holds: DropHolds::Unbound };
+            let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: now_micros() + 60_000_000, counters: Default::default(), origin: Default::default(), holds: DropHolds::Unbound };
             let scope = DropScope::Quarantined { version: version.0, evidence_digest };
             match second.acts().drop_database(db, &DatabaseName::parse("orders").unwrap(), record, scope, None).await {
                 Ok(outcome) => return assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db)),
@@ -2235,7 +2235,7 @@ async fn an_operator_drops_a_quarantined_database_only_by_naming_its_quarantine(
         holds: HoldStatement {
             dropped, listed: dropped, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(0x1ed9e2)), position: 9, fence_version: None },
         },
-        holds_read_after_quarantine: quarantine, lost_keepers: None,
+        holds_read_after_quarantine: quarantine, lost_keepers: None, owed_counters_abandoned: false,
     };
     let code = rtdb_cell_records::errors::DROP_QUARANTINE.name;
     for named in [None, Some([8; 32])] {
@@ -3468,11 +3468,18 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
 async fn drop_frozen(
     node: &Node, db: Db, name: &str, writer_epoch: u64, decision: rtdb_cell_records::records::HoldDecision,
 ) -> rtdb_value::error::Result<LifecycleOutcome> {
-    use rtdb_cell_records::records::{DropHolds, DropOrigin, DropRecord, HoldStatement};
+    drop_frozen_saying(node, db, name, writer_epoch, decision, false).await
+}
+
+/// [`drop_frozen`], where the order also says whether the owner counters that `db` still owes are `abandoned`.
+async fn drop_frozen_saying(
+    node: &Node, db: Db, name: &str, writer_epoch: u64, decision: rtdb_cell_records::records::HoldDecision, abandoned: bool,
+) -> rtdb_value::error::Result<LifecycleOutcome> {
+    use rtdb_cell_records::records::{DropCounters, DropHolds, DropOrigin, DropRecord, HoldStatement};
 
     let record = DropRecord {
         admitted_at_micros: None, unreadable_by_micros: now_micros() + 60_000_000,
-        origin: DropOrigin { scope_epoch: Some(writer_epoch), ..DropOrigin::default() },
+        counters: DropCounters::ordered(abandoned), origin: DropOrigin { scope_epoch: Some(writer_epoch), ..DropOrigin::default() },
         holds: DropHolds::ordered(HoldStatement { dropped: db, listed: db, decision }, db)?,
     };
     node.acts().drop_database(db, &DatabaseName::parse(name)?, record, rtdb_cell::lifecycle::desk::DropScope::Ordinary, None).await
@@ -4352,6 +4359,36 @@ async fn a_drop_is_refused_while_the_database_owes_an_owner_counter() {
     };
     let resumed = node.acts().resume(db, &target, frozen.told(), order).await.unwrap();
     assert!(matches!(resumed, LifecycleOutcome::Resumed { .. }), "the refused drop left no mark");
+    node.kill().await;
+}
+
+// The ordered drops that an owed owner counter does not stop.
+// 1. A database owes a counter, and its suspension carries the mark of a fence rebuild, so no caller can resume it. The same
+//    holds after an earlier drop stopped between its mark and its end. The order gives nothing up. It ends the database.
+// 2. A database owes a counter, and the order gives the owed counters up. It ends the database.
+// Each answer says that one counter was lost, and a repeated order says the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drop_reports_the_owed_counters_where_nobody_can_settle_them_or_its_order_gives_them_up() {
+    use rtdb_cell_records::{records::HoldDecision, standing::SuspensionParty};
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    for (name, abandoned) in [("marked", false), ("given-up", true)] {
+        let db = cell.create(name, &node).await.unwrap();
+        node.put(db, &[(1, "kept")]).await.unwrap();
+        node.add_owner_counter(db).await.unwrap();
+        let writer_epoch = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
+        let began_by = if abandoned { SuspensionParty::caller("owner") } else {
+            SuspensionParty::Control { principal: "control.fence-rebuild.1".into() }
+        };
+        node.suspend(db, SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![1; 16], began_by }).await.unwrap();
+        for _ in 0..2 {
+            let ended = drop_frozen_saying(&node, db, name, writer_epoch, HoldDecision::NoInstallation, abandoned).await.unwrap();
+            let LifecycleOutcome::Dropped { database, record, .. } = ended else { panic!("dropped: {ended:?}") };
+            assert_eq!((database, record.counters.lost), (db, Some(1)), "{name}");
+        }
+        assert!(matches!(head(&node, db).await, Register::End { .. }), "{name}");
+    }
     node.kill().await;
 }
 

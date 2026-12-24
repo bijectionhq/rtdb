@@ -296,6 +296,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
             listed_database_id: db.0.as_bytes().to_vec(),
             decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())),
         }),
+        owed_counters_abandoned: false,
     }).unwrap();
     let mut another = req.clone();
     another.holds.dropped = Db(Uuid::from_u128(97));
@@ -307,6 +308,8 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
     let later = rtdb_cell_records::records::HoldStatement {
         dropped: db, listed: db, decision: rtdb_cell_records::records::HoldDecision::NoneStands { database: Db(Uuid::from_u128(98)), position: 40, fence_version: Some(Version(9)) },
     };
+    let gives_up = DecodedDrop { owed_counters_abandoned: true, ..req.clone() };
+    assert!(api.dispatch(&caller, None, None, Request::Drop(gives_up)).await.is_err(), "another word on the counters is another order");
     let replayed = api.dispatch(&caller, None, None, Request::Drop(DecodedDrop { holds: later, ..req })).await.unwrap();
     assert_eq!(first, replayed);
     let Done::Dropped(dropped) = replayed else { panic!("expected Dropped"); };
@@ -344,6 +347,7 @@ async fn a_drop_names_the_end_of_its_own_branch_in_its_own_parent() {
             retry_key: issued_key(retry),
             caller_label: Bytes::from_static(b"retirement"),
             holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: target.0.as_bytes().to_vec(), listed_database_id: target.0.as_bytes().to_vec(), decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }),
+            owed_counters_abandoned: false,
         }).unwrap()
     });
     let order = |database, named, retry| order_of(branch, database, named, retry);
@@ -486,6 +490,7 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
         scope: ScopeRef { database_id: db, writer_epoch: 2 }, retry_key: issued_key(retry),
         caller_label: Bytes::from_static(b"tenant-request"),
         holds: HoldStatement { dropped: db, listed: db, decision: HoldDecision::NoInstallation },
+        owed_counters_abandoned: false,
     };
     let restore = |db: Db, mode| crate::protocol::decode::cell::DecodedRestore {
         custody_edep: None, scope: ScopeRef { database_id: db, writer_epoch: 2 },
@@ -866,6 +871,7 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
     let drop = |db| DecodedDrop {
         scope: scope(db), retry_key: issued_key(1), caller_label: Bytes::from_static(b"retirement"),
         holds: HoldStatement { dropped: db, listed: db, decision: HoldDecision::NoInstallation },
+        owed_counters_abandoned: false,
     };
     let forbidden = Reason::Forbidden(Empty {});
     assert_eq!(grant.admit(Verb::Split), Err(forbidden.clone()), "a split needs a right of its own");
@@ -1519,7 +1525,7 @@ async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_instal
     let caller = CallerScope::Pool { principal: "alice".into(), pool: here.clone() };
     let id = |id| Db(Uuid::from_u128(id));
     let delete = |name: &str, db| {
-        let request = admin::DeleteInstallationRequest { installation: name.into(), holds: None, writer_epoch: 2 };
+        let request = admin::DeleteInstallationRequest { installation: name.into(), holds: None, writer_epoch: 2, owed_counters_abandoned: false };
         let (api, caller) = (&api, &caller);
         async move {
             reason_of(api.delete_installation(caller, &request, HoldStatement { dropped: db, listed: db, decision: HoldDecision::NoInstallation }).await)
@@ -1636,6 +1642,7 @@ async fn a_repeated_drop_refused_for_its_caller_may_have_applied() {
     let drop = DecodedDrop {
         scope: lapsed.scope(), retry_key: issued_key(1), caller_label: Bytes::from_static(b"retirement"),
         holds: HoldStatement { dropped: lapsed.own, listed: lapsed.own, decision: HoldDecision::NoInstallation },
+        owed_counters_abandoned: false,
     };
     lapsed.before.drop_database(drop.clone()).await.unwrap();
     lapsed.assert_open(crate::protocol::Verb::Drop, lapsed.after.drop_database(drop).await);

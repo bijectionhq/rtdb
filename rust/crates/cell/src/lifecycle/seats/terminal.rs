@@ -8,7 +8,7 @@ use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
 use rtdb_store::register::Db;
 use rtdb_lineage::lineage::ChildBirth;
-use rtdb_value::error::{Anomaly, FaultKind, IncorrectKind, Kind, MovedHead, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, ConflictKind, Kind, MovedHead, Result};
 
 use super::{Seats, head_moved};
 use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, forks_at}};
@@ -18,45 +18,27 @@ fn terminal_cut_at(observed: &HeadObservation, line: FrameCoordinates, expected:
     line.version(observed.head.value.recorded()).is_ok_and(|version| version == expected).then_some(observed.cut)
 }
 
-/// Whether a read failed because stored history is missing or damaged, which no retry and no other server mends.
-fn is_lost_history(kind: &Kind) -> bool {
-    matches!(kind,
-        Kind::NotFound(NotFoundKind::MissingObject | NotFoundKind::KeyExpired)
-            | Kind::Fault(FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::PlainCommitment | FaultKind::Regressed)
-            | Kind::Incorrect(IncorrectKind::Invalid))
+/// Whether a read of the owner counters failed for a reason that passes: a Drop that needs the answer then waits. Any other
+/// failure would come again, and a Drop never waits for ever for an answer that nobody can give.
+pub(in crate::lifecycle) fn can_pass(kind: &Kind) -> bool {
+    matches!(kind.category(), AnomalyCategory::Busy | AnomalyCategory::Unavailable)
+        || matches!(kind, Kind::Conflict(ConflictKind::HeadMoved))
 }
 
-fn counters_pending(db: Db) -> Anomaly {
+pub(in crate::lifecycle) fn counters_pending(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING,
         format!("{db} still owes owner counters, which nobody would deliver after its end; settle them first. A suspended database has to be resumed for that"))
 }
 
 impl Seats {
-    /// Refuses the ordered Drop of `db` at the head of `version` while it owes owner counters. The receiver adds up what the
-    /// counters of all databases say, and nothing would tell it that a part is missing, so its total would be too small for good.
-    ///
-    /// Only the caller who can settle them is asked to. A counter is settled by its delivery, and also where the caller retires
-    /// or parks it, so no failing receiver keeps a database from its end. A head that nobody can read again never delivers
-    /// one, so it goes on to its end, and the log says so. The same holds for a quarantined database, for one that no writer
-    /// can open and for one under a restore that nobody can finish: this is not asked of them. Nor is it asked of a discarded
-    /// fork or of a database that nobody was told of, since no caller had one to write to.
-    pub(in crate::lifecycle) async fn require_counters_settled(&self, db: Db, version: u64) -> Result<()> {
+    /// How many owner counters `db` owes at the head of `version`. Their receiver adds up what the counters of all databases say,
+    /// and nothing would tell it that a part is missing.
+    pub(in crate::lifecycle) async fn owed_counters(&self, db: Db, version: u64) -> Result<u64> {
         let log = self.log(db);
         let head = log.head().await.map_err(log_error)?;
         if head.version.0 != version { return Err(head_moved(db, "the head of the drop changed")); }
-        let folded = match self.databases.opener().recorded_reader_at_head(log, head).await {
-            Ok(reader) => reader.applied_frontier().await,
-            Err(error) => Err(error),
-        };
-        match folded {
-            Ok(folded) if folded.owes_owner_counters => Err(counters_pending(db)),
-            Ok(_) => Ok(()),
-            Err(error) if is_lost_history(&error.kind) => {
-                tracing::warn!(database = %db, code = %error.code.name, "A dropped database can not be read, so an owner counter that it may owe is lost");
-                Ok(())
-            }
-            Err(error) => Err(error),
-        }
+        let folded = self.databases.opener().recorded_reader_at_head(log, head).await?.applied_frontier().await?;
+        Ok(u64::try_from(folded.owed_owner_counters).unwrap_or(u64::MAX))
     }
 
     /// Checks the same Cold head the terminal seal expects, including heads parked by earlier writers.
@@ -113,7 +95,7 @@ impl Seats {
         let reader = self.databases.opener().recorded_reader_at_head(log, observed.head).await?;
         let folded = reader.applied_frontier().await?;
         // Whoever follows is a fork, and a fork takes over no counter: its parent delivers them while it lives.
-        if folded.owes_owner_counters {
+        if folded.owed_owner_counters != 0 {
             return Err(counters_pending(db));
         }
         let version = if split {
@@ -215,6 +197,22 @@ impl Seats {
 mod tests {
     use super::*;
     use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, HeadVersion, Lsn, RootBasis, Versioned};
+
+    #[test]
+    fn a_drop_waits_for_its_counters_only_where_the_failure_passes() {
+        use rtdb_value::error::{BusyKind, FaultKind, NotFoundKind, UnavailableKind};
+
+        for passes in [Kind::Busy(BusyKind::Busy), Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Conflict(ConflictKind::HeadMoved)] {
+            assert!(can_pass(&passes), "{passes:?}");
+        }
+        for lasts in [
+            Kind::Fault(FaultKind::Internal), Kind::Fault(FaultKind::CorruptObject), Kind::NotFound(NotFoundKind::MissingObject),
+            Kind::Conflict(ConflictKind::Conflict),
+        ] {
+            assert!(!can_pass(&lasts), "{lasts:?}");
+        }
+        assert!(!can_pass(&rtdb_erase_ledger::errors::ERASE_LEDGER.kind), "a lost entry of an erase ledger never comes back");
+    }
 
     #[test]
     fn terminal_time_comes_from_the_observation_at_the_exact_recorded_version() {

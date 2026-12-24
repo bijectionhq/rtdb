@@ -16,6 +16,17 @@ pub(super) fn due(other_tenure: bool, due_micros: i64, attempt: u32) -> i64 {
     if other_tenure && attempt == 0 { i64::MIN } else { due_micros }
 }
 
+/// From when on a settlement may take a counter. One that `ends` the counter, by a delivery or because the caller parks it, need
+/// not wait for a retry of an older tenure: no add can change a counter that was tried, and nobody of that tenure tries it again.
+/// A settlement never waits longer than the page, so what a page gives can be settled.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    other_tenure && (ends || attempt == 0) ==> out == i64::MIN,
+    !other_tenure || !(ends || attempt == 0) ==> out == due_micros,
+))]
+pub(super) fn settles_from(ends: bool, other_tenure: bool, due_micros: i64, attempt: u32) -> i64 {
+    if ends && other_tenure { i64::MIN } else { due(other_tenure, due_micros, attempt) }
+}
+
 /// Whether a counter that is due at `due` is closed for every reader at `floor`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (due <= floor)))]
 pub(super) fn closed(due: i64, floor: i64) -> bool { due <= floor }
@@ -81,6 +92,7 @@ mod tests {
     #[test]
     fn a_counter_of_another_tenure_is_due_at_once_until_it_was_tried() {
         assert_eq!((due(true, 9, 0), due(true, 9, 1), due(false, 9, 0)), (i64::MIN, 9, 9));
+        assert_eq!((settles_from(true, true, 9, 1), settles_from(false, true, 9, 1), settles_from(true, false, 9, 1)), (i64::MIN, 9, 9));
         assert_eq!((stand(5, 5, 5), stand(6, 5, 6), stand(6, 6, 5)), (Stand::Closed, Stand::Waits, Stand::Later));
         assert_eq!((earliest(None, 4), earliest(Some(3), 4), earliest(Some(5), 4)), (4, 3, 4));
     }

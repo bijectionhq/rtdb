@@ -486,7 +486,7 @@ async fn a_drop_carries_the_configured_legal_erasure_bound() {
         &rtdb_effects::system::effects(),
         Cell::new("c1"), records, HistoryPolicy::default(), 30_000, dispatcher, bound,
     );
-    let record = desk.drop_record(1_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound);
+    let record = desk.drop_record(1_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound, Default::default());
     assert_eq!(record.unreadable_by_micros, 1_000 + 90 * 86_400 * 1_000_000 + 7_000_000);
     let default = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     assert_ne!(record.unreadable_by_micros, 1_000 + default, "not the default bound");
@@ -504,7 +504,7 @@ async fn changing_the_configured_bound_after_a_drop_keeps_that_drops_deadline() 
         Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000, dispatcher.clone(),
         Duration::from_secs(10 * 86_400),
     );
-    let promised = before.drop_record(5_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound);
+    let promised = before.drop_record(5_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound, Default::default());
     assert_eq!(records.record_drop(&pool, db, &promised).await.unwrap(), promised);
 
     let after = LifecycleDesk::new(
@@ -512,7 +512,7 @@ async fn changing_the_configured_bound_after_a_drop_keeps_that_drops_deadline() 
         Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000, dispatcher,
         Duration::from_secs(400 * 86_400),
     );
-    let retried = after.drop_record(9_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound);
+    let retried = after.drop_record(9_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound, Default::default());
     assert_ne!(retried.unreadable_by_micros, promised.unreadable_by_micros);
     assert_eq!(records.record_drop(&pool, db, &retried).await.unwrap(), promised, "the first record answers a retry");
     assert_eq!(records.dropped(&pool, db).await.unwrap(), Some(promised));

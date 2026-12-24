@@ -277,3 +277,29 @@ fn a_full_quota_refuses_a_new_counter_of_its_actor_alone() -> Result<()> {
         .with_owner_counter_edit(&settle(first.address.clone(), first.revision, Outcome::Retire))?;
     settled.require_owner_counter_room(&adds(new))
 }
+
+/// A caller asks for a retry thousands of years ahead, and the database changes its writer. Nobody would settle the counter in
+/// time, so the next tenure may end it at once. The tenure that asked for the retry waits for it, and so does another retry.
+#[test]
+fn a_far_retry_keeps_no_counter_owed_under_the_next_tenure() -> Result<()> {
+    let mut counters = OwnerCounterSnapshot::default();
+    counters.fold(&adds(vec![add(1, 3)]), Timestamp(4), Version(1))?;
+    let address = Address { tenure: TENURE, actor: ACTOR, key: add(1, 3).key };
+    let far = settle(address.clone(), Version(1), Outcome::Retry { delay_micros: 1 << 60, attempt: 1 });
+    assert!(DbHead::require_owner_counter_retry_bound(&far).is_err(), "a decision refuses it");
+    let bound = settle(address.clone(), Version(1), Outcome::Retry { delay_micros: MAX_RETRY_DELAY_MICROS, attempt: 1 });
+    DbHead::require_owner_counter_retry_bound(&bound)?;
+    counters.fold(&far, Timestamp(21), Version(2))?;
+
+    let later = |mut edit: OwnerCounterEdit| {
+        edit.tenure.epoch += 1;
+        edit
+    };
+    let settled = |outcome| settle(address.clone(), Version(2), outcome);
+    assert!(counters.plan(&settled(Outcome::Retire), Timestamp(22)).is_err(), "the retry of this tenure is still to come");
+    assert!(counters.plan(&later(settled(Outcome::Retry { delay_micros: 1, attempt: 2 })), Timestamp(22)).is_err());
+    counters.plan(&later(settled(Outcome::Park { cause: "Unpriced".into() })), Timestamp(22))?;
+    counters.fold(&later(settled(Outcome::Retire)), Timestamp(22), Version(3))?;
+    assert!(counters.0.pending.is_empty(), "nothing is owed");
+    Ok(())
+}

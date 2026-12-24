@@ -933,6 +933,7 @@ pub struct DecodedDrop {
     pub retry_key: Bytes,
     pub caller_label: Bytes,
     pub holds: HoldStatement,
+    pub owed_counters_abandoned: bool,
 }
 
 /// The hold decision of a Drop order. An order that has none, or an incomplete one, is refused: silence is not a decision.
@@ -989,7 +990,10 @@ impl TryFrom<proto::DropRequest> for DecodedDrop {
         require_at_most(request.caller_label.len(), bound, proto::refusal::LimitKind::CallerLabelBytes, "drop caller label exceeds 256 bytes")?;
         retry_key(&request.retry_key)?;
         let holds = hold_decision(request.holds)?;
-        Ok(Self { scope, retry_key: request.retry_key, caller_label: request.caller_label, holds })
+        Ok(Self {
+            scope, retry_key: request.retry_key, caller_label: request.caller_label, holds,
+            owed_counters_abandoned: request.owed_counters_abandoned,
+        })
     }
 }
 
@@ -1460,6 +1464,7 @@ mod tests {
             retry_key: Bytes::from_static(&[9; 16]),
             caller_label: label.clone(),
             holds: None,
+            owed_counters_abandoned: true,
         };
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
             "an order without a hold decision drops nothing");
@@ -1485,6 +1490,7 @@ mod tests {
             decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_bytes([4; 16])), position: 11, fence_version: Some(Version(40)) },
         });
         assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes([3; 16])), writer_epoch: 7 });
+        assert!(decoded.owed_counters_abandoned);
         assert_eq!(decoded.retry_key, request.retry_key);
         assert_eq!(decoded.caller_label, label);
         let retired = |database_id| Decision::BranchRetired(BranchRetired { database_id, position: Some(11) });

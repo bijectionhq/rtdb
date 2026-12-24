@@ -1213,7 +1213,12 @@ Two other heads take an order without a fence, because nothing can suspend them 
 One has no head version left for a park. The other lost an erase entry, and its drop is refused if anything was committed under the epoch that it names.
 An ordered drop is refused while the database owes owner counters (`rtdb.multi/terminal-counters-pending`). Their receiver adds up a total over many databases, and nothing would tell it that a part is missing.
 The question comes before the suspension is marked, so the caller can resume the database, settle the counters and order the drop again.
-A counter that the caller parks or retires is no longer owed. A database that no writer can open, that is quarantined or whose stored history is lost ends without the question, because it can never deliver them.
+A counter that the caller parks or retires is no longer owed.
+Owed counters are reported, and they never decide over a deletion for good. The order can say that they are given up (`owed_counters_abandoned`, kept as `DropRecord.counters.abandoned`), and then nothing about them refuses it.
+Without that statement a drop is refused only if the counters were read and one is owed, or if the read failed for a reason that passes: busy, unavailable or a moved head.
+Any other failed read goes on with a warning. So does a database that no writer can open, parked or not, that is quarantined, or whose suspension carries the mark already.
+The answer tells how many were lost (`Dropped.owner_counters_lost`), and leaves the number out where nobody could count them. The disposal of a fence rebuild always gives them up.
+A retry of a counter waits at most one hour. After a change of the writer a counter that was tried can be retired or parked at once.
 Every order that drops a database carries a `HoldDecision`, what the owner of the legal holds decided, and `DropRecord.holds` keeps it; an order without one is refused.
 `DiscardFork` is the one order that ends a database without such a decision, and it ends only a fork that was never attached. It says nothing about holds, so it excuses no wait of the disposal for them.
 The decision names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).

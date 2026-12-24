@@ -292,7 +292,7 @@ mod tests {
 
     #[test]
     fn a_drop_is_signed_only_where_its_record_tells_the_same_end() {
-        let drop = DropRecord { unreadable_by_micros: 50, admitted_at_micros: Some(20), origin: DropOrigin::default(), holds: DropHolds::Unbound };
+        let drop = DropRecord { unreadable_by_micros: 50, admitted_at_micros: Some(20), counters: Default::default(), origin: DropOrigin::default(), holds: DropHolds::Unbound };
         let head = end(EndCause::Terminal { last: None, held: None, memo: Bytes::new() });
         let read = StatedEnd::of(&Pool::new("pool"), DatabaseEnd::Dropped, &head, Some(&drop));
         assert_eq!((read.head_version, read.position, read.dropped_at_micros, read.ordered), (4, 9, Some(20), Some(false)));

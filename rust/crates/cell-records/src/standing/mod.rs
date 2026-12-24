@@ -618,6 +618,11 @@ impl Standing {
         Ok(Some(next))
     }
 
+    /// Whether an order relies on this suspension, so that no caller can resume the database ([`Self::relied_on_by`]).
+    pub fn is_relied_on(&self) -> bool {
+        matches!(self, Self::Live { service: Service::Suspended { relied_on: true, .. }, .. })
+    }
+
     /// Refuses an edit of the head annex that would begin or end a suspension, a Resume or the database. Each of those has a seal
     /// of its own.
     pub fn require_annex_preserves_suspension(&self, next: &Self) -> Result<()> {

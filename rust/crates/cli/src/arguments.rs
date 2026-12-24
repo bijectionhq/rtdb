@@ -51,7 +51,7 @@ the keepers' writer silence q, and keepers.zones the cell's keeper zones, where 
 OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the issuance function and its pinned CA bundle) or --certificate FILE --private-key FILE\n\
 (a PKCS#8 DER key; the certificate is not renewed).\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop (writer_epoch, holds,\n\
-holds_read_after_quarantine), fork\n\
+holds_read_after_quarantine, owed_counters_abandoned), fork\n\
 (tier, window_secs), restore (holds, keep_undone), move (to_pool), declare_loss (keepers, replaced, terminated, statement, confirmed, holds, retry_key),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points, pool_signer (pool), members (pool), settle_member (pool, node, instance, because),\n\
@@ -67,6 +67,8 @@ answers the writer_epoch to name and the digest of the quarantine. Then look at 
 drop with that writer_epoch and with holds_read_after_quarantine, the digest. By that you state that you read the holds after\n\
 the quarantine, which RTDB cannot check. A hold committed just before it is missing from an earlier look. A drop without the\n\
 digest is refused, and so is one that names a digest for a database that is not quarantined.\n\
+A drop is refused while the database owes owner counters. Resume it and settle them, or send owed_counters_abandoned: true\n\
+to give them up.\n\
 restore undoes commits, and a legal hold is a commit. holds is what the owner of the holds decided, with the id of the\n\
 database: {\"restored\":DB,\"basis\":{\"no_installation\":{\"last_commit\":N}}} for a database of no installation, or the basis\n\
 {\"released\":{\"statement\":[32 bytes],\"last_commit\":N}} for holds that a signed statement released. RTDB cannot check it. Take\n\

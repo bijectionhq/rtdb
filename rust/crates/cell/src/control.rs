@@ -1017,7 +1017,7 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::Drop { name, writer_epoch, holds, holds_read_after_quarantine, lost_keepers } => {
+            Request::Drop { name, writer_epoch, holds, holds_read_after_quarantine, lost_keepers, owed_counters_abandoned } => {
                 let lost = lost_keepers.map(|lost| LossEvidence::from_operator(
                     lost.keepers, Vec::new(), lost.terminated, lost.statement, lost.confirmed,
                 )).transpose()?;
@@ -1054,7 +1054,7 @@ impl ControlPlane {
                 let origin = DropOrigin {
                     caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(writer_epoch.get()),
                 };
-                let record = self.desk.drop_record(lo_micros, origin, holds);
+                let record = self.desk.drop_record(lo_micros, origin, holds, rtdb_cell_records::records::DropCounters::ordered(owed_counters_abandoned));
                 let (now, key) = self.receipt_key(operator).await?;
                 match self
                     .desk

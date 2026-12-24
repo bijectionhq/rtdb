@@ -42,6 +42,8 @@ pub enum Request {
     /// database is dropped only by an order that names it, and an order that names one where none stands is refused.
     /// `lost_keepers` is needed only when a stamp hides the database, has its receipt, and lost the keepers of its segment. It is
     /// judged as in `DeclareLoss`. A drop that does not need it does not look at it.
+    /// `owed_counters_abandoned` gives up the owner counters that the database still owes. Without it the drop is refused while
+    /// one is owed.
     Drop {
         name: String,
         writer_epoch: NonZeroU64,
@@ -50,6 +52,8 @@ pub enum Request {
         holds_read_after_quarantine: Option<[u8; 32]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lost_keepers: Option<LostKeepers>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        owed_counters_abandoned: bool,
     },
     /// A new database `child`, forked from `parent` as of `(as_of_micros, valid_time_micros)` or at its head.
     /// `window_secs` defaults to the parent's window. One that is asked for is at least one hour and at most the pool's
