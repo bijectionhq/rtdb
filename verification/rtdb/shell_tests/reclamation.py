@@ -171,7 +171,7 @@ class ReclamationShellTests(ShellCase):
     def test_no_claim_is_admitted_beside_a_closed_disposal(self):
         ask = "        if self.claimant.ends_with_its_database() { require_open_claims(store, self.database).await?; }\n"
         put = "        store.put(&claim_key, Bytes::from_static(&[1])).await?;\n"
-        close = "        rtdb_unit_store::publication::claims::close_claims(self.storage.store().as_ref(), db_id).await?;\n"
+        close = "        records.close_claims(db_id, ending, false).await?;\n"
         for law, original, mutant in (
             ("durable claim precedes admission and ticket release", ask, ""),
             ("durable claim precedes admission and ticket release", put + ask, ask + put),
@@ -184,8 +184,18 @@ class ReclamationShellTests(ShellCase):
             ("the custody of a staged payload is written before it asks whether claims are closed",
              "        self.store.put(&key, payload.encode()).await?;\n        Ok(require_open_claims(self.store, database).await?)",
              "        require_open_claims(self.store, database).await?;\n        Ok(self.store.put(&key, payload.encode()).await?)"),
-            ("a disposal closes the claims before it reads one", close, ""),
-            ("a disposal closes the claims before it reads one",
+            ("a disposal asks for the closing of the claims before it reads one", close, ""),
+            # The release of an undecided loss must not close: a writer can still hold the only copy of a lost commit.
+            ("a disposal asks for the closing of the claims before it reads one", close,
+             "        rtdb_unit_store::publication::claims::close_claims(self.storage.store().as_ref(), db_id).await?;\n"),
+            ("the claims of a lost database close only as its record permits",
+             "if closes_claims(lost, record.map(|record| record.recorded()), last_sweep) {", "if true {"),
+            ("the claims of a lost database close only as its record permits",
+             "        let lost = ending == DisposalEnd::DeclaredLoss;\n        let record = if lost { self.loss_holds(database)",
+             "        let lost = false;\n        let record = if lost { self.loss_holds(database)"),
+            ("who may delete what a loss left closed the claims first",
+             "        if lost && !left.kept() { self.close_claims(ended.database(), ended.ending(), false).await?; }\n", ""),
+            ("a disposal asks for the closing of the claims before it reads one",
              close + "        if !records.has_final_retirement(db_id).await? {\n",
              "        if !records.has_final_retirement(db_id).await? {\n"),
             ("the mark that closes the claims stays for ever",

@@ -697,7 +697,9 @@ theorem announced_before_retirement {f : Fence} {writing first second third : Na
   unfold passes at ok
   omega
 
-/-! The disposal of a database closes its claims and lists them after that. A writer writes its claim and reads afterwards
+/-! The disposal of a database closes its claims and lists them after that. A declared loss closes them only for the decision about
+its legal holds, or right before the last sweep where nothing is left. The lists that it reads before can miss a claim, and
+`listed` is the one that the last sweep reads. A writer writes its claim and reads afterwards
 whether claims are closed. Times are positions in the storage history: the store is linearizable, so a read finds the mark
 exactly when the mark was written before it, and a list has every claim written before it. The mark is never deleted. -/
 structure Closing where
@@ -719,6 +721,17 @@ theorem a_claim_after_the_mark_is_refused {c : Closing} {claimed asked : Nat}
     (late : c.closed ≤ claimed) : ¬ c.admits claimed asked := by
   rintro ⟨before, unmarked⟩
   omega
+
+/-- A loss that closes its claims no earlier than the decision refuses no writer before it. Such a writer can hold the only
+copy of a commit that was acknowledged. -/
+theorem a_writer_before_the_decision_is_admitted {c : Closing} {decided claimed asked : Nat}
+    (late : decided ≤ c.closed) (before : claimed ≤ asked) (undecided : asked < decided) : c.admits claimed asked := by
+  exact ⟨before, Nat.lt_of_lt_of_le undecided late⟩
+
+/-- A loss that closes them when it is released refuses a writer although nobody has decided. -/
+theorem closing_at_the_release_refuses_one_before_the_decision :
+    ∃ (c : Closing) (decided claimed asked : Nat), claimed ≤ asked ∧ asked < decided ∧ ¬ c.admits claimed asked :=
+  ⟨⟨1, 1, Nat.le_refl 1⟩, 4, 2, 3, by decide, by decide, a_claim_after_the_mark_is_refused (by decide)⟩
 
 /-- A writer that asks first and claims afterwards can be missed. -/
 theorem asking_before_the_claim_misses_one :

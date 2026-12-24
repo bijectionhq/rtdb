@@ -167,3 +167,21 @@ pub(super) fn remains(lost: bool, record: Option<Recorded>) -> LossRemains {
         None => LossRemains::Kept { end: 0, end_version: 0 },
     }
 }
+
+/// Whether a disposal closes the claims of its database now, so that no writer stores anything for it any more. `record` is
+/// what is recorded about the loss, and `last_sweep` says that nothing is left to do but the last sweep.
+///
+/// A writer that stood still can hold acknowledged commits of a lost log that exist nowhere else, also those of a held
+/// person. Until somebody decided, it may still store them, and the file then stays. Where a pass found nothing left, nobody
+/// has to decide, so the last sweep closes the claims without a decision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !lost || (record matches Some(record) && (record.stage is Decided || (record.stage is NothingLeft && last_sweep))),
+))]
+pub(super) fn closes_claims(lost: bool, record: Option<Recorded>, last_sweep: bool) -> bool {
+    if !lost { return true; }
+    match record {
+        Some(Recorded { stage: Stage::Decided, .. }) => true,
+        Some(Recorded { stage: Stage::NothingLeft, .. }) => last_sweep,
+        Some(Recorded { stage: Stage::Waiting, .. }) | None => false,
+    }
+}

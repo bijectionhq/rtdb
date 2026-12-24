@@ -1139,8 +1139,9 @@ A database that is being dropped stays at `DROPPING` for as long.
 An abandoned upload now also waits for a published root that covers what it can hold, because the log can have lost its end before anybody declares the loss.
 On a database that is written to, the next root ends that wait. `rtdb_erasure_upload_unrooted_total` counts one that still waits a day after its lease, and the alert is `RtdbErasureUploadUnrooted`.
 
-A disposal now closes the claims of its database before it reads them, with the new permanent record `collection/claims-closed/<database>`.
+A disposal now closes the claims of its database before its last reading of them, with the new permanent record `collection/claims-closed/<database>`.
 A writer that wakes later is refused with `rtdb.storage/claims-closed` before it stores anything, so no upload is missed.
+A declared loss does this only once the decision about its legal holds is recorded, or right before the last sweep if nothing is left of it. Until then an old writer can still store commits that exist nowhere else.
 Each claim of an upload makes one more read request.
 A writer of an earlier build doesn't look for the record.
 

@@ -87,10 +87,19 @@
     },
     {
       "paths": [
+        "rust/crates/reclaim-ledger/src/collection/loss_holds.rs"
+      ],
+      "require": {
+        "who may delete what a loss left closed the claims first": "let left = remains\\(lost, record\\.map\\(\\|record\\| record\\.recorded\\(\\)\\)\\);\\s*if lost && !left\\.kept\\(\\) \\{ self\\.close_claims\\(ended\\.database\\(\\), ended\\.ending\\(\\), false\\)\\.await\\?; \\}\\s*Ok\\(left\\)",
+        "the claims of a lost database close only as its record permits": "let lost = ending == DisposalEnd::DeclaredLoss;\\s*let record = if lost \\{ self\\.loss_holds\\(database\\)\\.await\\? \\} else \\{ None \\};\\s*if closes_claims\\(lost, record\\.map\\(\\|record\\| record\\.recorded\\(\\)\\), last_sweep\\) \\{\\s*claims::close_claims\\(self\\.store, database\\)\\.await\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "a disposal closes the claims before it reads one": "async fn record_disposal\\([^{]*\\{\\s*let records = CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\);\\s*rtdb_unit_store::publication::claims::close_claims\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), db_id\\)\\.await\\?;\\s*if !records\\.has_final_retirement\\(db_id\\)\\.await\\? \\{[\\s\\S]*?let mut retired = self\\.ended_reach\\(db_id\\)\\.await\\?;"
+        "a disposal asks for the closing of the claims before it reads one": "async fn record_disposal\\([^{]*\\{\\s*let records = CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\);\\s*records\\.close_claims\\(db_id, ending, false\\)\\.await\\?;\\s*if !records\\.has_final_retirement\\(db_id\\)\\.await\\? \\{[\\s\\S]*?let mut retired = self\\.ended_reach\\(db_id\\)\\.await\\?;"
       }
     },
     {

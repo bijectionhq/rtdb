@@ -2316,6 +2316,13 @@ impl Reclamation<'_> {
         }
     }
 
+    /// Whether something is left of the lost `db` that waits for a decision, or a payload key.
+    async fn leaves_lost_remains(&self, db: Uuid) -> Result<bool> {
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        let Some(holds) = records.loss_holds(db).await? else { return Ok(true) };
+        Ok(records.loss_leaves_objects(&holds).await? || self.holds_leftover_root(db).await?)
+    }
+
     /// Tells the operator of remains of the lost `db` that came after a pass had found nothing left and closed the wait. They
     /// stay until somebody decides, and nothing else says that a decision is needed again.
     async fn tell_late_remains(&self, db: Uuid) -> Result<()> {
@@ -3298,9 +3305,12 @@ impl Reclamation<'_> {
         // the decision came since.
         if let Some(ended) = collection.stored_ending(db_id).await?
             && ended.ending() == DisposalEnd::DeclaredLoss
-            && (collection.loss_waits(&ended).await? || collection.holds_staged_payloads(db_id).await?)
         {
-            return Ok((collected, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+            let remaining = DisposalProgress::Remaining { until: self.next_disposal_pass() };
+            if collection.loss_waits(&ended).await? || self.leaves_lost_remains(db_id).await? { return Ok((collected, remaining)); }
+            collection.close_claims(db_id, ended.ending(), true).await?;
+            // A writer can have got its claim since the question above and before the mark.
+            if self.leaves_lost_remains(db_id).await? { return Ok((collected, remaining)); }
         }
         let swept = self.sweep_disposed(&mut family, db_id).await?;
         collected.deleted += swept.deleted;
@@ -3397,11 +3407,12 @@ impl Reclamation<'_> {
     }
 
     /// Writes `db_id`'s create-only [`FinalRetirement`] before its tombstone: everything its own current roots reach
-    /// and every object its log tail claims beyond them. It closes the claims of `db_id` first. Every reading of them from here
-    /// on, also the one that finds nothing left of a lost database, then has each upload that a writer was given a claim for.
+    /// and every object its log tail claims beyond them. It closes the claims of `db_id` first, except those of a lost database
+    /// while nobody has decided about its holds ([`CollectionRecords::close_claims`]). A writer of that one can still store the
+    /// only copy of a lost commit. The orphan collection reads the claims again and finds such a file.
     pub(super) async fn record_disposal(&self, db_id: Uuid, ending: DisposalEnd, include_root_objects: bool) -> Result<()> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        rtdb_unit_store::publication::claims::close_claims(self.storage.store().as_ref(), db_id).await?;
+        records.close_claims(db_id, ending, false).await?;
         if !records.has_final_retirement(db_id).await? {
             let store = self.storage.store().as_ref();
             refuse_owner_references(store, db_id).await?;

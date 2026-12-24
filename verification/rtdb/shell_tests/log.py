@@ -490,6 +490,13 @@ class LogShellTests(ShellCase):
              "        keys.extend(durable_roots::root_keys(store, db).await?);\n        let roots", "        let roots"),
             ("the disposal of a lost database sweeps nothing before its loss is settled",
              "collection.loss_waits(&ended).await? || ", ""),
+            ("the disposal of a lost database sweeps nothing before its loss is settled",
+             "            collection.close_claims(db_id, ended.ending(), true).await?;\n", ""),
+            ("the disposal of a lost database sweeps nothing before its loss is settled",
+             "            // A writer can have got its claim since the question above and before the mark.\n"
+             "            if self.leaves_lost_remains(db_id).await? { return Ok((collected, remaining)); }\n", ""),
+            ("what is left before the last sweep counts every file, payload key and root",
+             "records.loss_leaves_objects(&holds).await? || self.holds_leftover_root(db)", "self.holds_leftover_root(db)"),
             ("a sweep deletes nothing while a claim shows what only an undecided loss can name",
              "remains.keeps(claims).then_some(key)", "claims.is_empty().then_some(key)"),
             ("a root past the start of the successor holds every deletion of a lost database until its loss is settled",

@@ -169,7 +169,8 @@ impl ClaimName {
 }
 
 /// Refuses every later claim of a writer of `database`, for ever. The caller has decided that the database goes, and reads its
-/// claims only after this.
+/// claims once more after this. A refused writer can hold the only copy of commits of a lost log, so the owner of the loss
+/// records decides when a lost database closes its claims.
 pub async fn close_claims(store: &UnitStore, database: Uuid) -> Result<()> {
     store.put(&CollectionKind::ClaimsClosed.of(database)?.into_key(), Bytes::from_static(&[1])).await
 }
