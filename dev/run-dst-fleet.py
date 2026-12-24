@@ -25,6 +25,7 @@ import json
 import os
 import platform
 import re
+import signal
 import shutil
 import subprocess
 import sys
@@ -443,13 +444,23 @@ def staged_binary(
     return directory.resolve() / f"{target}-{profile}{suffix}"
 
 
+# Processor seconds for one seed, or for one test of the regression corpus. A simulation that
+# loops stays silent, and would hold up its campaign for ever. Processor time does not depend on what else runs.
+SEED_CPU_SECS = 1800
+# A test that waits uses no processor, so the clock ends it, after this many times its limit.
+WALL_FACTOR = 10
+
+
 def run_test_filter(
     binary: Path,
     test_name: str,
     extra_env: dict[str, str],
     nocapture: bool = False,
+    cpu_secs: int | None = None,
 ) -> tuple[bool, float, str]:
-    cmd = [str(binary), "--exact", test_name]
+    cpu_secs = cpu_secs or SEED_CPU_SECS
+    # The shell sets the limit and becomes the test, so the kernel ends it (SIGXCPU).
+    cmd = ["/bin/sh", "-c", f'ulimit -S -t {cpu_secs} && exec "$0" "$@"', str(binary), "--exact", test_name]
     if nocapture:
         cmd.append("--nocapture")
     env = os.environ.copy()
@@ -469,11 +480,29 @@ def run_test_filter(
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            timeout=cpu_secs * WALL_FACTOR,
         )
     except OSError as error:
         return False, time.monotonic() - t0, f"{binary}: {error}\n"
+    except subprocess.TimeoutExpired as error:
+        said = error.stdout or b""
+        said = said if isinstance(said, str) else said.decode(errors="replace")
+        return False, time.monotonic() - t0, said + no_end(test_name, extra_env, "waits")
     elapsed = time.monotonic() - t0
-    return proc.returncode == 0, elapsed, proc.stdout
+    output = proc.stdout
+    if proc.returncode == -signal.SIGXCPU:
+        output += no_end(test_name, extra_env, f"used its {cpu_secs} s of processor time")
+    return proc.returncode == 0, elapsed, output
+
+
+def no_end(test_name: str, env: dict[str, str], why: str) -> str:
+    """Name the seeds of a test that was stopped, since it cannot name them itself.
+
+    >>> no_end("sweep", {"RTDB_SIM_FIRST": "7", "RTDB_SIM_SEEDS": "2", "RUST_LOG": "warn"}, "waits")
+    '\\nNO END: sweep waits (RTDB_SIM_FIRST=7 RTDB_SIM_SEEDS=2)\\n'
+    """
+    seeds = " ".join(f"{key}={value}" for key, value in env.items() if key.endswith(("_FIRST", "_SEEDS", "_SEED")))
+    return f"\nNO END: {test_name} {why}{f' ({seeds})' if seeds else ''}\n"
 
 
 def run_regression_corpus(
@@ -640,7 +669,7 @@ def run_shard(
     if trace_dir is not None and suite.name == "sim_model":
         env["RTDB_SIM_RECOVERY_TRACE_DIR"] = str(trace_dir)
     started = time.monotonic()
-    ok, _, output = run_test_filter(suite.binary, suite.test, env, nocapture=True)
+    ok, _, output = run_test_filter(suite.binary, suite.test, env, nocapture=True, cpu_secs=SEED_CPU_SECS * count)
     finished = time.monotonic()
     data = None
     if ok or path.exists():
