@@ -777,7 +777,7 @@ fn a_hold_decision_drops_only_the_database_it_names() {
     // The ledger that the decision was read from names neither, and is not judged.
     let ledger = HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7, fence_version: Some(Version(40)) };
     for decision in [ledger, HoldDecision::Released { statement: [3; 32], fence_version: Some(Version(40)) }, HoldDecision::NoInstallation] {
-        let statement = HoldStatement { dropped, decision };
+        let statement = HoldStatement { dropped, listed: dropped, decision };
         assert_eq!(DropHolds::ordered(statement.clone(), dropped).unwrap(), DropHolds::Ordered(statement.clone()));
         for (scope_epoch, admitted) in [(None, false), (Some(0), false), (Some(3), true)] {
             let order = DropRecord {
@@ -794,7 +794,7 @@ fn a_hold_decision_drops_only_the_database_it_names() {
 #[test]
 fn only_a_position_of_the_dropped_database_is_compared_with_its_fence() {
     let (dropped, ledger) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(3)));
-    let told = |decision| HoldStatement { dropped, decision }.fence_told();
+    let told = |decision| HoldStatement { dropped, listed: dropped, decision }.fence_told();
     let none = |database| HoldDecision::NoneStands { database, position: 7, fence_version: Some(Version(40)) };
     assert_eq!(told(none(ledger)), Some(FenceTold { fence: Some(Version(40)), read: None }), "the ledger counts its own positions");
     assert_eq!(told(none(dropped)), Some(FenceTold { fence: Some(Version(40)), read: Some(Version(7)) }));
@@ -817,7 +817,7 @@ async fn the_first_recorded_drop_stands() {
         admitted_at_micros: None, unreadable_by_micros: 10,
         origin: DropOrigin { caller_label: vec![0, 255], ..DropOrigin::default() },
         holds: DropHolds::ordered(HoldStatement {
-            dropped: db1, decision: HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7, fence_version: Some(Version(40)) },
+            dropped: db1, listed: db1, decision: HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7, fence_version: Some(Version(40)) },
         }, db1).unwrap(),
     };
     assert_eq!(records.record_drop(&pool, db1, &first).await.unwrap(), first);

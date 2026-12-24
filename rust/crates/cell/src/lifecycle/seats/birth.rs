@@ -200,6 +200,19 @@ impl Seats {
         Ok(Some(birth.forked(log.facts())?.and_then(|forked| forked.point()).map(|point| Db(point.cut.basis.database.uuid()))))
     }
 
+    /// The lost database whose declared loss the signed birth of `db` succeeds.
+    pub(crate) async fn signed_predecessor(&self, db: Db) -> Result<Option<Db>> {
+        use rtdb_history::lineage::ForkOrigin;
+
+        let Some(observed) = self.observe(db).await? else { return Ok(None) };
+        let log = self.log(db);
+        let Some(birth) = log.birth_evidence(&observed.head.value).await? else { return Ok(None) };
+        Ok(birth.forked(log.facts())?.and_then(|forked| match forked.origin() {
+            ForkOrigin::SucceedsLoss { lost, .. } => Some(Db(lost.uuid())),
+            ForkOrigin::Branch { .. } => None,
+        }))
+    }
+
     /// The declared-loss predecessor recorded in `db`'s lineage manifest, if any.
     pub(crate) async fn loss_predecessor(&self, db: Db) -> Result<Option<Db>> {
         let buffers = self.databases.opener().buffers();

@@ -71,6 +71,13 @@ message HoldDecision {
   // one, so a decision about one database never drops a second. The issuer states it where it decides; it does not copy
   // it from the order.
   bytes dropped_database_id = 5;
+  // Required: the 16-byte id of the database that the owner's own records name for this decision, such as the original of
+  // the installation, a branch or a custody ledger. The dropped database is that one, or continues it after declared losses.
+  // A database continues another one only if the signed birth of each successor, from the last back to the listed one, says
+  // that it succeeds the declared loss of the one before it. RTDB refuses any other order. The issuer takes this id from its
+  // own signed record, and never from an answer of RTDB or the request of its caller. So a wrong answer about a successor
+  // drops no database of another owner.
+  bytes listed_database_id = 6;
   // No hold stood at `position`, a version, of the database that records the owner's holds. That is not always the database
   // the order drops: the holds of an installation are read from its custody ledger. RTDB judges `position` only if
   // `database_id` is the dropped database itself: then it must reach the fence. It cannot compare a version of another

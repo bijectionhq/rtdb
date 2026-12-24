@@ -34,9 +34,10 @@ pub enum AwaitReason {
 pub enum OrderedHolds {
     #[default]
     Unknown,
-    /// The order carried this decision, stored with the drop. `ended` is the branch whose recorded end it names, and
+    /// The order carried this decision, stored with the drop. `listed` is the database that the owner's records name, and
+    /// `None` counts as another one than the dropped. `ended` is the branch whose recorded end it names, and
     /// `writer_epoch` the writer it was ordered against. `ruling` is `None` for a decision that read no list of holds.
-    Clear { decision: String, ended: Option<EndedBranch>, writer_epoch: Option<u64>, ruling: Option<HoldRuling> },
+    Clear { decision: String, listed: Option<u128>, ended: Option<EndedBranch>, writer_epoch: Option<u64>, ruling: Option<HoldRuling> },
 }
 
 /// What was observed of a drop whose generation range is not certified whole.
@@ -331,7 +332,7 @@ mod tests {
     fn an_order_without_a_hold_decision_keeps_an_uncovered_drop() {
         let mut store = store(CheckedEnding::dropped(DB, 7, None));
         store.0.unread = UnreadEvidence {
-            recorded: false, holds: OrderedHolds::Clear { decision: "none stands".into(), ended: None, writer_epoch: Some(1), ruling: None },
+            recorded: false, holds: OrderedHolds::Clear { decision: "none stands".into(), listed: Some(1), ended: None, writer_epoch: Some(1), ruling: None },
             later_holds: LaterHolds::ClosedBeforeOrder, mark_closed: true,
             readers: kernel_step::FamilyReaders::Living, accounted: true,
         };
@@ -341,7 +342,7 @@ mod tests {
         assert!(matches!(verdict(&store), DisposalVerdict::Retire(_)));
         store.0.unread.holds = OrderedHolds::Unknown;
         assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
-        store.0.unread.holds = OrderedHolds::Clear { decision: "none stands".into(), ended: None, writer_epoch: Some(1), ruling: None };
+        store.0.unread.holds = OrderedHolds::Clear { decision: "none stands".into(), listed: Some(1), ended: None, writer_epoch: Some(1), ruling: None };
         store.0.unread.later_holds = LaterHolds::Possible;
         assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage), "a branch can be held after its order");
         store.0.unread.later_holds = LaterHolds::ClosedBeforeOrder;

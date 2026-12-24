@@ -1643,7 +1643,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let unnamed = client.delete_installation(cell.request(admin::DeleteInstallationRequest { installation: "ledger".into(), ..Default::default() }))
         .await.unwrap_err();
     assert_eq!(unnamed.code(), tonic::Code::InvalidArgument, "a drop names the writer it suspended");
-    let deleted = client.delete_installation(cell.request(admin::DeleteInstallationRequest { installation: "ledger".into(), writer_epoch: 1, holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: TENANT.0.to_vec(), decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }) }))
+    let deleted = client.delete_installation(cell.request(admin::DeleteInstallationRequest { installation: "ledger".into(), writer_epoch: 1, holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: TENANT.0.to_vec(), listed_database_id: TENANT.0.to_vec(), decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::NoInstallation(Default::default())) }) }))
         .await.unwrap().into_inner();
     assert_eq!(deleted.installation, "ledger");
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();

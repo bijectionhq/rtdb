@@ -1212,6 +1212,10 @@ Every order that drops a database carries a `HoldDecision`, what the owner of th
 `DiscardFork` is the one order that ends a database without such a decision, and it ends only a fork that was never attached. It says nothing about holds, so it excuses no wait of the disposal for them.
 The decision names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).
 The issuer states that id where it decides, because an id copied from the order proves nothing.
+It also names the database that its own records list for the decision (`listed_database_id`), such as the original of the installation, a branch or a custody ledger.
+The head is ended only if the dropped database is that one or continues it, and the order is refused with the same code otherwise (`LifecycleActs::require_listed`).
+A database continues another one only if the signed birth of each successor, from the last back to the listed one, says that it succeeds the declared loss of the one before it. A birth that cannot be read shows nothing, so the order is refused and the end stays owed.
+An issuer learns the successor of a lost database from an answer of RTDB, and without this comparison a wrong answer would end a living database of another owner under a decision that never looked at its holds.
 The ledger and position it was decided at are kept as evidence, and RTDB does not judge them.
 The order for a branch names the end that the branch's parent recorded (`BranchRetired`), and it is refused if it names another parent than the birth record.
 For the successor of a declared loss it names the successor and the parent of the branch that was lost.

@@ -322,8 +322,13 @@ pub open spec fn original_dropped_first_of(parent: u128, founder: u128, ruling: 
 
 /// `laterHolds`: an order that ends a branch is judged only as that. It must name this database and the parent it was
 /// forked from. Every other order must name a writer epoch, and is final for a founder without a parent, or for a branch
-/// whose original was dropped first ([`original_dropped_first_of`]).
+/// whose original was dropped first ([`original_dropped_first_of`]). A decision about another database settles nothing.
 pub open spec fn later_holds_of(origin: HoldOrigin) -> LaterHolds {
+    if origin.listed { listed_holds_of(origin) } else { LaterHolds::Possible }
+}
+
+/// [`later_holds_of`] for a decision that was taken for this database.
+pub open spec fn listed_holds_of(origin: HoldOrigin) -> LaterHolds {
     match (origin.ended, origin.parent, origin.founder, origin.writer_epoch) {
         (Some(ended), Some(parent), _, _) => if ended.branch == origin.database && ended.original == parent {
             LaterHolds::BranchEndedFirst
@@ -1125,6 +1130,9 @@ pub struct HoldOrigin {
     pub ruling: Option<HoldRuling>,
     /// The drop of `parent`. `None` if that database was not dropped, or if anything about it cannot be read.
     pub original: Option<DroppedOriginal>,
+    /// RTDB's lineage shows that this database is the one that the owner of the holds listed for the decision, or continues it
+    /// after declared losses. `false` if the lineage cannot be read or the order lists nothing.
+    pub listed: bool,
 }
 
 /// Whether the drop of `original` settles that no hold can follow the order of a branch of `parent`. A branch of a branch, of the
@@ -1168,6 +1176,9 @@ pub fn original_dropped_first(parent: u128, founder: u128, ruling: HoldRuling, o
     ensures out == later_holds_of(*origin),
 ))]
 pub fn later_holds_step(origin: &HoldOrigin) -> LaterHolds {
+    if !origin.listed {
+        return LaterHolds::Possible;
+    }
     match (origin.ended, origin.parent, origin.founder, origin.writer_epoch) {
         (Some(ended), Some(parent), _, _) => {
             if ended.branch == origin.database && ended.original == parent {
@@ -1508,16 +1519,17 @@ mod tests {
 
     #[test]
     fn an_order_stays_true_only_for_an_original_or_for_the_branch_whose_end_it_names() {
-        let original = HoldOrigin { database: 1, founder: Some(1), parent: None, ended: None, writer_epoch: Some(3), ruling: None, original: None };
+        let original = HoldOrigin { database: 1, founder: Some(1), parent: None, ended: None, writer_epoch: Some(3), ruling: None, original: None, listed: true };
         assert_eq!(later_holds_step(&original), LaterHolds::ClosedBeforeOrder);
         assert_eq!(later_holds_step(&HoldOrigin { writer_epoch: None, ..original }), LaterHolds::Possible,
             "the live writer can commit a hold before an order that names no writer arrives");
         assert_eq!(later_holds_step(&HoldOrigin { founder: None, ..original }), LaterHolds::Possible, "no birth record");
+        assert_eq!(later_holds_step(&HoldOrigin { listed: false, ..original }), LaterHolds::Possible, "the decision was taken for another database");
         assert_eq!(later_holds_step(&HoldOrigin { founder: Some(9), ..original }), LaterHolds::Possible, "another founder");
         assert_eq!(later_holds_step(&HoldOrigin { ended: Some(EndedBranch { branch: 1, original: 1 }), ..original }), LaterHolds::Possible,
             "an original has no parent that could record its end");
 
-        let branch = HoldOrigin { database: 2, founder: Some(1), parent: Some(1), ended: None, writer_epoch: Some(3), ruling: None, original: None };
+        let branch = HoldOrigin { database: 2, founder: Some(1), parent: Some(1), ended: None, writer_epoch: Some(3), ruling: None, original: None, listed: true };
         let ended = |branch, original| Some(EndedBranch { branch, original });
         assert_eq!(later_holds_step(&branch), LaterHolds::Possible, "a hold can follow the order of a branch");
         assert_eq!(later_holds_step(&HoldOrigin { ended: ended(2, 1), ..branch }), LaterHolds::BranchEndedFirst);
@@ -1534,6 +1546,7 @@ mod tests {
         let dropped = DroppedOriginal { database: 1, founder: Some(1), parent: None, ruling: none_stands, writer_epoch: Some(3), fence: Some(7) };
         let branch = HoldOrigin {
             database: 2, founder: Some(1), parent: Some(1), ended: None, writer_epoch: Some(4), ruling: Some(none_stands), original: Some(dropped),
+            listed: true,
         };
         assert_eq!(later_holds_step(&branch), LaterHolds::OriginalDroppedFirst);
         let released = HoldRuling::Released { high: 6, low: 9 };

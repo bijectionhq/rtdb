@@ -942,6 +942,7 @@ pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Re
     let missing = || invalid_request_status("A Drop names what the owner of the legal holds decided");
     let wire = wire.ok_or_else(missing)?;
     let dropped = Db(uuid::Uuid::from_bytes(decode_database_id(&wire.dropped_database_id)?.0));
+    let listed = Db(uuid::Uuid::from_bytes(decode_database_id(&wire.listed_database_id)?.0));
     let decision = match wire.decision {
         Some(Decision::NoneStands(none)) => HoldDecision::NoneStands {
             database: Db(uuid::Uuid::from_bytes(decode_database_id(&none.database_id)?.0)), position: none.position,
@@ -958,7 +959,7 @@ pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Re
         },
         None => return Err(missing()),
     };
-    Ok(HoldStatement { dropped, decision })
+    Ok(HoldStatement { dropped, listed, decision })
 }
 
 impl TryFrom<proto::DropRequest> for DecodedDrop {
@@ -1448,14 +1449,20 @@ mod tests {
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
             "an order without a hold decision drops nothing");
         let none = Decision::NoneStands(NoneStands { database_id: vec![4; 16], position: 11, fence_version: Some(40) });
-        let decision = |dropped, decision| Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: dropped, decision: Some(decision) });
+        let decision = |dropped, decision| Some(rtdb_wire::admission::v1::HoldDecision {
+            dropped_database_id: dropped, listed_database_id: vec![2; 16], decision: Some(decision),
+        });
         request.holds = decision(Vec::new(), none.clone());
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
             "a decision that names no dropped database drops nothing");
+        request.holds = decision(vec![3; 16], none.clone());
+        request.holds.as_mut().unwrap().listed_database_id.clear();
+        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
+            "a decision that names no database of the owner's records drops nothing");
         request.holds = decision(vec![3; 16], none);
         let decoded = DecodedDrop::try_from(request.clone()).unwrap();
         assert_eq!(decoded.holds, HoldStatement {
-            dropped: Db(uuid::Uuid::from_bytes([3; 16])),
+            dropped: Db(uuid::Uuid::from_bytes([3; 16])), listed: Db(uuid::Uuid::from_bytes([2; 16])),
             decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_bytes([4; 16])), position: 11, fence_version: Some(Version(40)) },
         });
         assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes([3; 16])), writer_epoch: 7 });
@@ -1465,7 +1472,7 @@ mod tests {
         request.holds = decision(vec![3; 16], retired(vec![4; 16]));
         let id = |byte| Db(uuid::Uuid::from_bytes([byte; 16]));
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().holds,
-            HoldStatement { dropped: id(3), decision: HoldDecision::BranchRetired { database: id(4), position: 11 } });
+            HoldStatement { dropped: id(3), listed: id(2), decision: HoldDecision::BranchRetired { database: id(4), position: 11 } });
         request.holds = decision(vec![3; 16], retired(vec![]));
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument);
         request.holds = decision(vec![3; 16], retired(vec![4; 16]));

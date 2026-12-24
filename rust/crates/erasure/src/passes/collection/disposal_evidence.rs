@@ -274,12 +274,12 @@ pub(in crate::passes) async fn relatives(store: &UnitStore, records: &Collection
     Ok(Relatives::Named(living))
 }
 
-/// Judges the order against what RTDB itself recorded about the database's origin. `ended` and `writer_epoch` are all that the
-/// order adds. A missing or unreadable birth record proves nothing. The successor of a lost branch continues that branch, so
+/// Judges the order against what RTDB itself recorded about the database's origin. `listed`, `ended` and `writer_epoch` are all
+/// that the order adds. A missing or unreadable birth record proves nothing. The successor of a lost branch continues that branch, so
 /// the database that recorded the end is the one that the whole line was forked from.
 async fn later_holds(
-    store: &UnitStore, database: Uuid, ended: Option<EndedBranch>, writer_epoch: Option<u64>, ruling: Option<HoldRuling>,
-    drops: &dyn RuledDrops,
+    store: &UnitStore, database: Uuid, listed: Option<u128>, ended: Option<EndedBranch>, writer_epoch: Option<u64>,
+    ruling: Option<HoldRuling>, drops: &dyn RuledDrops,
 ) -> LaterHolds {
     let Ok(parent) = lineage::forked_from(store, database).await else { return LaterHolds::Possible };
     let original = match (ended, parent) {
@@ -294,6 +294,10 @@ async fn later_holds(
         writer_epoch,
         ruling,
         original,
+        listed: match listed {
+            Some(listed) => lineage::continues(store, database, Uuid::from_u128(listed)).await.unwrap_or(false),
+            None => false,
+        },
     })
 }
 
@@ -348,7 +352,7 @@ impl Reader<'_, '_> {
             DisposalAdmission::Retired(RecordedEnding::Terminal { end }) | DisposalAdmission::Tombstoned(RecordedEnding::Terminal { end }) =>
                 return Ok(match stored.filter(|record| record.end == *end) {
                     Some(record) => UnreadEvidence {
-                        recorded: true, holds: OrderedHolds::Clear { decision: record.holds, ended: None, writer_epoch: None, ruling: None },
+                        recorded: true, holds: OrderedHolds::Clear { decision: record.holds, listed: None, ended: None, writer_epoch: None, ruling: None },
                         later_holds: LaterHolds::SettledAtAdmission, mark_closed: true, readers: readers(&record.relatives), accounted: true,
                     },
                     None => UnreadEvidence::unknown(),
@@ -358,8 +362,8 @@ impl Reader<'_, '_> {
         let Some(inquiry) = self.inquiry.filter(|inquiry| inquiry.ended.kind() == EndKind::Dropped) else {
             return Ok(UnreadEvidence::unknown());
         };
-        let OrderedHolds::Clear { decision, ended, writer_epoch, ruling } = &inquiry.holds else { return Ok(self.waits(UnreadWait::HoldDecision)) };
-        let later_holds = later_holds(store, database, *ended, *writer_epoch, *ruling, inquiry.dropped).await;
+        let OrderedHolds::Clear { decision, listed, ended, writer_epoch, ruling } = &inquiry.holds else { return Ok(self.waits(UnreadWait::HoldDecision)) };
+        let later_holds = later_holds(store, database, *listed, *ended, *writer_epoch, *ruling, inquiry.dropped).await;
         if later_holds == LaterHolds::Possible { return Ok(self.waits(UnreadWait::LaterHold)); }
         let Some(mark) = inquiry.mark else { return Ok(self.waits(UnreadWait::MaskingMark)) };
         let end = inquiry.ended.end().0;
@@ -769,13 +773,17 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let (parent, fork, unlinked) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
         let ordered = async |database, ended, writer_epoch| {
-            later_holds(&store, database, ended, writer_epoch, None, &NoDrops).await
+            later_holds(&store, database, Some(database.as_u128()), ended, writer_epoch, None, &NoDrops).await
         };
         let judged = async |database| ordered(database, None, Some(3)).await;
         assert_eq!(judged(parent).await, LaterHolds::Possible, "no birth record");
         lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
         assert_eq!(judged(parent).await, LaterHolds::ClosedBeforeOrder);
         assert_eq!(ordered(parent, None, None).await, LaterHolds::Possible, "the order names no writer");
+        for listed in [Some(unlinked.as_u128()), None] {
+            assert_eq!(later_holds(&store, parent, listed, None, Some(3), None, &NoDrops).await, LaterHolds::Possible,
+                "the owner decided about another database");
+        }
         lineage_secrets::write_birth(&store, fork, fork).await.unwrap();
         lineage::record_child(&store, parent, fork, lineage::Birth::Fork { at: 7, as_of: None }, None).await.unwrap();
         assert_eq!(judged(fork).await, LaterHolds::Possible, "a lineage link names a parent");
@@ -829,12 +837,18 @@ mod tests {
         let ruling = HoldRuling::NoneStands { ledger: 8, position: 5 };
         let drop = RuledDrop { ruling, writer_epoch: Some(3), fence: Some(7) };
         let dropped = Dropped(vec![original, branch, lost, successor], drop);
-        let judged = async |database, own, drops: &dyn RuledDrops| later_holds(&store, database, None, Some(4), Some(own), drops).await;
+        let judged = async |database, own, drops: &dyn RuledDrops| {
+            later_holds(&store, database, Some(database.as_u128()), None, Some(4), Some(own), drops).await
+        };
         assert_eq!(judged(branch, ruling, &NoDrops).await, LaterHolds::Possible, "the original still lives");
         assert_eq!(judged(branch, ruling, &Dropped(vec![deeper], drop)).await, LaterHolds::Possible, "another database was dropped");
         assert_eq!(judged(branch, ruling, &dropped).await, LaterHolds::OriginalDroppedFirst);
         assert_eq!(judged(successor, ruling, &dropped).await, LaterHolds::OriginalDroppedFirst, "it continues a branch of the original");
         assert_eq!(judged(again, ruling, &dropped).await, LaterHolds::OriginalDroppedFirst, "the successor was lost too");
+        for (listed, settled) in [(lost, true), (successor, true), (branch, false), (original, false)] {
+            let later = later_holds(&store, again, Some(listed.as_u128()), None, Some(4), Some(ruling), &dropped).await;
+            assert_eq!(later == LaterHolds::OriginalDroppedFirst, settled, "the owner listed {listed}");
+        }
         assert_eq!(judged(again, HoldRuling::NoneStands { ledger: 9, position: 5 }, &dropped).await, LaterHolds::Possible, "it carries another decision");
         assert_eq!(judged(founderless, ruling, &dropped).await, LaterHolds::Possible, "the successor of a lost original");
         assert_eq!(judged(deeper, ruling, &dropped).await, LaterHolds::Possible, "a branch of a branch");

@@ -103,7 +103,8 @@ fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOr
         DropHolds::Ordered(statement) if statement.dropped != dropped || statement.decision == HoldDecision::NoInstallation => OrderedHolds::Unknown,
         DropHolds::Ordered(statement) => match serde_json::to_string(statement) {
             Ok(decision) => OrderedHolds::Clear {
-                decision, ended: ended_branch(statement), writer_epoch: stored.origin.scope_epoch, ruling: ruling(statement),
+                decision, listed: Some(statement.listed.0.as_u128()), ended: ended_branch(statement),
+                writer_epoch: stored.origin.scope_epoch, ruling: ruling(statement),
             },
             Err(_) => OrderedHolds::Unknown,
         },
@@ -135,7 +136,9 @@ fn ruling(statement: &HoldStatement) -> Option<HoldRuling> {
 
 /// What the drop of `dropped` tells its branches. It is judged by the same reading as the disposal of `dropped` itself.
 fn ruled_drop(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOrder) -> Option<RuledDrop> {
-    let OrderedHolds::Clear { ruling: Some(ruling), writer_epoch, .. } = ordered_holds(dropped, stored, selected) else { return None };
+    let OrderedHolds::Clear { ruling: Some(ruling), writer_epoch, listed, .. } = ordered_holds(dropped, stored, selected) else { return None };
+    // Only an original that founded its family tells its branches anything, and its own order lists it.
+    if listed != Some(dropped.0.as_u128()) { return None; }
     Some(RuledDrop { ruling, writer_epoch, fence: stored?.holds.fence_told().and_then(|told| told.fence).map(|at| at.0) })
 }
 
@@ -466,7 +469,7 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
 
     let drop = |holds| DropRecord { admitted_at_micros: None, unreadable_by_micros: 7, origin: DropOrigin::default(), holds };
     let (dropped, ledger) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(4)));
-    let said = |decision| DropHolds::ordered(HoldStatement { dropped, decision }, dropped).unwrap();
+    let said = |decision| DropHolds::ordered(HoldStatement { dropped, listed: dropped, decision }, dropped).unwrap();
     let ordered_holds = |stored: Option<&DropRecord>, selected: &SelectedOrder| self::ordered_holds(dropped, stored, selected);
     let ordered = drop(said(HoldDecision::Released { statement: [3; 32], fence_version: Some(rtdb_value::coord::Version(40)) }));
     let clear = |holds| matches!(holds, OrderedHolds::Clear { .. });
@@ -481,7 +484,7 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     assert!(!clear(ordered_holds(Some(&outside), &named(&outside))), "a decision that read no list of holds");
     let other = drop(said(HoldDecision::NoneStands { database: ledger, position: 9, fence_version: Some(rtdb_value::coord::Version(40)) }));
     assert!(clear(ordered_holds(Some(&other), &named(&other))), "the ledger that was read is not judged");
-    let foreign = drop(DropHolds::Ordered(HoldStatement { dropped: ledger, decision: HoldDecision::Released { statement: [3; 32], fence_version: Some(rtdb_value::coord::Version(40)) } }));
+    let foreign = drop(DropHolds::Ordered(HoldStatement { dropped: ledger, listed: ledger, decision: HoldDecision::Released { statement: [3; 32], fence_version: Some(rtdb_value::coord::Version(40)) } }));
     assert!(!clear(ordered_holds(Some(&foreign), &named(&foreign))), "a decision about another database");
     assert!(!clear(ordered_holds(Some(&ordered), &named(&other))), "another decision than the End selected");
     assert!(matches!(ordered_holds(Some(&other), &named(&other)), OrderedHolds::Clear { ended: None, writer_epoch: None, .. }),
@@ -504,6 +507,12 @@ fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
     assert_eq!(told(Some(&quarantined), &named(&quarantined)), Some(RuledDrop { ruling: none_stands, writer_epoch: None, fence: None }));
     assert_eq!(told(None, &named(&scoped)), None, "a record that is gone");
     assert_eq!(told(Some(&scoped), &named(&other)), None, "another decision than the End selected");
+    let elsewhere = DropRecord {
+        holds: DropHolds::Ordered(HoldStatement { dropped, listed: ledger, decision: HoldDecision::NoneStands { database: ledger, position: 9, fence_version: None } }),
+        ..scoped.clone()
+    };
+    assert!(matches!(ordered_holds(Some(&elsewhere), &named(&elsewhere)), OrderedHolds::Clear { listed: Some(4), .. }));
+    assert_eq!(told(Some(&elsewhere), &named(&elsewhere)), None, "the decision was taken for another database");
     for silent in [&unbound, &outside, &foreign, &retired] { assert_eq!(told(Some(silent), &named(silent)), None); }
 }
 

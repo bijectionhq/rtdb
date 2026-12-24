@@ -1834,7 +1834,7 @@ mod tests {
                 let mut record = Disputed::drop_record(77);
                 record.origin.scope_epoch = Some(epoch);
                 record.holds = DropHolds::ordered(HoldStatement {
-                    dropped: db, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(9)), position: 7, fence_version: fence },
+                    dropped: db, listed: db, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(9)), position: 7, fence_version: fence },
                 }, db).unwrap();
                 DropEvidence::Named {
                     name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
@@ -2488,7 +2488,7 @@ mod tests {
             use rtdb_cell_records::records::{DropHolds, HoldDecision, HoldStatement};
             let DropEvidence::Named { name, mut record, scope } = order(0) else { panic!("a named drop") };
             record.holds = DropHolds::ordered(HoldStatement {
-                dropped: db, decision: HoldDecision::NoneStands { database: ledger, position, fence_version: fence.map(Version) },
+                dropped: db, listed: db, decision: HoldDecision::NoneStands { database: ledger, position, fence_version: fence.map(Version) },
             }, db).unwrap();
             DropEvidence::Named { name, record, scope }
         };

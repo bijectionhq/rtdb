@@ -437,6 +437,9 @@ pub trait HeadAuthority: Send + Sync {
     /// The database that the signed birth of `child` was forked from, and `Some(None)` for a birth that is no fork. `None` when
     /// no signed birth is left to read: nothing was born, or its disposal finished.
     async fn signed_source(&self, child: Db) -> Result<Option<Option<Db>>>;
+    /// The lost database that `successor` continues, as the signed birth of `successor` says. `None` for a birth that succeeds
+    /// no loss, and when no signed birth is left to read.
+    async fn signed_predecessor(&self, successor: Db) -> Result<Option<Db>>;
     /// How `db` ended, as its head says. `None` while it lives, and for an id that nothing was born under. It writes nothing.
     async fn database_end(&self, db: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>>;
     /// The cut that `successor` shares with the lost database that it continues, the same at every call. `None` when it

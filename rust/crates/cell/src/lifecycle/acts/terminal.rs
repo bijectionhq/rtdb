@@ -176,6 +176,7 @@ impl LifecycleActs {
         if !current.is_ended() && scope != DropScope::observed(version, &current) {
             return Err(quarantined(db));
         }
+        self.require_listed(db, &record.holds).await?;
         self.retain_completed_resume(db, &current).await?;
         current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
             .map_err(|refusal| refusal.into_anomaly())?;
@@ -195,6 +196,27 @@ impl LifecycleActs {
             SealOutcome::Sealed { version, lsn, .. } => Self::drop_outcome(db, name, &self.heads.selected_drop(db, version).await?, lsn),
             SealOutcome::Equivocated(_) => Err(quarantined_during("drop")),
         }
+    }
+
+    /// Refuses the drop of `db` unless it is the database that the owner of the holds listed, or continues it. A database
+    /// continues another one only if the signed birth of each successor, from the last back to the listed one, says that it
+    /// succeeds the declared loss of the one before it. A birth that cannot be read shows nothing.
+    ///
+    /// The owner learned the successor from an answer. A wrong answer would end the database of somebody else under a decision
+    /// that never looked at its holds. RTDB's records of the names come from the same source as that answer, so they decide
+    /// nothing here.
+    async fn require_listed(&self, db: Db, holds: &rtdb_cell_records::records::DropHolds) -> Result<()> {
+        let rtdb_cell_records::records::DropHolds::Ordered(statement) = holds else { return Ok(()) };
+        let (mut at, mut line) = (db, std::collections::BTreeSet::from([db]));
+        while at != statement.listed {
+            match self.heads.signed_predecessor(at).await? {
+                Some(lost) if line.insert(lost) => at = lost,
+                _ => return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT, format!(
+                    "The hold decision was taken for {}, and no signed birth shows that {db} continues it", statement.listed,
+                ))),
+            }
+        }
+        Ok(())
     }
 
     fn drop_outcome(db: Db, name: &DatabaseName, evidence: &DropEvidence, end_position: u64) -> Result<LifecycleOutcome> {

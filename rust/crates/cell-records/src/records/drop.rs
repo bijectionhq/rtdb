@@ -65,6 +65,12 @@ pub enum HoldDecision {
 #[serde(deny_unknown_fields)]
 pub struct HoldStatement {
     pub dropped: Db,
+    /// The database that the owner's own records name for this decision: the original of the installation, a branch, a custody
+    /// ledger. `dropped` is that one, or the last one that continues it after declared losses. The owner learns the successor
+    /// from RTDB's answers, so a wrong answer could name a database of somebody else. RTDB follows the
+    /// signed births of the successors back to it before it ends the head. A sender never copies this id from an answer or from
+    /// the request of its caller.
+    pub listed: Db,
     pub decision: HoldDecision,
 }
 
