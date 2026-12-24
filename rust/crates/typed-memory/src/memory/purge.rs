@@ -8,7 +8,7 @@ use std::{
 
 use rtdb_history::erasure_time::{legal_erase_by, purge_target};
 use rtdb_value::{
-    coord::{DatabaseId, TimedCut, Version},
+    coord::{DatabaseId, LogCut, LogId, TimedCut, Version},
     error::{Anomaly, FaultKind, IncorrectKind, Kind, NotFoundKind},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
@@ -432,6 +432,17 @@ impl Family {
 
     pub(super) fn closed_units(&self, id: DatabaseId) -> BTreeSet<UnitDigest> {
         self.lineage(id).flat_map(|(_, member)| member.closed_units.iter().copied()).collect()
+    }
+
+    /// Whether the decision at `cut` is in the history of `id`: on its own log, or on an ancestor's at or below each birth cut
+    /// between the two.
+    pub(super) fn inherits_decision(&self, id: DatabaseId, cut: &LogCut) -> bool {
+        let mut shared = Version(u64::MAX);
+        for (line, member) in self.lineage(id) {
+            if cut.log == LogId::of(line) { return cut.through <= shared; }
+            if let Some((_, birth)) = member.parent { shared = shared.min(birth); }
+        }
+        false
     }
 
     /// Conservatively cover every admitted mask on this database's lineage.

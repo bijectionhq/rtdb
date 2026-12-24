@@ -222,7 +222,7 @@ impl MemoryDatabase {
         let retention = retention::Retention::decode_snapshot(input, floor, head)?;
         let (mut family, member) = purge::Family::decode_full_snapshot(DatabaseId(id), head, input)?;
         let settled_closed = family.settled_closed_units(DatabaseId(id));
-        let receipts = decode_receipts(input, id, head, family.erase_epoch())?;
+        let receipts = decode_receipts(input, id, head, &family)?;
         let book = decode_book(input)?;
         let globals: BTreeMap<Vec<u8>, BTreeSet<Version>> = snapshot_read!(input);
         if globals.values().flatten().any(|v| !(floor..=head).contains(&v.0)) { return Err(invalid()); }
@@ -270,7 +270,7 @@ impl MemoryDatabase {
         let retention = retention::Retention::decode_snapshot(input, floor, head)?;
         let (mut family, member) = purge::Family::decode_snapshot(DatabaseId(id), head, input)?;
         let closed = family.closed_units(DatabaseId(id));
-        let receipts = decode_receipts(input, id, head, family.erase_epoch())?;
+        let receipts = decode_receipts(input, id, head, &family)?;
         let book = decode_book(input)?;
         let globals: BTreeMap<Vec<u8>, BTreeSet<Version>> = snapshot_read!(input);
         if globals.values().flatten().any(|v| !(floor..=head).contains(&v.0)) { return Err(invalid()); }
@@ -389,7 +389,7 @@ fn encode_book(book: &reservation::Book, out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-fn decode_receipts(input: &mut &[u8], id: [u8; 16], head: u64, epoch: usize) -> Result<Receipts> {
+fn decode_receipts(input: &mut &[u8], id: [u8; 16], head: u64, family: &purge::Family) -> Result<Receipts> {
     let count: usize = snapshot_read!(input);
     let mut receipts = Receipts::new();
     for _ in 0..count {
@@ -400,7 +400,7 @@ fn decode_receipts(input: &mut &[u8], id: [u8; 16], head: u64, epoch: usize) -> 
             let (fingerprint, bytes, units, tables, any, since): (_, Vec<u8>, _, _, _, usize) = snapshot_read!(input);
             let recorded = Recorded::from_checkpoint_bytes(&bytes).map_err(|_| invalid())?;
             let (Recorded::Applied { head, .. } | Recorded::Refused { head, .. }) = &recorded;
-            if head.cut.through != position || head.cut.log != LogId::of(DatabaseId(id)) || since > epoch {
+            if head.cut.through != position || !family.inherits_decision(DatabaseId(id), &head.cut) || since > family.erase_epoch() {
                 return Err(invalid());
             }
             MemoryReceipt::Comparable { fingerprint, recorded, units, folded: Folded { tables, any }, since }

@@ -1278,6 +1278,11 @@ impl MemoryDatabase {
             }
             child.state = Arc::clone(&child.history[&child.head].state);
         }
+        // A filtered child can lack the rows that a recorded answer tells of, so there a key may be decided once more.
+        if !matches!(share, ForkShare::Branch(Some(_))) {
+            child.receipts = self.receipts_through(at);
+            child.redact_receipts(&family);
+        }
         self.retention.fork(at, &mut child.retention);
         Ok(child)
     }
@@ -1328,6 +1333,16 @@ impl MemoryDatabase {
         }
         self.publish(marker, state, Effects { changes, ..Effects::default() }, &ancestry::Step::Restored(cap));
         Ok(self.cut())
+    }
+
+    /// The receipts of the decisions at or below the retained cut `at`, for a child born there. Its state holds what they
+    /// applied, so none of their keys is decided again. A decision above the cut is not in the child, and its key is free.
+    fn receipts_through(&self, at: u64) -> imbl::OrdMap<rtdb_value::retry_identity::RetryIdentity, MemoryReceipt> {
+        let mut receipts = self.receipts.clone();
+        for (key, receipt) in &self.receipts {
+            if receipt.position().0 > at { receipts.remove(key); }
+        }
+        receipts
     }
 
     /// The receipts a restore to `cap` undid keep their key occupied but no longer answer their outcome: an undone receipt
