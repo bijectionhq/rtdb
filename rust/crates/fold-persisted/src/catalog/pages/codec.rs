@@ -210,7 +210,7 @@ pub(super) fn encoded(page: Result<Bytes>) -> Bytes { page.expect("catalog pages
 
 pub(super) fn decode_table(parent: PageRef, bytes: &[u8]) -> Result<TablePage> {
     let mut rest = bytes;
-    let page: TablePage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    let page: TablePage = read(&mut rest)?;
     if !rest.is_empty() {
         return Err(super::extension::retired_layout());
     }
@@ -325,6 +325,14 @@ pub(super) fn encode<T: Serialize>(value: &T) -> Result<Bytes> {
     bincode::serialize(value).map(Bytes::from).map_err(|error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string()))
 }
 
+/// The value in front of `rest`, which it takes. Bincode reserves the memory that a length claims before it reads that far,
+/// so no value here may claim more than the bytes that are left.
+fn read<T: serde::de::DeserializeOwned>(rest: &mut &[u8]) -> Result<T> {
+    use bincode::Options as _;
+    bincode::DefaultOptions::new().with_fixint_encoding().with_limit(rest.len() as u64)
+        .deserialize_from(rest).map_err(|error| corrupt(error.to_string()))
+}
+
 /// The page [`encode`] wrote as `bytes`, and no other bytes.
 pub(super) fn decode<T: Serialize + for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
     let page = bincode::deserialize(bytes).map_err(|error| corrupt(error.to_string()))?;
@@ -359,7 +367,7 @@ pub(super) fn encode_top(page: &TopPage) -> Result<Bytes> {
 /// tail, and a tail or pruning frontiers that record nothing are refused as not canonical.
 pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     let mut rest = bytes;
-    let format: u32 = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    let format: u32 = read(&mut rest)?;
     if matches!(format, RETIRED_MASKED_FORMAT | RETIRED_EXTENSION_FORMAT) {
         return Err(super::extension::retired_layout());
     }
@@ -367,25 +375,25 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
         return Err(Anomaly::from_code(rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED, "The catalog uses an unsupported top page format"));
     }
     let mut rest = bytes;
-    let mut page: TopPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    let mut page: TopPage = read(&mut rest)?;
     page.salt.require()?;
     // A receiver could otherwise shed its range and reopen as a whole database.
     if page.version_line != page.database_id {
         return Err(super::extension::missing_admission());
     }
     if !rest.is_empty() {
-        page.tail.frontier = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+        page.tail.frontier = read(&mut rest)?;
         for _ in 0..2 {
-            let retired: Option<()> = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+            let retired: Option<()> = read(&mut rest)?;
             if retired.is_some() { return Err(super::extension::retired_layout()); }
         }
         if !rest.is_empty() {
-            page.pruning_frontiers = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+            page.pruning_frontiers = read(&mut rest)?;
             if !page.pruning_frontiers.is_sorted_by(|left, right| left.0 < right.0) {
                 return Err(corrupt("A top page's pruning frontiers are malformed"));
             }
             if !rest.is_empty() {
-                let _: PageRef = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+                let _: PageRef = read(&mut rest)?;
                 if !rest.is_empty() {
                     return Err(corrupt("Bytes follow a top page's anchor table"));
                 }
@@ -418,9 +426,28 @@ pub(super) fn encode_schema(page: &SchemaPage) -> Result<Bytes> {
 /// no table, and empty placements or bytes after them are refused as not canonical.
 pub(super) fn decode_schema(bytes: &[u8]) -> Result<SchemaPage> {
     let mut rest = bytes;
-    let mut page: SchemaPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+    let mut page: SchemaPage = read(&mut rest)?;
     if !rest.is_empty() {
-        page.placements = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+        page.placements = read(&mut rest)?;
     }
     canonical(bytes, page, encode_schema)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_length_past_the_bytes_that_are_left_is_refused_before_memory_is_reserved() {
+        let mut page = encode(&(7u32, "text".to_owned())).unwrap().to_vec();
+        let mut rest = page.as_slice();
+        assert_eq!((read::<u32>(&mut rest).unwrap(), read::<String>(&mut rest).unwrap()), (7, "text".to_owned()));
+        assert!(rest.is_empty());
+        page[4..12].copy_from_slice(&u64::MAX.to_le_bytes());
+        let mut rest = &page[4..];
+        let refused = read::<String>(&mut rest).unwrap_err();
+        assert_eq!(refused.code, crate::errors::CORRUPT_PAGE);
+        // An unbounded read panics in the reservation instead.
+        assert!(refused.to_string().contains("size limit"));
+    }
 }

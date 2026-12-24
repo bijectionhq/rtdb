@@ -50,7 +50,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
       ],
       "require": {
-        "a top page refuses the retired anchor-table reference": "if !rest\\.is_empty\\(\\) \\{\\s*let _: PageRef = bincode::deserialize_from\\(&mut rest\\)[\\s\\S]*?return Err\\(super::extension::retired_layout\\(\\)\\);\\s*\\}"
+        "a top page refuses the retired anchor-table reference": "if !rest\\.is_empty\\(\\) \\{\\s*let _: PageRef = read\\(&mut rest\\)\\?[\\s\\S]*?return Err\\(super::extension::retired_layout\\(\\)\\);\\s*\\}"
       }
     },
     {
