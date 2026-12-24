@@ -111,22 +111,62 @@ pub fn tested_in_order(conjuncts: impl IntoIterator<Item = Expr>) -> Option<Expr
     conjuncts.into_iter().reduce(then)
 }
 
-/// `tests`, and behind them the conjuncts of `predicate`, which stood above them. The answer may be tested in any order, and
-/// each of it on its own: a conjunct that can fail holds the tests that must pass before it. A row passes all of the answer
-/// where it passes `tests` and `predicate`, and no conjunct fails for a row that a test before it leaves out.
-pub(crate) fn tested_after(tests: Vec<Expr>, predicate: Expr) -> Vec<Expr> {
-    let mut tested: Vec<(usize, Expr)> = tests.into_iter().map(|test| (0, test)).collect();
-    for (stage, conjunct) in staged_conjuncts(predicate) {
-        // Stage 0 is that of `tests`.
-        let stage = stage.saturating_add(1);
-        let before: Vec<Expr> = if infallible(&conjunct) { Vec::new() } else {
-            tested.iter().filter(|(earlier, _)| *earlier < stage).map(|(_, test)| test.clone()).collect()
-        };
-        let conjunct = if before.is_empty() { Some(conjunct) }
-            else { tested_in_order(before.into_iter().chain([conjunct])).map(|guarded| Expr::unary(UnaryOp::IsTrue, guarded)) };
-        tested.extend(conjunct.map(|conjunct| (stage, conjunct)));
+/// The conjuncts of selections that stood one above the other, each with its stage. A conjunct that can fail is tested only
+/// for the rows that those of an earlier stage pass. The conjuncts of one WHERE have one stage.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Tests(Vec<(usize, Expr)>);
+
+impl Tests {
+    pub(crate) fn of(predicate: Expr) -> Self { Self(staged_conjuncts(predicate)) }
+
+    /// These tests, and `above` for the rows that pass them.
+    pub(crate) fn then(mut self, above: Self) -> Self {
+        let first = self.0.iter().map(|(stage, _)| stage + 1).max().unwrap_or(0);
+        self.0.extend(above.0.into_iter().map(|(stage, conjunct)| (first + stage, conjunct)));
+        self
     }
-    tested.into_iter().map(|(_, test)| test).collect()
+
+    /// The tests of the two sides of a join, for a pair of their rows.
+    pub(crate) fn beside(mut self, other: Self) -> Self {
+        self.0.extend(other.0);
+        self
+    }
+
+    pub(crate) fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    pub(crate) fn any(&self, holds: impl Fn(&Expr) -> bool) -> bool { self.0.iter().any(|(_, conjunct)| holds(conjunct)) }
+
+    pub(crate) fn map(self, mut change: impl FnMut(Expr) -> Expr) -> Self {
+        Self(self.0.into_iter().map(|(stage, conjunct)| (stage, change(conjunct))).collect())
+    }
+
+    pub(crate) fn try_map(self, mut change: impl FnMut(Expr) -> Option<Expr>) -> Option<Self> {
+        self.0.into_iter().map(|(stage, conjunct)| Some((stage, change(conjunct)?))).collect::<Option<Vec<_>>>().map(Self)
+    }
+
+    /// The tests that `rises` holds for, with each that can fail behind one of them, and the rest, which run first.
+    pub(crate) fn split(mut self, rises: impl Fn(&Expr) -> bool) -> (Self, Self) {
+        self.0.sort_by_key(|(stage, _)| *stage);
+        let mut lowest = None;
+        let (above, below) = self.0.into_iter().partition(|(stage, conjunct)| {
+            let above = rises(conjunct) || lowest.is_some_and(|lowest| lowest < *stage) && !infallible(conjunct);
+            if above { lowest = lowest.or(Some(*stage)); }
+            above
+        });
+        (Self(above), Self(below))
+    }
+
+    /// The tests as conjuncts that may run in any order, and each on its own: in a side of a join or in its condition. One
+    /// that can fail holds the tests that a row must pass before it, each once: `n` tests give at most `n * n` copies.
+    pub(crate) fn into_conjuncts(mut self) -> Vec<Expr> {
+        self.0.sort_by_key(|(stage, _)| *stage);
+        self.0.iter().flat_map(|(stage, conjunct)| {
+            let alone = infallible(conjunct);
+            let before: Vec<Expr> = self.0.iter().take_while(|(earlier, _)| !alone && earlier < stage).map(|(_, test)| test.clone()).collect();
+            if before.is_empty() { return Some(conjunct.clone()); }
+            tested_in_order(before.into_iter().chain([conjunct.clone()])).map(|tested| Expr::unary(UnaryOp::IsTrue, tested))
+        }).collect()
+    }
 }
 
 /// The conjuncts of a selection, each with its stage. A conjunct that can fail must be tested after those of an earlier
@@ -217,9 +257,23 @@ mod tests {
         assert_eq!(staged_conjuncts(guarded.clone()), [(0, positive(0)), (1, divides(1))]);
         // A conjunct that stood above another one holds it, and one of the same selection does not.
         let holds = Expr::unary(UnaryOp::IsTrue, guarded);
-        assert_eq!(tested_after(vec![positive(0)], divides(1)), [positive(0), holds]);
-        assert_eq!(tested_after(vec![positive(0)], positive(1)), [positive(0), positive(1)]);
-        assert_eq!(tested_after(Vec::new(), Expr::binary(BinaryOp::And, positive(0), divides(1))), [positive(0), divides(1)]);
+        let stacked = |below, above| Tests::of(below).then(Tests::of(above)).into_conjuncts();
+        assert_eq!(stacked(positive(0), divides(1)), [positive(0), holds]);
+        assert_eq!(stacked(positive(0), positive(1)), [positive(0), positive(1)]);
+        let both = Expr::binary(BinaryOp::And, positive(0), divides(1));
+        assert_eq!(Tests::of(both).into_conjuncts(), [positive(0), divides(1)]);
+        // What can fail rises with a test below it, and what cannot stays.
+        let (above, below) = Tests::of(positive(0)).then(Tests::of(divides(1))).then(Tests::of(positive(2))).split(|test| *test == positive(0));
+        assert_eq!((above.into_conjuncts().len(), below.into_conjuncts()), (2, vec![positive(2)]));
+    }
+
+    #[test]
+    fn stacked_conditions_that_can_fail_do_not_double_at_each_level() {
+        let conjuncts = (0..40).fold(Tests::default(), |tests, id| tests.then(Tests::of(divides(id)))).into_conjuncts();
+        let mut nodes = 0;
+        for conjunct in &conjuncts { conjunct.visit(&mut |_| nodes += 1); }
+        assert_eq!(conjuncts.len(), 40);
+        assert!(nodes < 40 * 40 * 8);
         assert_eq!(staged_conjuncts(Expr::binary(BinaryOp::And, positive(0), divides(1))), [(0, positive(0)), (0, divides(1))]);
     }
 }

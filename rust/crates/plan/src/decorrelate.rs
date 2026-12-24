@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
-use super::{Ids, apply_push, can_fail::{aggregates_infallibly, infallible, tested_after, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
+use super::{Ids, apply_push, can_fail::{Tests, aggregates_infallibly, infallible, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
     selection_step::moves_below, with_children};
 
 pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
@@ -201,7 +201,7 @@ fn uncorrelated(input: &Arc<Relation>, dependent: &Arc<Relation>, kind: ApplyKin
 fn lateral(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, kind: ApplyKind, schema: &Schema, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
     let Some(lifted) = lift(dependent, correlation, if matches!(kind, ApplyKind::Semi | ApplyKind::Anti) { Needed::Existence } else { Needed::Rows })? else { return Ok(None) };
     if !input.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
-    let mut conditions: Vec<Expr> = lifted.filters.into_iter().flat_map(|filter| conjuncts(&correlation.substitute(filter))).collect();
+    let mut conditions: Vec<Expr> = lifted.filters.map(|filter| correlation.substitute(filter)).into_conjuncts();
     // A computed column the dependent does not return was read only by selections, into which it is already inlined, as
     // the reference's `push-decorrelated-predicate-down-past-period-constructor` inlines a period into its predicate.
     let computed: Vec<NamedExpr> = lifted.computed.into_iter().filter(|named| dependent.schema().get(named.field.id).is_some()).collect();
@@ -505,7 +505,7 @@ fn ungrouped_aggregate(
     let numbered = Arc::new(Arc::clone(input).with_ordinality(number.clone(), OrdinalityScope::Relation)?);
     let (rows, present) = if let Some(lifted) = lift(source, correlation, Needed::Rows)? {
         if !numbered.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
-        let mut conditions: Vec<Expr> = lifted.filters.into_iter().flat_map(|filter| conjuncts(&correlation.substitute(filter))).collect();
+        let mut conditions: Vec<Expr> = lifted.filters.map(|filter| correlation.substitute(filter)).into_conjuncts();
         let base = exclude_null_keys(numbered.schema(), lifted.base, &mut conditions)?;
         let matched = hidden(ids.next()?, "_dep_countable", LogicalType::Scalar(ScalarType::Bool));
         let marked = Arc::new(base.extend(vec![NamedExpr { field: matched.clone(), expr: Expr::Literal(Value::Bool(true)) }])?);
@@ -570,7 +570,7 @@ fn ungrouped_aggregate(
 /// Unnests a correlated `ColumnTable` with `outer: true` for rule 9, returning the rows and the predicate selecting
 /// actual elements (excluding empty/null lists and rows rejected by any filters above the table).
 fn outer_column_table(input: &Arc<Relation>, source: &Arc<Relation>, correlation: &Correlation<'_>, ids: &mut Ids) -> Result<Option<(Arc<Relation>, Expr)>> {
-    let mut filters = Vec::new();
+    let mut filters = Tests::default();
     let mut computed: Vec<NamedExpr> = Vec::new();
     let mut current = source;
     let mut layers = Vec::new();
@@ -612,7 +612,7 @@ fn outer_column_table(input: &Arc<Relation>, source: &Arc<Relation>, correlation
     for (predicate, expressions) in layers.into_iter().rev() {
         if let Some(predicate) = predicate {
             let Some(predicate) = inline(predicate.clone(), &computed) else { return Ok(None) };
-            filters = tested_after(filters, predicate);
+            filters = filters.then(Tests::of(predicate));
         }
         if let Some(expressions) = expressions {
             let mut added = Vec::new();
@@ -627,7 +627,7 @@ fn outer_column_table(input: &Arc<Relation>, source: &Arc<Relation>, correlation
     }
     let missing = Expr::unary(UnaryOp::IsNull, position.expression());
     let mut present = Expr::unary(UnaryOp::IsNotNull, position.expression());
-    if let Some(filter) = conjunction(filters.into_iter().map(|filter| refresh_types(correlation.substitute(filter), rows.schema())).collect()) {
+    if let Some(filter) = conjunction(filters.map(|filter| refresh_types(correlation.substitute(filter), rows.schema())).into_conjuncts()) {
         let guarded = Expr::Case { branches: vec![(missing.clone(), Expr::Literal(Value::Bool(false)))], otherwise: Box::new(filter) };
         present = Expr::binary(BinaryOp::And, present, guarded);
     }
@@ -655,7 +655,7 @@ fn scalar_single(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: 
     let [source] = dependent.schema().fields() else { return Ok(None) };
     let Some(lifted) = lift(dependent, correlation, Needed::Rows)? else { return Ok(None) };
     if !input.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
-    let mut conditions: Vec<Expr> = lifted.filters.into_iter().flat_map(|filter| conjuncts(&correlation.substitute(filter))).collect();
+    let mut conditions: Vec<Expr> = lifted.filters.map(|filter| correlation.substitute(filter)).into_conjuncts();
     if conditions.is_empty() { return Ok(None); }
     let base = exclude_null_keys(input.schema(), lifted.base, &mut conditions)?;
     let computed = lifted.computed.into_iter().find(|named| named.field.id == source.id).map(|named| correlation.substitute(named.expr));
@@ -688,7 +688,7 @@ fn scalar_single(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: 
 fn exists_mark(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, output: &Field, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
     let Some(lifted) = lift(dependent, correlation, Needed::Existence)? else { return Ok(None) };
     if !input.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
-    let mut conditions: Vec<Expr> = lifted.filters.into_iter().flat_map(|filter| conjuncts(&correlation.substitute(filter))).collect();
+    let mut conditions: Vec<Expr> = lifted.filters.map(|filter| correlation.substitute(filter)).into_conjuncts();
     let base = push_right_filters(lifted.base, &mut conditions)?;
     let condition = conjunction(conditions);
     if condition.as_ref().is_some_and(|predicate| !is_boolean_or_null(&predicate.data_type())) { return Ok(None); }
@@ -712,7 +712,7 @@ fn apply_mark(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Co
         Some(named) => correlation.substitute(named.expr.clone()),
         None => match lifted.base.schema().get(source.id) { Some(field) => field.expression(), None => return Ok(None) },
     };
-    let mut conditions: Vec<Expr> = lifted.filters.into_iter().flat_map(|filter| conjuncts(&correlation.substitute(filter))).collect();
+    let mut conditions: Vec<Expr> = lifted.filters.map(|filter| correlation.substitute(filter)).into_conjuncts();
     let base = push_right_filters(lifted.base, &mut conditions)?;
     let condition = conjunction(conditions);
     if !is_boolean_or_null(&comparison.data_type()) || condition.as_ref().is_some_and(|predicate| !is_boolean_or_null(&predicate.data_type())) {
@@ -748,9 +748,8 @@ fn decorrelate_mark(
                     None => Some(None),
                 }
             {
-                let mut conditions: Vec<Expr> = lifted.filters.into_iter()
-                    .flat_map(|filter| conjuncts(&correlation.substitute(filter))).collect();
-                if let Some(condition) = inlined_condition { conditions = tested_after(conditions, condition); }
+                let mut conditions = lifted.filters.map(|filter| correlation.substitute(filter))
+                    .then(inlined_condition.map(Tests::of).unwrap_or_default()).into_conjuncts();
                 let base = push_right_filters(lifted.base, &mut conditions)?;
                 let new_condition = conjunction(conditions);
                 if is_boolean_or_null(&new_comparison.data_type()) && new_condition.as_ref().is_none_or(|predicate| is_boolean_or_null(&predicate.data_type())) {
@@ -1183,10 +1182,13 @@ fn filter_over_at(input: Arc<Relation>, conjuncts: Vec<Expr>, ids: &mut Ids) -> 
         RelationNode::Apply { input: outer, dependent, arguments, kind, output } => {
             // These leave out an input row for the dependent rows that it has or lacks.
             let leaves_out = matches!(kind, ApplyKind::Inner | ApplyKind::Semi | ApplyKind::Anti);
-            let (movable_conjuncts, staying) = free_to_move(conjuncts, leaves_out);
+            let (conjuncts, guarded) = behind_a_test(conjuncts);
+            let (movable_conjuncts, staying) = conjuncts.into_iter()
+                .partition::<Vec<_>, _>(|conjunct| moves_below(!infallible(conjunct), leaves_out));
             let (pushed, mut kept) = split_pushable(movable_conjuncts, outer.schema(), apply_push::selection_moves(*kind, true));
             kept.extend(staying);
             let (dep_pushed, mut kept) = split_pushable(kept, dependent.schema(), apply_push::selection_moves(*kind, false));
+            kept.extend(guarded);
             let outer = if pushed.is_empty() { decorrelate(Arc::clone(outer), ids)? } else { filter_over(Arc::clone(outer), pushed, ids)? };
             let dependent = if dep_pushed.is_empty() { decorrelate(Arc::clone(dependent), ids)? } else { filter_over(Arc::clone(dependent), dep_pushed, ids)? };
             if let Some(output) = output && movable(&dependent, arguments)
@@ -1208,9 +1210,9 @@ fn filter_over_at(input: Arc<Relation>, conjuncts: Vec<Expr>, ids: &mut Ids) -> 
             finish(applied, kept)
         }
         RelationNode::Mark { input: outer, dependent, arguments, condition, comparison, output } => {
-            let (movable_conjuncts, staying) = free_to_move(conjuncts, false);
-            let (pushed, mut kept) = split_pushable(movable_conjuncts, outer.schema(), true);
-            kept.extend(staying);
+            let (conjuncts, guarded) = behind_a_test(conjuncts);
+            let (pushed, mut kept) = split_pushable(conjuncts, outer.schema(), true);
+            kept.extend(guarded);
             let outer = if pushed.is_empty() { decorrelate(Arc::clone(outer), ids)? } else { filter_over(Arc::clone(outer), pushed, ids)? };
             let dependent = decorrelate(Arc::clone(dependent), ids)?;
             let marked = decorrelate_mark(outer, dependent, arguments, condition.as_ref(), comparison, output, input.schema())?;
@@ -1241,9 +1243,9 @@ fn select_mark_to_join(
 ) -> Result<Option<Arc<Relation>>> {
     let is_true_literal = *comparison == Expr::Literal(Value::Bool(true));
     if !join_push::mark_joins(negated, is_true_literal) { return Ok(None); }
-    let mut conditions = Vec::new();
-    if let Some(condition) = condition { conditions.extend(conjuncts(condition)); }
-    if !is_true_literal { conditions = tested_after(conditions, comparison.clone()); }
+    let mut conditions = condition.cloned().map(Tests::of).unwrap_or_default();
+    if !is_true_literal { conditions = conditions.then(Tests::of(comparison.clone())); }
+    let conditions = conditions.into_conjuncts();
     let joined = Arc::new(Relation::join(
         Arc::clone(outer),
         Arc::clone(dependent),
@@ -1254,12 +1256,13 @@ fn select_mark_to_join(
     Ok(Some(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: mark }])?)))
 }
 
-/// The conjuncts of a selection that may run beneath an operator, which `leaves_out` rows or gives each, and the rest.
-/// One that can fail stays behind the tests for true before it, which keep it from rows.
-fn free_to_move(conjuncts: Vec<Expr>, mut leaves_out: bool) -> (Vec<Expr>, Vec<Expr>) {
+/// The conjuncts of a selection, and those among them that can fail behind a test for true, which keeps them from rows.
+/// Such a one moves beneath no operator, because the test need not move with it.
+fn behind_a_test(conjuncts: Vec<Expr>) -> (Vec<Expr>, Vec<Expr>) {
+    let mut tested = false;
     conjuncts.into_iter().partition(|conjunct| {
-        let free = moves_below(!infallible(conjunct), leaves_out);
-        leaves_out |= matches!(conjunct, Expr::Unary { op: UnaryOp::IsTrue, .. });
+        let free = !tested || infallible(conjunct);
+        tested |= matches!(conjunct, Expr::Unary { op: UnaryOp::IsTrue, .. });
         free
     })
 }
@@ -1295,7 +1298,7 @@ fn tests_mark(conjunct: &Expr, mark: ColumnId) -> Option<bool> {
 fn exists_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, output: &Field, negated: bool) -> Result<Option<Arc<Relation>>> {
     let Some(lifted) = lift(dependent, correlation, Needed::Existence)? else { return Ok(None) };
     if !outer.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
-    let conditions: Vec<Expr> = lifted.filters.into_iter().flat_map(|filter| conjuncts(&correlation.substitute(filter))).collect();
+    let conditions: Vec<Expr> = lifted.filters.map(|filter| correlation.substitute(filter)).into_conjuncts();
     let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, join_push::of_mark(negated), conjunction(conditions))?);
     Ok(Some(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: Expr::Literal(Value::Bool(!negated)) }])?)))
 }
@@ -1317,8 +1320,7 @@ fn mark_apply_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation
     } else {
         Some(comparison)
     };
-    let tests = match test { Some(test) => tested_after(lifted.filters, test), None => lifted.filters };
-    let conditions: Vec<Expr> = tests.into_iter().flat_map(|condition| conjuncts(&correlation.substitute(condition))).collect();
+    let conditions = lifted.filters.then(test.map(Tests::of).unwrap_or_default()).map(|test| correlation.substitute(test)).into_conjuncts();
     let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, join_push::of_mark(negated), conjunction(conditions))?);
     let mark = Expr::Coalesce(vec![Expr::Literal(Value::Bool(!negated)), Expr::Literal(Value::Null)]);
     Ok(Some(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: mark }])?)))
@@ -1362,8 +1364,7 @@ fn quantified_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation
         None => match lifted.base.schema().get(comparison) { Some(field) => field.expression(), None => return Ok(None) },
     };
     let test = if negated { Expr::unary(UnaryOp::Not, Expr::unary(UnaryOp::IsFalse, comparison)) } else { comparison };
-    let conditions: Vec<Expr> = tested_after(lifted.filters, test).into_iter()
-        .flat_map(|condition| conjuncts(&correlation.substitute(condition))).collect();
+    let conditions = lifted.filters.then(Tests::of(test)).map(|test| correlation.substitute(test)).into_conjuncts();
     let joined = Arc::new(Relation::join(Arc::clone(outer), lifted.base, join_push::of_mark(negated), conjunction(conditions))?);
     // The comparison's column is nullable, as the apply's was.
     let mark = Expr::Coalesce(vec![Expr::Literal(Value::Bool(!negated)), Expr::Literal(Value::Null)]);
@@ -1372,14 +1373,13 @@ fn quantified_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation
 
 /// A dependent plan as `π(σ filters (ε computed (base)))`, where `base` reads no bound parameter, and `filters` and the
 /// `computed` columns read only `base` and the bound parameters.
-/// Each filter may run in any order and on its own, in a side of the join or in its condition. One that must not run on a
-/// row that another filter leaves out holds that other one ([`tested_after`]).
-struct Lifted { base: Arc<Relation>, filters: Vec<Expr>, computed: Vec<NamedExpr> }
+/// `filters` know which of them stood below which, so that none that can fail meets a row that one below it leaves out.
+struct Lifted { base: Arc<Relation>, filters: Tests, computed: Vec<NamedExpr> }
 
 impl Lifted {
     /// Whether an operator over `base` meets rows that it never met in the dependent plan. It must not fail for one.
     fn meets_more_rows(&self, correlation: &Correlation<'_>) -> bool {
-        self.filters.iter().any(|filter| correlation.in_expression(filter))
+        self.filters.any(|filter| correlation.in_expression(filter))
     }
 }
 
@@ -1395,14 +1395,14 @@ fn lift(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Needed)
 
 fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Needed) -> Result<Option<Lifted>> {
     if !correlation.references(relation) {
-        return Ok(Some(Lifted { base: Arc::clone(relation), filters: Vec::new(), computed: Vec::new() }));
+        return Ok(Some(Lifted { base: Arc::clone(relation), filters: Tests::default(), computed: Vec::new() }));
     }
     Ok(match relation.node() {
         RelationNode::Filter { input, predicate } => {
             if correlation.in_expression(predicate) && guards_fallible_unnest(input, predicate) { return Ok(None); }
             let Some(mut lifted) = lift(input, correlation, row_need::beneath_selection(needed))? else { return Ok(None) };
             let Some(predicate) = inline(predicate.clone(), &lifted.computed) else { return Ok(None) };
-            lifted.filters = tested_after(lifted.filters, predicate);
+            lifted.filters = lifted.filters.then(Tests::of(predicate));
             Some(lifted)
         }
         RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } | RelationNode::Extend { input, expressions } => {
@@ -1427,19 +1427,19 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
             let (Some(left), Some(right)) = (lift(left, correlation, Needed::Rows)?, lift(right, correlation, Needed::Rows)?) else { return Ok(None) };
             let mut computed = left.computed;
             computed.extend(right.computed);
-            let mut filters = left.filters;
-            filters.extend(right.filters);
-            let below = filters.len();
+            let mut filters = left.filters.beside(right.filters);
+            let mut kept = Tests::default();
             if let Some(condition) = condition {
                 let Some(condition) = inline(condition.clone(), &computed) else { return Ok(None) };
                 // Kept in the join, it would meet the rows that the filters leave out.
-                if below > 0 && conjuncts(&condition).iter().any(|conjunct| !correlation.in_expression(conjunct) && !infallible(conjunct)) {
+                if !filters.is_empty() && conjuncts(&condition).iter().any(|conjunct| !correlation.in_expression(conjunct) && !infallible(conjunct)) {
                     return Ok(None);
                 }
-                filters = tested_after(filters, condition);
+                let (correlated, uncorrelated) = Tests::of(condition).split(|conjunct| correlation.in_expression(conjunct));
+                filters = filters.then(correlated);
+                kept = uncorrelated;
             }
-            let (correlated, kept): (Vec<Expr>, Vec<Expr>) = filters.split_off(below).into_iter().partition(|conjunct| correlation.in_expression(conjunct));
-            filters.extend(correlated);
+            let kept = kept.into_conjuncts();
             let kind = if kept.is_empty() { JoinKind::Cross } else { JoinKind::Inner };
             Some(Lifted { base: Arc::new(Relation::join(left.base, right.base, kind, conjunction(kept))?), filters, computed })
         }
@@ -1522,19 +1522,19 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
                 _ => None,
             }).collect();
             let Some((base, filters)) = settle(lifted, correlation)? else { return Ok(None) };
-            let mut regrouped = Vec::with_capacity(filters.len());
-            for mut filter in filters {
-                if !respects_groups(&filter) { return Ok(None); }
+            let regrouped = filters.try_map(|mut filter| {
+                if !respects_groups(&filter) { return None; }
                 let mut copied = false;
                 filter.visit(&mut |expression| copied |= matches!(expression, Expr::RowCopy(_)));
-                if copied || !filter.referenced_columns().iter().all(|id| keys.iter().any(|(key, _)| key == id)) { return Ok(None); }
+                if copied || !filter.referenced_columns().iter().all(|id| keys.iter().any(|(key, _)| key == id)) { return None; }
                 filter.rewrite(&mut |expression| {
                     let Expr::Column { id, .. } = expression else { return };
                     let id = *id;
                     if let Some((_, group)) = keys.iter().find(|(key, _)| *key == id) { *expression = group.clone(); }
                 });
-                regrouped.push(filter);
-            }
+                Some(filter)
+            });
+            let Some(regrouped) = regrouped else { return Ok(None) };
             let grouped = Relation::new(relation.schema().clone(), RelationNode::Aggregate { input: base, groups: groups.clone(), aggregates: aggregates.clone() })?;
             Some(Lifted { base: Arc::new(grouped), filters: regrouped, computed: Vec::new() })
         }
@@ -1600,11 +1600,11 @@ fn guards_fallible_unnest(relation: &Relation, predicate: &Expr) -> bool {
 /// operator only its correlated selections, returned beside it, move above; `None` where a computed column reads a
 /// bound parameter, or can fail on a row that a correlated selection excludes.
 /// The selections read only the base, so they run first and the columns are computed over the rows they keep.
-fn settle(lifted: Lifted, correlation: &Correlation<'_>) -> Result<Option<(Arc<Relation>, Vec<Expr>)>> {
+fn settle(lifted: Lifted, correlation: &Correlation<'_>) -> Result<Option<(Arc<Relation>, Tests)>> {
     if lifted.computed.iter().any(|named| correlation.in_expression(&named.expr)) { return Ok(None); }
-    let (correlated, uncorrelated): (Vec<Expr>, Vec<Expr>) = lifted.filters.into_iter().partition(|filter| correlation.in_expression(filter));
+    let (correlated, uncorrelated) = lifted.filters.split(|filter| correlation.in_expression(filter));
     if !correlated.is_empty() && lifted.computed.iter().any(|named| !infallible(&named.expr)) { return Ok(None); }
-    let rows = finish(lifted.base, uncorrelated)?;
+    let rows = finish(lifted.base, uncorrelated.into_conjuncts())?;
     let base = if lifted.computed.is_empty() { rows } else { Arc::new(rows.extend(lifted.computed)?) };
     Ok(Some((base, correlated)))
 }
