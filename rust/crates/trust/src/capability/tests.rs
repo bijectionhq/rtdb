@@ -1031,3 +1031,36 @@ fn a_grant_reaches_a_target_and_covers_a_grant_by_one_rule() {
     }
     assert!(!database(1, b"d", labels(&[b"x"])).admits(AccessTarget::FeedOf { id: [1; 16], birth_key: b"d" }));
 }
+
+#[test]
+fn a_last_link_that_names_more_than_its_delegate_has_is_refused() {
+    let (root_signer, delegate_signer) = (signer(1), signer(2));
+    let read = RightSet::only(Right::Read);
+    let roots = register_root(single(&root_signer), Coverage::Cell, read);
+    let labels = |read: &[&[u8]], write: &[&[u8]]| LabelCoverage::Only(LabelScope {
+        read: read.iter().map(|label| label.to_vec()).collect(), write: write.iter().map(|label| label.to_vec()).collect(),
+    });
+    let held = db_coverage(DB, &[10], labels(&[b"a", b"c"], &[b"a"]));
+    for (coverage, admitted) in [
+        (held.clone(), true),
+        (db_coverage(DB, &[10], labels(&[b"c"], &[])), true),
+        (db_coverage(DB, &[10], labels(&[b"a", b"b"], &[])), false),
+        (db_coverage(DB, &[10], labels(&[b"a"], &[b"c"])), false),
+        (db_coverage(DB, &[10], LabelCoverage::All), false),
+        (db_coverage([5; 16], &[10], labels(&[b"a"], &[])), false),
+        (db_coverage(DB, &[11], labels(&[b"a"], &[])), false),
+        (Coverage::Cell, false),
+    ] {
+        let chain = delegated_chain(&root_signer, &delegate_signer, held.clone(), read, coverage.clone(), read, 100, 80);
+        assert_eq!(chain.verify(&in_pool(&roots), SUBJECT_KEY, Timestamp(20)).is_ok(), admitted, "{coverage:?}");
+    }
+}
+
+#[test]
+fn a_join_of_versions_is_reached_only_with_both() {
+    let versions = |cell, signer| RootVersions { cell, signer };
+    let joined = versions(3, 1).join(versions(2, 4));
+    assert_eq!(joined, versions(3, 4));
+    assert!(joined.reach(versions(3, 1)) && joined.reach(versions(2, 4)));
+    assert!(!versions(3, 3).reach(joined) && !versions(2, 9).reach(joined));
+}

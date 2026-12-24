@@ -9628,3 +9628,35 @@ verification/verus/lapsed_before_grant/laws.rs	-	verus	keep	r-w1-core	LAPSED-BEF
 verification/verus/lapsed_before_grant/laws.rs	lapsed_before_grant	verus	keep	r-w1-core	LAPSED-BEFORE-GRANT-1: a grant follows the recorded end of every turn that it does not count (lapsed_before_grant)	design	active
 verification/verus/lapsed_before_grant/proof.rs	-	verus	keep	r-w1-core	LAPSED-BEFORE-GRANT-1: a grant follows the recorded end of every turn that it does not count (lapsed_before_grant)	design	active
 verification/verus/lapsed_before_grant/proof.rs	lapsed_before_grant	verus	keep	r-w1-core	LAPSED-BEFORE-GRANT-1: a grant follows the recorded end of every turn that it does not count (lapsed_before_grant)	design	active
+rust/crates/trust/src/capability/chain_step.rs	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
+rust/crates/trust/src/capability/versions.rs	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
+rust/crates/trust/src/capability.rs	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
+verification/verus/capability_chain/area.json	-	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
+verification/verus/capability_chain/area.json	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
+verification/verus/capability_chain/laws.rs	-	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
+verification/verus/capability_chain/laws.rs	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
+verification/verus/capability_chain/proof.rs	-	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
+verification/verus/capability_chain/proof.rs	capability_chain	verus	keep	r-w4-query	A capability chain gives no more than its narrowest link: pools, databases, labels, rights, access and time (CHAIN-1..4) [spec/trust.allium]	design	active
+rust/crates/trust/src/capability/narrowing.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
+rust/crates/trust/src/rights/set.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
+rust/crates/trust/src/rights/grant_step.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
+rust/crates/trust/src/rights/write_step.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
+rust/crates/value/src/key_range.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
+rust/crates/value/src/lex.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
+rust/crates/value/src/lex_native.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
+rust/crates/value/src/byte_order_keys.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
+verification/verus/capability_narrowing/laws.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
+rust/crates/auth/src/policy_step.rs	configured_grant	verus	keep	r-w4-query	A configured account is admitted only by the entry that decides the database, and never without a right (CONFIGURED-1..2) [spec/trust.allium]	design	active
+rust/crates/auth/src/lib.rs	configured_grant	verus	keep	r-w4-query	A configured account is admitted only by the entry that decides the database, and never without a right (CONFIGURED-1..2) [spec/trust.allium]	design	active
+verification/verus/configured_grant/area.json	-	verus	keep	r-w4-query	A configured account is admitted only by the entry that decides the database, and never without a right (CONFIGURED-1..2) [spec/trust.allium]	design	active
+verification/verus/configured_grant/area.json	configured_grant	verus	keep	r-w4-query	A configured account is admitted only by the entry that decides the database, and never without a right (CONFIGURED-1..2) [spec/trust.allium]	design	active
+verification/verus/configured_grant/laws.rs	-	verus	keep	r-w4-query	A configured account is admitted only by the entry that decides the database, and never without a right (CONFIGURED-1..2) [spec/trust.allium]	design	active
+verification/verus/configured_grant/laws.rs	configured_grant	verus	keep	r-w4-query	A configured account is admitted only by the entry that decides the database, and never without a right (CONFIGURED-1..2) [spec/trust.allium]	design	active
+verification/verus/configured_grant/proof.rs	-	verus	keep	r-w4-query	A configured account is admitted only by the entry that decides the database, and never without a right (CONFIGURED-1..2) [spec/trust.allium]	design	active
+verification/verus/configured_grant/proof.rs	configured_grant	verus	keep	r-w4-query	A configured account is admitted only by the entry that decides the database, and never without a right (CONFIGURED-1..2) [spec/trust.allium]	design	active
+rust/crates/trust/src/rights/set.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
+rust/crates/trust/src/rights/grant_step.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
+rust/crates/trust/src/rights/write_step.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
+rust/crates/value/src/text_lookup.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
+rust/crates/value/src/text_order.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
+rust/crates/value/src/lex.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active

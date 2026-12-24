@@ -167,10 +167,20 @@ impl RightSet {
         ensures
             out is Whole ==> self.covers(needed),
             self.covers(needed) && needed.mask() != 0 ==> out is Whole,
+            out is Whole ==> needed.mask() != 0,
+            self.mask() == 0 ==> out is Refused,
             out is ReadOnly ==> self.holds(Right::Read) && !self.holds(Right::Write) && needed.holds(Right::Write),
     ))]
     pub fn grant(self, needed: Self) -> Grant {
         let told = grant_step::Told { read: Self::only(Right::Read).0, write: Self::only(Right::Write).0 };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            single(0, 0);
+            let (held, asked, read) = (self.0, needed.0, told.read);
+            if held == 0 {
+                assert(held & asked == 0 && held & read == 0) by (bit_vector) requires held == 0u16;
+            }
+        }
         grant_step::grant(self.0, needed.0, told)
     }
 

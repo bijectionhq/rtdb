@@ -491,6 +491,8 @@ class ProtocolsShellTests(ShellCase):
             ("a chain's first link is verified under its root's rule, and each later link under its parent's delegate",
              "let mut link = root_rule.verify(&delegations.first).ok_or_else(invalid_capability)?;",
              ("let mut link = delegations.first.signatures()[0].verify(&ceiling_key).map_err(|_| invalid_capability())?;",)),
+            ("only operator-root chains supply a tenant member after matching the proved connection key",
+             "named, &leaf.subject_key, &proved_key,", ("named, &proved_key, &proved_key,",)),
             ("a rotation is signed under the root's current rule",
              "rule.verify(&signed).is_some_and(|statement| statement == expected)",
              ("rule.verify(&signed).is_some()",)),
