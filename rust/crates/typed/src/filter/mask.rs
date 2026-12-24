@@ -13,18 +13,18 @@ use crate::seek::term::negated;
 use super::meaning::{any_null, is_null};
 use super::kernels::{self, Mask, Page, Result};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use std::cmp::Ordering;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::leaf;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::meaning::{connectives, each_is, holds_null, holds_value, null, one_is, one_more, truth};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::truth::membership;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The mask selects the rows of `page` over which the truth of `filter` is `want`.
@@ -56,7 +56,7 @@ proof fn one_more_value(values: Seq<Value>, value: Value, n: int)
 }
 
 /// The rows whose membership in `values` is known to be `want`. A null in the list ties with no value.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out matches Ok(mask) ==> {
         &&& mask.bits().len() == kernels::rows(*page)
         &&& forall|i: int| 0 <= i < kernels::rows(*page) ==> #[trigger] mask.bits()[i] == (membership(
@@ -69,7 +69,7 @@ fn within(page: &Page<'_>, column: &Column, values: &[Value], want: bool) -> Res
     if !want && any_null(values) { return Ok(kernels::filled(page, false)); }
     let mut acc = if want { kernels::filled(page, false) } else { kernels::present(page, column) };
     let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= values@.len(),
             acc.bits().len() == kernels::rows(*page),
@@ -78,7 +78,7 @@ fn within(page: &Page<'_>, column: &Column, values: &[Value], want: bool) -> Res
         decreases values@.len() - at,
     ))]
     while at < values.len() {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|i: int| 0 <= i < kernels::rows(*page) implies
                 #[trigger] listed(values@, kernels::row(*page, i)(*column), at + 1)
@@ -99,7 +99,7 @@ fn within(page: &Page<'_>, column: &Column, values: &[Value], want: bool) -> Res
             let next = kernels::compare(page, column, if want { Compare::Eq } else { Compare::Ne }, &values[at])?;
             acc = if want { kernels::either(&acc, &next) } else { kernels::both(&acc, &next) };
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|i: int| 0 <= i < kernels::rows(*page) implies #[trigger] acc.bits()[i]
                 == (!null(kernels::row(*page, i)(*column)) && listed(values@, kernels::row(*page, i)(*column), at + 1) == want) by {
@@ -110,7 +110,7 @@ fn within(page: &Page<'_>, column: &Column, values: &[Value], want: bool) -> Res
         }
         at += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|i: int| 0 <= i < kernels::rows(*page) implies
             listed(values@, #[trigger] kernels::row(*page, i)(*column), values@.len() as int)
@@ -123,7 +123,7 @@ fn within(page: &Page<'_>, column: &Column, values: &[Value], want: bool) -> Res
 /// change a row.
 // The contract speaks of the vector, whose terms are smaller than the vector itself.
 #[allow(clippy::ptr_arg)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out matches Ok(mask) ==> {
         &&& mask.bits().len() == kernels::rows(*page)
         &&& forall|i: int| 0 <= i < kernels::rows(*page) ==> #[trigger] mask.bits()[i] == if every {
@@ -137,7 +137,7 @@ fn within(page: &Page<'_>, column: &Column, values: &[Value], want: bool) -> Res
 fn joined(page: &Page<'_>, terms: &Vec<Filter>, want: bool, every: bool) -> Result<Mask> {
     let mut acc = kernels::filled(page, every);
     let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= terms@.len(),
             acc.bits().len() == kernels::rows(*page),
@@ -150,10 +150,10 @@ fn joined(page: &Page<'_>, terms: &Vec<Filter>, want: bool, every: bool) -> Resu
     ))]
     while at < terms.len() {
         let next = masked(page, &terms[at], want)?;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost was = acc; }
         acc = if every { kernels::both(&acc, &next) } else { kernels::either(&acc, &next) };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|i: int| 0 <= i < kernels::rows(*page) implies #[trigger] acc.bits()[i] == if every {
                 each_is(terms@, kernels::row(*page, i), (at + 1) as nat, want)
@@ -171,7 +171,7 @@ fn joined(page: &Page<'_>, terms: &Vec<Filter>, want: bool, every: bool) -> Resu
         }
         at += 1;
         if kernels::settled(&acc, !every) {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|i: int| 0 <= i < kernels::rows(*page) implies #[trigger] acc.bits()[i] == if every {
                     each_is(terms@, kernels::row(*page, i), terms@.len(), want)
@@ -199,7 +199,7 @@ fn joined(page: &Page<'_>, terms: &Vec<Filter>, want: bool, every: bool) -> Resu
 
 /// The rows of `page` over which the truth of `filter` is known to be `want`, as `meaning::decided` answers one row. An
 /// unknown truth is neither, so `Not` asks its term for the other value.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out matches Ok(mask) ==> selects(mask, *page, *filter, want),
     decreases *filter, 0nat,
 ))]
@@ -219,7 +219,7 @@ pub(crate) fn masked(page: &Page<'_>, filter: &Filter, want: bool) -> Result<Mas
         Filter::Not(term) => masked(page, term, !want),
         // A conjunction is true where every term is and false where any term is. A disjunction is its dual.
         Filter::And(terms) => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|i: int| 0 <= i < kernels::rows(*page) implies
                     (truth(*filter, #[trigger] kernels::row(*page, i)) == Some(want)) == if want {
@@ -231,7 +231,7 @@ pub(crate) fn masked(page: &Page<'_>, filter: &Filter, want: bool) -> Result<Mas
             joined(page, terms, want, want)
         }
         Filter::Or(terms) => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|i: int| 0 <= i < kernels::rows(*page) implies
                     (truth(*filter, #[trigger] kernels::row(*page, i)) == Some(want)) == if want {

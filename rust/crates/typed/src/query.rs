@@ -19,7 +19,9 @@ pub mod group_page;
 pub mod join_chain;
 pub mod join_traversal;
 pub mod resumable;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod join_mode;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pair_page;
 mod ranked;
 mod section;

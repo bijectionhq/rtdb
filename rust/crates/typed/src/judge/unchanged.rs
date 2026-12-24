@@ -17,7 +17,8 @@ use vstd::prelude::*;
 
 /// What the judge reads of a version.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Seen {
     pub from: i64,
     /// `None` holds for ever.
@@ -29,7 +30,8 @@ pub struct Seen {
 
 /// What the judge looks for in a version.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Ask {
     /// A changed version that the guard selects at the read or at the commit.
     Changed,
@@ -40,7 +42,8 @@ pub enum Ask {
 }
 
 /// The instants that an `unchanged` guard is judged at. Only [`Question::at`] makes one.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Question {
     /// The read's present, where the guard selects the present.
     present: Option<i64>,

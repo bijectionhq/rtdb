@@ -35,7 +35,7 @@ use crate::{
 pub use super::joined_page::PartnerStored;
 use super::{
     byte_sums::{sum_bytes, times},
-    joined_page::{JoinedPage, Partners, page},
+    joined_page::{JoinedPage, page},
     text_top_k::{ExactTextStep, MaintainedExactTextTopK, TextRowAnalysis},
     top_k::{
         ExactVectorCounter, PriorRowState, RankedIndexVersion, RankedRowChange, RankedRowKey, RefillReason, ranked_index_bytes,
@@ -1173,33 +1173,18 @@ pub fn compute_joined_pairs<R: Clone>(
     left_visible_keys: &[Option<Value>],
     partners_by_key: &BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
 ) -> Result<ComputedJoinOutput<R>, RefillReason> {
-    let cached = CachedPartners { left_visible_keys, partners_by_key };
-    let JoinedPage { pairs, omitted, has_more } = page(mode, pair_limit, &cached).ok_or(RefillReason::InvalidSeed)?;
+    // A left row without a join key has no partners.
+    let partners = |left: usize| partners_by_key.get(left_visible_keys.get(left)?.as_ref()?);
+    let JoinedPage { pairs, omitted, has_more } = page(
+        mode, pair_limit, left_visible_keys.len(),
+        |left| partners(left).is_some_and(|bucket| !bucket.is_empty()),
+        |left, most| {
+            let bucket = partners(left);
+            (bucket.into_iter().flat_map(BTreeMap::values).take(most).collect(), bucket.is_some_and(|bucket| bucket.len() > most))
+        },
+    ).ok_or(RefillReason::InvalidSeed)?;
     let pairs = pairs.into_iter().map(|(left, right)| (left, right.cloned())).collect();
     Ok(ComputedJoinOutput { pairs, omitted, has_more })
-}
-
-/// The partners of the visible left rows. A left row without a join key has none.
-struct CachedPartners<'a, R> {
-    left_visible_keys: &'a [Option<Value>],
-    partners_by_key: &'a BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
-}
-
-impl<R> CachedPartners<'_, R> {
-    fn of(&self, left: usize) -> Option<&BTreeMap<Keyset, PartnerStored<R>>> {
-        self.partners_by_key.get(self.left_visible_keys.get(left)?.as_ref()?)
-    }
-}
-
-impl<R> Partners<R> for CachedPartners<'_, R> {
-    fn lefts(&self) -> usize { self.left_visible_keys.len() }
-
-    fn any(&self, left: usize) -> bool { self.of(left).is_some_and(|bucket| !bucket.is_empty()) }
-
-    fn first(&self, left: usize, most: usize) -> (Vec<&PartnerStored<R>>, bool) {
-        let bucket = self.of(left);
-        (bucket.into_iter().flat_map(BTreeMap::values).take(most).collect(), bucket.is_some_and(|bucket| bucket.len() > most))
-    }
 }
 
 #[cfg(test)]

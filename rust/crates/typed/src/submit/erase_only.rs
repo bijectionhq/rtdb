@@ -8,10 +8,10 @@
 
 use super::{Alternative, Condition, Mutation};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// A submit is an erasure where its condition adds nothing, it `names` an operation in either branch and every operation
@@ -49,10 +49,10 @@ proof fn both_erase(first: Seq<Mutation>, second: Seq<Mutation>)
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == every_erases(ops@)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == every_erases(ops@)))]
 fn every(ops: &[Mutation]) -> bool {
     let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= ops@.len(),
             forall|i: int| 0 <= i < at ==> (#[trigger] ops@[i]) is Erase,
@@ -60,7 +60,7 @@ fn every(ops: &[Mutation]) -> bool {
     ))]
     while at < ops.len() {
         if !matches!(ops[at], Mutation::Erase(_)) {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(!(ops@[at as int] is Erase)); }
             return false;
         }
@@ -71,7 +71,7 @@ fn every(ops: &[Mutation]) -> bool {
 
 /// Whether a submit of these branches asks only erasure: it has an operation, every operation of either branch is an
 /// erase, and its condition adds nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == erasure(
         condition_adds(alternative),
         all_ops(ops@, alternative).len() > 0,
@@ -83,7 +83,7 @@ pub fn erases_only(ops: &[Mutation], alternative: Option<&Alternative>) -> bool 
         None => !ops.is_empty() && every(ops),
         Some(held) => {
             let on_false = held.on_false.as_slice();
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { both_erase(ops@, on_false@); }
             !matches!(held.condition, Condition::Adds(_)) && !(ops.is_empty() && on_false.is_empty()) && every(ops) && every(on_false)
         }

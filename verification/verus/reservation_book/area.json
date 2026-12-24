@@ -509,8 +509,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/reservation/book.rs",
-          "find": "            at += 1;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|s: u64| #[trigger] self.entries@.contains_key(s) <==> before.contains_key(s) && !ended.over(s, before[s]) by {\n                assert(among(gone@, gone@.len() as int, s) <==> gone@.contains(s));\n            }\n        }\n        gone\n",
-          "replace": "            at += 1;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|s: u64| #[trigger] self.entries@.contains_key(s) <==> before.contains_key(s) && !ended.over(s, before[s]) by {\n                assert(among(gone@, gone@.len() as int, s) <==> gone@.contains(s));\n            }\n        }\n        Vec::new()\n"
+          "find": "            at += 1;\n        }\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! {\n            assert forall|s: u64| #[trigger] self.entries@.contains_key(s) <==> before.contains_key(s) && !ended.over(s, before[s]) by {\n                assert(among(gone@, gone@.len() as int, s) <==> gone@.contains(s));\n            }\n        }\n        gone\n",
+          "replace": "            at += 1;\n        }\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! {\n            assert forall|s: u64| #[trigger] self.entries@.contains_key(s) <==> before.contains_key(s) && !ended.over(s, before[s]) by {\n                assert(among(gone@, gone@.len() as int, s) <==> gone@.contains(s));\n            }\n        }\n        Vec::new()\n"
         }
       ],
       "expect": [

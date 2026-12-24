@@ -3,9 +3,9 @@
 
 use crate::model::{F64, Value};
 use rtdb_value::float_bits;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::big_endian;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{prelude::*, utf8::encode_utf8};
 
 /// A scope column's value. A total groups only by these types.
@@ -22,7 +22,7 @@ enum Part<'a> {
     Id(&'a [u8]),
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     /// What a part means. All NaNs are one value.
     pub(crate) enum Scalar {
@@ -246,7 +246,7 @@ verus! {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + word(value)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(out)@ == old(out)@ + word(value)))]
 #[allow(clippy::cast_possible_truncation)] // Each byte is the low part of its shift.
 fn put_word(out: &mut Vec<u8>, value: u64) {
     out.push(value as u8);
@@ -257,31 +257,31 @@ fn put_word(out: &mut Vec<u8>, value: u64) {
     out.push((value >> 40) as u8);
     out.push((value >> 48) as u8);
     out.push((value >> 56) as u8);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(out@ =~= old(out)@ + word(value)); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + tag(value)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(out)@ == old(out)@ + tag(value)))]
 fn put_tag(out: &mut Vec<u8>, value: u8) {
     out.push(value);
     out.push(0);
     out.push(0);
     out.push(0);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(out@ =~= old(out)@ + tag(value)); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(out)@ == old(out)@ + tag(value) + sized(bytes@), bytes@.len() <= u64::MAX))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(out)@ == old(out)@ + tag(value) + sized(bytes@), bytes@.len() <= u64::MAX))]
 fn put_sized(out: &mut Vec<u8>, value: u8, bytes: &[u8]) {
     put_tag(out, value);
     put_word(out, bytes.len() as u64);
     out.extend_from_slice(bytes);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(out@ =~= old(out)@ + tag(value) + sized(bytes@)); assert(bytes@.len() == bytes.len()); }
 }
 
 /// The scope bytes of a group's column values in declared order. `None` for a type no total groups by.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires forall|value: &F64| #[trigger] bits.requires((value,)),
     ensures
         forall|repr: spec_fn(F64) -> u64| #[trigger] represents(*bits, repr) ==> {
@@ -292,7 +292,7 @@ fn put_sized(out: &mut Vec<u8>, value: u8, bytes: &[u8]) {
 pub(crate) fn bytes<B: Fn(&F64) -> u64>(values: &[Value], bits: &B) -> Option<Vec<u8>> {
     let mut parts: Vec<Part<'_>> = Vec::with_capacity(values.len());
     let mut i = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= values.len(), parts@.len() == i,
             forall|value: &F64| #[trigger] bits.requires((value,)),
@@ -304,7 +304,7 @@ pub(crate) fn bytes<B: Fn(&F64) -> u64>(values: &[Value], bits: &B) -> Option<Ve
         parts.push(part(&values[i], bits)?);
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|repr: spec_fn(F64) -> u64| #[trigger] represents(*bits, repr) implies
             groupable(values@, repr) && scalars(parts@) == meanings(values@, repr) by {
@@ -318,7 +318,7 @@ pub(crate) fn bytes<B: Fn(&F64) -> u64>(values: &[Value], bits: &B) -> Option<Ve
 }
 
 /// The types [`crate::model::ColumnType::ordered`] admits, and null.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires forall|value: &F64| #[trigger] bits.requires((value,)),
     ensures
         forall|repr: spec_fn(F64) -> u64| #[trigger] represents(*bits, repr) ==>
@@ -339,15 +339,15 @@ fn part<'a, B: Fn(&F64) -> u64>(value: &'a Value, bits: &B) -> Option<Part<'a>> 
 }
 
 /// A count, then each part's tag and value. Integers are little-endian and bytes carry their length.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == scope_of(scalars(parts@)), sizes(scalars(parts@))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == scope_of(scalars(parts@)), sizes(scalars(parts@))))]
 #[allow(clippy::cast_sign_loss, clippy::bool_to_int_with_if)] // The two's complement bits are stored, and a flag as one byte.
 fn encode(parts: &[Part<'_>]) -> Vec<u8> {
     let mut out = Vec::with_capacity(parts.len().saturating_mul(16).saturating_add(8));
     put_word(&mut out, parts.len() as u64);
     let mut i = 0;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(scalars(parts@).take(0) =~= Seq::empty()); assert(out@ =~= word(parts.len() as u64) + list_bytes(Seq::empty())); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= parts.len(),
             out@ == word(parts.len() as u64) + list_bytes(scalars(parts@).take(i as int)),
@@ -355,7 +355,7 @@ fn encode(parts: &[Part<'_>]) -> Vec<u8> {
         decreases parts.len() - i,
     ))]
     while i < parts.len() {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost before = out@; let ghost all = scalars(parts@); }
         match &parts[i] {
             Part::Null => put_tag(&mut out, 0),
@@ -379,7 +379,7 @@ fn encode(parts: &[Part<'_>]) -> Vec<u8> {
             }
             Part::Id(bytes) => put_sized(&mut out, 7, bytes),
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             let part = all[i as int];
             assert(part == parts@[i as int].scalar());
@@ -391,7 +391,7 @@ fn encode(parts: &[Part<'_>]) -> Vec<u8> {
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(scalars(parts@).take(i as int) =~= scalars(parts@)); }
     out
 }

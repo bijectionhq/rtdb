@@ -8,12 +8,12 @@
 
 use crate::algebra::{Disclosure, Properties, ValidTime};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// How the winning strategy was selected among legal candidates.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, Ord, PartialOrd))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Ord, PartialOrd))]
 pub enum SelectionBasis {
     /// Only one physical strategy satisfied algebra, disclosure, order, and memory legality.
     OnlyLegalCandidate,
@@ -31,7 +31,7 @@ pub enum SelectionBasis {
 
 /// Closed, non-leaking reason why an alternative [`PhysicalStrategy`](super::PhysicalStrategy) was rejected.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, Ord, PartialOrd))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Ord, PartialOrd))]
 pub enum RejectionReason {
     DisallowedByDisclosure,
     RequiresExactAnswer,
@@ -60,10 +60,10 @@ pub enum RejectionReason {
 
 /// Where committed relation statistics originated at the read snapshot.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, Eq, PartialEq, Ord, PartialOrd))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq, Ord, PartialOrd))]
 pub enum StatsSource {
     /// No statistics were collected or available for this relation/index.
-    #[cfg_attr(not(verus_keep_ghost), default)]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Unavailable,
     /// Exact committed counts and indexed key distinctness/fanout maintained
     /// incrementally at the exact snapshot cut (e.g. `rtdb-typed-memory` cut snapshot).
@@ -78,7 +78,7 @@ pub enum StatsSource {
 /// Snapshot-bound provenance attached to [`RelationStats`](super::RelationStats).
 /// Verified fail-closed by the planner before any cost comparison runs.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq))]
 pub struct StatsProvenance {
     pub source: StatsSource,
     /// Commit cut position at which these statistics were captured.
@@ -95,7 +95,7 @@ pub struct StatsProvenance {
     pub covers_hidden_rows: bool,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// Every reader of the table sees all of it, and no row leaves it by an erase or an expiry.
@@ -142,7 +142,7 @@ pub proof fn admissible_statistics_are_not_stale(provenance: StatsProvenance, cu
 }
 
 /// Whether every reader may see the whole input and the caller's policy lets cost choose a plan (`F16-05`, `F16-12`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (allow_cost_alternatives && public_clear(*disclosure)),
 ))]
 pub(super) const fn is_public_clear(disclosure: &Disclosure, allow_cost_alternatives: bool) -> bool {
@@ -155,17 +155,17 @@ pub(super) const fn is_public_clear(disclosure: &Disclosure, allow_cost_alternat
 
 /// [`is_public_clear`] for an input without valid time, whose committed counts hold no version outside the instant that is
 /// read (`CH-03`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (allow_cost_alternatives && public_clear(props.disclosure) && props.valid_time is Atemporal),
 ))]
 pub(super) const fn is_public_clear_atemporal(props: &Properties, allow_cost_alternatives: bool) -> bool {
     is_public_clear(&props.disclosure, allow_cost_alternatives) && matches!(props.valid_time, ValidTime::Atemporal)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl SelectionBasis {
     /// The basis that a receipt shows. A read that is not clear never shows that data decided.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             !clear ==> !rests_on_data(out),
             clear || !rests_on_data(self) ==> out == self,
@@ -180,10 +180,10 @@ impl SelectionBasis {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl RejectionReason {
     /// Whether the reason depends on data or statistics.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == tells_of_data(self)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == tells_of_data(self)))]
     pub const fn is_data_dependent(self) -> bool {
         match self {
             Self::DisallowedByDisclosure
@@ -213,14 +213,14 @@ impl RejectionReason {
     }
 
     /// Whether a receipt keeps the reason. Only a clear read keeps one that depends on data.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (clear || !tells_of_data(self))))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (clear || !tells_of_data(self))))]
     pub(super) const fn is_shown(self, clear: bool) -> bool { clear || !self.is_data_dependent() }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl StatsProvenance {
     /// Whether the statistics describe exactly the committed rows that a read at `expected_cut` may see.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admissible(*self, expected_cut)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == admissible(*self, expected_cut)))]
     pub const fn is_admissible(&self, expected_cut: Option<u64>) -> bool {
         if matches!(self.source, StatsSource::Unavailable) {
             return false;
@@ -238,7 +238,7 @@ impl StatsProvenance {
     }
 
     /// Whether the statistics are known to be stale or of another cut, which differs from having none.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stale_for(*self, expected_cut)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == stale_for(*self, expected_cut)))]
     pub const fn is_stale_for(&self, expected_cut: Option<u64>) -> bool {
         if self.sketches_dropped {
             return true;

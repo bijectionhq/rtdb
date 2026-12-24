@@ -13,7 +13,8 @@ use super::counts::Refusal;
 
 /// What a maintained relation answers to one batch. Its caller needs no other question to go on.
 #[must_use]
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum BatchAnswer<D> {
     /// The batch is applied, and the answer was readable before it. The deltas are empty exactly where the shown groups
     /// stay equal.
@@ -31,7 +32,8 @@ pub enum BatchAnswer<D> {
 /// What a publication did to the answer, with its changes. They are reached only where the answer is readable, so a caller
 /// cannot take a publication that is held back for one without changes.
 #[must_use]
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Published<D> {
     /// The answer is the new one, and the answer before it was readable.
     Continued(D),
@@ -65,7 +67,8 @@ pub(super) struct Delta<'a, K, A> {
 }
 
 /// Whether an overflow holds the answer back.
-#[cfg_attr(not(verus_keep_ghost), derive(Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Standing {
     withheld: bool,
 }

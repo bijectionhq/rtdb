@@ -17,20 +17,20 @@ use crate::submit::{
 use rtdb_history::row_deadline::Armed;
 use rtdb_value::{coord::{DatabaseId, Version}, framing::Framing, hash::Digest, hashing::Hashing, id::TableRef};
 use super::leaf;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::hashing::sha256;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::framing::{
     all, count_layout, each, each_push, framed_layout, half, half_binds, joined_layout, joined_push, many_layout, option_layout,
     tagged_layout, word,
 };
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// The kind of a recorded refusal. The commitment binds the kind. The details a refusal's reason adds to it, such as the
 /// bound a capacity refusal names, are not bound.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 pub enum RefusalClass {
     OutsideEarly,
     OutsideLate,
@@ -49,7 +49,7 @@ pub enum Outcome<'a> {
 
 /// What the commitment binds besides the receipt key and the outcome.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Eq, PartialEq))]
 pub struct Binding {
     /// Drawn at random by the writer. Whoever knows it can test guesses of an erased outcome.
     pub salt: [u8; 32],
@@ -58,7 +58,7 @@ pub struct Binding {
     pub request: Digest,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 /// The first byte of a value, which says what follows it.
 // lean-link: decision_encoding
@@ -354,7 +354,7 @@ proof fn fields_len(fields: leaf::Fields, n: nat)
 }
 
 impl RefusalClass {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == class_code(self)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == class_code(self)))]
     fn code(self) -> u8 {
         match self {
             Self::OutsideEarly => 1,
@@ -367,13 +367,13 @@ impl RefusalClass {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, add_bytes()))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, add_bytes()))))]
 fn put_adds(to: &mut Framing, items: &[AddResult]) {
     to.count(items.len());
     let mut i = 0usize;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, add_bytes(), 0))); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= items@.len(),
             to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, add_bytes(), i as nat)),
@@ -383,38 +383,38 @@ fn put_adds(to: &mut Framing, items: &[AddResult]) {
         let AddResult { mutation_ordinal, effective_delta } = &items[i];
         to.half(*mutation_ordinal);
         to.word(*effective_delta as u64);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             each_push(items@, add_bytes(), i as nat);
             assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, add_bytes(), i as nat + 1)));
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, add_bytes()))); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + address_bytes(*address)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + address_bytes(*address)))]
 fn put_address(to: &mut Framing, address: &RowDeadlineAddress) {
     let RowDeadlineAddress { key: Key { table: TableRef { schema, table }, bytes }, role } = address;
     to.bytes(leaf::text(schema));
     to.bytes(leaf::text(table));
     to.bytes(leaf::row_key(bytes));
     to.bytes(leaf::text(role));
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + address_bytes(*address)); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + armed_bytes(*armed)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + armed_bytes(*armed)))]
 fn put_armed(to: &mut Framing, armed: &Armed) {
     let Armed { at_micros, event_id } = armed;
     to.word(*at_micros as u64);
     to.fixed(leaf::event(event_id));
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + armed_bytes(*armed)); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + edited_bytes()(*edited)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + edited_bytes()(*edited)))]
 fn put_edited(to: &mut Framing, edited: &RowDeadlineEdited) {
     let RowDeadlineEdited { mutation_ordinal, address, armed, minimum_arm } = edited;
     to.half(*mutation_ordinal);
@@ -431,17 +431,17 @@ fn put_edited(to: &mut Framing, edited: &RowDeadlineEdited) {
         Some(DeadlineMinimumArm::Absolute) => 1,
         Some(DeadlineMinimumArm::CommitRelative) => 2,
     });
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + edited_bytes()(*edited)); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, edited_bytes()))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, edited_bytes()))))]
 fn put_deadlines(to: &mut Framing, items: &[RowDeadlineEdited]) {
     to.count(items.len());
     let mut i = 0usize;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, edited_bytes(), 0))); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= items@.len(),
             to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, edited_bytes(), i as nat)),
@@ -449,24 +449,24 @@ fn put_deadlines(to: &mut Framing, items: &[RowDeadlineEdited]) {
     ))]
     while i < items.len() {
         put_edited(to, &items[i]);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             each_push(items@, edited_bytes(), i as nat);
             assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, edited_bytes(), i as nat + 1)));
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, edited_bytes()))); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, cancelled_bytes()))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, cancelled_bytes()))))]
 fn put_cancelled(to: &mut Framing, items: &[RowDeadlineCancelled]) {
     to.count(items.len());
     let mut i = 0usize;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, cancelled_bytes(), 0))); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= items@.len(),
             to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, cancelled_bytes(), i as nat)),
@@ -477,24 +477,24 @@ fn put_cancelled(to: &mut Framing, items: &[RowDeadlineCancelled]) {
         to.half(*mutation_ordinal);
         put_address(to, address);
         put_armed(to, armed);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             each_push(items@, cancelled_bytes(), i as nat);
             assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, cancelled_bytes(), i as nat + 1)));
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, cancelled_bytes()))); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, erasure_bytes()))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, erasure_bytes()))))]
 fn put_erasures(to: &mut Framing, items: &[[u8; 16]]) {
     to.count(items.len());
     let mut i = 0usize;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, erasure_bytes(), 0))); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= items@.len(),
             to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, erasure_bytes(), i as nat)),
@@ -502,24 +502,24 @@ fn put_erasures(to: &mut Framing, items: &[[u8; 16]]) {
     ))]
     while i < items.len() {
         to.fixed(&items[i]);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             each_push(items@, erasure_bytes(), i as nat);
             assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, erasure_bytes(), i as nat + 1)));
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, erasure_bytes()))); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, group_bytes()))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, group_bytes()))))]
 fn put_groups(to: &mut Framing, items: &[BoundGroup]) {
     to.count(items.len());
     let mut i = 0usize;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, group_bytes(), 0))); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= items@.len(),
             to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, group_bytes(), i as nat)),
@@ -531,24 +531,24 @@ fn put_groups(to: &mut Framing, items: &[BoundGroup]) {
         to.bytes(leaf::text(name));
         to.bytes(leaf::text(index));
         put_values(to, scope);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             each_push(items@, group_bytes(), i as nat);
             assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, group_bytes(), i as nat + 1)));
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, group_bytes()))); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, fence_bytes()))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, fence_bytes()))))]
 fn put_fences(to: &mut Framing, items: &[FenceState]) {
     to.count(items.len());
     let mut i = 0usize;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, fence_bytes(), 0))); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= items@.len(),
             to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, fence_bytes(), i as nat)),
@@ -565,24 +565,24 @@ fn put_fences(to: &mut Framing, items: &[FenceState]) {
         to.half(*slot);
         to.word(match value { FenceValue::At(at) => leaf::raised(at), FenceValue::Sealed => 0 });
         to.word(*raised_at);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             each_push(items@, fence_bytes(), i as nat);
             assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, fence_bytes(), i as nat + 1)));
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, fence_bytes()))); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, single_bytes()))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, single_bytes()))))]
 fn put_singles(to: &mut Framing, items: &[leaf::Single]) {
     to.count(items.len());
     let mut i = 0usize;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, single_bytes(), 0))); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= items@.len(),
             to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, single_bytes(), i as nat)),
@@ -590,29 +590,29 @@ fn put_singles(to: &mut Framing, items: &[leaf::Single]) {
     ))]
     while i < items.len() {
         to.half(leaf::single(&items[i]));
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             each_push(items@, single_bytes(), i as nat);
             assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, single_bytes(), i as nat + 1)));
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, single_bytes()))); }
 }
 
 // The contract speaks of the vector, whose items are smaller than the vector itself.
 #[allow(clippy::ptr_arg)]
-#[cfg_attr(verus_keep_ghost, verus_spec(
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     ensures final(to)@ == old(to)@ + many_layout(items_bytes(*items, items@.len())),
     decreases *items, 1nat,
 ))]
 fn put_values(to: &mut Framing, items: &Vec<TypedValue>) {
     to.count(items.len());
     let mut i = 0usize;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(items_bytes(*items, 0))); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= items@.len(),
             to@ == old(to)@ + count_layout(items@.len()) + joined_layout(items_bytes(*items, i as nat)),
@@ -620,21 +620,21 @@ fn put_values(to: &mut Framing, items: &Vec<TypedValue>) {
     ))]
     while i < items.len() {
         put_value(to, &items[i]);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             joined_push(items_bytes(*items, i as nat), value_bytes(items@[i as int]));
             assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(items_bytes(*items, i as nat + 1)));
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         items_len(*items, items@.len());
         assert(to@ =~= old(to)@ + many_layout(items_bytes(*items, items@.len())));
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     ensures final(to)@ == old(to)@ + many_layout(fields_bytes(*fields, leaf::field_count(*fields))),
     decreases *fields, 1nat,
 ))]
@@ -642,9 +642,9 @@ fn put_fields(to: &mut Framing, fields: &leaf::Fields) {
     let entries = leaf::entries(fields);
     to.count(entries.len());
     let mut i = 0usize;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + count_layout(entries@.len()) + joined_layout(fields_bytes(*fields, 0))); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= entries@.len(),
             entries@.len() == leaf::field_count(*fields),
@@ -657,7 +657,7 @@ fn put_fields(to: &mut Framing, fields: &leaf::Fields) {
         let entry = &entries[i];
         to.bytes(leaf::text(entry.0));
         put_value(to, entry.1);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             joined_push(
                 fields_bytes(*fields, i as nat),
@@ -667,14 +667,14 @@ fn put_fields(to: &mut Framing, fields: &leaf::Fields) {
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         fields_len(*fields, leaf::field_count(*fields));
         assert(to@ =~= old(to)@ + many_layout(fields_bytes(*fields, leaf::field_count(*fields))));
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     ensures final(to)@ == old(to)@ + value_bytes(*value),
     decreases *value, 0nat,
 ))]
@@ -737,12 +737,12 @@ fn put_value(to: &mut Framing, value: &TypedValue) {
             to.bytes(value.as_slice());
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + value_bytes(*value)); }
 }
 
 /// The commitment itself. `None` where the evidence is not an applied batch's.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is Some == is_recorded(*outcome),
         out matches Some(digest) ==> digest@ == sha256(domain@ + statement(*binding, key@, *outcome)),
@@ -755,7 +755,7 @@ pub(super) fn commitment(domain: &[u8], binding: &Binding, key: &[u8], outcome: 
 }
 
 /// What the commitment hashes. `None` where the evidence is not an applied batch's.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is Some == is_recorded(*outcome),
         out matches Some(bytes) ==> bytes@ == domain@ + statement(*binding, key@, *outcome),
@@ -766,13 +766,13 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
     to.fixed(salt);
     to.fixed(request);
     to.bytes(key);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! {
         let ghost bind_bytes = binding.salt@ + binding.request@;
         let ghost key_bytes = framed_layout(key@);
         let ghost header = to@;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         seq_assoc(domain@, binding.salt@, binding.request@);
         seq_assoc(domain@, bind_bytes, key_bytes);
@@ -786,19 +786,19 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                 to.tag(1);
                 to.tag(match branch { Branch::Primary => 0, Branch::Alternative => 1 });
                 to.fixed(batch_digest);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof_decl! {
                     let ghost tag_prefix = header + seq![1u8];
                     let ghost mut body = seq![branch_code(*branch)] + batch_digest@;
                 }
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     seq_assoc(tag_prefix, seq![branch_code(*branch)], batch_digest@);
                     assert(to@ == tag_prefix + body);
                 }
                 put_adds(&mut to, adds.as_slice());
                 put_adds(&mut to, condition_adds.as_slice());
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let p1 = many_layout(all(adds@, add_bytes()));
                     seq_assoc(tag_prefix, body, p1);
@@ -809,7 +809,7 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                     assert(to@ == tag_prefix + body);
                 }
                 put_deadlines(&mut to, row_deadlines.as_slice());
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let part = many_layout(all(row_deadlines@, edited_bytes()));
                     seq_assoc(tag_prefix, body, part);
@@ -817,7 +817,7 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                     assert(to@ == tag_prefix + body);
                 }
                 put_cancelled(&mut to, cancelled.as_slice());
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let part = many_layout(all(cancelled@, cancelled_bytes()));
                     seq_assoc(tag_prefix, body, part);
@@ -825,7 +825,7 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                     assert(to@ == tag_prefix + body);
                 }
                 put_erasures(&mut to, erasures.as_slice());
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let part = many_layout(all(erasures@, erasure_bytes()));
                     seq_assoc(tag_prefix, body, part);
@@ -833,7 +833,7 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                     assert(to@ == tag_prefix + body);
                 }
                 put_groups(&mut to, fit_denials.as_slice());
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let part = many_layout(all(fit_denials@, group_bytes()));
                     seq_assoc(tag_prefix, body, part);
@@ -841,7 +841,7 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                     assert(to@ == tag_prefix + body);
                 }
                 put_fences(&mut to, fences.as_slice());
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let part = many_layout(all(fences@, fence_bytes()));
                     seq_assoc(tag_prefix, body, part);
@@ -851,20 +851,20 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
                 match *admission {
                     None => {
                         to.tag(0);
-                        #[cfg(verus_keep_ghost)]
+                        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                         proof! { assert(option_layout(None) =~= seq![0u8]); }
                     }
                     Some(admission) => {
                         to.tag(1);
                         to.bytes(admission);
-                        #[cfg(verus_keep_ghost)]
+                        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                         proof! {
                             seq_assoc(tag_prefix + body, seq![1u8], framed_layout(admission@));
                             assert(option_layout(Some(framed_layout(admission@))) == seq![1u8] + framed_layout(admission@));
                         }
                     }
                 }
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let adm = match *admission { None => None, Some(admission) => Some(framed_layout(admission@)) };
                     let part = option_layout(adm);
@@ -879,14 +879,14 @@ fn encoding(domain: &[u8], binding: &Binding, key: &[u8], outcome: &Outcome<'_>)
         Outcome::Refused(class) => {
             to.tag(2);
             to.tag(class.code());
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 seq_assoc(header, seq![2u8], seq![class_code(*class)]);
                 assert(to@ == header + outcome_bytes(*outcome));
             }
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         seq_assoc(domain@, bind_bytes + key_bytes, outcome_bytes(*outcome));
         assert(to@ == domain@ + statement(*binding, key@, *outcome));

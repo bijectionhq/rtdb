@@ -10,7 +10,7 @@ use vstd::prelude::*;
 /// Rows up to a limit. Once the page is full it holds the position of its last row, taken from that row as it was read and not
 /// as the page shows it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub struct RowPage<R, K> {
     rows: Vec<R>,
     last: Option<K>,

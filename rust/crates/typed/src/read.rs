@@ -71,8 +71,10 @@ mod minimum;
 #[cfg(any(test, feature = "test-support"))]
 pub mod operator_cases;
 mod page_cuts;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_room;
 mod primary;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_page;
 pub mod series;
 mod work;

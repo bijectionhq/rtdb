@@ -17,7 +17,8 @@ use rtdb_value::big_endian;
 const HEAD: usize = 18;
 
 /// What a row key names. `lane` is the generation of the layout and the first hash of the lane.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct ReactionKey<'a> {
     pub(super) id: [u8; 16],
     pub(super) lane: Option<(u64, u32)>,

@@ -22,7 +22,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/changes/envelope.rs",
-          "find": "        if block.0 < envelope.0 { envelope.0 = block.0; }\n",
+          "find": "        if joined.0 < envelope.0 { envelope.0 = joined.0; }\n",
           "replace": ""
         }
       ],
@@ -39,7 +39,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/changes/envelope.rs",
-          "find": "        if envelope.1 < block.1 { envelope.1 = block.1; }\n",
+          "find": "        if envelope.1 < joined.1 { envelope.1 = joined.1; }\n",
           "replace": ""
         }
       ],

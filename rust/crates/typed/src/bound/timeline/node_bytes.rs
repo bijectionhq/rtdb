@@ -10,12 +10,12 @@ use rtdb_value::{
     framing::Framing,
     index_key::signed_order,
 };
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::{
     codec::{Image, Pair, tagged, tagged_first, tagged_same},
     index_key::signed_spec,
 };
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use super::{
@@ -25,10 +25,10 @@ use super::{
     stored,
     tree::{Child, Node},
 };
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::tree::{Shape, writable};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub(super) open spec fn point_row(point: Point) -> stored::Point {
@@ -235,15 +235,15 @@ pub(super) proof fn one_shape(a: Shape, b: Shape)
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl At {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0 == signed_spec(micros)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.0 == signed_spec(micros)))]
     pub fn new(micros: i64) -> Self { Self(signed_order(micros)) }
 
     /// The order flips one bit, so it is its own inverse.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures signed_spec(out) == self.0))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures signed_spec(out) == self.0))]
     pub fn micros(self) -> i64 {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             let word = self.0;
             assert((((((word as i64) as u64) ^ 0x8000_0000_0000_0000u64) as i64) as u64) ^ 0x8000_0000_0000_0000u64 == word) by (bit_vector);
@@ -252,21 +252,21 @@ impl At {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Place {
     /// The bytes that follow a group's identity in the node's key, in time order at each depth.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == seq![self.depth] + big_endian::bytes(self.first.0)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == seq![self.depth] + big_endian::bytes(self.first.0)))]
     pub fn to_bytes(self) -> [u8; 9] {
         let first = big_endian::encode(self.first.0);
         let bytes = [self.depth, first[0], first[1], first[2], first[3], first[4], first[5], first[6], first[7]];
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(bytes@ =~= seq![self.depth] + big_endian::bytes(self.first.0)); }
         bytes
     }
 }
 
 /// The rows that fill `bytes`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires takes_bytes::<T>(),
     ensures
         out matches Some(rows) ==> all_fit(rows@) && bytes@ == laid(rows@, Seq::empty()),
@@ -275,17 +275,17 @@ impl Place {
 fn read_rows<T: CanonicalCodec>(bytes: &[u8]) -> Option<Vec<T>> {
     let mut rows: Vec<T> = Vec::new();
     let mut rest = bytes;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant takes_bytes::<T>(), all_fit(rows@), laid(rows@, rest@) == bytes@,
         decreases rest@.len(),
     ))]
     while !rest.is_empty() {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost held = rows@; }
         match T::restore(rest) {
             Ok((row, after)) => {
                 rows.push(row);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert(rows@.drop_last() =~= held);
                     assert(rows@.last() == row);
@@ -294,7 +294,7 @@ fn read_rows<T: CanonicalCodec>(bytes: &[u8]) -> Option<Vec<T>> {
                 rest = after;
             }
             Err(_) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert forall|all: Seq<T>| all_fit(all) implies #[trigger] laid(all, Seq::empty()) != bytes@ by {
                         if laid(all, Seq::empty()) == bytes@ {
@@ -308,22 +308,22 @@ fn read_rows<T: CanonicalCodec>(bytes: &[u8]) -> Option<Vec<T>> {
             }
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(rest@ =~= Seq::<u8>::empty()); }
     Some(rows)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out matches Some(points) ==> bytes@ == laid(point_rows(points@), Seq::empty()),
     out is None ==> forall|points: Seq<Point>| laid(#[trigger] point_rows(points), Seq::empty()) != bytes@,
 ))]
 fn read_points(bytes: &[u8]) -> Option<Vec<Point>> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { rows_take_bytes(); }
     let rows = match read_rows::<stored::Point>(bytes) {
         Some(rows) => rows,
         None => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|points: Seq<Point>| laid(#[trigger] point_rows(points), Seq::empty()) != bytes@ by {
                     assert(all_fit(point_rows(points)));
@@ -334,16 +334,16 @@ fn read_points(bytes: &[u8]) -> Option<Vec<Point>> {
     };
     let mut points: Vec<Point> = Vec::new();
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant at <= rows@.len(), point_rows(points@) =~= rows@.take(at as int),
         decreases rows@.len() - at,
     ))]
     while at < rows.len() {
         let (instant, change) = (rows[at].at, rows[at].change);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost held = points@; }
         points.push(Point { at: At(instant), change: change as i128 });
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert((change as i128) as u128 == change) by (bit_vector);
             assert(point_row(points@[at as int]) == rows@[at as int]) by { assert(point_rows(held).len() == at); }
@@ -353,24 +353,24 @@ fn read_points(bytes: &[u8]) -> Option<Vec<Point>> {
         }
         at += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(rows@.take(at as int) =~= rows@); }
     Some(points)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out matches Some(children) ==> bytes@ == laid(child_rows(children@), Seq::empty())
         && forall|i: int| 0 <= i < children@.len() ==> (#[trigger] children@[i]).place.proper(),
     out is None ==> forall|children: Seq<Child>| (forall|i: int| 0 <= i < children.len() ==> (#[trigger] children[i]).place.proper())
         ==> laid(#[trigger] child_rows(children), Seq::empty()) != bytes@,
 ))]
 fn read_children(bytes: &[u8]) -> Option<Vec<Child>> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { rows_take_bytes(); }
     let rows = match read_rows::<stored::Child>(bytes) {
         Some(rows) => rows,
         None => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|children: Seq<Child>| (forall|i: int| 0 <= i < children.len() ==> (#[trigger] children[i]).place.proper())
                     implies laid(#[trigger] child_rows(children), Seq::empty()) != bytes@ by {
@@ -382,7 +382,7 @@ fn read_children(bytes: &[u8]) -> Option<Vec<Child>> {
     };
     let mut children: Vec<Child> = Vec::new();
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= rows@.len(), bytes@ == laid(rows@, Seq::empty()), child_rows(children@) =~= rows@.take(at as int),
             forall|i: int| 0 <= i < children@.len() ==> (#[trigger] children@[i]).place.proper(),
@@ -392,7 +392,7 @@ fn read_children(bytes: &[u8]) -> Option<Vec<Child>> {
         let row = &rows[at];
         let (depth, first) = (row.depth[0], row.first);
         let Some(place) = Place::stored(depth, At(first)) else {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 rows_take_bytes();
                 assert forall|others: Seq<Child>| (forall|i: int| 0 <= i < others.len() ==> (#[trigger] others[i]).place.proper())
@@ -412,10 +412,10 @@ fn read_children(bytes: &[u8]) -> Option<Vec<Child>> {
         };
         let (net, high) = (row.net, row.high);
         let child = Child { place, span: Span { points: row.points, net: net as i128, high: high as i128 } };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost held = children@; }
         children.push(child);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert((net as i128) as u128 == net) by (bit_vector);
             assert((high as i128) as u128 == high) by (bit_vector);
@@ -428,28 +428,28 @@ fn read_children(bytes: &[u8]) -> Option<Vec<Child>> {
         }
         at += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(rows@.take(at as int) =~= rows@); }
     Some(children)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Node {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == written(self.shape())))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == written(self.shape())))]
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = Framing::new(&[]);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost none = Seq::<u8>::empty(); }
         match self {
             Self::Leaf(points) => {
                 bytes.tag(0);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert(bytes@ =~= seq![0u8]);
                     assert(point_rows(points@.take(0)).len() == 0);
                 }
                 let mut at: usize = 0;
-                #[cfg_attr(verus_keep_ghost, verus_spec(
+                #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
                     invariant
                         at <= points@.len(),
                         forall|rest: Seq<u8>| #[trigger] (bytes@ + rest) == tagged(0, laid(point_rows(points@.take(at as int)), rest)),
@@ -458,10 +458,10 @@ impl Node {
                 while at < points.len() {
                     let point = points[at];
                     let row = stored::Point { at: point.at.0, change: point.change as u128 };
-                    #[cfg(verus_keep_ghost)]
+                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                     proof_decl! { let ghost before = bytes@; }
                     row.commit(&mut bytes);
-                    #[cfg(verus_keep_ghost)]
+                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                     proof! {
                         let more = point_rows(points@.take(at + 1));
                         assert(more.drop_last() =~= point_rows(points@.take(at as int)));
@@ -472,7 +472,7 @@ impl Node {
                     }
                     at += 1;
                 }
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert(points@.take(at as int) =~= points@);
                     assert(bytes@ + none =~= bytes@);
@@ -480,13 +480,13 @@ impl Node {
             }
             Self::Inner(children) => {
                 bytes.tag(1);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert(bytes@ =~= seq![1u8]);
                     assert(child_rows(children@.take(0)).len() == 0);
                 }
                 let mut at: usize = 0;
-                #[cfg_attr(verus_keep_ghost, verus_spec(
+                #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
                     invariant
                         at <= children@.len(),
                         forall|rest: Seq<u8>| #[trigger] (bytes@ + rest) == tagged(1, laid(child_rows(children@.take(at as int)), rest)),
@@ -498,10 +498,10 @@ impl Node {
                         depth: [place.depth], first: place.first.0,
                         points: span.points, net: span.net as u128, high: span.high as u128,
                     };
-                    #[cfg(verus_keep_ghost)]
+                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                     proof_decl! { let ghost before = bytes@; }
                     row.commit(&mut bytes);
-                    #[cfg(verus_keep_ghost)]
+                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                     proof! {
                         let more = child_rows(children@.take(at + 1));
                         assert(more.drop_last() =~= child_rows(children@.take(at as int)));
@@ -513,7 +513,7 @@ impl Node {
                     }
                     at += 1;
                 }
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert(children@.take(at as int) =~= children@);
                     assert(bytes@ + none =~= bytes@);
@@ -524,7 +524,7 @@ impl Node {
     }
 
     /// The node stored at `place`, `None` for bytes no tree writes there.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires place.proper(),
         ensures
             out matches Some(node) ==> writable(place, node.shape()) && bytes@ == written(node.shape()),
@@ -532,7 +532,7 @@ impl Node {
     ))]
     pub fn decode(place: Place, bytes: &[u8]) -> Option<Self> {
         let Some((tag, body)) = split_tag(bytes) else {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|shape: Shape| writable(place, shape) implies #[trigger] written(shape) != bytes@ by {
                     match shape {
@@ -549,7 +549,7 @@ impl Node {
             _ => None,
         };
         let Some(node) = node else {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|shape: Shape| writable(place, shape) implies #[trigger] written(shape) != bytes@ by {
                     if written(shape) == bytes@ { tag_of(shape, tag, body@); }
@@ -558,7 +558,7 @@ impl Node {
             return None;
         };
         if !node.fits(place) {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|shape: Shape| writable(place, shape) implies #[trigger] written(shape) != bytes@ by {
                     if written(shape) == bytes@ { one_shape(shape, node.shape()); }

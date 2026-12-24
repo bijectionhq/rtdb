@@ -13,7 +13,7 @@ use rtdb_value::lawful_keys::uuids_are_ordered;
 use vstd::{prelude::*, std_specs::btree::*};
 
 /// The version of each enrollment that the caller knows. An interest that is not listed is enrolled before every frame it meets.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone))]
 pub(super) struct Enrolled(BTreeMap<UuidKey, Version>);
 
 #[cfg(verus_keep_ghost)]
@@ -67,7 +67,7 @@ impl Enrolled {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl Default for Enrolled {
     fn default() -> Self { Self::none() }
 }

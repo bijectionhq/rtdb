@@ -14,7 +14,8 @@
 use vstd::prelude::*;
 
 /// Where an offered entry goes.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Place {
     /// It ranks at or past the cutoff, so nothing changes.
     Pass,

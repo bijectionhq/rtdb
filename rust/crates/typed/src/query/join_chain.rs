@@ -8,6 +8,7 @@
 //! [`order`] chooses the order the relationships run in. A relationship extends a tuple by what its `from` field alone
 //! decides, whatever the tuple's other relations hold, so every order that runs a relation after the one it reads its
 //! key from yields the same multiset of tuples, under every mode. The order therefore changes work and never a group.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stage;
 
 use super::{

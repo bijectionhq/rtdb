@@ -12,14 +12,14 @@ use std::cmp::Ordering;
 
 use super::position::settle;
 // The name under which a call with a ghost argument reaches it.
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::position::_VERUS_VERIFIED_settle;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::{page::reversed, position::{Keys, Steps, a_chained_comparison, a_difference_stays, a_mirrored_comparison, beside, lawful, settled}};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// How two values compare.
@@ -120,7 +120,7 @@ pub(crate) proof fn positions_are_ordered<V>(keys: Keys<V>)
 
 /// Compares a position of `left` values with one of `right`. `step` compares one pair and says whether its key descends. It
 /// is asked only for places that both have, and for none after the first difference.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     with Ghost(steps): Ghost<Steps>
     requires
         forall|i: usize| i < left && i < right ==> #[trigger] step.requires((i,)),
@@ -129,7 +129,7 @@ pub(crate) proof fn positions_are_ordered<V>(keys: Keys<V>)
 ))]
 pub(crate) fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usize, step: F) -> Ordering {
     let both = if left < right { left } else { right };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_with! { Ghost(steps) }
     let said = settle(both, step);
     match said {
@@ -147,7 +147,7 @@ pub(crate) fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usiz
 }
 
 /// Compares two lists by their elements, as `by` compares two of them, and then by their lengths.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     with Ghost(ord): Ghost<Said<T>>
     requires
         forall|a: &T, b: &T| #[trigger] by.requires((a, b)),
@@ -159,19 +159,19 @@ pub(crate) fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usiz
 #[allow(clippy::indexing_slicing, reason = "`compare` asks only for places that both lists have.")]
 pub(crate) fn componentwise<T, F: Fn(&T, &T) -> Ordering>(left: &[T], right: &[T], by: F) -> Ordering {
     let (many, more) = (left.len(), right.len());
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost steps: Steps = |i: int| (ord(left@[i], right@[i]), false); }
     let step = {
-        #[cfg_attr(verus_keep_ghost, verus_spec(said =>
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said =>
             requires i < left@.len(), i < right@.len(),
             ensures said == steps(i as int),
         ))]
         |i: usize| -> (Ordering, bool) { (by(&left[i], &right[i]), false) }
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_with! { Ghost(steps) }
     let out = compare(many, more, step);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|down: spec_fn(int) -> bool, len: int| (forall|i: int| !#[trigger] down(i)) implies
             out == #[trigger] between(Keys { ord, down, len }, left@, right@) by {
@@ -182,7 +182,7 @@ pub(crate) fn componentwise<T, F: Fn(&T, &T) -> Ordering>(left: &[T], right: &[T
 }
 
 /// The order of two values of which one may be absent. What is absent comes last, whatever the direction of the others.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires !left_absent && !right_absent ==> present.requires(()),
     ensures
         left_absent && right_absent ==> out == Ordering::Equal,

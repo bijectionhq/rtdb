@@ -13,7 +13,8 @@ use vstd::prelude::*;
 
 /// How a selection names its places.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Places {
     /// It names none, and takes every place.
     Every,
@@ -27,7 +28,8 @@ pub(crate) enum Places {
 
 /// Where a place stands beside the names of a selection.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Stands {
     pub(crate) listed: bool,
     pub(crate) in_family: bool,

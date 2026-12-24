@@ -26,6 +26,7 @@ use super::{index_projection::CoveredFilter, filter::{Filter, ValidSelect}, mode
 use rtdb_index::{derive::sliced_entry_key, ranked_sections::RankedSectionSource};
 use rtdb_index_witness::witness::DerivedFootprint;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod chunk_step;
 use chunk_step::Progress;
 

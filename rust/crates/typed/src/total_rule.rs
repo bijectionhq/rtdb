@@ -10,7 +10,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub(crate) enum Carry {
     Nothing,
     /// One count for each place.

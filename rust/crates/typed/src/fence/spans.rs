@@ -13,7 +13,8 @@ use vstd::prelude::*;
 
 /// The lineages between two neighbouring cuts.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Stretch {
     /// The receipt of the seal that holds them.
     pub(super) old: Option<u64>,
@@ -23,7 +24,8 @@ pub(super) struct Stretch {
 
 /// The stretches from `from` up to `to`, sealed under one receipt.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Run {
     pub(super) from: usize,
     pub(super) to: usize,

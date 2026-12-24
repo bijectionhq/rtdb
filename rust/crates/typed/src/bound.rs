@@ -30,9 +30,12 @@
 //! own commit. The ledger therefore holds exactly the quantity of the rows up to that key. It refuses nothing until a define declares
 //! the bound, and that define is refused while any row is uncounted.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod account;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod exposure;
 pub mod ledger;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod scope;

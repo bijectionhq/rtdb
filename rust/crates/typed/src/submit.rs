@@ -5,18 +5,23 @@ mod branch;
 pub mod columnar;
 pub mod decision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disclosure;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod erase_only;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fit;
 pub mod global_changes;
 mod instant;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod label_ceiling;
 pub mod reaction;
 mod recorded;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reply_cut;
 mod stored;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
 
 use disclosure::{RestsOn, tells_of_rows};
@@ -1778,6 +1783,7 @@ pub struct AddResult {
 }
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erasure;
 pub use erasure::{erasure_at, erasure_bytes, erasure_id, erasure_of};
 

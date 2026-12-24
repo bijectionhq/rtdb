@@ -8,19 +8,19 @@
 use std::cmp::Ordering;
 
 use rtdb_value::index_key::compare_scalars;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::{decimal_order::{decimal_order, ten_to}, index_key::field::{Key, key, key_before}, lex, truth::Order};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use super::{compare_decimals, unkeyed};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::unkeyed_order;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::model::index_value::value_key;
 use crate::model::Value;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// An exact number: a coefficient and the scale below it.
@@ -77,7 +77,7 @@ pub proof fn integers_are_decimals(a: i64, b: i64)
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settled(*left, *right)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == settled(*left, *right)))]
 pub(super) fn alike(left: &Value, right: &Value) -> Ordering {
     match (left, right) {
         (Value::Decimal { scale: s1, unscaled: u1 }, Value::Decimal { scale: s2, unscaled: u2 }) => compare_decimals(*u1, *s1, *u2, *s2),
@@ -85,7 +85,7 @@ pub(super) fn alike(left: &Value, right: &Value) -> Ordering {
         (Value::Int64(n), Value::Decimal { scale, unscaled }) => compare_decimals(i128::from(*n), 0, *unscaled, *scale),
         _ => match (left.ordered_scalar(), right.ordered_scalar()) {
             (Some(a), Some(b)) => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     one_key_comes_first(key(a), key(b));
                     one_key_comes_first(key(b), key(a));

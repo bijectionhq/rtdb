@@ -9,7 +9,7 @@
 use std::cmp::Ordering;
 
 use rtdb_value::coord::DatabaseId;
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::{
@@ -26,7 +26,8 @@ use vstd::{
 
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read all three fields.")]
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Hash, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash, Serialize, Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct FenceLineage {
     pub ledger: DatabaseId,
     pub marker: u64,
@@ -35,14 +36,16 @@ pub struct FenceLineage {
 
 /// The exclusive endpoint of a range on one ledger.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub enum FenceUpper {
     To(FenceLineage),
     IdEnd,
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub struct FenceSpan {
     pub(super) from: FenceLineage,
     pub(super) upper: FenceUpper,

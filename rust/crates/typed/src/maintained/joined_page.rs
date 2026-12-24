@@ -15,7 +15,8 @@ use crate::query::join_mode::{right_shown, stands_alone};
 /// Stored representation of one admitted partner row inside a maintained ranked join.
 /// `Inner` and `Left` retain the partner row payload; `Semi` and `Anti` retain only a
 /// zero-payload marker because `pair["right"]` is always null.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PartnerStored<R> {
     Row(R),
     Marker,
@@ -31,18 +32,8 @@ pub(super) struct JoinedPage<'a, R> {
     pub has_more: bool,
 }
 
-#[cfg(not(verus_keep_ghost))]
-pub(super) trait Partnered<R> {}
-#[cfg(not(verus_keep_ghost))]
-impl<R, P> Partnered<R> for P {}
-
 #[cfg(verus_keep_ghost)]
 verus! {
-
-pub trait Partnered<R> {
-    /// The partners of each left row, in their order.
-    spec fn partners(&self) -> Seq<Seq<PartnerStored<R>>>;
-}
 
 pub open spec fn row_of<R>(stored: PartnerStored<R>) -> Option<R> {
     match stored { PartnerStored::Row(row) => Some(row), PartnerStored::Marker => None }
@@ -54,6 +45,13 @@ pub open spec fn given<R>(mode: Mode, left: int, partners: Seq<PartnerStored<R>>
     let each = Seq::new(partners.len(), |i: int| (left, row_of(partners[i])));
     let matched = partners.len() > 0;
     if matched && right_shown(mode) { each } else if stands_alone(mode, matched) { alone } else { Seq::empty() }
+}
+
+/// `found` holds the first of `partners`, no more than `most`, and says whether there are others.
+pub open spec fn starts<R>(partners: Seq<PartnerStored<R>>, most: nat, found: (Vec<&PartnerStored<R>>, bool)) -> bool {
+    &&& found.1 == (partners.len() > most)
+    &&& found.0@.len() == if found.1 { most } else { partners.len() }
+    &&& forall|i: int| 0 <= i < found.0@.len() ==> *#[trigger] found.0@[i] == partners[i]
 }
 
 /// The whole join.
@@ -138,56 +136,49 @@ proof fn a_full_page<R>(mode: Mode, lefts: Seq<Seq<PartnerStored<R>>>, n: int, p
 
 }
 
-/// The partners of the left rows.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) trait Partners<R>: Partnered<R> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.partners().len()))]
-    fn lefts(&self) -> usize;
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires left < self.partners().len(),
-        ensures out == (self.partners()[left as int].len() > 0),
-    ))]
-    fn any(&self, left: usize) -> bool;
-
-    /// The first partners of a left row, no more than `most`, and whether it has others.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires left < self.partners().len(),
-        ensures
-            out.1 == (self.partners()[left as int].len() > most),
-            out.0@.len() == if out.1 { most as nat } else { self.partners()[left as int].len() },
-            forall|i: int| 0 <= i < out.0@.len() ==> *#[trigger] out.0@[i] == self.partners()[left as int][i],
-    ))]
-    fn first(&self, left: usize, most: usize) -> (Vec<&PartnerStored<R>>, bool);
-}
-
-/// The first `limit` pairs of the join. There is none where the limit is zero, or where a pair of the page needs a partner that
-/// is stored without its row.
+/// The first `limit` pairs of the join of `lefts` left rows. `any` says whether a left row has a partner. `first` gives the first
+/// partners of a left row, no more than it is asked for, and says whether there are others.
+///
+/// There is no page where the limit is zero, or where a pair of it needs a partner that is stored without its row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(all): Ghost<Seq<Seq<PartnerStored<R>>>>
+    requires
+        lefts == all.len(),
+        forall|left: usize| left < all.len() ==> #[trigger] call_requires(any, (left,)),
+        forall|left: usize, matched: bool| left < all.len() && #[trigger] call_ensures(any, (left,), matched)
+            ==> matched == (all[left as int].len() > 0),
+        forall|left: usize, most: usize| left < all.len() ==> #[trigger] call_requires(first, (left, most)),
+        forall|left: usize, most: usize, found: (Vec<&'a PartnerStored<R>>, bool)|
+            left < all.len() && #[trigger] call_ensures(first, (left, most), found)
+                ==> starts(all[left as int], most as nat, found),
     ensures
         limit == 0 ==> out is None,
         out matches Some(page) ==> {
-            let lefts = partners.partners();
-            let all = joined(mode, lefts);
-            &&& page.has_more == (all.len() > limit)
-            &&& shown(page.pairs@) == if page.has_more { all.take(limit as int) } else { all }
-            &&& exists|end: int| #[trigger] ends(mode, limit as int, lefts, end) && (page.has_more == (end < lefts.len()))
-                && page.omitted == unpaired(mode, lefts.take(end))
+            let whole = joined(mode, all);
+            &&& page.has_more == (whole.len() > limit)
+            &&& shown(page.pairs@) == if page.has_more { whole.take(limit as int) } else { whole }
+            &&& exists|end: int| #[trigger] ends(mode, limit as int, all, end) && (page.has_more == (end < all.len()))
+                && page.omitted == unpaired(mode, all.take(end))
         },
 ))]
-pub(super) fn page<R, P: Partners<R>>(mode: Mode, limit: usize, partners: &P) -> Option<JoinedPage<'_, R>> {
+pub(super) fn page<'a, R, Any: Fn(usize) -> bool, First: Fn(usize, usize) -> (Vec<&'a PartnerStored<R>>, bool)>(
+    mode: Mode, limit: usize, lefts: usize, any: Any, first: First,
+) -> Option<JoinedPage<'a, R>> {
     if limit == 0 {
         return None;
     }
-    let lefts = partners.lefts();
     let mut pairs: Vec<(usize, Option<&R>)> = Vec::new();
     let mut omitted: u64 = 0;
     let mut left: usize = 0;
-    #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost all = partners.partners(); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            all == partners.partners(),
+            forall|left: usize| left < all.len() ==> #[trigger] call_requires(any, (left,)),
+            forall|left: usize, matched: bool| left < all.len() && #[trigger] call_ensures(any, (left,), matched)
+                ==> matched == (all[left as int].len() > 0),
+            forall|left: usize, most: usize| left < all.len() ==> #[trigger] call_requires(first, (left, most)),
+            forall|left: usize, most: usize, found: (Vec<&'a PartnerStored<R>>, bool)|
+                left < all.len() && #[trigger] call_ensures(first, (left, most), found)
+                    ==> starts(all[left as int], most as nat, found),
             lefts == all.len(),
             left <= lefts,
             limit > 0,
@@ -198,7 +189,7 @@ pub(super) fn page<R, P: Partners<R>>(mode: Mode, limit: usize, partners: &P) ->
         decreases lefts - left,
     ))]
     while left < lefts {
-        let matched = partners.any(left);
+        let matched = any(left);
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost before = shown(pairs@);
@@ -207,7 +198,7 @@ pub(super) fn page<R, P: Partners<R>>(mode: Mode, limit: usize, partners: &P) ->
         #[cfg(verus_keep_ghost)]
         proof! { one_more_left(mode, all, left as int); }
         if matched && shows_right(mode) {
-            let (found, more) = partners.first(left, limit - pairs.len());
+            let (found, more) = first(left, limit - pairs.len());
             let mut at: usize = 0;
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant

@@ -8,7 +8,7 @@ use crate::submit::{AddResult, BoundGroup, Branch, Head, Refusal, RowDeadlineCan
 /// What a transaction receipt says of an adapter submission beyond its cut.
 /// An applied batch carries its original head, branch, the SHA-256 of its submit frame, its add results and its erasures.
 /// A validation and an unrecorded refusal answer at the head and are never stored.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
 pub enum Evidence {
     Applied {
         head: Head,
@@ -19,14 +19,14 @@ pub enum Evidence {
         row_deadlines: Vec<RowDeadlineEdited>,
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
-        #[cfg_attr(not(verus_keep_ghost), serde(default, skip_serializing_if = "Vec::is_empty"))]
+        #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default, skip_serializing_if = "Vec::is_empty"))]
         fit_denials: Vec<BoundGroup>,
-        #[cfg_attr(not(verus_keep_ghost), serde(default, skip_serializing_if = "Vec::is_empty"))]
+        #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default, skip_serializing_if = "Vec::is_empty"))]
         fences: Vec<crate::fence::FenceState>,
     },
     Refused(Refusal),
-    #[cfg_attr(not(verus_keep_ghost), serde(skip))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     Validated { head: Head, branch: Branch, fences: Option<Vec<crate::fence::FenceState>> },
-    #[cfg_attr(not(verus_keep_ghost), serde(skip))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     Unrecorded(Refusal),
 }

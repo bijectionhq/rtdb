@@ -9,7 +9,9 @@ use rtdb_value::unit_digest::{GenerationUnit, PurgedGenerations};
 
 use crate::submit::{Mutation, Refusal};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held;
 mod stored;
 pub use floor::GenerationFloor;

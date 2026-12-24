@@ -12,10 +12,14 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 mod authority;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod issued;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mark;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spans;
 use spans::{Stretch, sealed_runs};
 pub use authority::{FenceAuthority, FenceAuthorityRefusal, FenceIssuer, FenceWrite, LineageStamp};

@@ -22,6 +22,7 @@ use crate::{
 
 use super::{Admission, KeyIndex, QueryWork, SectionSource};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod proved;
 
 use proved::{Place, Proved, Told, settle, tell};

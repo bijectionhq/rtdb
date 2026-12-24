@@ -15,6 +15,7 @@ use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 use crate::{model::Value, read::Admission};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod meter;
 
 use meter::{Charge, Meter};

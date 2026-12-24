@@ -15,8 +15,10 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_index::total::Overflow;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod declared_name;
 mod index_value;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod valid_time;
 
 pub use valid_time::ValidTime;

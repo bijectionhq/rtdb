@@ -11,7 +11,8 @@ use vstd::prelude::*;
 /// An event beside the places of a watch. `A` is the row that a put leaves, and `D` the address that a delete names.
 /// `images` counts the covered prior images that the event carries. `same` says that the first one is of the address that the
 /// event names.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Seen<A, D> {
     Touched { covered: bool },
     Put { after: A, covered: bool, images: usize, same: bool },
@@ -19,7 +20,8 @@ pub(super) enum Seen<A, D> {
 }
 
 /// The covered row that a put follows.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Prior {
     /// No covered row was there.
     Absent,
@@ -32,7 +34,8 @@ pub(super) enum Prior {
 }
 
 #[must_use]
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Told<A, D> {
     /// The event changes no covered row.
     Nothing,
@@ -84,7 +87,8 @@ pub(super) fn told<A, D>(seen: Seen<A, D>) -> Told<A, D> {
 }
 
 /// An event beside what a watch depends on whole. A definition lies in the catalog, so any row of it can redefine an index.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Notice {
     Erased,
     Schema { catalog: bool, watched: bool },
@@ -93,7 +97,8 @@ pub(super) enum Notice {
 }
 
 /// Why a watch keeps nothing across an event.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Void {
     Erased,
     Redefined,
@@ -117,7 +122,8 @@ pub(super) fn voided(notice: Notice) -> Option<Void> {
 }
 
 /// What a joined watch does once both of its sides have stepped.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum JoinedStep {
     /// The pairs are as they were.
     Quiet,

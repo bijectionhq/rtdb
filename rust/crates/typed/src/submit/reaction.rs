@@ -21,10 +21,13 @@ use crate::{
     model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod debt;
 mod decision;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod enrolled;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
 mod layout;
 use debt::ReactionDebtSlot;

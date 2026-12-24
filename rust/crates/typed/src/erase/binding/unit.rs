@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// A dated unit for one binding incarnation.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, Ord, PartialEq, PartialOrd))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Ord, PartialEq, PartialOrd))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct BoundUnit {
     pub(super) cell: u64,
     pub(super) mint_ms: [u8; 6],

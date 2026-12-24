@@ -420,16 +420,15 @@ struct HistorySlot {
     envelope: (i64, i64),
 }
 
-impl envelope::Enveloped for EventList {
+impl EventList {
+    /// The valid time of a version, and the envelope of the block that ends at it.
     fn block(&self, at: usize) -> ((i64, i64), (i64, i64)) {
         match &self.slots {
             EventSlots::Many(slots) => (span(slots[at].event.valid), slots[at].envelope),
             _ => (span(self[at].valid), span(self[at].valid)),
         }
     }
-}
 
-impl EventList {
     #[inline]
     fn len(&self) -> usize {
         match &self.slots {
@@ -458,7 +457,7 @@ impl EventList {
     }
 
     fn push(&mut self, event: Event) {
-        let envelope = envelope::appended(self, self.len(), span(event.valid));
+        let envelope = envelope::appended(self.len(), |at| self.block(at), span(event.valid));
         let slot = HistorySlot { event: Arc::new(event), envelope };
         match &mut self.slots {
             EventSlots::Empty => self.slots = EventSlots::Single(slot.event),
@@ -475,7 +474,7 @@ impl EventList {
         let len = self.len();
         let mut below = len;
         std::iter::from_fn(move || {
-            below = envelope::newest_meeting(self, len.saturating_sub(than), below, from, to)?;
+            below = envelope::newest_meeting(|at| self.block(at), len.saturating_sub(than), below, from, to)?;
             Some((len - below - 1, self[below].valid))
         })
     }

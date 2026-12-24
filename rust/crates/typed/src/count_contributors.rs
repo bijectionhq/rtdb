@@ -16,8 +16,11 @@ use crate::{
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cursor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ascent;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame;
 mod row;
 

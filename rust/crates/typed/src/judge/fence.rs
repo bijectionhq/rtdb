@@ -1,6 +1,7 @@
 use crate::fence::{FenceClaim, FenceIncarnation, FenceRefusal, FenceRegister, FenceValue};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod claims;
 
 use claims::{Observed, Refused, first_refused};

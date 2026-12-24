@@ -9,15 +9,15 @@ use std::cmp::Ordering;
 
 use super::page::refine;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::page::{comes_after, refined, reversed};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::lex;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// What a position carries after its values and its id.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub(crate) enum Ties {
     /// Nothing: the id names one row.
     Row,
@@ -27,7 +27,7 @@ pub(crate) enum Ties {
     PlaceAndStart,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub(crate) open spec fn width(ties: Ties) -> nat {
@@ -225,10 +225,10 @@ pub(crate) proof fn a_written_position_reads_back(values: nat, places: bool, sta
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Ties {
     /// What a position keeps of its row. A valid start never stands without its place.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == kept(places, starts)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == kept(places, starts)))]
     pub(crate) fn kept(places: bool, starts: bool) -> Self {
         if starts {
             Ties::PlaceAndStart
@@ -241,7 +241,7 @@ impl Ties {
 
     /// What a position of `len` values carries after its first `values`. `place` says that a place comes next, and `start`
     /// that a valid start comes after it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == read_back(len as int, values as int, place, start)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == read_back(len as int, values as int, place, start)))]
     pub(crate) fn carried(len: usize, values: usize, place: bool, start: bool) -> Option<Self> {
         if len < values {
             return None;
@@ -254,7 +254,7 @@ impl Ties {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self == other)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self == other)))]
     pub(crate) fn same(self, other: Self) -> bool {
         match self {
             Ties::Row => matches!(other, Ties::Row),
@@ -266,7 +266,7 @@ impl Ties {
 
 /// Compares two positions by their first `len` values. `step` compares one pair and says whether its key descends. No pair
 /// after the first difference is read.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     with Ghost(steps): Ghost<Steps>
     requires
         forall|i: usize| i < len ==> #[trigger] step.requires((i,)),
@@ -275,7 +275,7 @@ impl Ties {
 ))]
 pub(crate) fn settle<F: Fn(usize) -> (Ordering, bool)>(len: usize, step: F) -> Ordering {
     let mut at: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             forall|i: usize| i < len ==> #[trigger] step.requires((i,)),
             forall|i: usize, said: (Ordering, bool)| i < len && #[trigger] step.ensures((i,), said) ==> said == steps(i as int),
@@ -290,7 +290,7 @@ pub(crate) fn settle<F: Fn(usize) -> (Ordering, bool)>(len: usize, step: F) -> O
         match reached {
             Ordering::Equal => {}
             decided => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { a_difference_stays(steps, at as int, len as int); }
                 return decided;
             }

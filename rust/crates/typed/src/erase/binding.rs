@@ -14,8 +14,10 @@ use crate::{
     query::{Projection, Query, Shape},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod probe;
 mod stored;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unit;
 
 pub use probe::{

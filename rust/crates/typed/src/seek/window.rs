@@ -17,21 +17,21 @@ use rtdb_value::truth::Relation;
 
 use crate::key_walk::narrow;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::key_walk::{bytes, holds as spans};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::index_key::{
     Key, below_successor, code, cuts_answer, extends, extension_is_not_before, has_successor, key, key_before, placed,
     successor_spec, tag,
 };
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::lex;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::truth::{Order, holds};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// Where a stored value lies against the value of a comparison, in key order.
@@ -80,7 +80,7 @@ proof fn beside(value: Key, held: Key, tail: Seq<u8>)
 }
 
 /// The key at which a cut beside `value` lies, or none where the comparison does not limit this end.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures match cut {
         RangeCut::Nowhere => out is None,
         RangeCut::Before => out matches Some(at) && at@ == code(key(value)),
@@ -91,7 +91,7 @@ fn edge(cut: RangeCut, value: Scalar<'_>) -> Option<Vec<u8>> {
     if matches!(cut, RangeCut::Nowhere) { return None; }
     let mut at = Vec::new();
     append_scalar(value, &mut at);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(at@ =~= code(key(value))); }
     match cut {
         RangeCut::Before => Some(at),
@@ -100,20 +100,20 @@ fn edge(cut: RangeCut, value: Scalar<'_>) -> Option<Vec<u8>> {
 }
 
 /// The part of `range` that one more comparison leaves.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures forall|held: Key, tail: Seq<u8>| #[trigger] spans(bytes(out), code(held) + tail)
         == (spans(bytes(range), code(held) + tail) && admitted(term, held)),
 ))]
 fn narrowed(range: KeyRange, term: (Relation, Scalar<'_>)) -> KeyRange {
     let (relation, value) = term;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         let at = code(key(value));
         assert(at[0] == tag(key(value)));
         has_successor(at, 0);
     }
     let out = narrow(range, edge(lower_cut(relation), value), edge(upper_cut(relation), value));
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|held: Key, tail: Seq<u8>| #[trigger] spans(bytes(out), code(held) + tail)
             == (spans(bytes(range), code(held) + tail) && admitted(term, held)) by {
@@ -125,7 +125,7 @@ fn narrowed(range: KeyRange, term: (Relation, Scalar<'_>)) -> KeyRange {
 }
 
 /// The keys of a column, whatever follows them, whose value satisfies every comparison but the `<>` ones.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         forall|held: Key, tail: Seq<u8>| !(held is Null) ==>
             #[trigger] spans(bytes(out), code(held) + tail) == admitted_by(terms@, terms@.len() as int, held),
@@ -136,7 +136,7 @@ pub(super) fn of(terms: &[(Relation, Scalar<'_>)]) -> KeyRange {
     let mut range: KeyRange = (Vec::new(), Vec::new());
     let mut cuts = false;
     let mut index: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             index <= terms@.len(),
             cuts == cut_by(terms@, index as int),
@@ -146,7 +146,7 @@ pub(super) fn of(terms: &[(Relation, Scalar<'_>)]) -> KeyRange {
     ))]
     while index < terms.len() {
         let term = terms[index];
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(term == terms@[index as int]);
             assert forall|held: Key| #[trigger] admitted_by(terms@, index + 1, held)
@@ -162,7 +162,7 @@ pub(super) fn of(terms: &[(Relation, Scalar<'_>)]) -> KeyRange {
     }
     if !cuts { return range; }
     let present = edge(RangeCut::After, Scalar::Null);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|held: Key, tail: Seq<u8>|
             lex::before(#[trigger] (code(held) + tail), successor_spec(code(Key::Null))) == (held is Null) by {
@@ -172,20 +172,20 @@ pub(super) fn of(terms: &[(Relation, Scalar<'_>)]) -> KeyRange {
     narrow(range, present, None)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out@ == prefix@ + rest@,
 ))]
 fn joined(prefix: &[u8], rest: &[u8]) -> Vec<u8> {
     let mut key = Vec::with_capacity(prefix.len().saturating_add(rest.len()));
     key.extend_from_slice(prefix);
     key.extend_from_slice(rest);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(key@ =~= prefix@ + rest@); }
     key
 }
 
 /// The keys that `prefix` begins and that go on with a key of `range`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         forall|rest: Seq<u8>| #[trigger] spans(bytes(out), prefix@ + rest) == spans(bytes(*range), rest),
         forall|key: Seq<u8>| #[trigger] spans(bytes(out), key) ==> extends(key, prefix@),
@@ -193,7 +193,7 @@ fn joined(prefix: &[u8], rest: &[u8]) -> Vec<u8> {
 pub(super) fn under(prefix: &[u8], range: &KeyRange) -> KeyRange {
     let lo = joined(prefix, &range.0);
     let hi = if range.1.is_empty() { successor(prefix) } else { joined(prefix, &range.1) };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|rest: Seq<u8>| #[trigger] spans(bytes((lo, hi)), prefix@ + rest) == spans(bytes(*range), rest) by {
             lex::shifted(prefix@, rest, range.0@);

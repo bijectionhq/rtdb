@@ -14,7 +14,8 @@ use vstd::{prelude::*, std_specs::btree::*};
 
 /// `Exhausted` lies past the last generation: a purge of that one leaves none to write.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum GenerationFloor {
     AtLeast(u64),
     Exhausted,
@@ -22,7 +23,8 @@ pub enum GenerationFloor {
 
 /// Why a write that names a generation is refused.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Denied {
     /// Nothing current says that the generation is the published one. A later publication may.
     Unproved,

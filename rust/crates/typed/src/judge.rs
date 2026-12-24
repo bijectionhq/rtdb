@@ -17,12 +17,16 @@ use crate::{erase::{hold_cover::covered, HELD_IMAGE, HOLD_ID, SOURCE_ID, held_at
 use rtdb_value::{place::{row_key, split_key, with_row_key}, unit_digest::{GenerationUnit, is_held_preparation, is_held_source, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod bounded_add;
 mod fence;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unique;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod write_gate;
 pub use fence::judge_fence_claims;
 mod bounds;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod own_write;
 pub use bounds::{StoredRows, settle_erased};
 
@@ -30,12 +34,15 @@ use own_write::{Ended, OwnTable};
 use write_gate::Written;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod judge_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod row_history;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod unchanged;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod woken;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

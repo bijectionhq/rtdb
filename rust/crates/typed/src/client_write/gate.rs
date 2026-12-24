@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// How a client's write arrives.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Caller {
     /// A SQL statement, a bulk load or a native `Transact`.
     Untyped,
@@ -19,7 +20,8 @@ pub enum Caller {
 
 /// Who writes the rows of a table.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Owner {
     /// Receipts, batch times, counts, unit markers and the catalog.
     Engine,
@@ -41,7 +43,8 @@ pub enum Owner {
 
 /// What the name of a table says about it. `bound` and `binding` hold only for tables of `sys`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Named {
     /// Its schema belongs to the engine, now or before.
     pub engine: bool,
@@ -57,7 +60,8 @@ pub struct Named {
 
 /// What a write does to its table.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Act {
     Define,
     Drop,
@@ -71,7 +75,8 @@ pub enum Act {
 
 /// What a unit names.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum UnitName {
     /// An entry that only a receipt carries.
     Receipt,
@@ -81,7 +86,8 @@ pub enum UnitName {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum UnitUse {
     /// A row carries it, or a removal depends on it.
     Attach,

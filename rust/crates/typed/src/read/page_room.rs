@@ -8,7 +8,8 @@
 use vstd::prelude::*;
 
 /// Where a walk of a page's ranges stands: the range it reads and the rows it holds.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct WalkCount {
     ranges: usize,
     next: usize,

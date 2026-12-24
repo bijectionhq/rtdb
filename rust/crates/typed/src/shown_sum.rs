@@ -32,7 +32,7 @@ pub(crate) enum Shown {
 verus! {
 
 /// Whether the answer's type holds the sum.
-pub open spec fn holds(sum: Exact) -> bool {
+pub(crate) open spec fn holds(sum: Exact) -> bool {
     match sum {
         Exact::Empty => true,
         Exact::Integer(total) => i64::MIN <= total && total <= i64::MAX,
@@ -40,7 +40,7 @@ pub open spec fn holds(sum: Exact) -> bool {
     }
 }
 
-pub open spec fn fresh_of(sum: Exact) -> Shown {
+pub(crate) open spec fn fresh_of(sum: Exact) -> Shown {
     match sum {
         Exact::Empty => Shown::Null,
         Exact::Integer(total) => if holds(sum) { Shown::Integer(total as i64) } else { Shown::Null },

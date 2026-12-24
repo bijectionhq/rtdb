@@ -20,6 +20,7 @@
 //!   [`ScalarError::ByZero`] (verified `rtdb_value::division::quotient`, Lean `RTDB.Query.Arithmetic`), as every
 //!   integer division in RTDB does.
 mod alike;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rescale;
 mod value_order;
 

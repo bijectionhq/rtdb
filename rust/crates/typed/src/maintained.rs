@@ -4,24 +4,31 @@
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod byte_sums;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counts;
 pub mod coverage;
 pub mod fused_top_k;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod joined_page;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod prior;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication;
 mod ranked_answer;
 mod ranked_plan;
 pub mod ranked_state;
 pub mod relational;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seed_tranche;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod signed384;
 pub mod text_top_k;
 pub mod top_k;
 mod window;
 mod window_maps;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window_step;
 pub mod vector_top_k;
 

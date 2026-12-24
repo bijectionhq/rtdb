@@ -6,19 +6,19 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use super::window_maps::{self as maps, Entries, Places, RankedKey, RefillReason, TopKOrder};
 use super::window_step::{certified, place, Place};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::window_step::{
     a_certified_window_answers, a_placed_entry_keeps_the_window, answers, before, compares, counted, grown, holds, placed, Offer, Seen,
 };
 
-#[cfg_attr(verus_keep_ghost, verifier::reject_recursive_types(S))]
-#[cfg_attr(verus_keep_ghost, verifier::reject_recursive_types(K))]
-#[cfg_attr(verus_keep_ghost, verifier::reject_recursive_types(R))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::reject_recursive_types(S))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::reject_recursive_types(K))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::reject_recursive_types(R))]
 pub(super) struct Window<S, K, R> {
     order: TopKOrder,
     capacity: usize,
@@ -32,7 +32,7 @@ pub(super) struct Window<S, K, R> {
     ended: Option<RefillReason>,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
@@ -74,10 +74,10 @@ pub(super) open spec fn without<S, K>(source: spec_fn(RankedKey<S, K>) -> bool, 
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     /// A window of a source of which every entry ranks at or past `cutoff`, or which is empty without one.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires 0 < capacity,
         ensures
             out.sound(),
@@ -91,7 +91,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     }
 
     /// Gives up every entry. What the window stood for has to be read again.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self).over() && final(self).empty()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(self).over() && final(self).empty()))]
     pub(super) fn end(&mut self, reason: RefillReason) {
         self.entries = maps::no_entries();
         self.places = maps::no_places();
@@ -100,11 +100,11 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
         self.ended = Some(reason);
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.over()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.over()))]
     pub(super) fn is_over(&self) -> bool { self.ended.is_some() }
 
     /// Whether the window keeps every entry of its source.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out ==> !self.over(),
         out ==> forall|source: spec_fn(RankedKey<S, K>) -> bool, rank: RankedKey<S, K>|
             #[trigger] self.stands(source) ==> #[trigger] (self.seen().kept)(rank) == source(rank),
@@ -112,24 +112,24 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     ))]
     pub(super) fn is_whole(&self) -> bool { !self.is_over() && self.cutoff.is_none() }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.seen().count))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.seen().count))]
     pub(super) fn len(&self) -> usize { maps::len(&self.entries) }
 
     /// Whether an entry stays behind the first `limit`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.seen().count > limit)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self.seen().count > limit)))]
     pub(super) fn runs_past(&self, limit: usize) -> bool { self.len() > limit }
 
     /// The score that the one entry of `key` ranks by.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out is Some == self.has(*key),
         out matches Some(score) ==> self.ranked(*key) matches Some(rank) && rank.score == *score,
     ))]
     pub(super) fn score(&self, key: &K) -> Option<&S> { maps::score(&self.places, key) }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has(*key)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.has(*key)))]
     pub(super) fn knows(&self, key: &K) -> bool { self.score(key).is_some() }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures out == before(maps::order::<S, K>(), self.seen().cut, *rank),
     ))]
     pub(super) fn is_before_cutoff(&self, rank: &RankedKey<S, K>) -> bool {
@@ -140,7 +140,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     }
 
     /// Takes the entry of `key` out. Whether it was there. The source loses every entry of the key, seen or not.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires old(self).sound(),
         ensures
             final(self).sound(),
@@ -153,7 +153,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
         let rank = match maps::recall(&mut self.places, self.order, key) {
             Some(rank) => rank,
             None => {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! { self.lost(*old(self), *key); }
                 return false;
             }
@@ -161,7 +161,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
         if let Some(bytes) = maps::take(&mut self.entries, &rank) {
             self.retained_bytes = self.retained_bytes.saturating_sub(bytes);
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(maps::kept(old(self).entries)(rank) == (maps::placed_at(old(self).places, maps::key_of(rank)) == Some(rank)));
             self.lost(*old(self), *key);
@@ -171,7 +171,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
 
     /// Gives the window an entry whose key has none. `bytes` is what the entry holds, or `None` past `u64`. Whether memory
     /// took it: the caller drops the window otherwise.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires old(self).sound(), !old(self).has(maps::key_of(rank)),
         ensures
             out ==> final(self).sound(),
@@ -187,7 +187,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
         };
         let below = self.is_before_cutoff(&rank);
         let to = place(below, full, before_last);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost was = *self;
             let ghost new = rank;
@@ -206,14 +206,14 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
                     self.retained_bytes = self.retained_bytes.saturating_sub(freed);
                     self.cutoff = Some(last);
                 }
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert(maps::kept(was.entries)(last) == (maps::placed_at(was.places, maps::key_of(last)) == Some(last)));
                 }
                 self.admit(rank, row, bytes)
             }
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             if taken {
                 maps::ordered::<S, K>();
@@ -236,7 +236,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     }
 
     /// Keeps an entry, unless its bytes pass the bound.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires
             old(self).sound(),
             !old(self).has(maps::key_of(rank)),
@@ -259,7 +259,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
             None => return false,
         };
         if retained > self.max_bytes { return false; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(maps::kept(self.entries)(rank) == (maps::placed_at(self.places, maps::key_of(rank)) == Some(rank)));
         }
@@ -270,7 +270,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     }
 
     /// Whether the first `limit` entries of the window are those of its source.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out == (self.seen().cut is None || self.seen().count > limit),
             out ==> forall|source: spec_fn(RankedKey<S, K>) -> bool| #[trigger] self.stands(source)
@@ -280,7 +280,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
         let complete = self.cutoff.is_none();
         let kept = maps::len(&self.entries);
         let out = certified(complete, kept, limit);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             if out {
                 maps::ordered::<S, K>();
@@ -295,7 +295,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {
     }
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 impl<S: Ord + Clone, K: Ord + Clone, R> Window<S, K, R> {

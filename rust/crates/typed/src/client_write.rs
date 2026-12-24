@@ -10,6 +10,7 @@ use crate::erase::binding::{BoundUnit, is_system_table};
 use crate::model::{SCHEMAS, TableName, typed_table};
 use crate::submit::{Branch, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, SubmitSite, supplied_units};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod gate;
 use gate::{Act, Caller, Named, Owner, UnitName, UnitUse, may_maintain, may_name, may_touch, owner_of};
 

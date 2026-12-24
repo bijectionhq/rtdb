@@ -18,7 +18,8 @@ use rtdb_value::{byte_order_keys::{arrays_are_ordered, byte_strings_are_ordered}
 use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 /// The unit of a row that is refused, and why.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Refused {
     pub(super) unit: GenerationUnit,
     pub(super) why: Denied,

@@ -19,8 +19,10 @@ use rtdb_value::truth::Relation;
 use super::ordered_merge::{keyset, page, position::{Ties, settle}};
 use super::model::{ColumnType, MAX_FILTER_TERMS, Row, TableDef, TableName, ValidTime, Value};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod instants;
 mod kernels;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kind;
 mod leaf;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -30,8 +32,10 @@ mod meaning;
 mod named;
 mod operand;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod places;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unmet;
 mod valid;
 

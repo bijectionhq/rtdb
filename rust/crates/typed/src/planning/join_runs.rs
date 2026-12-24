@@ -24,8 +24,9 @@ use vstd::{
 /// How a binary equality probe finds the right slots equal to one left key.
 /// Every strategy yields a left slot's matches in ascending right ordinal,
 /// so the operator's left-major order never depends on the choice.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum JoinStrategy {
     /// Compare every right slot. No workspace.
     Nested,
@@ -39,7 +40,8 @@ pub enum JoinStrategy {
 }
 
 /// The right ordinals equal to one left key, ascending.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Run<'a> {
     /// Contiguous ordinals of an ordered right vector.
     Slots(Range<usize>),

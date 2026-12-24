@@ -5,15 +5,15 @@
 
 use rtdb_value::{index_key::ordered_bytes, place::split_key};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::{index_key::ordered_spec, place::row_key_spec};
 
 /// One index entry a batch writes. Every entry names the `place` of the row it indexes: where its table is placed
 /// (SHARD-v2), the entry lies at that place, as the row does.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 pub enum Entry<Table> {
     /// Puts the entry at `key` of `index`, naming the row at storage key `row`.
     Put { index: Table, key: Vec<u8>, row: Vec<u8>, place: Vec<u8> },
@@ -25,7 +25,7 @@ pub enum Entry<Table> {
 
 impl<Table> Entry<Table> {
     /// Dispatch the exact table and owned bytes to their operation constructor.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires match self {
             Entry::Put { index, key, row, place } => put.requires((index, key, row, place)),
             Entry::Erase { index, key, place } => erase.requires((index, key, place)),
@@ -51,7 +51,7 @@ impl<Table> Entry<Table> {
     }
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 // lean-link: change_posting = RTDB.Core.ChangePosting.stamp
 pub open spec fn position_spec(position: nat) -> Seq<u8> {
@@ -80,11 +80,11 @@ pub open spec fn published_spec<Table>(
 }
 
 /// The `changes` entry of the row `id` at `place` for the batch at `position`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out@ == changes_key_spec(place@, position, id@),
 ))]
 pub fn changes_key(place: &[u8], position: u64, id: &[u8]) -> Vec<u8> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert((position >> 56) == position / 72057594037927936u64) by(bit_vector);
         assert((position >> 48) == position / 281474976710656u64) by(bit_vector);
@@ -125,7 +125,7 @@ pub struct RowBatch<Name, Table, Edit, Note, Other> {
     steps: Vec<Step<Name, Table, Edit, Note, Other>>,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 /// `posted` is the change entry's key for the row at storage key `key`, at `position`. The place fits the two bytes of
 /// its length, so the key names this row alone. Lean `RTDB.Core.ChangePosting.ChangeOf`.
@@ -226,7 +226,7 @@ pub open spec fn change_index<Table>(start: int, put_place: Option<Entry<Table>>
 }
 
 /// `batch`, then one step for each entry, in order.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out@.len() == batch@.len() + entries@.len(),
     forall|i: int| 0 <= i < batch@.len() ==> #[trigger] out@[i] == batch@[i],
     forall|i: int| 0 <= i < entries@.len() ==>
@@ -235,16 +235,16 @@ pub open spec fn change_index<Table>(start: int, put_place: Option<Entry<Table>>
 fn with_entries<Name, Table, Edit, Note: Copy, Other>(
     batch: Vec<Step<Name, Table, Edit, Note, Other>>, entries: Vec<Entry<Table>>, note: Note,
 ) -> Vec<Step<Name, Table, Edit, Note, Other>> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! {
         let ghost made = batch@;
         let ghost all = entries@;
     }
     let mut steps = batch;
     let mut pending = entries.into_iter();
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(all.skip(0) =~= all); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(invariant
         made.len() <= steps@.len() <= made.len() + all.len(),
         forall|i: int| 0 <= i < made.len() ==> #[trigger] steps@[i] == made[i],
         forall|i: int| 0 <= i < steps@.len() - made.len() ==>
@@ -258,66 +258,66 @@ fn with_entries<Name, Table, Edit, Note: Copy, Other>(
     ))]
     loop {
         let Some(entry) = pending.next() else { return steps };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(entry == all[steps@.len() - made.len()]); }
         steps.push(Step::Entry(entry, note));
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<Name> ChangedRow<Name> {
     /// The row's table and storage key.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures (out.0, out.1@) == self.named()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures (out.0, out.1@) == self.named()))]
     pub fn into_parts(self) -> (Name, Vec<u8>) { (self.table, self.key) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Other> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.at() == position, out.taken().len() == 0))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.at() == position, out.taken().len() == 0))]
     pub fn new(position: u64) -> Self {
         Self { position, steps: Vec::new() }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.at()))]
     pub fn position(&self) -> u64 { self.position }
 
     /// The batch, then a step that changes no row of an indexed table.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.at() == self.at(),
         out.taken() == self.taken().push(Step::Other(op)),
     ))]
     pub fn other(self, op: Other) -> Self {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { use_type_invariant(&self); }
         let Self { position, mut steps } = self;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost before = steps@; }
         steps.push(Step::Other(op));
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { still_posted(before, steps@, position); }
         Self { position, steps }
     }
 
     /// The batch, then an index entry that goes with no change of its row, as the end of a lapsed expiry entry.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.at() == self.at(),
         out.taken() == self.taken().push(Step::Entry(entry, note)),
     ))]
     pub fn entry(self, entry: Entry<Table>, note: Note) -> Self {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { use_type_invariant(&self); }
         let Self { position, mut steps } = self;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost before = steps@; }
         steps.push(Step::Entry(entry, note));
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { still_posted(before, steps@, position); }
         Self { position, steps }
     }
 
     /// The batch, then one change of the row at storage key `key` of `table` with all its entries, in order: its place
     /// (a put only), its change in `changes`, then its unit and expiry entries. `None` for a key that names no row.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Some(next) ==> {
             let start = self.taken().len() as int;
             let change = change_index(start, put_place);
@@ -338,10 +338,10 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
         self, table: Name, changes: Table, key: Vec<u8>, edit: Edit, note: Note,
         put_place: Option<Entry<Table>>, additional: Vec<Entry<Table>>,
     ) -> Option<Self> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { use_type_invariant(&self); }
         let Self { position, mut steps } = self;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost orig_key = key@; let ghost mut saved_id: Seq<u8> = Seq::empty(); }
         let (change, row) = {
             let (place, id) = split_key(&key)?;
@@ -350,7 +350,7 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
             let mut at_place = Vec::with_capacity(place.len());
             at_place.extend_from_slice(place);
             let posted = changes_key(place, position, id);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 saved_id = id@;
                 assert(row@ =~= orig_key);
@@ -360,7 +360,7 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
                 assert(change_of(orig_key, position, posted@));
             }
             let entry = Entry::Put { index: changes, key: posted, row, place: at_place };
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert(posts_row(put_of(entry), orig_key, position));
                 assert(entry == (Entry::Put { index: changes, key: posted, row, place: at_place }));
@@ -369,7 +369,7 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
             }
             (entry, ChangedRow { table, key })
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost before = steps@;
             let ghost start = before.len() as int;
@@ -382,10 +382,10 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
             steps.push(Step::Entry(place, note));
         }
         steps.push(Step::Entry(change, note));
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost made = steps@; }
         let steps = with_entries(steps, additional, note);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             let (rows, puts) = (rows_of(steps@), puts_of(steps@));
             assert(named == orig_key);
@@ -428,7 +428,7 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
         }
         let next = Self { position, steps };
         let out = Some(next);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             let ghost idx = self.taken().len() as int + if put_place.is_some() { 2int } else { 1int };
             assert(idx == at);
@@ -444,12 +444,12 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
         out
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out@ == self.taken(),
         all_posted(out@, self.at()),
     ))]
     pub fn into_steps(self) -> Vec<Step<Name, Table, Edit, Note, Other>> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { use_type_invariant(&self); }
         self.steps
     }

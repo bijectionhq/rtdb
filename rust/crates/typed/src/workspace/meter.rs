@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// Whether a charge fits.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Charge {
     Fits,
     /// The charge passes the ceiling of a speculative step.
@@ -19,7 +20,8 @@ pub enum Charge {
 }
 
 /// A limit, the bytes held under it and the most held so far.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Meter {
     limit: u64,
     held: u64,

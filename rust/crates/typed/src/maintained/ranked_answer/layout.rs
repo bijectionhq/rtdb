@@ -8,13 +8,13 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::{framing::Framing, hash::Digest, hashing::Hashing};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::{
     big_endian,
     framing::{all, count_layout, count_word, each, each_push, framed_ends, framed_layout, half, half_binds, joined_layout, many_layout, word},
     hashing::sha256,
 };
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use super::leaf;
@@ -30,7 +30,7 @@ use crate::{
 
 /// Canonical `(row, origin)` entry preserved inside native maintained ranked state so
 /// callers retain row commit provenance (`_pos`) without side maps or re-reads.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 pub struct RankedEntry<R = Row> {
     pub row: R,
     /// Of the version held when the snapshot was made. A projection can exclude it from the comparison
@@ -39,7 +39,7 @@ pub struct RankedEntry<R = Row> {
 }
 
 /// Complete materialised top-`limit` snapshot emitted by [`crate::maintained::MaintainedRankedState::snapshot_answer`].
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 pub enum RankedSnapshot<R = Row> {
     Spatial {
         entries: Vec<(RankedEntry<R>, F64)>,
@@ -87,12 +87,12 @@ pub enum RankedSnapshot<R = Row> {
     },
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub trait Coded {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<T> Coded for T {}
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// A value whose bytes say what it is and where they end.
@@ -575,63 +575,63 @@ pub proof fn equal_bytes_show_equal_answers<R: Coded>(a: RankedSnapshot<R>, b: R
 }
 
 /// A value that the digest reads.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub trait Part: Coded {
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + self.code()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + self.code()))]
     fn put(&self, to: &mut Framing);
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for bool {
     fn put(&self, to: &mut Framing) { to.tag(if *self { 1 } else { 0 }); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for u8 {
     fn put(&self, to: &mut Framing) { to.tag(*self); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for u32 {
     fn put(&self, to: &mut Framing) { to.half(*self); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for u64 {
     fn put(&self, to: &mut Framing) { to.word(*self); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for usize {
     fn put(&self, to: &mut Framing) { to.word(*self as u64); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for i128 {
     fn put(&self, to: &mut Framing) {
         to.word(((*self as u128) >> 64) as u64);
         to.word(*self as u64);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for F64 {
     fn put(&self, to: &mut Framing) { to.word(leaf::float(self)); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for leaf::Text {
     fn put(&self, to: &mut Framing) { to.bytes(leaf::text(self)); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<const N: usize> Part for [u8; N] {
     fn put(&self, to: &mut Framing) { to.fixed(self); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<T: Part> Part for Option<T> {
     fn put(&self, to: &mut Framing) {
         match self {
@@ -641,29 +641,29 @@ impl<T: Part> Part for Option<T> {
                 held.put(to);
             }
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<A: Part, B: Part> Part for (A, B) {
     fn put(&self, to: &mut Framing) {
         self.0.put(to);
         self.1.put(to);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<T: Part> Part for Vec<T> {
     fn put(&self, to: &mut Framing) {
         to.count(self.len());
         let mut i = 0usize;
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + count_layout(self@.len()) + joined_layout(each(self@, one::<T>(), 0))); }
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= self@.len(),
                 to@ == old(to)@ + count_layout(self@.len()) + joined_layout(each(self@, one::<T>(), i as nat)),
@@ -671,19 +671,19 @@ impl<T: Part> Part for Vec<T> {
         ))]
         while i < self.len() {
             self[i].put(to);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 each_push(self@, one::<T>(), i as nat);
                 assert(to@ =~= old(to)@ + count_layout(self@.len()) + joined_layout(each(self@, one::<T>(), i as nat + 1)));
             }
             i += 1;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for AdapterOrigin {
     fn put(&self, to: &mut Framing) {
         match self {
@@ -694,54 +694,54 @@ impl Part for AdapterOrigin {
             }
             AdapterOrigin::Staged => to.tag(2),
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for TextCorpusMode {
     fn put(&self, to: &mut Framing) {
         to.tag(match self { TextCorpusMode::Exact => 0, TextCorpusMode::PublishedEpoch => 1 });
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for ExactVectorCounter {
     fn put(&self, to: &mut Framing) {
         let ExactVectorCounter { examined, beyond, within } = self;
         examined.put(to);
         beyond.put(to);
         within.put(to);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Part for TextStatistics {
     fn put(&self, to: &mut Framing) {
         let TextStatistics { documents, length, frequencies } = self;
         documents.put(to);
         length.put(to);
         frequencies.put(to);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<R: Part> Part for RankedEntry<R> {
     fn put(&self, to: &mut Framing) {
         let RankedEntry { row, origin } = self;
         row.put(to);
         origin.put(to);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<R: Part> Part for FusedTopEntry<R> {
     fn put(&self, to: &mut Framing) {
         let FusedTopEntry { table: TableName { schema, name }, place, id, score, ranks, row } = self;
@@ -752,12 +752,12 @@ impl<R: Part> Part for FusedTopEntry<R> {
         score.put(to);
         ranks.put(to);
         row.put(to);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(to@ =~= old(to)@ + self.code()); }
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + (*entries, (*truncated, (*mode, *statistics))).code()))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + (*entries, (*truncated, (*mode, *statistics))).code()))]
 fn put_text<R: Part>(
     to: &mut Framing, entries: &Vec<(RankedEntry<R>, F64)>, truncated: &bool, mode: &TextCorpusMode, statistics: &Option<TextStatistics>,
 ) {
@@ -765,11 +765,11 @@ fn put_text<R: Part>(
     truncated.put(to);
     mode.put(to);
     statistics.put(to);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + (*entries, (*truncated, (*mode, *statistics))).code()); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + (*entries, (*truncated, (*legs, *served))).code()))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + (*entries, (*truncated, (*legs, *served))).code()))]
 fn put_fused<R: Part>(
     to: &mut Framing, entries: &Vec<FusedTopEntry<RankedEntry<R>>>, truncated: &bool, legs: &Vec<bool>, served: &Vec<Option<ExactVectorCounter>>,
 ) {
@@ -777,32 +777,32 @@ fn put_fused<R: Part>(
     truncated.put(to);
     legs.put(to);
     served.put(to);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + (*entries, (*truncated, (*legs, *served))).code()); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + (*entries, (*truncated, *served)).code()))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + (*entries, (*truncated, *served)).code()))]
 fn put_vector<R: Part>(
     to: &mut Framing, entries: &Vec<(RankedEntry<R>, F64)>, truncated: &bool, served: &ExactVectorCounter,
 ) {
     entries.put(to);
     truncated.put(to);
     served.put(to);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + (*entries, (*truncated, *served)).code()); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + (*entries, *truncated).code()))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + (*entries, *truncated).code()))]
 fn put_spatial<R: Part>(
     to: &mut Framing, entries: &Vec<(RankedEntry<R>, F64)>, truncated: &bool,
 ) {
     entries.put(to);
     truncated.put(to);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + (*entries, *truncated).code()); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + (*pairs, (*omitted, (*has_more, *left_complete))).code()))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + (*pairs, (*omitted, (*has_more, *left_complete))).code()))]
 fn put_pairs<R: Part>(
     to: &mut Framing, pairs: &Vec<(usize, Option<RankedEntry<R>>)>, omitted: &u64, has_more: &bool, left_complete: &bool,
 ) {
@@ -810,12 +810,12 @@ fn put_pairs<R: Part>(
     omitted.put(to);
     has_more.put(to);
     left_complete.put(to);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + (*pairs, (*omitted, (*has_more, *left_complete))).code()); }
 }
 
 /// Writes every field of the snapshot.
-#[cfg_attr(verus_keep_ghost, verus_spec(
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     ensures final(to)@ == old(to)@ + answer_bytes(*answer),
     decreases *answer,
 ))]
@@ -841,21 +841,21 @@ fn put_answer<R: Part>(to: &mut Framing, answer: &RankedSnapshot<R>) {
             to.tag(5);
             put_answer(to, left);
             left_complete.put(to);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(to@ =~= (old(to)@ + seq![5u8]) + (answer_bytes(**left) + left_complete.code())); }
         }
         RankedSnapshot::Joined { left, pairs, omitted, has_more, left_complete } => {
             to.tag(6);
             put_answer(to, left);
             put_pairs(to, pairs, omitted, has_more, left_complete);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 let tail = (*pairs, (*omitted, (*has_more, *left_complete))).code();
                 assert(to@ =~= (old(to)@ + seq![6u8]) + (answer_bytes(**left) + tail));
             }
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(to@ == (old(to)@ + seq![kind(*answer)]) + body(*answer));
         a_tag_leads(old(to)@, kind(*answer), body(*answer));
@@ -863,7 +863,7 @@ fn put_answer<R: Part>(to: &mut Framing, answer: &RankedSnapshot<R>) {
 }
 
 /// The digest of a snapshot, under the domain of its hash.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == sha256(domain@ + answer_bytes(*answer))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == sha256(domain@ + answer_bytes(*answer))))]
 pub(crate) fn digest<R: Part>(domain: &[u8], answer: &RankedSnapshot<R>) -> Digest {
     let mut to = Framing::new(domain);
     put_answer(&mut to, answer);

@@ -13,7 +13,8 @@ use vstd::prelude::*;
 use super::unit::BoundUnit;
 
 /// A point in the placed live-unit relation, optionally requiring an issued incarnation.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub struct BindingRef {
     pub place: Vec<u8>,
     pub subject: Digest,
@@ -22,7 +23,8 @@ pub struct BindingRef {
 
 /// The exact unit the writer sealed under, with or without permission to create it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub enum BindingIntent {
     Propose(BoundUnit),
     Existing(BoundUnit),
@@ -33,7 +35,8 @@ pub enum BindingIntent {
 /// The owner reads the live binding and checks closure at one ordered predecessor.
 /// A point with no current incarnation is vacant even after its old closure evidence has retired.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum BindingState {
     Vacant,
     Live(BoundUnit),
@@ -44,7 +47,8 @@ pub enum BindingState {
 /// Per lineage, how far its erases are applied.
 pub type AdoptionBasis = BTreeMap<DatabaseId, Version>;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DescendantBindingProbe {
     Live { unit: BoundUnit, issued: Version, basis: AdoptionBasis },
     Freezing,
@@ -52,14 +56,16 @@ pub enum DescendantBindingProbe {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ProbeBatchError {
     Incomplete,
     Freezing,
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AdoptionRefusal {
     InvalidDescendant,
     Unavailable,

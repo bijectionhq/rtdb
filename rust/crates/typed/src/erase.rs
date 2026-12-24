@@ -10,8 +10,10 @@ use crate::model::{MAX_KEY_BYTES, Row, TableName, ValidTime, Value, admitted_row
 pub mod binding;
 pub mod dated_work;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod hold_cover;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod open_units;
 pub mod parts;
 

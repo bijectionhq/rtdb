@@ -28,9 +28,11 @@ use crate::{
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod checked;
 mod disclosed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_runs;
 
 pub use disclosed::{RejectionReason, SelectionBasis, StatsProvenance, StatsSource};

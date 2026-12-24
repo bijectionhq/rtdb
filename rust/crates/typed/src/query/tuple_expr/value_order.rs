@@ -8,12 +8,12 @@ use std::cmp::Ordering;
 use super::alike;
 use crate::model::Value;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::{leaf::settled, seek::term::ordered};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The place of a value's kind. `Int64` and `Decimal` share one, because they compare by number across scales.
@@ -48,7 +48,7 @@ pub open spec fn order(left: Value, right: Value) -> Ordering {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == rank_of(*value)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == rank_of(*value)))]
 fn rank(value: &Value) -> i64 {
     match value {
         Value::Null => 0,
@@ -67,7 +67,7 @@ fn rank(value: &Value) -> i64 {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ordered(left, right)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == ordered(left, right)))]
 fn numbers(left: i64, right: i64) -> Ordering {
     if left < right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }
 }
@@ -76,7 +76,7 @@ fn numbers(left: i64, right: i64) -> Ordering {
 /// exact numeric rank and compare numerically across scales without rounding; floats follow `F64`'s binary64 total order
 /// (`-0 < +0 < +inf < NaN`); instants compare as their microseconds; any other two values of one variant compare by
 /// `Value::cmp`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == order(*left, *right)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == order(*left, *right)))]
 pub fn compare_values(left: &Value, right: &Value) -> Ordering {
     match numbers(rank(left), rank(right)) {
         Ordering::Equal => match (left, right) {

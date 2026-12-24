@@ -139,7 +139,8 @@ pub open spec fn saturated(value: int) -> int {
 
 /// Which side of a history window an assigned history time fell outside.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 // lean-link: adapter_window
 pub enum WindowSide {
     Early,
@@ -148,7 +149,8 @@ pub enum WindowSide {
 
 /// Bounds of a non-empty half-open history window `[not_before, before)`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: adapter_window
 pub enum WindowBounds {
     NotBefore(i64),
@@ -198,7 +200,8 @@ pub fn judge_window(window: WindowBounds, assigned: i64) -> Result<(), WindowSid
 
 /// Result of evaluating an optional history window on an assigned history time.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: adapter_window
 pub enum WindowDecision {
     Admitted,
@@ -225,7 +228,8 @@ pub fn judge_within(within: Option<WindowBounds>, assigned: i64) -> WindowDecisi
 /// Only a live, vacant slot may spend a reservation or settle fresh placements.
 /// Occupancy conveys no permission to disclose the retained answer.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RetryRoute {
     Expired,
     Retained,
@@ -249,7 +253,8 @@ pub fn retry_route(expired: bool, occupied: bool) -> RetryRoute {
 }
 
 /// Retained receipt state for `(principal, retry_key)` at the predecessor.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ReceiptState<R> {
     Absent,
     Redacted { position: u64 },
@@ -259,7 +264,8 @@ pub enum ReceiptState<R> {
 }
 
 /// Decision of the single receipt rule over `(principal, retry_key)`.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ReceiptStep<R> {
     Proceed,
     Replay(R),
@@ -325,7 +331,8 @@ pub fn next_position(head_through: u64, head_time: Option<i64>) -> Option<u64> {
 
 /// Per-guard evaluation outcome against one ordered predecessor.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum GuardCheck {
     Passed,
     Conflict { at: u64 },
@@ -336,7 +343,8 @@ pub enum GuardCheck {
 
 /// Refusal produced while folding primary guard checks.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum GuardRefusal {
     BasisAfterPredecessor { guard: usize, predecessor: u64 },
     BasisRetired { guard: usize, floor: u64 },

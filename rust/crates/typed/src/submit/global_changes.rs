@@ -11,6 +11,7 @@ use rtdb_value::{
 use crate::fence::FenceIncarnation;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_cut;
 
 const VERSIONS_PER_PAGE: usize = 16;

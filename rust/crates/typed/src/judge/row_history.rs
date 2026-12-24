@@ -9,16 +9,16 @@
 use rtdb_index::derive::row_changes::{Left, Past, row_changes, told};
 
 use crate::liveness::{ends_by_time, expiry_live_at};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::liveness::live;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_index::derive::row_changes::{Span, at_basis, at_head, joined, pictured};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// What a version did to its row.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 // lean-link: unchanged_guard
 pub enum Kind {
     /// It put a row that expires at `expires`.
@@ -31,7 +31,7 @@ pub enum Kind {
 
 /// What the erases after the basis left of a version, and the first of them.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 // lean-link: unchanged_guard
 pub struct Hidden {
     pub left: Left,
@@ -40,7 +40,7 @@ pub struct Hidden {
 
 /// What the erases left of one version: those of the basis, those after it, and all of them as every read takes them.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 // lean-link: unchanged_guard
 pub struct Masks {
     pub basis: Left,
@@ -49,7 +49,7 @@ pub struct Masks {
 }
 
 /// One stored version, with its payload.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug))]
 // lean-link: unchanged_guard
 pub struct Stored<W> {
     pub lo: i64,
@@ -63,7 +63,7 @@ pub struct Stored<W> {
 
 /// A slice that is shown at only one of the two ends, the payload of the version that it shows, and the position of the
 /// change.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub struct Changed<'a, W> {
     pub lo: i64,
     pub hi: i64,
@@ -71,7 +71,7 @@ pub struct Changed<'a, W> {
     pub written: &'a W,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.leftLater
@@ -210,7 +210,7 @@ proof fn one_more<W>(before: Seq<Stored<W>>, next: Stored<W>, clock: i64)
 }
 
 /// What two erases of one version leave together.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == joined(first, second)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == joined(first, second)))]
 fn join(first: Left, second: Left) -> Left {
     match (first, second) {
         (Left::Nothing, _) | (_, Left::Nothing) => Left::Nothing,
@@ -219,22 +219,22 @@ fn join(first: Left, second: Left) -> Left {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Masks {
     /// No erase told yet, and what every read takes of the version.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures out == (Masks { basis: Left::Whole, later: None, now }),
     ))]
     pub fn read(now: Left) -> Self { Self { basis: Left::Whole, later: None, now } }
 
     /// Whether the version was gone at the basis and is gone now.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures out == (self.basis == Left::Nothing && self.now == Left::Nothing),
     ))]
     pub fn hidden_at_both_ends(&self) -> bool { matches!(self.basis, Left::Nothing) && matches!(self.now, Left::Nothing) }
 
     /// The masks with one more erase, which `at` places before or after the basis `since`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out.now == self.now,
             at <= since ==> out.later == self.later && out.basis == joined(self.basis, left),
@@ -262,7 +262,7 @@ impl Masks {
 /// `None` where the history does not tell them: a mask that no erase explains, a version of the basis after an edit, edits
 /// out of order, or, unless the change is of a version left out because it shows at neither end (`superseded`), no edit and no
 /// erase at all, although the change index names the row.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         settled(stored@) == kept(stored@).len() && !superseded
             && (forall|i: int| 0 <= i < stored@.len() ==> (#[trigger] stored@[i]).masks.later is None) ==> out is None,
@@ -284,12 +284,12 @@ pub fn changed_slices<'a, W>(stored: &'a [Stored<W>], clock: i64, since: u64, su
     let mut erased: Option<u64> = None;
     let mut basis: usize = 0;
     let mut index: usize = 0;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(stored@.take(0) =~= Seq::<Stored<W>>::empty());
         assert(history@ =~= pasts(stored@.take(0), clock));
     }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             index <= stored@.len(),
             basis == settled(stored@.take(index as int)),
@@ -305,7 +305,7 @@ pub fn changed_slices<'a, W>(stored: &'a [Stored<W>], clock: i64, since: u64, su
     ))]
     while index < stored.len() {
         let version = &stored[index];
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(stored@.take(index as int).push(stored@[index as int]) =~= stored@.take(index + 1));
             one_more(stored@.take(index as int), stored@[index as int], clock);
@@ -348,7 +348,7 @@ pub fn changed_slices<'a, W>(stored: &'a [Stored<W>], clock: i64, since: u64, su
         }
         index += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(stored@.take(index as int) =~= stored@);
     }
@@ -356,7 +356,7 @@ pub fn changed_slices<'a, W>(stored: &'a [Stored<W>], clock: i64, since: u64, su
     let images = row_changes(&history, basis, &positions, erased, since)?;
     let mut changed: Vec<Changed<'a, W>> = Vec::new();
     let mut next: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             next <= images@.len(),
             changed@.len() == next,
@@ -373,7 +373,7 @@ pub fn changed_slices<'a, W>(stored: &'a [Stored<W>], clock: i64, since: u64, su
         changed.push(Changed { lo: image.slice.lo, hi: image.slice.hi, at: image.at, written: written[image.slice.version] });
         next += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|slice: Span| #[trigger] pictured(images@, since, slice) implies handed(changed@, stored@, since, slice) by {
             let j = choose|j: int| 0 <= j < images@.len() && (#[trigger] images@[j]).slice == slice && since < images@[j].at;
@@ -393,7 +393,7 @@ pub enum Sought {
     Ending { clock: i64 },
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The judge is given a row whose place the guard admits and that expires at `expires`.
@@ -436,31 +436,31 @@ proof fn pushed<R>(rows: Seq<R>, last: R)
 }
 
 /// The rows that the judge is given, in the order found: each found row that `sought` asks for, and no other.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires reads_rows(reads, seen@),
     ensures forall|row: R| #[trigger] out@.contains(row)
         <==> found@.contains(row) && is_given(sought, seen@(row).0, seen@(row).1),
 ))]
 pub fn sought_rows<R, Reads: Fn(&R) -> (bool, Option<i64>)>(
     found: Vec<R>, sought: Sought, reads: Reads,
-    #[cfg(verus_keep_ghost)] seen: Ghost<Sight<R>>,
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))] seen: Ghost<Sight<R>>,
 ) -> Vec<R> {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost all = found@; }
     let mut found = found;
     let mut reversed: Vec<R> = Vec::new();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant forall|row: R| #[trigger] all.contains(row) <==> found@.contains(row) || reversed@.contains(row),
         decreases found@.len(),
     ))]
     while found.len() > 0 {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost left = found@;
             let ghost moved = reversed@;
         }
         if let Some(row) = found.pop() {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert(found@.push(row) =~= left);
                 pushed(found@, row);
@@ -470,9 +470,9 @@ pub fn sought_rows<R, Reads: Fn(&R) -> (bool, Option<i64>)>(
         }
     }
     let mut out: Vec<R> = Vec::new();
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(found@ =~= Seq::<R>::empty()); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             reads_rows(reads, seen@),
             forall|row: R| #[trigger] all.contains(row) && is_given(sought, seen@(row).0, seen@(row).1)
@@ -483,13 +483,13 @@ pub fn sought_rows<R, Reads: Fn(&R) -> (bool, Option<i64>)>(
         decreases reversed@.len(),
     ))]
     while reversed.len() > 0 {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost left = reversed@;
             let ghost given = out@;
         }
         if let Some(row) = reversed.pop() {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert(reversed@.push(row) =~= left);
                 pushed(reversed@, row);
@@ -507,7 +507,7 @@ pub fn sought_rows<R, Reads: Fn(&R) -> (bool, Option<i64>)>(
             if admitted && asked { out.push(row); }
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(reversed@ =~= Seq::<R>::empty()); }
     out
 }

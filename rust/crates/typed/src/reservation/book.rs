@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, btree_map};
 
 use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Digest, timestamp::Timestamp};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec}};
 
 use super::{Footprint, stock::Limits};
@@ -15,14 +15,14 @@ use super::{Footprint, stock::Limits};
 /// An authenticated retry identity at the predecessor where it was refused.
 /// Different seals of the same refused attempt name the same redemption.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize))]
 pub struct ConflictId {
     pub predecessor: u64,
     pub attempt: Digest,
 }
 
 /// Evidence that this principal's prior attempt ended with a caller guard conflict.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 pub struct AfterConflict {
     pub(crate) database: [u8; 16],
     pub(crate) principal: Digest,
@@ -31,14 +31,14 @@ pub struct AfterConflict {
     deciding: Option<ConflictId>,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
 pub struct Ticket {
     database: [u8; 16],
     sequence: u64,
     lapse: Timestamp,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub struct Grant {
     pub ticket: Ticket,
     pub lapse: Timestamp,
@@ -47,7 +47,7 @@ pub struct Grant {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 pub enum Refusal {
     Disabled,
     EmptyFootprint,
@@ -69,7 +69,7 @@ pub enum Refusal {
 /// [`Refusal::Restored`]. The book issues no sequence at or below `through` again, so sequences resume above the highest ever
 /// issued. `cap` is the restore's cut position and `cap_time` its time, which the refusal names with the marker.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
 pub struct RestoreFence {
     pub through: u64,
     pub marker: u64,
@@ -81,7 +81,7 @@ pub struct RestoreFence {
 /// `cut_time`) (SHARD-v2 R60 §3): a ticket or deciding conflict of `predecessor` presented to `successor`'s book is refused
 /// [`Refusal::Succeeded`]. The writer reads it from the lineage of its head ([`Book::succeed`]).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
 pub struct Succession {
     pub predecessor: [u8; 16],
     pub successor: [u8; 16],
@@ -92,7 +92,7 @@ pub struct Succession {
 /// An earlier live turn a submission yields to, as the book holds it: where it stands in the sequence, when it lapses and what it
 /// guards. The durable record of a turn is exactly this and its principal, so a remote owner judges a decision against the
 /// rivals home answers without the decision's rows crossing the network.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 pub struct Rival {
     pub sequence: u64,
     pub lapse: Timestamp,
@@ -102,7 +102,7 @@ pub struct Rival {
 /// What the ordering owner's book answers one decision that carries a turn (SHARD-v2 R40): the attempt's own turn once admitted,
 /// when that turn lapses, and the earlier live turns the submission yields to, in sequence order. It judges a decision's
 /// candidate without the book ([`Check::defer`]).
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default))]
 pub struct Check {
     /// The sequence of the attempt's own turn; `None` for a submission that holds no attempt.
     pub turn: Option<u64>,
@@ -112,7 +112,7 @@ pub struct Check {
 }
 
 /// One live turn of a [`Book`]: whose it is, the footprint it holds and the instant it lapses.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 pub struct Reservation {
     pub principal: Digest,
     pub footprint: Vec<Footprint>,
@@ -121,7 +121,7 @@ pub struct Reservation {
 
 /// The ordering owner holds the queue and calls this value at admission and decision.
 /// The same sequence orders every pair of intersecting turns.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone))]
 pub struct Book {
     sequence: u64,
     entries: BTreeMap<u64, Reservation>,
@@ -140,7 +140,7 @@ pub enum Ended {
     Through(u64),
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 broadcast use {
@@ -292,17 +292,17 @@ proof fn turns_walk(all: Seq<(&u64, &Reservation)>, turns: Turns)
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*left == *right)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (*left == *right)))]
 fn same<const N: usize>(left: &[u8; N], right: &[u8; N]) -> bool {
     let same = *left == *right;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { if same { assert(*left =~= *right); } }
     same
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Ended {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.over(sequence, *turn)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.over(sequence, *turn)))]
     fn ends(self, sequence: u64, turn: &Reservation) -> bool {
         match self {
             Self::By(now) => turn.lapse.0 <= now.0,
@@ -311,11 +311,11 @@ impl Ended {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl AfterConflict {
     /// The evidence of `principal`'s conflicting attempt on `database` at `incarnation`, with the guard footprint of the attempt
     /// (or why it has none). The decider that answered the conflict builds it; the ordering owner reserves the next attempt from it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.of() == database, out.by() == principal, out.under() == incarnation, out.over() == footprint, out.redeems() is None,
     ))]
     pub fn new(database: [u8; 16], principal: Digest, incarnation: u64, footprint: Result<Vec<Footprint>, Refusal>) -> Self {
@@ -323,13 +323,13 @@ impl AfterConflict {
     }
 
     /// The deciding conflict that this evidence redeems, if it is hosted.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.redeems()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.redeems()))]
     pub fn deciding(&self) -> Option<ConflictId> { self.deciding }
 
     /// This evidence as the redemption of the deciding conflict `id` (SHARD-v2 R40): what a hosted attempt's retry identity
     /// authenticates, carried from the writer that unsealed it to the Home that consumes it, local or remote. A redemption is
     /// single use at Home, which refuses a conflict it already consumed.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.redeems() == Some(id), out.of() == self.of(), out.by() == self.by(), out.under() == self.under(), out.over() == self.over(),
     ))]
     pub fn redeeming(mut self, id: ConflictId) -> Self {
@@ -338,48 +338,48 @@ impl AfterConflict {
     }
 
     /// The database the conflicting attempt ran on.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.of()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.of()))]
     pub fn database(&self) -> [u8; 16] { self.database }
 
     /// The principal whose attempt conflicted.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.by()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.by()))]
     pub fn principal(&self) -> Digest { self.principal }
 
     /// The incarnation of the database the attempt ran under.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.under()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.under()))]
     pub fn incarnation(&self) -> u64 { self.incarnation }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Ticket {
     /// The ticket for `sequence` of `database`'s ordering owner, lapsing at `lapse`: what a caller presents back, rebuilt from the
     /// parts the owner answered. It names a turn only the owner's book holds, for the principal it belongs to, so holding one
     /// proves nothing.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.of() == database, out.at() == sequence, out.until() == lapse))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.of() == database, out.at() == sequence, out.until() == lapse))]
     pub fn new(database: [u8; 16], sequence: u64, lapse: Timestamp) -> Self { Self { database, sequence, lapse } }
 
     /// The database whose ordering owner issued it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.of()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.of()))]
     pub fn database(&self) -> [u8; 16] { self.database }
 
     /// Its place in the owner's one sequence: a lower sequence is an earlier turn.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.at()))]
     pub fn sequence(&self) -> u64 { self.sequence }
 
     /// When the turn lapses.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.until()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.until()))]
     pub fn lapse(&self) -> Timestamp { self.lapse }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl Default for Book {
     fn default() -> Self { Self::empty() }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Book {
     /// A book that has issued no turn.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.sound(), out.held() == Map::<u64, Reservation>::empty(), out.issued() == 0, out.fenced() is None, out.succeeds() is None,
     ))]
     pub fn empty() -> Self {
@@ -388,7 +388,7 @@ impl Book {
 
     /// Grants the turn after every one issued, which lapses at the deadline or after the longest lease, whichever comes first.
     /// The turns that lapsed by `now` end first, and the book then holds at most `limits.outstanding`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires old(self).sound(),
         ensures
             final(self).sound(), final(self).fenced() == old(self).fenced(), final(self).succeeds() == old(self).succeeds(),
@@ -430,18 +430,18 @@ impl Book {
         let lapse = if deadline.0 < latest.0 { deadline } else { latest };
         if lapse.0 <= now.0 { return Err(Refusal::Expired); }
         let _ = self.lapse(now);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { sequences_are_ordered(); }
         if self.entries.len() >= limits.outstanding.get() as usize {
             return Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count }));
         }
         if self.sequence == u64::MAX { return Err(Refusal::SequenceExhausted); }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost standing = self.entries@; }
         let sequence = self.sequence + 1;
         self.sequence = sequence;
         self.entries.insert(sequence, Reservation { principal: conflict.principal, footprint, lapse });
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(!standing.contains_key(sequence));
             assert(self.entries@.dom() =~= standing.dom().insert(sequence));
@@ -451,27 +451,27 @@ impl Book {
     }
 
     /// Ends the turns that `ended` ends, and answers them in order.
-    #[cfg_attr(verus_keep_ghost, verus_spec(gone =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(gone =>
         requires old(self).sound(),
         ensures
             final(self).sound(), final(self).issues_as(*old(self)),
             left(old(self).held(), final(self).held(), ended), names(gone@, old(self).held(), ended),
     ))]
     fn end(&mut self, ended: Ended) -> Vec<u64> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost before = self.entries@;
             let ghost book = *self;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { sequences_are_ordered(); }
         let mut gone: Vec<u64> = Vec::new();
         let entries = self.entries.iter();
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost all = entries.remaining(); }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { turns_walk(all, before); }
-        #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
             invariant
                 iter.seq() == all, walks(all, before), ascending(gone@),
                 forall|g: int| 0 <= g < gone@.len() ==>
@@ -481,13 +481,13 @@ impl Book {
                 forall|k: int| 0 <= k < iter.index@ && ended.over(*(#[trigger] all[k]).0, *all[k].1) ==> gone@.contains(*all[k].0),
         ))]
         for (sequence, turn) in entries {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(*all[iter.index@ as int].0 == *sequence && *all[iter.index@ as int].1 == *turn); }
             if ended.ends(*sequence, turn) {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof_decl! { let ghost prior = gone@; }
                 gone.push(*sequence);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert(gone@[prior.len() as int] == *sequence);
                     assert forall|k: int| 0 <= k < iter.index@ && ended.over(*(#[trigger] all[k]).0, *all[k].1)
@@ -498,7 +498,7 @@ impl Book {
                 }
             }
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|at: u64| #[trigger] gone@.contains(at) <==> before.contains_key(at) && ended.over(at, before[at]) by {
                 if before.contains_key(at) && ended.over(at, before[at]) {
@@ -508,7 +508,7 @@ impl Book {
             }
         }
         let mut at: usize = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 at <= gone@.len(), btree_map_inv(&self.entries),
                 obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(), key_obeys_cmp_spec::<u64>(),
@@ -520,7 +520,7 @@ impl Book {
         while at < gone.len() {
             let sequence = gone[at];
             self.entries.remove(&sequence);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|s: u64| among(gone@, at + 1, s) <==> #[trigger] among(gone@, at as int, s) || s == sequence by {
                     if among(gone@, at as int, s) {
@@ -532,7 +532,7 @@ impl Book {
             }
             at += 1;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|s: u64| #[trigger] self.entries@.contains_key(s) <==> before.contains_key(s) && !ended.over(s, before[s]) by {
                 assert(among(gone@, gone@.len() as int, s) <==> gone@.contains(s));
@@ -542,7 +542,7 @@ impl Book {
     }
 
     /// The ticket's own turn, once the turns that lapsed by `now` have ended.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires old(self).sound(),
         ensures
             final(self).sound(), final(self).issues_as(*old(self)), left(old(self).held(), final(self).held(), Ended::By(now)),
@@ -568,7 +568,7 @@ impl Book {
         let Some(ticket) = attempt else { return Ok(None); };
         if let Err(refusal) = self.require_current(database, ticket) { return Err(refusal); }
         if ticket.lapse.0 <= now.0 { return Err(Refusal::Expired); }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { sequences_are_ordered(); }
         match self.entries.get(&ticket.sequence) {
             Some(turn) => if same(&turn.principal, &principal) && turn.lapse.0 == ticket.lapse.0 {
@@ -585,7 +585,7 @@ impl Book {
     /// [`Refusal::InvalidTicket`], and one issued at or below the restore fence [`Refusal::Restored`], whether its turn was live,
     /// settled or lapsed. Judged before the ticket's lapse and before any receipt is replayed, so no pre-restore ticket is ever
     /// answered.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out is Ok <==> ticket.of() == database && !self.fences(ticket.at()),
         out matches Err(refusal) ==> refusal == if ticket.of() != database {
             refused_as_foreign(self.succeeds(), database, ticket.of())
@@ -602,7 +602,7 @@ impl Book {
     }
 
     /// The refusal of a ticket or conflict of `other` at the book of `database`: the succession, if `database` succeeded `other`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == refused_as_foreign(self.succeeds(), database, other)))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == refused_as_foreign(self.succeeds(), database, other)))]
     fn foreign(&self, database: [u8; 16], other: [u8; 16]) -> Refusal {
         match self.succession {
             Some(succession) => if same(&succession.successor, &database) && same(&succession.predecessor, &other) {
@@ -617,7 +617,7 @@ impl Book {
     /// Fences the book by the in-place restore `fence` (SHARD-v2 R60 §3): every live turn at or below `fence.through` lapses,
     /// answered in sequence order (their waiters may go on), and no sequence at or below it is issued again. A fence of an older
     /// restore than the one held changes nothing.
-    #[cfg_attr(verus_keep_ghost, verus_spec(gone =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(gone =>
         requires old(self).sound(),
         ensures
             final(self).sound(), final(self).succeeds() == old(self).succeeds(),
@@ -647,12 +647,12 @@ impl Book {
     }
 
     /// The newest restore that fenced this book, if any.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.fenced()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.fenced()))]
     pub fn restore_fence(&self) -> Option<RestoreFence> { self.fence }
 
     /// Marks this book as the successor's of `succession` (SHARD-v2 R60 §3): a ticket or conflict of its predecessor is refused
     /// [`Refusal::Succeeded`] from now on.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
         old(self).sound() ==> final(self).sound(),
         final(self).succeeds() == Some(succession), final(self).held() == old(self).held(),
         final(self).issued() == old(self).issued(), final(self).fenced() == old(self).fenced(),
@@ -660,11 +660,11 @@ impl Book {
     pub fn succeed(&mut self, succession: Succession) { self.succession = Some(succession); }
 
     /// The succession this book's database holds, if any.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.succeeds()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.succeeds()))]
     pub fn succession(&self) -> Option<Succession> { self.succession }
 
     /// Earlier live turns in sequence order. The decision tests their guard footprints for overlap.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires self.sound(),
         ensures
             out.turn == own_turn,
@@ -675,7 +675,7 @@ impl Book {
             yields_to(out.rivals@, self.held(), own_turn),
     ))]
     pub fn check(&self, own_turn: Option<u64>) -> Check {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { sequences_are_ordered(); }
         let lapse = match own_turn {
             Some(own) => match self.entries.get(&own) {
@@ -686,14 +686,14 @@ impl Book {
         };
         let mut rivals: Vec<Rival> = Vec::new();
         let entries = self.entries.iter();
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! {
             let ghost turns = self.entries@;
             let ghost all = entries.remaining();
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { turns_walk(all, turns); }
-        #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
             invariant
                 iter.seq() == all, walks(all, turns),
                 forall|i: int, j: int| 0 <= i < j < rivals@.len() ==>
@@ -709,13 +709,13 @@ impl Book {
                     exists|i: int| 0 <= i < rivals@.len() && (#[trigger] rivals@[i]).sequence == *all[k].0,
         ))]
         for (sequence, turn) in entries {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(*all[iter.index@ as int].0 == *sequence && *all[iter.index@ as int].1 == *turn); }
             if earlier(own_turn, *sequence) {
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof_decl! { let ghost prior = rivals@; }
                 rivals.push(Rival { sequence: *sequence, lapse: turn.lapse, footprint: turn.footprint.clone() });
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     assert(rivals@[prior.len() as int].sequence == *sequence);
                     assert forall|k: int| 0 <= k < iter.index@ && is_earlier(own_turn, *(#[trigger] all[k]).0)
@@ -726,7 +726,7 @@ impl Book {
                 }
             }
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|at: u64| #[trigger] turns.contains_key(at) && is_earlier(own_turn, at)
                 implies exists|i: int| 0 <= i < rivals@.len() && (#[trigger] rivals@[i]).sequence == at by {
@@ -738,20 +738,20 @@ impl Book {
     }
 
     /// Ends the turn that its holder has used.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         requires old(self).sound(),
         ensures
             final(self).sound(), final(self).issues_as(*old(self)),
             final(self).held() == match turn { Some(at) => old(self).held().remove(at), None => old(self).held() },
     ))]
     pub fn finish(&mut self, turn: Option<u64>) {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { sequences_are_ordered(); }
         if let Some(turn) = turn { self.entries.remove(&turn); }
     }
 
     /// Ends every turn. What was issued stays issued.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         requires old(self).sound(),
         ensures
             final(self).sound(), final(self).issues_as(*old(self)), final(self).held() == Map::<u64, Reservation>::empty(),
@@ -759,27 +759,27 @@ impl Book {
     pub fn clear(&mut self) { self.entries.clear(); }
 
     /// The live turn with `sequence`, if the book holds it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires self.sound(),
         ensures
             out is Some <==> self.held().contains_key(sequence),
             out matches Some(turn) ==> *turn == self.held()[sequence],
     ))]
     pub fn get(&self, sequence: u64) -> Option<&Reservation> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { sequences_are_ordered(); }
         self.entries.get(&sequence)
     }
 
     /// Every live turn, in sequence order: the book home's durable records rebuild.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires self.sound(),
         ensures
             out.remaining().len() == self.held().len(),
             forall|at: u64| #[trigger] self.held().contains_key(at) ==> out.remaining().contains((&at, &self.held()[at])),
     ))]
     pub fn live(&self) -> btree_map::Iter<'_, u64, Reservation> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { sequences_are_ordered(); }
         self.entries.iter()
     }
@@ -788,7 +788,7 @@ impl Book {
     /// replay holds the turns the book it replaces held, in their order, and issues no sequence at or below one it restored.
     /// Answers whether it does: a turn that a restore ended is not held again.
     #[must_use]
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires old(self).sound(),
         ensures
             final(self).sound(), out == !old(self).fences(sequence),
@@ -801,7 +801,7 @@ impl Book {
             Some(fence) if sequence <= fence.through => return false,
             _ => {}
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { sequences_are_ordered(); }
         self.resume_above(sequence);
         self.entries.insert(sequence, reservation);
@@ -809,12 +809,12 @@ impl Book {
     }
 
     /// The newest sequence issued: no ticket names a later one.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.issued()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.issued()))]
     pub fn sequence(&self) -> u64 { self.sequence }
 
     /// Issues no sequence at or below `sequence` from now on: an owner resumed over a durable bound of the sequence its
     /// predecessor could issue continues above it, so no ticket ever names two reservations.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
         old(self).sound() ==> final(self).sound(),
         final(self).issued() == if sequence > old(self).issued() { sequence } else { old(self).issued() },
         final(self).held() == old(self).held(), final(self).fenced() == old(self).fenced(),
@@ -826,7 +826,7 @@ impl Book {
 
     /// Ends every turn that lapsed by `now`, answering their sequences in order: their waiters may go on. A turn lapses at its
     /// own instant, judged on the time the caller witnessed; the book reads no clock.
-    #[cfg_attr(verus_keep_ghost, verus_spec(gone =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(gone =>
         requires old(self).sound(),
         ensures
             final(self).sound(), final(self).issues_as(*old(self)),
@@ -835,19 +835,19 @@ impl Book {
     pub fn lapse(&mut self, now: Timestamp) -> Vec<u64> { self.end(Ended::By(now)) }
 
     /// How many turns are live.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.held().len()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.held().len()))]
     pub fn len(&self) -> usize {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { sequences_are_ordered(); }
         self.entries.len()
     }
 
     /// Whether no turn is live.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.held().is_empty()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.held().is_empty()))]
     pub fn is_empty(&self) -> bool { self.entries.is_empty() }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_earlier(own, sequence)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == is_earlier(own, sequence)))]
 fn earlier(own: Option<u64>, sequence: u64) -> bool {
     match own {
         Some(own) => sequence < own,

@@ -25,6 +25,7 @@
 //!   [`Admission`] with checked arithmetic **before** allocation, releases freed
 //!   bytes immediately on replacement or eviction, and releases 100% of operator
 //!   bytes on bound refusal or abort.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recharge;
 
 use super::{

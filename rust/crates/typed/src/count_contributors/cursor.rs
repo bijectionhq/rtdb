@@ -15,7 +15,8 @@ pub const PAGE_OCCURRENCES: usize = 128;
 
 /// The last contributor a page delivered, in primary order: its storage key and effective valid start,
 /// with the number of contributors delivered through it.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Position {
     pub key: Vec<u8>,
     pub valid_from: i64,

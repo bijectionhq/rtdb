@@ -17,7 +17,8 @@ use crate::judge::judge_step::{WindowBounds, WindowSide, judge_window, valid_bet
 ///
 /// [`HistoryWindow::between`] and [`HistoryWindow::from_bounds`] build no empty or inverted window.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, serde::Serialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub enum HistoryWindow {
     NotBefore(Timestamp),
     Before(Timestamp),

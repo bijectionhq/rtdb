@@ -47,10 +47,12 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod debits;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod prefix;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verdict;
 use debits::{Changes, Charge, Histories, Share, Unruled};
 use rows::Groups;

@@ -13,8 +13,9 @@ use super::join_mode::{Mode, left_alone, shows_right};
 #[cfg(verus_keep_ghost)]
 use super::join_mode::{right_shown, stands_alone};
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Pair {
     pub left: usize,
     pub right: Option<usize>,
@@ -23,15 +24,17 @@ pub struct Pair {
 /// The next pair: a left ordinal and the number of its pairs already
 /// emitted. It depends only on the inputs and the logical order, never on
 /// the strategy.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq))]
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Resume {
     pub left: usize,
     pub emitted: usize,
 }
 
 /// The position names no pair that is still to emit.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct StalePosition;
 
 /// The pairs of one page from a position on, and the position of the next pair once the page is full.

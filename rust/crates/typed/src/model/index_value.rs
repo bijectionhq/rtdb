@@ -2,15 +2,15 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::index_key::{field::Key, value::key_with};
 use rtdb_value::index_key::{FieldValue, Scalar};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{prelude::*, utf8::encode_utf8};
 
 use crate::model::{Value, plain_components};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The key of `value`, and `None` where no ordered index holds it. A float is its order word.
@@ -38,10 +38,10 @@ pub open spec fn float_word(value: Value) -> u64 {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Value {
     /// The value as an index reads it from a row ([`FieldValue`]).
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         key_with(out, float_word(*self)) == value_key(*self),
         *self matches Value::Float64(float) ==> out == FieldValue::Float64(float.held()),
         *self matches Value::Decimal { unscaled, .. } ==> out == FieldValue::Decimal(unscaled),
@@ -65,7 +65,7 @@ impl Value {
     }
 
     /// What an ordered index holds of this value, and `None` where it holds none.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Some(scalar) ==> value_key(*self) == Some(rtdb_value::index_key::field::key(scalar)),
         out is None ==> value_key(*self) is None,
     ))]

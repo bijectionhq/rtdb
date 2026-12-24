@@ -15,7 +15,8 @@ use crate::client_write::gate::Owner;
 
 /// A table whose rows the judge puts on its own account.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum OwnTable {
     /// What a bound has lent, and what each owner spent of it.
     Parents,
@@ -32,7 +33,8 @@ pub enum OwnTable {
 
 /// Why the judge ends a row that no operation names.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Ended {
     /// The account holds no quantity any more, and an absent one gives the same answers.
     Parent,

@@ -26,7 +26,8 @@ const STEP: u8 = 18;
 
 /// A signed whole number in two's complement, the lowest limb first.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Signed384 {
     pub(super) limbs: [u64; 6],
 }

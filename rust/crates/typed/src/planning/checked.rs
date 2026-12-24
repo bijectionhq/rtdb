@@ -12,7 +12,8 @@ use vstd::prelude::*;
 pub(crate) const NAMED: usize = 8;
 
 /// Why a join order is refused.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum OrderFault {
     /// It does not have one entry for each relationship.
     Length,

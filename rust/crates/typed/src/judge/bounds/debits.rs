@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use super::prefix::{Crossing, Prefix};
 use crate::submit::BoundDisposition;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::prefix::{Step, balance, balance_prefix, bounded, crosses, first_at};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 /// Where one row counts: its group, and what it adds to the group's bounded quantity.
@@ -32,7 +32,7 @@ pub(super) enum Unruled {
     Unauthorized,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     /// One write's effect on one total: the share of the row it replaces and of the row it leaves.
     pub(super) struct Edit { pub max: u64, pub before: Option<Share>, pub after: Option<Share> }
@@ -258,7 +258,7 @@ pub(super) struct Changes {
     by_group: BTreeMap<usize, (i128, u64)>,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     impl Changes {
         pub(super) closed spec fn sums(self, edits: Seq<Edit>) -> bool {
@@ -293,26 +293,26 @@ verus! {
     }
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, std_specs::btree::{btree_map_wf, key_obeys_cmp_spec}};
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Changes {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.sums(Seq::empty())))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.sums(Seq::empty())))]
     pub(super) fn new() -> Self { Self { by_group: BTreeMap::new() } }
 
     /// One write's effect on one total. `None` refuses a sum past i128, or a second maximum for a group.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out.is_some() ==> forall|edits: Seq<Edit>| #[trigger] old(self).sums(edits) ==>
                 final(self).sums(edits.push(Edit { max, before, after })),
     ))]
     pub(super) fn replace(&mut self, max: u64, before: Option<Share>, after: Option<Share>) -> Option<()> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost start = *self; }
         if let Some(share) = before { self.add(max, share.group, 0i128.checked_sub(share.quantity)?)?; }
         if let Some(share) = after { self.add(max, share.group, share.quantity)?; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|edits: Seq<Edit>| #[trigger] start.sums(edits) implies self.sums(edits.push(Edit { max, before, after })) by {
                 let next = edits.push(Edit { max, before, after });
@@ -342,7 +342,7 @@ impl Changes {
         Some(())
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out.is_some() && btree_map_wf(&old(self).by_group) ==> {
                 let old = old(self).by_group@;
@@ -353,7 +353,7 @@ impl Changes {
             },
     ))]
     fn add(&mut self, max: u64, group: usize, delta: i128) -> Option<()> {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { usize_keys(); }
         let change = match self.by_group.get(&group) {
             Some(change) if change.1 == max => (change.0.checked_add(delta)?, max),
@@ -365,18 +365,18 @@ impl Changes {
     }
 
     /// The operation's debits: its nonzero net changes and no other.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires exists|edits: Seq<Edit>| #[trigger] self.sums(edits),
         ensures forall|edits: Seq<Edit>| #[trigger] self.sums(edits) ==> lists(out@, edits) && declared(edits),
     ))]
     pub(super) fn debits(&self) -> Vec<Debit> {
         let mut out: Vec<Debit> = Vec::new();
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { usize_keys(); }
         let entries = self.by_group.iter();
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost all = entries.remaining(); let ghost map = self.by_group@; let ghost mut at: Seq<int> = Seq::empty(); }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|k: int| 0 <= k < all.len() implies map.contains_key(*(#[trigger] all[k]).0) && map[*all[k].0] == *all[k].1 by {
                 let _ = map.contains_key(*all[k].0);
@@ -392,7 +392,7 @@ impl Changes {
             }
             assert(enumerates(all, map));
         }
-        #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
             invariant
                 map == self.by_group@,
                 iter.seq() == all, enumerates(all, map),
@@ -408,7 +408,7 @@ impl Changes {
         for (&group, &(delta, max)) in entries {
             if delta != 0 {
                 out.push(Debit { group, max, delta });
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     let old_at = at;
                     at = at.push(iter.index@ as int);
@@ -421,7 +421,7 @@ impl Changes {
                 }
             }
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|edits: Seq<Edit>| #[trigger] self.sums(edits) implies lists(out@, edits) by {
                 assert forall|k: int| 0 <= k < out@.len() implies listed(#[trigger] out@[k], edits) by { assert(map.contains_key(out@[k].group)) by { let _ = at[k]; } }
@@ -440,7 +440,7 @@ impl Changes {
 }
 
 /// The disposition an operation's change is judged with: whether it refuses past the maximum.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         match out {
             Ok(refuses) => {
@@ -471,7 +471,7 @@ pub(super) struct Charge {
 
 /// A bound that a stage is seeding refuses nothing. A group that the fit condition tests is answered there, so no refusal names
 /// what raised it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         seeding ==> (out matches Ok(charge) && !charge.refuses && !charge.contributes),
         !seeding ==> match out {
@@ -495,7 +495,7 @@ pub(super) fn charge(
 /// Every group's history, by group in opening order.
 pub(super) struct Histories<S>(Vec<Prefix<S>>);
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     impl<S> Histories<S> {
         pub(super) closed spec fn count(self) -> nat { self.0@.len() }
@@ -508,13 +508,13 @@ verus! {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl<S: Copy> Histories<S> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.follows(Seq::empty()), out.count() == 0))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.follows(Seq::empty()), out.count() == 0))]
     pub(super) fn new() -> Self { Self(Vec::new()) }
 
     /// Opens the next group, which no recorded operation has changed.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out == old(self).count(), final(self).count() == out + 1,
             forall|ops: Seq<Op<S>>| #[trigger] old(self).follows(ops) ==> final(self).follows(ops),
@@ -526,7 +526,7 @@ impl<S: Copy> Histories<S> {
     }
 
     /// Appends one operation to the history of each group it changes. `None` refuses a balance past i128.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             final(self).count() == old(self).count(),
             out.is_some() ==> forall|ops: Seq<Op<S>>, op: Op<S>|
@@ -535,10 +535,10 @@ impl<S: Copy> Histories<S> {
     ))]
     pub(super) fn record(&mut self, debits: &[Debit], refuses: &[bool], at: S) -> Option<()> {
         if refuses.len() != debits.len() { return None; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost start = self.0@; }
         let mut i = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
                 i <= debits.len(), refuses.len() == debits.len(), self.0@.len() == start.len(), start == old(self).0@,
                 forall|k: int| 0 <= k < i ==> (#[trigger] debits@[k]).group < start.len(),
@@ -551,10 +551,10 @@ impl<S: Copy> Histories<S> {
         while i < debits.len() {
             let debit = &debits[i];
             if debit.group >= self.0.len() { return None; }
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof_decl! { let ghost before = self.0@; let ghost taken = debits@.take(i as int); }
             self.0[debit.group].record(debit.max, debit.delta, refuses[i], at)?;
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 let next = debits@.take(i + 1);
                 assert(next =~= taken.push(*debit));
@@ -575,7 +575,7 @@ impl<S: Copy> Histories<S> {
             }
             i += 1;
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(debits@.take(i as int) =~= debits@);
             assert forall|ops: Seq<Op<S>>, op: Op<S>|
@@ -603,7 +603,7 @@ impl<S: Copy> Histories<S> {
     }
 
     /// What settlement charges the group: its net change over every recorded operation. `None` for a group never opened.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out.is_some() == (group < self.count()),
             forall|ops: Seq<Op<S>>| #[trigger] self.follows(ops) && group < self.count() ==>
@@ -612,7 +612,7 @@ impl<S: Copy> Histories<S> {
     ))]
     pub(super) fn settled(&self, group: usize) -> Option<i128> {
         if group >= self.0.len() { return None; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|ops: Seq<Op<S>>| #[trigger] self.follows(ops) implies self.0@[group as int].summarizes(history(ops, group as int)) by {}
         }
@@ -621,7 +621,7 @@ impl<S: Copy> Histories<S> {
 
     /// The group's first refusable crossing from its opening exposure.
     /// `None` refuses a balance that cannot be stored, or a group never opened.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             forall|ops: Seq<Op<S>>| #[trigger] self.follows(ops) && group < self.count() ==> {
                 let steps = history(ops, group as int);
@@ -635,7 +635,7 @@ impl<S: Copy> Histories<S> {
     ))]
     pub(super) fn first(&self, group: usize, exposure: i128) -> Option<Option<Crossing<'_, S>>> {
         if group >= self.0.len() { return None; }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|ops: Seq<Op<S>>| #[trigger] self.follows(ops) implies self.0@[group as int].summarizes(history(ops, group as int)) by {}
         }
@@ -643,7 +643,7 @@ impl<S: Copy> Histories<S> {
     }
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     /// A group an edit reaches is a group index.
     proof fn reaches(edits: Seq<Edit>, group: int)

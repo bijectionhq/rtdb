@@ -13,6 +13,7 @@ use crate::{
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};
 
 pub mod range;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 
 pub type Timeline = BTreeMap<i64, (Version, Sample)>;

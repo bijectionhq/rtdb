@@ -9,6 +9,7 @@ use rtdb_value::{
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod earliest_end;
 use earliest_end::earliest_end;
 

@@ -14,14 +14,14 @@ use crate::model::Value;
 use crate::seek::term::holds;
 use super::leaf::{self, Cell};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::seek::term::admits;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::truth::{conjunction, disjunction, membership, negation};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub open spec fn null(value: Value) -> bool { value is Null }
@@ -214,7 +214,7 @@ proof fn a_true_test_names_its_id(term: Filter, row: spec_fn(Column) -> Value, i
 }
 
 /// What an erase leaves of a row, beside a predicate.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub(crate) enum Address {
     /// The key names no place and no id.
     Unreadable,
@@ -222,7 +222,7 @@ pub(crate) enum Address {
     At { placed: bool, named: bool },
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// `id` is among the ids that `filter` pins, or `filter` pins none.
@@ -253,7 +253,7 @@ pub(crate) open spec fn may_have_held(valid: bool, address: Address, keyed: bool
 /// Whether an erased address may lie in a guard's selection. `valid` says that the selection takes its valid slice, and
 /// `keyed` that the selection is a closed set of keys. An unreadable key says nothing about where its row was, so it is
 /// admitted unless the selection is such a set, whose keys are all readable.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_have_held(valid, address, keyed)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == may_have_held(valid, address, keyed)))]
 pub(super) fn may_hold(valid: bool, address: Address, keyed: bool) -> bool {
     match address {
         Address::Unreadable => valid && !keyed,
@@ -262,7 +262,7 @@ pub(super) fn may_hold(valid: bool, address: Address, keyed: bool) -> bool {
 }
 
 /// The ids that `term` names, where it pins `_id` to them.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is Some == pins(*term),
         out matches Some(ids) ==> forall|id: Seq<u8>| #[trigger] names(*term, id) == lists(ids@, id),
@@ -272,7 +272,7 @@ pub(super) fn named_ids(term: &Filter) -> Option<Vec<&Vec<u8>>> {
     match term {
         Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id) } => {
             ids.push(id);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert(ids@[0]@ == id@);
                 assert forall|other: Seq<u8>| #[trigger] names(*term, other) == lists(ids@, other) by {
@@ -283,7 +283,7 @@ pub(super) fn named_ids(term: &Filter) -> Option<Vec<&Vec<u8>>> {
         }
         Filter::In { column: Column::Id, values } => {
             let mut at = 0usize;
-            #[cfg_attr(verus_keep_ghost, verus_spec(
+            #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
                 invariant
                     *term == (Filter::In { column: Column::Id, values: *values }),
                     at <= values@.len(),
@@ -295,14 +295,14 @@ pub(super) fn named_ids(term: &Filter) -> Option<Vec<&Vec<u8>>> {
                 match &values[at] {
                     Value::Id(id) => ids.push(id),
                     _ => {
-                        #[cfg(verus_keep_ghost)]
+                        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                         proof! { assert(!(values@[at as int] is Id)); }
                         return None;
                     }
                 }
                 at += 1;
             }
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|id: Seq<u8>| #[trigger] names(*term, id) == lists(ids@, id) by {
                     if names(*term, id) {
@@ -321,7 +321,7 @@ pub(super) fn named_ids(term: &Filter) -> Option<Vec<&Vec<u8>>> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == null(*value)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == null(*value)))]
 pub(super) fn is_null(value: &Value) -> bool {
     match value {
         Value::Null => true,
@@ -329,10 +329,10 @@ pub(super) fn is_null(value: &Value) -> bool {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == holds_null(values@)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == holds_null(values@)))]
 pub(super) fn any_null(values: &[Value]) -> bool {
     let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= values@.len(),
             forall|i: int| 0 <= i < at ==> !null(#[trigger] values@[i]),
@@ -340,7 +340,7 @@ pub(super) fn any_null(values: &[Value]) -> bool {
     ))]
     while at < values.len() {
         if is_null(&values[at]) {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(null(values@[at as int])); }
             return true;
         }
@@ -350,7 +350,7 @@ pub(super) fn any_null(values: &[Value]) -> bool {
 }
 
 /// Whether a membership in `values` is known to be `want`. It looks for a null only where no value matched.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (membership(holds_null(values@), present, matched) == Some(want)),
 ))]
 fn within(present: bool, matched: bool, values: &[Value], want: bool) -> bool {
@@ -360,13 +360,13 @@ fn within(present: bool, matched: bool, values: &[Value], want: bool) -> bool {
 /// Whether every term is known to be `want`.
 // The contract speaks of the vector, whose terms are smaller than the vector itself.
 #[allow(clippy::ptr_arg)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == each_is(terms@, leaf::shown::<V, R>(*read), terms@.len(), want),
     decreases *terms, 1nat,
 ))]
 fn each<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool) -> bool {
     let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= terms@.len(),
             each_is(terms@, leaf::shown::<V, R>(*read), at as nat, want),
@@ -374,7 +374,7 @@ fn each<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool)
     ))]
     while at < terms.len() {
         if !decided(&terms[at], read, want) {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) != Some(want)); }
             return false;
         }
@@ -385,13 +385,13 @@ fn each<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool)
 
 /// Whether some term is known to be `want`.
 #[allow(clippy::ptr_arg)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == one_is(terms@, leaf::shown::<V, R>(*read), terms@.len(), want),
     decreases *terms, 1nat,
 ))]
 fn one<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool) -> bool {
     let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= terms@.len(),
             !one_is(terms@, leaf::shown::<V, R>(*read), at as nat, want),
@@ -399,7 +399,7 @@ fn one<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool) 
     ))]
     while at < terms.len() {
         if decided(&terms[at], read, want) {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) == Some(want)); }
             return true;
         }
@@ -409,7 +409,7 @@ fn one<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool) 
 }
 
 /// Whether the order of `left` and `right` is known to pass `op`, or known to fail it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (!null(*left) && !null(*right) && admits(op, leaf::order(*left, *right)) == want),
 ))]
 fn compared(left: &Value, op: Compare, right: &Value, want: bool) -> bool {
@@ -417,7 +417,7 @@ fn compared(left: &Value, op: Compare, right: &Value, want: bool) -> bool {
 }
 
 /// Whether `left` is known to be among `values`, or known not to be.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (membership(holds_null(values@), !null(*left), holds_value(values@, *left)) == Some(want)),
 ))]
 fn listed(left: &Value, values: &[Value], want: bool) -> bool {
@@ -425,7 +425,7 @@ fn listed(left: &Value, values: &[Value], want: bool) -> bool {
 }
 
 /// Whether `left` is known to begin with `prefix`, or known not to.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (!null(*left) && !null(*prefix) && leaf::prefixed(*left, *prefix) == want),
 ))]
 fn begun(left: &Value, prefix: &Value, want: bool) -> bool {
@@ -434,7 +434,7 @@ fn begun(left: &Value, prefix: &Value, want: bool) -> bool {
 
 /// Whether the truth of `filter` over the row that `read` shows is known to be `want`. An unknown truth is neither, so
 /// `Not` asks its term for the other value.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (truth(*filter, leaf::shown::<V, R>(*read)) == Some(want)),
     decreases *filter, 0nat,
 ))]
@@ -472,12 +472,12 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
             }
         }
         Filter::And(terms) => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { connectives(*terms, leaf::shown::<V, R>(*read), terms@.len()); }
             if want { each(terms, read, true) } else { one(terms, read, false) }
         }
         Filter::Or(terms) => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { connectives(*terms, leaf::shown::<V, R>(*read), terms@.len()); }
             if want { one(terms, read, true) } else { each(terms, read, false) }
         }
@@ -488,19 +488,19 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
 
 /// Whether every term may be true of a row whose id is `held`.
 #[allow(clippy::ptr_arg)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures !out ==> exists|i: int| 0 <= i < terms@.len() && #[trigger] rejects_id(terms@[i], *held),
     decreases *terms, 1nat,
 ))]
 fn each_may(terms: &Vec<Filter>, held: &Value) -> bool {
     let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant at <= terms@.len(),
         decreases terms@.len() - at,
     ))]
     while at < terms.len() {
         if !may_select(&terms[at], held) {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(rejects_id(terms@[at as int], *held)); }
             return false;
         }
@@ -511,13 +511,13 @@ fn each_may(terms: &Vec<Filter>, held: &Value) -> bool {
 
 /// Whether some term may be true of a row whose id is `held`.
 #[allow(clippy::ptr_arg)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures !out ==> forall|i: int| 0 <= i < terms@.len() ==> #[trigger] rejects_id(terms@[i], *held),
     decreases *terms, 1nat,
 ))]
 fn one_may(terms: &Vec<Filter>, held: &Value) -> bool {
     let mut at = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= terms@.len(),
             forall|i: int| 0 <= i < at ==> #[trigger] rejects_id(terms@[i], *held),
@@ -532,7 +532,7 @@ fn one_may(terms: &Vec<Filter>, held: &Value) -> bool {
 
 /// Whether `filter` may be true of a row whose id is `held`, whatever its other columns hold. A filter that may not be
 /// true selects no image of that row.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures !out ==> rejects_id(*filter, *held),
     decreases *filter, 0nat,
 ))]
@@ -544,7 +544,7 @@ pub(super) fn may_select(filter: &Filter, held: &Value) -> bool {
         Filter::IsNull(Column::Id) => is_null(held),
         Filter::And(terms) => {
             let may = each_may(terms, held);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 if !may {
                     let i = choose|i: int| 0 <= i < terms@.len() && #[trigger] rejects_id(terms@[i], *held);
@@ -558,7 +558,7 @@ pub(super) fn may_select(filter: &Filter, held: &Value) -> bool {
         }
         Filter::Or(terms) => {
             let may = one_may(terms, held);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 if !may {
                     assert forall|row: spec_fn(Column) -> Value| #[trigger] rejects(*filter, *held, row) by {

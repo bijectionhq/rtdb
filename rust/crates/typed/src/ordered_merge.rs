@@ -11,6 +11,7 @@ pub(crate) mod observed;
 pub(crate) mod page;
 pub(crate) mod position;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selection;
 mod steps;
 

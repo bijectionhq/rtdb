@@ -7,18 +7,18 @@
 
 use std::cmp::Ordering;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::lex;
 use rtdb_value::{index_key::successor, lex_native};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::index_key::{below_successor, extends, extension_is_not_before};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// How a condition on a row's id places the row's key against the key of the compared id.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 pub(crate) enum KeyIs {
     At,
     Above,
@@ -27,7 +27,7 @@ pub(crate) enum KeyIs {
     AtOrBelow,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// Whether the walk meets `a` before `b`.
@@ -112,13 +112,13 @@ pub proof fn nearer(a: Seq<u8>, b: Seq<u8>)
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == lex::before(a@, b@),
 ))]
 fn precedes(a: &[u8], b: &[u8]) -> bool { matches!(lex_native::compare(a, b), Ordering::Less) }
 
 /// Exclusive end of a single storage key, even when another id extends it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out@ == key@.push(0u8),
         forall|held: Seq<u8>| #[trigger] lex::before(held, out@) == (held == key@ || lex::before(held, key@)),
@@ -127,7 +127,7 @@ pub(crate) fn after_row(key: &[u8]) -> Vec<u8> {
     let mut end = Vec::with_capacity(key.len().saturating_add(1));
     end.extend_from_slice(key);
     end.push(0);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(end@ =~= key@.push(0u8));
         assert forall|held: Seq<u8>| #[trigger] lex::before(held, end@)
@@ -139,7 +139,7 @@ pub(crate) fn after_row(key: &[u8]) -> Vec<u8> {
 }
 
 /// Whether a range ending at `lower_end` lies wholly below one starting at `upper_start`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (lower_end@.len() > 0 && !lex::before(upper_start@, lower_end@)),
 ))]
 pub(crate) fn disjoint(lower_end: &[u8], upper_start: &[u8]) -> bool {
@@ -147,19 +147,19 @@ pub(crate) fn disjoint(lower_end: &[u8], upper_start: &[u8]) -> bool {
 }
 
 /// Whether the range may hold a key.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out == (end@.len() == 0 || lex::before(start@, end@)),
         !out ==> forall|key: Seq<u8>| !#[trigger] holds((start@, end@), key),
 ))]
 pub(crate) fn open(start: &[u8], end: &[u8]) -> bool {
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { nearer(start@, end@); }
     end.len() == 0 || precedes(start, end)
 }
 
 /// Whether a source may report `key` next: in the range it walks, and past the last key it reported.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (
         holds((start@, end@), key@) && (last matches Some(at) ==> leads(reverse, at@, key@))
     ),
@@ -173,7 +173,7 @@ pub(crate) fn reports(reverse: bool, start: &[u8], end: &[u8], last: Option<&[u8
 }
 
 /// Whether the walk has settled `key` by the time its last reported key is `frontier`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == !leads(reverse, frontier@, key@),
 ))]
 pub(crate) fn settled(reverse: bool, frontier: &[u8], key: &[u8]) -> bool {
@@ -181,7 +181,7 @@ pub(crate) fn settled(reverse: bool, frontier: &[u8], key: &[u8]) -> bool {
 }
 
 /// The part of a range the page after the key `cursor` owes.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires cursor@.len() > 0,
     ensures forall|key: Seq<u8>| #[trigger] holds(bytes(out), key)
         == (holds(bytes(range), key) && owed(reverse, cursor@, again, key)),
@@ -193,11 +193,11 @@ pub(crate) fn after(reverse: bool, range: (Vec<u8>, Vec<u8>), cursor: &[u8], aga
     } else {
         let mut edge = Vec::with_capacity(cursor.len());
         edge.extend_from_slice(cursor);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(edge@ =~= cursor@); }
         edge
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|key: Seq<u8>|
             #![trigger lex::before(key, edge@)]
@@ -219,7 +219,7 @@ pub(crate) fn after(reverse: bool, range: (Vec<u8>, Vec<u8>), cursor: &[u8], aga
 }
 
 /// The part of a range at or above `lower` and below `upper`. An absent bound narrows nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires upper matches Some(bound) ==> bound@.len() > 0,
     ensures forall|key: Seq<u8>| #[trigger] holds(bytes(out), key) == (
         holds(bytes(range), key)
@@ -231,7 +231,7 @@ pub(crate) fn narrow(range: (Vec<u8>, Vec<u8>), lower: Option<Vec<u8>>, upper: O
     let (start, end) = range;
     let start = match lower {
         Some(bound) => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { nearer(start@, bound@); }
             if precedes(&start, &bound) { bound } else { start }
         }
@@ -239,7 +239,7 @@ pub(crate) fn narrow(range: (Vec<u8>, Vec<u8>), lower: Option<Vec<u8>>, upper: O
     };
     let end = match upper {
         Some(bound) => {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { nearer(bound@, end@); }
             if end.len() == 0 || precedes(&bound, &end) { bound } else { end }
         }
@@ -249,7 +249,7 @@ pub(crate) fn narrow(range: (Vec<u8>, Vec<u8>), lower: Option<Vec<u8>>, upper: O
 }
 
 /// The keys of a range that lie against `key` as asked: none that does is lost, and none that does not is kept.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires key@.len() > 0,
     ensures forall|held: Seq<u8>| #[trigger] holds(bytes(out), held)
         == (holds(bytes(range), held) && side.meets(held, key@)),
@@ -266,7 +266,7 @@ pub(crate) fn compared(range: (Vec<u8>, Vec<u8>), side: KeyIs, key: Vec<u8>) -> 
         KeyIs::AtOrBelow => (None, Some(after_row(&key))),
     };
     let out = narrow(range, lower, upper);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|held: Seq<u8>| #[trigger] holds(bytes(out), held)
             == (holds(bytes(range), held) && side.meets(held, key@)) by {
@@ -278,7 +278,7 @@ pub(crate) fn compared(range: (Vec<u8>, Vec<u8>), side: KeyIs, key: Vec<u8>) -> 
 }
 
 /// The keys of a range that `prefix` begins.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures forall|held: Seq<u8>| #[trigger] holds(bytes(out), held)
         == (holds(bytes(range), held) && extends(held, prefix@)),
 ))]
@@ -286,7 +286,7 @@ pub(crate) fn begun(range: (Vec<u8>, Vec<u8>), prefix: Vec<u8>) -> (Vec<u8>, Vec
     let end = successor(&prefix);
     let upper = if end.len() > 0 { Some(end) } else { None };
     let out = narrow(range, Some(prefix), upper);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|held: Seq<u8>| #[trigger] holds(bytes(out), held)
             == (holds(bytes(range), held) && extends(held, prefix@)) by {
@@ -301,20 +301,20 @@ pub(crate) fn begun(range: (Vec<u8>, Vec<u8>), prefix: Vec<u8>) -> (Vec<u8>, Vec
 pub(crate) const DIGEST_BYTES: usize = 32;
 
 /// The `units` entry of a unit on the row at storage key `key`: the unit's digest, then the key.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out@ == digest@ + key@,
 ))]
 pub(crate) fn unit_entry(digest: &[u8], key: &[u8]) -> Vec<u8> {
     let mut entry = Vec::with_capacity(digest.len().saturating_add(key.len()));
     entry.extend_from_slice(digest);
     entry.extend_from_slice(key);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(entry@ =~= digest@ + key@); }
     entry
 }
 
 /// The storage key of the row a `units` entry names: what follows the digest.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         (out is Some) == (entry@.len() > 32),
         out matches Some(key) ==> key@ == entry@.skip(32),
@@ -323,14 +323,14 @@ pub(crate) fn entry_row(entry: &[u8]) -> Option<Vec<u8>> {
     if entry.len() <= DIGEST_BYTES { return None; }
     let mut key = Vec::with_capacity(entry.len() - DIGEST_BYTES);
     key.extend_from_slice(&entry[DIGEST_BYTES..entry.len()]);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(key@ =~= entry@.skip(32)); }
     Some(key)
 }
 
 /// Whether a walk that stopped with `next` of its `ranges` drained leaves keys behind. `None` while it may still
 /// observe one: it stops only at its last range or one candidate past its limit.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == (if next < ranges && candidates <= limit { None::<bool> } else { Some(next < ranges) }),
 ))]
 pub(crate) fn leaves_keys(next: usize, ranges: usize, candidates: usize, limit: usize) -> Option<bool> {
@@ -340,7 +340,7 @@ pub(crate) fn leaves_keys(next: usize, ranges: usize, candidates: usize, limit: 
 
 /// How a page ends when its window holds no matching row past it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 pub(crate) enum WindowEnd {
     /// The page is the last.
     Exhausted,
@@ -350,7 +350,7 @@ pub(crate) enum WindowEnd {
     Unmarked,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures match out {
         WindowEnd::Exhausted => !keys_left,
         WindowEnd::Partial => keys_left && marked,

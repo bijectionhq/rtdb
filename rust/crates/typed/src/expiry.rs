@@ -7,23 +7,23 @@ use crate::{
     liveness::expiry_live_at,
     model::{Row, Value},
 };
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use {crate::liveness::live, vstd::prelude::*};
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Row {
     /// Reads and writes both treat the row as absent at its expiry,
     /// even if the sweep has not removed it yet.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures out == live(self.expires, at),
     ))]
     pub fn live_at(&self, at: i64) -> bool { expiry_live_at(self.expires, at) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Filter {
     /// The row is unexpired at `now`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out.live_term() == Some(now),
             forall|expires: Option<i64>| #[trigger] out.matches_expiry(expires) == live(expires, now),

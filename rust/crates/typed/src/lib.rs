@@ -4,7 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-#![forbid(unsafe_code)]
+#![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]
 
 pub mod algebra;
 pub mod bound;
@@ -13,6 +13,7 @@ pub mod duty;
 pub mod errors;
 pub mod index_projection;
 mod expiry;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod liveness;
 pub mod filter;
 pub mod model;
@@ -24,6 +25,7 @@ pub mod place_census;
 pub mod planning;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod key_walk;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod primary_order;
 pub mod procedure;
 pub mod query;
@@ -31,7 +33,9 @@ pub mod seek;
 pub mod text;
 pub mod temporal_join;
 pub mod total_basis;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shown_sum;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod total_rule;
 pub mod series_buckets;
 pub mod series_frames;
@@ -48,6 +52,7 @@ pub mod summary_witness;
 pub mod witness_expiry;
 pub mod interest;
 pub mod instant;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod request_limit;
 pub mod reservation;
 pub mod workspace;

@@ -11,7 +11,8 @@ use rtdb_value::whole_part::nearest_whole;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::{tens::{tens, tens_rise}, whole_part::{rounds, size}};
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Unscaled {
     /// The value has more decimal places than the scale.
     Rounds,

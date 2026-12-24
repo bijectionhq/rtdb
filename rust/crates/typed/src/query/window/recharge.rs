@@ -8,7 +8,8 @@
 use vstd::prelude::*;
 
 /// The bytes that are charged before the entry is replaced, and those that are released after.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Recharge {
     pub(super) charged: u64,
     pub(super) released: u64,

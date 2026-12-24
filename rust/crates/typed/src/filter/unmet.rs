@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// One conjunct of a condition, by what a row can hold for it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Conjunct {
     /// It asks for a null, and whether the column holds one.
     Null(bool),

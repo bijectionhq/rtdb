@@ -10,12 +10,12 @@ use rtdb_value::index_key::{ordered_instant, ordered_place};
 use super::posting::Entry;
 use crate::key_walk::unit_entry;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::{big_endian, index_key::{ordered_spec, signed_spec}};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub open spec fn units_spec(digest: Seq<u8>, key: Seq<u8>) -> Seq<u8> { digest + key }
@@ -45,17 +45,17 @@ pub open spec fn expired(expires: Option<i64>, now: i64) -> bool {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes@))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == bytes@))]
 fn owned(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
     out.extend_from_slice(bytes);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(out@ =~= bytes@); }
     out
 }
 
 /// The `expires` entry of the row `id` at `place` expiring at `expires`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == expires_spec(place@, expires, id@)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == expires_spec(place@, expires, id@)))]
 pub fn expires_key(place: &[u8], expires: i64, id: &[u8]) -> Vec<u8> {
     let mut entry = ordered_place(place);
     entry.extend_from_slice(&ordered_instant(expires));
@@ -64,7 +64,7 @@ pub fn expires_key(place: &[u8], expires: i64, id: &[u8]) -> Vec<u8> {
 }
 
 /// One entry for each unit of a row write, in order: posted by a put or a delete, and erased where the units are.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out@.len() == units@.len(),
     forall|u: int| 0 <= u < units@.len() ==> if erased {
         erases(#[trigger] out@[u], units@[u].0, units_spec(units@[u].1@, key@))
@@ -74,14 +74,14 @@ pub fn expires_key(place: &[u8], expires: i64, id: &[u8]) -> Vec<u8> {
 ))]
 pub(super) fn unit_postings<Table>(units: Vec<(Table, [u8; 32])>, place: &[u8], key: &[u8], erased: bool) -> Vec<Entry<Table>> {
     let mut entries = Vec::with_capacity(units.len().saturating_add(1));
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! {
         let ghost all = units@;
     }
     let mut pending = units.into_iter();
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(all.skip(0) =~= all); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(invariant
         all == units@,
         entries@.len() <= all.len(),
         IteratorSpec::remaining(&pending) == all.skip(entries@.len() as int),
@@ -96,14 +96,14 @@ pub(super) fn unit_postings<Table>(units: Vec<(Table, [u8; 32])>, place: &[u8], 
     ))]
     loop {
         let Some((index, digest)) = pending.next() else {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert(all.skip(entries@.len() as int).len() == 0);
                 assert(entries@.len() == all.len());
             }
             return entries;
         };
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert((index, digest) == all[entries@.len() as int]); }
         let entry = unit_entry(&digest, key);
         entries.push(if erased { Entry::Erase { index, key: entry, place: owned(place) } }
@@ -112,7 +112,7 @@ pub(super) fn unit_postings<Table>(units: Vec<(Table, [u8; 32])>, place: &[u8], 
 }
 
 /// What a put posts beside its place and its change: an entry for each unit, then one for its expiry.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out@.len() == units@.len() + if expires is Some { 1nat } else { 0nat },
     forall|u: int| 0 <= u < units@.len()
         ==> posts(#[trigger] out@[u], units@[u].0, units_spec(units@[u].1@, key@), key@),
@@ -129,12 +129,12 @@ pub(super) fn put_postings<Table>(
 }
 
 /// Whether a sweep at `now` removes a row: it has visible versions and each has expired.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out == (versions@.len() > 0 && forall|v: int| 0 <= v < versions@.len() ==> expired(#[trigger] versions@[v], now)),
 ))]
 pub(crate) fn swept(versions: &[Option<i64>], now: i64) -> bool {
     let mut index: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             index <= versions@.len(),
             forall|v: int| 0 <= v < index ==> expired(#[trigger] versions@[v], now),
@@ -150,12 +150,12 @@ pub(crate) fn swept(versions: &[Option<i64>], now: i64) -> bool {
 
 /// Whether a sweep may end the `expires` entry at `expires` of a row whose versions `visible` it leaves: none of them
 /// expires then.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out == forall|v: int| 0 <= v < visible@.len() ==> #[trigger] visible@[v] != Some(expires),
 ))]
 pub(crate) fn unneeded(expires: i64, visible: &[Option<i64>]) -> bool {
     let mut index: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             index <= visible@.len(),
             forall|v: int| 0 <= v < index ==> #[trigger] visible@[v] != Some(expires),
