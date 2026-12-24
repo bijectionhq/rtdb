@@ -24,7 +24,7 @@ use rtdb_store::removable_family;
 use rtdb_store::register::{Millis, NodeId};
 use rtdb_store::register::{
     Attempts, DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, Owner, Register, RegisterKey,
-    RegisterPrefix, RegisterStore, RemovableRegister, SendOutcome, Tagged, UpdateAction,
+    RegisterPrefix, RegisterStore, RemovableRegister, Ruling, SendOutcome, Tagged, UpdateAction,
     UpdateOutcome, WriteSettlement,
 };
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace, Tag};
@@ -45,6 +45,9 @@ mod control_members;
 pub use control_members::{ControlRoster, MemberStanding};
 mod authority_cut;
 mod cut_step;
+mod member_end_step;
+mod receipt_write_step;
+use receipt_write_step::{HeldReceipt, finishing, reserving};
 pub use authority_cut::AuthorityEpoch;
 mod drop;
 mod ended;
@@ -1619,18 +1622,37 @@ impl ControlRecords {
         fingerprint: [u8; 32],
         outcome: LifecycleOutcome,
     ) -> Result<UpdateOutcome<ReceiptRecord>> {
+        self.write_receipt(pool, key, fingerprint, finishing, |receipt| receipt.outcome = Some(outcome.clone())).await
+    }
+
+    /// Records when the reservation of a fork ends, on its unfinished receipt. The first deadline stays.
+    pub async fn reserve_fork_until(
+        &self, pool: &Pool, key: &ReceiptKey, fingerprint: [u8; 32], expires_at: Millis,
+    ) -> Result<UpdateOutcome<ReceiptRecord>> {
+        self.write_receipt(pool, key, fingerprint, reserving, |receipt| receipt.fork_expires_at = Some(expires_at)).await
+    }
+
+    /// Changes the receipt that stands under `key` where `step` lets the order of `fingerprint` write it. It creates none.
+    async fn write_receipt(
+        &self, pool: &Pool, key: &ReceiptKey, fingerprint: [u8; 32], step: impl Fn(Option<HeldReceipt>) -> Ruling<(), Anomaly>,
+        change: impl Fn(&mut ReceiptRecord),
+    ) -> Result<UpdateOutcome<ReceiptRecord>> {
         let reg_key = self.receipt_key(pool, key)?;
-        self.receipts()
-            .cas_update(&reg_key, DEFAULT_CAS_BUDGET, |current| {
-                let Some(existing) = current else { return Ok(None) };
-                if existing.request_fingerprint != fingerprint || existing.outcome.is_some() {
-                    return Ok(None);
+        self.receipts().exchange(&reg_key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            let ruling = step(held.map(|receipt| HeldReceipt {
+                same_request: receipt.request_fingerprint == fingerprint, finished: receipt.outcome.is_some(),
+                reserved: receipt.fork_expires_at.is_some(),
+            }));
+            match (ruling, held) {
+                (Ruling::Write(()), Some(receipt)) => {
+                    let mut next = receipt.clone();
+                    change(&mut next);
+                    Ruling::Write(next)
                 }
-                let mut next = existing.clone();
-                next.outcome = Some(outcome.clone());
-                Ok(Some(next))
-            })
-            .await
+                (Ruling::Write(()) | Ruling::Keep, _) => Ruling::Keep,
+                (Ruling::Refuse(refusal), _) => Ruling::Refuse(refusal),
+            }
+        }).await?.into_update(&reg_key)
     }
 
     /// Removes an unfinished receipt created during a race where the watermark moved past `key`,

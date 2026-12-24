@@ -772,22 +772,14 @@ impl LifecycleDesk {
 
     async fn prepare_fork_expiry(&self, pool: &Pool, receipt: &ReceiptKey, fingerprint: [u8; 32], budget: &DispatchBudget) -> Result<i64> {
         let key = self.records.receipt_key(pool, receipt)?;
-        let records = self.records.receipts();
         let unsettled = || Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The prepared fork receipt is unsettled");
-        let known = records.read(&key).await?.filter(|record| record.value.request_fingerprint == fingerprint)
+        let known = self.records.receipts().read(&key).await?.filter(|record| record.value.request_fingerprint == fingerprint)
             .ok_or_else(unsettled)?;
         if let Some(expires_at) = known.value.fork_expires_at { return Ok(expires_at); }
         let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(pool, LifecycleRead::fork_time(), budget).await?
             else { return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the fork keeper time")); };
         let expires_at = lo_micros.div_euclid(1_000).saturating_add(FORK_RESERVATION_MILLIS);
-        let outcome = records.cas_update(&key, rtdb_store::register::DEFAULT_CAS_BUDGET, |current| {
-            let Some(current) = current.filter(|record| record.request_fingerprint == fingerprint
-                && record.outcome.is_none() && record.fork_expires_at.is_none()) else { return Ok(None); };
-            let mut selected = current.clone();
-            selected.fork_expires_at = Some(expires_at);
-            Ok(Some(selected))
-        }).await?;
-        match outcome {
+        match self.records.reserve_fork_until(pool, receipt, fingerprint, expires_at).await? {
             UpdateOutcome::Applied(record) | UpdateOutcome::Unchanged(Some(record))
                 if record.value.request_fingerprint == fingerprint => record.value.fork_expires_at.ok_or_else(unsettled),
             _ => Err(unsettled()),

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use rtdb_identity::CONTROL_POOL;
 
-use super::*;
+use super::{*, member_end_step::{EndRefused, HeldMember, ending}};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -239,18 +239,20 @@ impl MemberStanding<'_> {
         let unnamed = || Anomaly::from_code(
             crate::errors::MEMBER_INSTANCE, "The pool holds no record of this instance, which does not show that it ended",
         );
-        let outcome = self.records.members().update(&key, DEFAULT_CAS_BUDGET, |observed| {
-            let held = observed.filter(|held| held.node == *self.node && held.instance == instance).ok_or_else(unnamed)?;
-            if held.evidence.is_some() {
-                return Ok(UpdateAction::Noop);
-            }
-            if held.expires_at_millis > crate::timing::wall_millis(wall) {
-                return Err(Anomaly::from_code(
+        let outcome = self.records.members().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |observed| {
+            let judged = observed.map(|held| HeldMember {
+                named_instance: held.node == *self.node && held.instance == instance, ended: held.evidence.is_some(),
+                expires_at_millis: held.expires_at_millis,
+            });
+            match (ending(judged, crate::timing::wall_millis(wall)), observed) {
+                (Ruling::Write(()), Some(held)) => Ruling::Write(MemberRecord { evidence: Some(evidence.clone()), ..held.clone() }),
+                (Ruling::Keep, _) => Ruling::Keep,
+                (Ruling::Write(()), None) | (Ruling::Refuse(EndRefused::Unnamed), _) => Ruling::Refuse(unnamed()),
+                (Ruling::Refuse(EndRefused::Current), _) => Ruling::Refuse(Anomaly::from_code(
                     crate::errors::MEMBER_CURRENT, "The member renewed its lease and may still run; drain it instead",
-                ));
+                )),
             }
-            Ok(UpdateAction::Write(MemberRecord { evidence: Some(evidence.clone()), ..held.clone() }))
-        }).await?;
+        }).await?.into_update(&key)?;
         match outcome {
             UpdateOutcome::Applied(settled) | UpdateOutcome::Unchanged(Some(settled)) => Ok(settled.value),
             UpdateOutcome::Unchanged(None) => Err(unnamed()),

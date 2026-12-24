@@ -9236,3 +9236,21 @@ verification/verus/authority_cut/laws.rs	-	verus	keep	r-w1-core	CUT-1..3: the fi
 verification/verus/authority_cut/laws.rs	authority_cut	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	design	active
 verification/verus/authority_cut/proof.rs	-	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	design	active
 verification/verus/authority_cut/proof.rs	authority_cut	verus	keep	r-w1-core	CUT-1..3: the first plan of an authority cut stands, and only it is activated, once	design	active
+rust/crates/store/src/register/exchange.rs	receipt_write	verus	keep	r-w1-core	RECEIPT-WRITE-1..3: a receipt takes one outcome and one fork deadline, both from its own request	design	active
+rust/crates/cell-records/src/records/receipt_write_step.rs	receipt_write	verus	keep	r-w1-core	RECEIPT-WRITE-1..3: a receipt takes one outcome and one fork deadline, both from its own request	design	active
+rust/crates/cell-records/src/records.rs	receipt_write	verus	keep	r-w1-core	RECEIPT-WRITE-1..3: a receipt takes one outcome and one fork deadline, both from its own request	inferred	active
+verification/verus/receipt_write/area.json	-	verus	keep	r-w1-core	RECEIPT-WRITE-1..3: a receipt takes one outcome and one fork deadline, both from its own request	design	active
+verification/verus/receipt_write/area.json	receipt_write	verus	keep	r-w1-core	RECEIPT-WRITE-1..3: a receipt takes one outcome and one fork deadline, both from its own request	design	active
+verification/verus/receipt_write/laws.rs	-	verus	keep	r-w1-core	RECEIPT-WRITE-1..3: a receipt takes one outcome and one fork deadline, both from its own request	design	active
+verification/verus/receipt_write/laws.rs	receipt_write	verus	keep	r-w1-core	RECEIPT-WRITE-1..3: a receipt takes one outcome and one fork deadline, both from its own request	design	active
+verification/verus/receipt_write/proof.rs	-	verus	keep	r-w1-core	RECEIPT-WRITE-1..3: a receipt takes one outcome and one fork deadline, both from its own request	design	active
+verification/verus/receipt_write/proof.rs	receipt_write	verus	keep	r-w1-core	RECEIPT-WRITE-1..3: a receipt takes one outcome and one fork deadline, both from its own request	design	active
+rust/crates/store/src/register/exchange.rs	member_end	verus	keep	r-w1-core	MEMBER-END-1..2: a member is ended only after its lease, and the first statement stays	design	active
+rust/crates/cell-records/src/records/member_end_step.rs	member_end	verus	keep	r-w1-core	MEMBER-END-1..2: a member is ended only after its lease, and the first statement stays	design	active
+rust/crates/cell-records/src/records/control_members.rs	member_end	verus	keep	r-w1-core	MEMBER-END-1..2: a member is ended only after its lease, and the first statement stays	inferred	active
+verification/verus/member_end/area.json	-	verus	keep	r-w1-core	MEMBER-END-1..2: a member is ended only after its lease, and the first statement stays	design	active
+verification/verus/member_end/area.json	member_end	verus	keep	r-w1-core	MEMBER-END-1..2: a member is ended only after its lease, and the first statement stays	design	active
+verification/verus/member_end/laws.rs	-	verus	keep	r-w1-core	MEMBER-END-1..2: a member is ended only after its lease, and the first statement stays	design	active
+verification/verus/member_end/laws.rs	member_end	verus	keep	r-w1-core	MEMBER-END-1..2: a member is ended only after its lease, and the first statement stays	design	active
+verification/verus/member_end/proof.rs	-	verus	keep	r-w1-core	MEMBER-END-1..2: a member is ended only after its lease, and the first statement stays	design	active
+verification/verus/member_end/proof.rs	member_end	verus	keep	r-w1-core	MEMBER-END-1..2: a member is ended only after its lease, and the first statement stays	design	active

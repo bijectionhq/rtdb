@@ -1,0 +1,71 @@
+{
+  "summary": "When the statement of an operator that a member ended is written into its record: only for the exact instance, only after its lease, and once.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/control_members.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "member_end_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::member_end_step::ending": "rust/crates/cell-records/src/records/member_end_step.rs",
+    "proof::laws::a_running_member_is_never_ended": "verification/verus/member_end/laws.rs",
+    "proof::laws::the_first_statement_stays": "verification/verus/member_end/laws.rs"
+  },
+  "controls": {
+    "a_running_member_is_ended": {
+      "defect": "A member whose lease still runs is told as ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/member_end_step.rs",
+          "find": "} else if member.expires_at_millis > now_millis {",
+          "replace": "} else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/member_end_step.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_instance_is_ended": {
+      "defect": "A statement about one instance ends the next one of the same node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/member_end_step.rs",
+          "find": "Some(member) if member.named_instance => {",
+          "replace": "Some(member) if true => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/member_end_step.rs",
+          "function": "ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_does_not_ask_the_lease": {
+      "defect": "The contract lets a member be ended while its lease runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/member_end_step.rs",
+          "find": "member.named_instance && !member.ended && member.expires_at_millis <= now_millis,",
+          "replace": "member.named_instance && !member.ended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/member_end/laws.rs",
+          "function": "a_running_member_is_never_ended",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
