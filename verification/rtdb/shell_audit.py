@@ -194,7 +194,7 @@ def file_shells(path: str, text: str, reviews: dict[str, str], crate: str, impl_
         review = reviews.get(item["name"], reviews.get("*"))
         # A function with a contract, or a trusted one, may share the name of a shell. Glue may too, and scores 0.
         if review is None or item["kind"] != "fn" or item["test"] or item["contract"] \
-                or item["external"] or item["unchecked"]:
+                or item["trusted"] or item["unchecked"]:
             continue
         at = re.compile(rf"\bfn\s+{item['name']}\b").search(code, starts[item["line"] - 1])
         brace, end = census.item_end(code, at.end())

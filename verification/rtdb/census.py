@@ -13,9 +13,13 @@ type) gets exactly one status:
                 types and paths of the source (scope `mechanical_glue`): a body of
                 projection, construction and forwarding whose every callee resolves to
                 covered code or to a listed decision-free library operation
-  trusted       an explicit TCB entry: external_body, verifier::external,
-                admit() or assume( in the body, or a trusted scope entry
-  open          decides something and is not yet covered
+  trusted       an explicit TCB entry: external_body, admit() or assume( in the body,
+                a contract for a function of another crate (external_fn_specification),
+                or a trusted scope entry
+  open          decides something and is not yet covered. A function under verifier::external
+                is open whatever contract it states: Verus does not read it, so nothing about
+                it is proved and nothing is assumed. A type that is only named to Verus
+                (external_type_specification) is no function: vacuity_audit.py lists it
   shell         a reviewed shell: census-classified.tsv records the review, but
                 glue.py rejects its body (in scope, not covered)
   out-of-scope  a scope entry or test code, with its reason
@@ -92,6 +96,7 @@ SHIPPED_ONLY = re.compile(r"#\s*\[\s*cfg\s*\(\s*not\s*\(\s*verus_keep_ghost\s*\)
 TWIN_BASIS = "contract checks a Verus-only body; the shipped body differs"
 # A contract that an area mounts and hands to its callers, in a module that no area verifies or
 # in code that a Verus build does not see.
+EXTERNAL_BASIS = "verifier::external: Verus does not read it"
 ASSUMED_BASIS = "contract assumed: mounted, but no area verifies it"
 UNUSED_LINK = "linked to an unused definition"
 UNCHECKED_BODY = re.compile(r"\bproof\s*\{[^{}]*(?<![.\w])(?:admit\s*\(\s*\)|assume\s*\()")
@@ -332,7 +337,14 @@ def is_ghost_attr(attrs: str) -> bool:
 
 @lru_cache(maxsize=4096)
 def is_external_attr(attrs: str) -> bool:
-    return bool(re.search(r"verifier::external\b(?!_)|verifier\s*\(\s*external\s*\)", attrs))
+    """Whether Verus is told to pass over the item."""
+    return bool(re.search(r"(?:\bverifier\s*(?:::|\()|\bverus_verify\s*\()\s*external\b", attrs))
+
+
+@lru_cache(maxsize=4096)
+def is_trusted_attr(attrs: str) -> bool:
+    """Whether Verus takes the item's contract as given."""
+    return bool(re.search(r"\bexternal_body\b|\bexternal_fn_specification\b", attrs))
 
 
 def impl_trait(code: str, pos: int) -> str:
@@ -369,6 +381,7 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
     head = code[:4000]
     file_test = bool(re.search(r"#!\[\s*cfg\s*\(\s*test\s*\)\s*\]", head))
     file_ghost = bool(re.search(r"#!\[\s*cfg\s*\(\s*verus_keep_ghost\s*\)\s*\]", head))
+    file_external = any(is_external_attr(m[0]) for m in re.finditer(r"#!\[[^\]]*\]", head))
     regions: list[Region] = []
     gated_mods: dict[str, str] = {}
 
@@ -440,8 +453,8 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
                 "name": m.group(1),
                 "line": line,
                 "test": file_test or is_test_attr(attrs) or any(r.test for r in around),
-                "external": is_external_attr(attrs) or "external_body" in attrs
-                or any(r.external for r in around),
+                "external": file_external or is_external_attr(attrs) or any(r.external for r in around),
+                "trusted": is_trusted_attr(attrs),
                 "unchecked": bool(UNCHECKED_BODY.search(body)) and kind == "fn",
                 "divergent": kind == "fn" and bool(SHIPPED_ONLY.search(body)),
                 "contract": contract,
@@ -880,9 +893,11 @@ def take_census(repo: Repo):
                 status, basis = "type", "type declaration"
             elif rule["tier"] == "trusted":
                 status, basis = "trusted", rule["reason"]
-            elif item["external"] or item["unchecked"] or gate == "external":
+            elif item["external"] or gate == "external":
+                status, basis = "open", EXTERNAL_BASIS
+            elif item["trusted"] or item["unchecked"]:
                 status = "trusted"
-                basis = "admit/assume in body" if item["unchecked"] else "verifier external"
+                basis = "admit/assume in body" if item["unchecked"] else "contract taken as given"
             elif item.get("divergent") and item["contract"]:
                 status, basis = "open", TWIN_BASIS
             elif key in linked and key not in unused and checking:
@@ -899,7 +914,7 @@ def take_census(repo: Repo):
                 status, basis = "open", UNUSED_LINK
             elif proving:
                 status, basis = "verified", ",".join(proving)
-            elif item["contract"] and repo.crate_of(path) in controlled:
+            elif item["contract"] and item.get("inside", ()) is not None and repo.crate_of(path) in controlled:
                 status, basis = "verified", controlled[repo.crate_of(path)]
             elif rule["tier"] == "composition":
                 law = rule.get("law")

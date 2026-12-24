@@ -719,5 +719,41 @@ class AssumedTest(unittest.TestCase):
         self.assertEqual(self.statuses([], mount=hidden)["step"], self.ASSUMED)
 
 
+class MarkerTest(unittest.TestCase):
+    """What a marker of Verus on an item means for the census, in a module that an area verifies."""
+
+    CONTRACT = AssumedTest.CONTRACT
+
+    def status(self, source: str) -> dict[str, tuple[str, str]]:
+        case = AssumedTest()
+        case.STEP = source
+        return case.statuses([])
+
+    def test_a_function_that_verus_passes_over_is_open(self):
+        skipped = ("open", census.EXTERNAL_BASIS)
+        step = "pub fn step(n: u8) -> u8 { if n > 1 { 1 } else { n } }\n"
+        for marker in ("#[verifier::external]\n", "#[verifier(external)]\n", "#[verus_verify(external)]\n",
+                       "#[cfg_attr(verus_keep_ghost, verifier::external)]\n"):
+            self.assertEqual(self.status(marker + step)["step"], skipped, marker)
+            # Its contract is read by nobody, so it changes nothing.
+            self.assertEqual(self.status(marker + self.CONTRACT + step)["step"], skipped, marker)
+        self.assertEqual(self.status("pub struct S;\n#[verifier::external]\nimpl S {\n" + self.CONTRACT + step + "}\n")
+                         ["step"], skipped)
+        self.assertEqual(self.status("#![verifier::external]\n" + self.CONTRACT + step)["step"], skipped)
+        self.assertEqual(self.status(self.CONTRACT + step)["step"], ("verified", "area0"))
+
+    def test_a_contract_taken_as_given_is_trusted(self):
+        for marker in ("#[verifier::external_body]\n", "#[verifier::external_fn_specification]\n"):
+            self.assertEqual(self.status(marker + self.CONTRACT + "pub fn step() -> u8 { 1 }\n")["step"],
+                             ("trusted", "contract taken as given"), marker)
+
+    def test_a_type_that_is_only_named_is_no_function(self):
+        named = ("verus! {\n#[verifier::external_type_specification]\n#[verifier::external_body]\n"
+                 "pub struct Named(Foreign);\n}\n")
+        self.assertEqual(self.status(named), {})
+        self.assertEqual(self.status(named + self.CONTRACT + "pub fn step() -> u8 { 1 }\n"),
+                         {"step": ("verified", "area0")})
+
+
 if __name__ == "__main__":
     unittest.main()
