@@ -752,8 +752,13 @@ message RecordedRefusalEvidence {
 
 message HandoffRequest {
   bytes database_id = 1;
-  // When absent, the authorized handoff resolves the current epoch in order.
-  optional uint64 from_epoch = 2;
+  // Required.
+  oneof predecessor {
+    // The epoch that is handed off. Any other current epoch refuses Fenced.
+    uint64 from_epoch = 2;
+    // Whichever epoch is current when the handoff is ordered. A repeat hands off again.
+    Empty current = 4;
+  }
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 3;
 }

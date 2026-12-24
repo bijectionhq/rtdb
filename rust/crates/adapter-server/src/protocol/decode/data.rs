@@ -8,7 +8,7 @@ use prost::{Message, Name};
 use rtdb_adapter_api::evidence::retired_wire::{Walked, check_request_choices, check_request_fields};
 use rtdb_adapter_api::carried::{self, FeedForm, PinForm, SealedForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
-use rtdb_adapter_api::told::{field::present, reach::limit_of};
+use rtdb_adapter_api::told::{field::present, reach::{Reach, limit_of}};
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedPinRequest;
 use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
@@ -420,6 +420,7 @@ impl TryFrom<&proto::ReleaseFeedPinRequest> for DecodedReleaseFeedPin {
 
 pub struct DecodedHandoff {
     pub database: DatabaseId,
+    /// None only where the sender said that the current epoch is meant, whichever it is.
     pub predecessor: Option<WriterEpoch>,
 }
 
@@ -427,9 +428,14 @@ impl TryFrom<&proto::HandoffRequest> for DecodedHandoff {
     type Error = Status;
 
     fn try_from(request: &proto::HandoffRequest) -> std::result::Result<Self, Status> {
+        use proto::handoff_request::Predecessor;
+        let told = request.predecessor.as_ref().map(|predecessor| match predecessor {
+            Predecessor::FromEpoch(epoch) => Reach::To(WriterEpoch(*epoch)),
+            Predecessor::Current(_) => Reach::Everything,
+        });
         Ok(Self {
             database: database(&request.database_id)?,
-            predecessor: request.from_epoch.map(WriterEpoch),
+            predecessor: limit_of("handoff.predecessor", told).map_err(field_refused)?,
         })
     }
 }

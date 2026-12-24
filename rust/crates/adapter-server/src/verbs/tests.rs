@@ -1,3 +1,4 @@
+use proto::handoff_request::Predecessor;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode};
 use crate::protocol::interests::SealedInterests;
 use rtdb_value::labels::ReaderScope;
@@ -640,7 +641,7 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
 
     let handoff = proto::HandoffRequest {
         database_id: Bytes::from_static(&DATABASE),
-        from_epoch: Some(7),
+        predecessor: Some(Predecessor::FromEpoch(7)),
         ..Default::default()
     };
     let reply = backend.handoff_verb(handoff).await.unwrap().reply;
@@ -741,7 +742,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
     assert_eq!(unhold.outcome, Some(proto::release_feed_pin_reply::Outcome::Released(proto::Empty {})));
     let handoff = backend.handoff_verb(proto::HandoffRequest {
             database_id: Bytes::from_static(&DATABASE),
-            from_epoch: Some(7),
+            predecessor: Some(Predecessor::FromEpoch(7)),
             ..Default::default()
         },
     )
@@ -762,7 +763,7 @@ async fn adapter_handoff_initial_request_uses_the_authenticated_epoch() {
     for (from_epoch, expected) in [(Some(7), 42), (None, 43)] {
         let request = proto::HandoffRequest {
             database_id: Bytes::from_static(&DATABASE),
-            from_epoch,
+            predecessor: Some(from_epoch.map_or(Predecessor::Current(proto::Empty {}), Predecessor::FromEpoch)),
             ..Default::default()
         };
         let reply = backend.handoff_verb(request).await.unwrap().reply;
@@ -783,6 +784,12 @@ async fn adapter_handoff_initial_request_uses_the_authenticated_epoch() {
     }
 }
 
+#[test]
+fn a_handoff_that_leaves_out_its_predecessor_is_refused() {
+    let request = proto::HandoffRequest { database_id: to_wire(BOUND), ..Default::default() };
+    assert_eq!(DecodedHandoff::try_from(&request).err().unwrap().code(), tonic::Code::InvalidArgument);
+}
+
 #[tokio::test]
 async fn adapter_handoff_initial_request_rejects_a_non_successor_epoch() {
     for epoch in [42, 44] {
@@ -791,7 +798,7 @@ async fn adapter_handoff_initial_request_rejects_a_non_successor_epoch() {
         backend.handed_off.epoch = epoch;
         let request = proto::HandoffRequest {
             database_id: Bytes::from_static(&DATABASE),
-            from_epoch: None,
+            predecessor: Some(Predecessor::Current(proto::Empty {})),
             ..Default::default()
         };
         let error = backend.handoff_verb(request).await.err().unwrap();
@@ -806,7 +813,7 @@ async fn adapter_handoff_initial_request_rejects_a_non_successor_epoch() {
 #[tokio::test]
 async fn adapter_handoff_checks_the_observed_epoch_against_the_decoded_predecessor() {
     let request = DecodedHandoff::try_from(&proto::HandoffRequest {
-        database_id: to_wire(BOUND), from_epoch: Some(41), ..Default::default()
+        database_id: to_wire(BOUND), predecessor: Some(Predecessor::FromEpoch(41)), ..Default::default()
     }).unwrap();
     let error = verbs::handoff(BOUND, request, |predecessor| async move {
         assert_eq!(predecessor, Some(WriterEpoch(41)));
@@ -822,7 +829,7 @@ async fn adapter_handoff_rejects_a_genesis_cut_with_an_assigned_time() {
     backend.handed_off.cut = Some(cut(0));
     let request = proto::HandoffRequest {
         database_id: Bytes::from_static(&DATABASE),
-        from_epoch: None,
+        predecessor: Some(Predecessor::Current(proto::Empty {})),
         ..Default::default()
     };
     let error = backend.handoff_verb(request).await.err().unwrap();
@@ -836,7 +843,7 @@ async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
     backend.writer_epoch.store(u64::MAX, Ordering::Release);
     let request = proto::HandoffRequest {
         database_id: Bytes::from_static(&DATABASE),
-        from_epoch: None,
+        predecessor: Some(Predecessor::Current(proto::Empty {})),
         ..Default::default()
     };
     let reply = backend.handoff_verb(request).await.unwrap().reply;
@@ -888,7 +895,7 @@ async fn adapter_control_replies_reject_a_feed_pin_at_or_before_its_cursor() {
 async fn adapter_control_replies_reject_handoffs_for_another_database_or_epoch() {
     let request = proto::HandoffRequest {
         database_id: Bytes::from_static(&DATABASE),
-        from_epoch: Some(7),
+        predecessor: Some(Predecessor::FromEpoch(7)),
         ..Default::default()
     };
     let mut backend = TestBackend::new();
