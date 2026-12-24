@@ -246,8 +246,6 @@ rust/crates/blob/src/spaces.rs	qualify	shell	passes the key to ObjectKey::join
 rust/crates/blob/src/spaces.rs	replace	shell	one conditional replace of the qualified key; open callees: replace (blob/src/memory.rs or blob/src/store.rs)
 rust/crates/blob/src/spaces.rs	reserve	shell	one conditional create of the marker
 rust/crates/blob/src/spaces.rs	stage	shell	qualifies the key and passes the payload to the store
-rust/crates/budget/src/fair.rs	admit	shell	passes the call to MemoryShares::take (budget/src/fair/shares.rs), which decides
-rust/crates/budget/src/fair.rs	release	shell	passes the call to MemoryShares::give_back (budget/src/fair/shares.rs)
 rust/crates/budget/src/memory.rs	peak_bytes	shell	one atomic load
 rust/crates/budget/src/memory.rs	refused_count	shell	one atomic load
 rust/crates/budget/src/memory.rs	reserve	shell	admit decides; the lease holds what it admitted; open callees: admit (this file)
@@ -702,7 +700,6 @@ rust/crates/database/src/read_capture.rs	with_system_time_cap	shell	passes the c
 rust/crates/database/src/read_files.rs	projection	shell	takes a typed read admission from the same budget
 rust/crates/database/src/read_files.rs	read_budget	shell	takes a typed read admission from the read memory
 rust/crates/database/src/read_files.rs	read_under	shell	passes the call to persisted::prefetch
-rust/crates/database/src/read_files.rs	read_with_limit	shell	passes the call to persisted::read_with_limit
 rust/crates/database/src/read_files.rs	seek_ranges	shell	passes the call to persisted::seek_ranges
 rust/crates/database/src/read_files.rs	seek_row_window	shell	passes the call to persisted::seek_row_window; open callees: seek_row_window (database/src/ordered_reads.rs)
 rust/crates/database/src/read_files.rs	visit_full_trie_events	shell	passes the call to persisted::visit_full_trie_events
@@ -955,7 +952,6 @@ rust/crates/fold-persisted/src/catalog/roots.rs	root	shell	gives back what `root
 rust/crates/fold-persisted/src/catalog/roots.rs	schemas	shell	gives back what `head_codec`, `inventory` answer for its own arguments and fields
 rust/crates/fold-persisted/src/census.rs	groups	shell	gives back what `group_moments` answers for its own arguments and fields
 rust/crates/fold-persisted/src/census.rs	ungrouped	shell	gives back what `ungrouped_moments` answers for its own arguments and fields
-rust/crates/fold-persisted/src/census/fold.rs	apply_measured_delete	shell	gives back what `delete_at` answers for its own arguments and fields
 rust/crates/fold-persisted/src/census/fold.rs	deserialize	shell	gives back what `deserialize` answers for its own arguments and fields
 rust/crates/fold-persisted/src/census/fold.rs	make_mut	shell	gives back a field, or the same view of each entry of a field
 rust/crates/fold-persisted/src/census/fold.rs	serialize	shell	gives back what `serialize` answers for its own arguments and fields
