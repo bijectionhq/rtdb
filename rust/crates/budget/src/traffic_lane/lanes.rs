@@ -1,11 +1,13 @@
 //! Which lane gets the next place of a gate.
 //!
-//! Interactive work may take every place. Bulk and background work each have a limit, and together they leave the places that
-//! are reserved for interactive work. The Verus area `traffic_lanes` proves it.
+//! Bulk and background work each have a limit, and together they leave the places that are reserved for interactive work. In a
+//! gate that keeps a place for them ([`LaneConcurrencyLimits::from_total_keeping_one`]), interactive work takes all places but
+//! one, so however many interactive calls run, the first of the two others gets a place at once. In any other gate interactive
+//! work may take every place and can hold the two back. The Verus area `traffic_lanes` proves it.
 //!
-//! Nothing is kept for bulk and background work, so interactive work can hold them back for as long as it fills the gate. That
-//! is accepted because no work with a promised deadline takes a place: an erase, a hold, a fence and every other write pass by
-//! the gate, and only reads take a place. If that changes, one place must be reserved for the two.
+//! The gate of the data service keeps a place, because a tail reads the head as bulk work before it follows the changes, and a
+//! commit can wait for that read. An erase, a hold, a fence, every other write and the change streams take no place. The one
+//! place is for bulk and background work together: a call of the one can hold back the other until it ends.
 
 #![allow(unexpected_cfgs)]
 
@@ -28,12 +30,13 @@ pub enum TrafficLane {
 
 /// How the places of a gate are divided: a Logkeeper `Budget.slots` at three levels, each decided by [`count_admits_one`]. Inside
 /// the total, bulk and background work together have what the reserve for interactive work leaves, and inside that each has its
-/// own limit. Interactive work is judged by the total alone.
+/// own limit. Interactive work has a limit between its reserve and the total.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct LaneConcurrencyLimits {
     pub(super) total: usize,
     pub(super) interactive_reserve: usize,
+    pub(super) interactive_max: usize,
     pub(super) bulk_max: usize,
     pub(super) background_max: usize,
 }
@@ -68,14 +71,14 @@ impl LaneConcurrencyLimits {
 
     pub closed spec fn fit(self) -> bool {
         &&& 0 < self.total
-        &&& self.interactive_reserve <= self.total
+        &&& self.interactive_reserve <= self.interactive_max <= self.total
         &&& self.bulk_max <= self.others()
         &&& self.background_max <= self.others()
     }
 
     pub closed spec fn most(self, lane: TrafficLane) -> int {
         match lane {
-            TrafficLane::Interactive => self.total as int,
+            TrafficLane::Interactive => self.interactive_max as int,
             TrafficLane::Bulk => self.bulk_max as int,
             TrafficLane::Background => self.background_max as int,
         }
@@ -148,7 +151,7 @@ impl LaneConcurrencyLimits {
     /// Limits for a gate of `total` places, of which bulk and background work together leave `interactive_reserve`.
     /// A gate has one place at least, and no limit is above what it is a part of.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.fit(),
+        out.fit(), out.most(TrafficLane::Interactive) == out.spec_total(),
         total > 0 && interactive_reserve <= total && bulk_max <= total - interactive_reserve && background_max <= total - interactive_reserve
             ==> out.spec_total() == total && out.reserve() == interactive_reserve
                 && out.most(TrafficLane::Bulk) == bulk_max && out.most(TrafficLane::Background) == background_max,
@@ -157,20 +160,51 @@ impl LaneConcurrencyLimits {
         let total = if total == 0 { 1 } else { total };
         let interactive_reserve = least(interactive_reserve, total);
         let others = total - interactive_reserve;
-        Self { total, interactive_reserve, bulk_max: least(bulk_max, others), background_max: least(background_max, others) }
+        Self {
+            total, interactive_reserve, interactive_max: total,
+            bulk_max: least(bulk_max, others), background_max: least(background_max, others),
+        }
     }
 
     /// The limits of a gate of `total` places: 60 of 100 are reserved for interactive work, bulk work takes at most 30 and
     /// background work 15. Every lane has one place at least. A gate with one place reserves none.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.fit(), total > 0 ==> out.spec_total() == total,
+        out.most(TrafficLane::Interactive) == out.spec_total(),
         forall|lane: TrafficLane| #[trigger] out.most(lane) > 0,
-        total >= 2 ==> out.reserve() > 0 && out.reserve() >= total * 60 / 100,
+        total >= 2 ==> 0 < out.reserve() < total && out.reserve() >= total * 60 / 100,
         total >= 3 ==> out.most(TrafficLane::Bulk) < out.others() && out.most(TrafficLane::Background) < out.others(),
     ))]
     pub fn from_total(total: usize) -> Self {
         if total <= 1 { return Self::new(1, 0, 1, 1); }
         let limits = Self::new(total, part(total, 60), part(total, 30), part(total, 15));
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|lane: TrafficLane| #[trigger] limits.most(lane) > 0 by {
+                match lane {
+                    TrafficLane::Interactive => {}
+                    TrafficLane::Bulk => {}
+                    TrafficLane::Background => {}
+                }
+            }
+        }
+        limits
+    }
+
+    /// The limits of [`Self::from_total`], where interactive work leaves one place to bulk and background work. A gate of fewer
+    /// than three places has none to leave.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.fit(), total > 0 ==> out.spec_total() == total,
+        forall|lane: TrafficLane| #[trigger] out.most(lane) > 0,
+        total >= 2 ==> 0 < out.reserve() && out.reserve() >= total * 60 / 100,
+        total >= 3 ==> out.most(TrafficLane::Interactive) == total - 1,
+        total < 3 ==> out.most(TrafficLane::Interactive) == out.spec_total(),
+    ))]
+    pub fn from_total_keeping_one(total: usize) -> Self {
+        let mut limits = Self::from_total(total);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(limits.most(TrafficLane::Bulk) > 0 && limits.most(TrafficLane::Background) > 0); }
+        if total >= 3 { limits.interactive_max = total - 1; }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|lane: TrafficLane| #[trigger] limits.most(lane) > 0 by {
@@ -215,7 +249,10 @@ impl Lanes {
         if !count_admits_one(self.interactive + others, self.limits.total) { return Err(Exhausted::Gate); }
         let most_beside = self.limits.total - self.limits.interactive_reserve;
         match lane {
-            TrafficLane::Interactive => self.interactive += 1,
+            TrafficLane::Interactive => {
+                if !count_admits_one(self.interactive, self.limits.interactive_max) { return Err(Exhausted::Lane); }
+                self.interactive += 1;
+            }
             TrafficLane::Bulk => {
                 if !count_admits_one(self.bulk, self.limits.bulk_max) || !count_admits_one(others, most_beside) { return Err(Exhausted::Lane); }
                 self.bulk += 1;
@@ -259,18 +296,22 @@ verus! {
 impl Lanes {
     spec fn counted(self) -> bool {
         &&& self.limits.fit()
-        &&& self.interactive <= self.limits.total
+        &&& self.interactive <= self.limits.interactive_max
         &&& self.bulk <= self.limits.bulk_max
         &&& self.background <= self.limits.background_max
         &&& self.bulk + self.background <= self.limits.total - self.limits.interactive_reserve
         &&& self.interactive + self.bulk + self.background <= self.limits.total
     }
 
-    /// The reserve and what the other lanes have are the whole gate, and interactive work may use all of it.
+    /// The reserve and what the other lanes have are the whole gate. No limit is above its part, and interactive work may use
+    /// its reserve at least.
     pub(super) proof fn reserve_and_rest(self)
+        requires self.sound(),
         ensures
             self.bounds().reserve() + self.bounds().others() == self.bounds().spec_total(),
-            self.bounds().most(TrafficLane::Interactive) == self.bounds().spec_total(),
+            self.bounds().reserve() <= self.bounds().most(TrafficLane::Interactive),
+            self.bounds().most(TrafficLane::Bulk) <= self.bounds().others(),
+            self.bounds().most(TrafficLane::Background) <= self.bounds().others(),
     {
     }
 
