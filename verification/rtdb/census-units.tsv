@@ -24,9 +24,9 @@ rust/crates/database	kernel+out-of-scope	1369	64	0	164	0	672	152	268	49	21.67
 rust/crates/delivery	kernel	67	0	0	10	0	32	6	19	0	20.83
 rust/crates/deploy	kernel+out-of-scope	360	0	0	27	0	163	24	129	17	12.62
 rust/crates/domain	kernel	172	3	0	39	0	96	2	20	12	30.00
-rust/crates/effects	kernel	361	3	1	59	0	179	3	102	14	25.71
+rust/crates/effects	kernel	362	3	1	59	0	179	3	103	14	25.71
 rust/crates/erase-ledger	kernel	389	50	0	26	0	153	28	122	10	29.57
-rust/crates/erasure	kernel	1284	81	8	70	0	627	50	393	55	19.02
+rust/crates/erasure	kernel	1289	81	8	70	0	627	50	398	55	19.02
 rust/crates/eval	kernel	310	2	0	9	0	237	0	44	18	4.44
 rust/crates/ffi	out-of-scope	264	0	0	0	0	0	0	264	0	-
 rust/crates/flight-sql	kernel	294	0	0	24	0	199	18	42	11	9.96
@@ -48,7 +48,7 @@ rust/crates/keys	kernel+out-of-scope	1372	46	0	180	0	542	129	411	64	25.20
 rust/crates/lang	kernel	719	0	0	35	0	610	2	34	38	5.41
 rust/crates/layout	kernel	10	0	0	1	0	7	0	1	1	12.50
 rust/crates/lineage	kernel	465	23	5	16	0	237	33	116	35	14.01
-rust/crates/log	kernel+out-of-scope	2716	283	24	238	0	1027	64	949	131	33.31
+rust/crates/log	kernel+out-of-scope	2719	283	24	238	0	1027	64	952	131	33.31
 rust/crates/log-release	kernel	10	4	0	5	0	1	0	0	0	90.00
 rust/crates/maintenance	kernel	877	28	2	67	0	374	22	361	23	19.68
 rust/crates/native-api	kernel	150	1	0	11	0	79	26	32	1	10.26
@@ -93,5 +93,5 @@ rust/crates/xtql	kernel	394	0	0	2	0	124	0	258	10	1.59
 rust/vendor/arrow-data	trusted	246	0	0	0	193	0	0	51	2	0.00
 rust/vendor/arrow-ipc	trusted	1191	0	0	0	951	0	0	193	47	0.00
 rust/vendor/rustls	trusted	2360	0	0	0	1811	0	0	455	94	0.00
-TOTAL	-	75793	4276	152	5122	2956	31276	2759	26190	3062	20.52
-# RTDB: covered 9550/46541 in scope = 20.52% [decisions covered 9550/43782 = 21.81%; shells reviewed 2759/46541 = 5.93%] (verified 4276, linked 152, glue 5122; trusted 2956, open 31276, reviewed shell 2759; out of scope 26190; types 3062); kernel tier 9550/43586 = 21.91%; Verus-only twins 0; unused links 0; contracts only assumed 0
+TOTAL	-	75802	4276	152	5122	2956	31276	2759	26199	3062	20.52
+# RTDB: covered 9550/46541 in scope = 20.52% [decisions covered 9550/43782 = 21.81%; shells reviewed 2759/46541 = 5.93%] (verified 4276, linked 152, glue 5122; trusted 2956, open 31276, reviewed shell 2759; out of scope 26199; types 3062); kernel tier 9550/43586 = 21.91%; Verus-only twins 0; unused links 0; contracts only assumed 0
