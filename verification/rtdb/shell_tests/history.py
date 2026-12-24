@@ -171,14 +171,12 @@ class HistoryShellTests(ShellCase):
 
     def test_exact_unit_closure(self):
         for shell, law, original, mutant in (
-            ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
-             'crate::mark_step::raised(erase, is_closed, Some(to)).ok_or_else(|| closed(db))?', 'Some(to)'),
-            ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
-             'if !may_pass(erase, after) { return Err(skipped(db, to, after)); }', ''),
-            ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
-             'if entries.checked_add(1) != Some(number) { return Err(skipped(db, to, after)); }', ''),
-            ('ledger-partition-follows-place', 'the Home mask register rejects unknown fields and joins the observed mark monotonically',
-             'Some(mark) if mark.value.closed => return Err(closed(db)),', ''),
+            ('ledger-partition-follows-place', 'each owner of the Home mask register writes only what its step answered over the register it was shown',
+             'advancing(held, to, after, number)', 'advancing(held, to, None, number)'),
+            ('ledger-partition-follows-place', 'each owner of the Home mask register writes only what its step answered over the register it was shown',
+             'Exchanged::Unsettled => Err(unsettled(key)),', 'Exchanged::Unsettled => Ok(Ok(None)),'),
+            ('ledger-partition-follows-place', 'each owner of the Home mask register writes only what its step answered over the register it was shown',
+             'masking_mark_key(domain, db)?, closing)', 'masking_mark_key(domain, db)?, opening)'),
             ('lazy-mask-per-unit', 'fresh closure checks exact digests in the committed prefix',
              'if entry.units.iter().any(|unit| units.contains(unit)) {', 'if false {'),
             ('lazy-mask-per-unit', 'a moved ancestor mask fences every written unit',

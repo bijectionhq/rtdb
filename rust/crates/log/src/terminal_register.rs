@@ -7,7 +7,9 @@
 
 use logkeeper_contract::{EndCause, Head};
 use rtdb_blob::{RegisterSpace, Tag};
-use rtdb_store::register::{CasOutcome, Cell, Db, Pool, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope};
+use rtdb_store::register::{
+    CasOutcome, Cell, Db, Pool, RecordPlace, RegisterStore, Tagged, WriteDiscipline, check_component, decode_envelope, encode_envelope,
+};
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -35,6 +37,10 @@ pub async fn read_at<T: DeserializeOwned>(store: &RegisterStore, key: &str, form
         Some((bytes, tag)) => Ok(Some(Tagged { value: decode_envelope(format, &bytes)?, tag })),
     }
 }
+
+/// Where a record of this module's format stands, for [`RegisterStore::exchange`]. A disposal may delete such a record, so a
+/// read-back proves as little as that allows.
+pub fn place(key: &str) -> RecordPlace<'_> { RecordPlace { key, format: FORMAT, discipline: WriteDiscipline::CasThenDelete } }
 
 pub async fn cas<T: Serialize>(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<CasOutcome> {
     cas_at(store, key, observed, value, FORMAT).await

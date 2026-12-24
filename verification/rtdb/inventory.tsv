@@ -8653,3 +8653,18 @@ verification/verus/register_exchange/laws.rs	-	verus	keep	r-w1-core	REGISTER-1..
 verification/verus/register_exchange/laws.rs	register_exchange	verus	keep	r-w1-core	REGISTER-1..5: a record changes by one exchange over the reading that was judged, and a write without an answer stays unsettled	design	active
 verification/verus/register_exchange/proof.rs	-	verus	keep	r-w1-core	REGISTER-1..5: a record changes by one exchange over the reading that was judged, and a write without an answer stays unsettled	design	active
 verification/verus/register_exchange/proof.rs	register_exchange	verus	keep	r-w1-core	REGISTER-1..5: a record changes by one exchange over the reading that was judged, and a write without an answer stays unsettled	design	active
+rust/crates/store/src/register/exchange.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+rust/crates/value/src/algebra/join.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+rust/crates/value/src/timestamp.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+rust/crates/value/src/coord/line.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+rust/crates/value/src/coord/cut.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+rust/crates/erase-ledger/src/mark_step.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+rust/crates/erase-ledger/src/masking_mark/decision.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+rust/crates/erase-ledger/src/masking_mark/register_step.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+rust/crates/erase-ledger/src/masking_mark.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	inferred	active
+verification/verus/mark_register/area.json	-	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+verification/verus/mark_register/area.json	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+verification/verus/mark_register/laws.rs	-	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+verification/verus/mark_register/laws.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+verification/verus/mark_register/proof.rs	-	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
+verification/verus/mark_register/proof.rs	mark_register	verus	keep	r-w1-core	MARK-1..3: no owner moves a masking mark back or writes over a closed one	design	active
