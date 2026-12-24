@@ -137,8 +137,8 @@ pub(super) enum Reads {
         Record::Pending(time) => Reads::Waits(time),
         Record::Terminal(original) => if original >= base {
             Reads::Original(original)
-        } else if carried is Some && carried->0.0 == original {
-            Reads::Timed(carried->0.1)
+        } else if carried is Some && (carried->Some_0).0 == original {
+            Reads::Timed((carried->Some_0).1)
         } else {
             Reads::Unproven
         },
