@@ -298,7 +298,7 @@ impl Fixture {
         Self::with_root_fetch(DueStore::in_memory(), None, collaborators)
     }
 
-    pub(super) fn with_root_fetch(
+    pub fn with_root_fetch(
         registers: DueStore, root_fetch: Option<Arc<dyn RootFetch>>, collaborators: CellHeadsCollaborators,
     ) -> Self {
         Self::with_source(registers, root_fetch, Arc::new(EmptyAdvanceSource::default()), collaborators, None)

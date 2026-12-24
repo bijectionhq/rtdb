@@ -247,7 +247,7 @@ A signed end follows it as well (`HeadAccess::stated_end`), and the head is read
 The callers are those that a route question tells. A configured principal gets no statement. "It lives" is answered and not signed, and there is no signed "unknown".
 A head that contradicts a record signs nothing: the caller hears `Unavailable`, and the node raises `rtdb_database_end_disagrees_total`, on which `RtdbDatabaseEndDisagrees` alerts. A node without a place to raise it, such as a read follower, signs no end.
 A person then compares the head with the records `EndedDatabase` and `LossRecord` of the database. Either a record is wrong, or the head is, and until that is known nobody deletes anything because of that database.
-Head, seal history and sealed reads follow it wherever they refuse the grant itself (`NodeHeads::confirmed_or_end`).
+Head, seal history, restore chain and sealed reads follow it wherever they refuse the grant itself (`NodeHeads::confirmed_or_end`). A grant that has ended hears only that, for a known and for an unknown id.
 A data read, a write or a subscription tells no cause: it answers `Gone` without one, or `Unauthorized` for a subscription, and the caller asks `Cell/Route`. A database that was never born, or whose standing birth is closed to the caller, answers `Unauthorized` like one that the grant does not cover. A name that passed on to another database is not told to a grant.
 A record from before the audience was kept tells its end to no grant, because nothing says any more whose the database was. An operator still reads it from the registers, or from the head.
 The audience of a fork is that of its attach. A fork that nobody attached has none, so its end is told to no grant after disposal.

@@ -9,13 +9,20 @@ const PAGE_SEALS: usize = 32;
 const PAGE_RESTORES: usize = 32;
 
 impl BoundHeads {
+    /// The proof, the pool and the birth key of `id`, once its audience and the caller's capability admit a read of all its
+    /// rows. `None` for a configured principal, which the caller resolves by name.
+    async fn confirmed_capability(&self, id: uuid::Uuid) -> Reply<Option<(AdmittedDatabase, String, Vec<u8>)>> {
+        if !self.principal.is_capability() { return Ok(None); }
+        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let confirmed = watch.confirm_interval(&self.heads, &self.principal, id).await;
+        let (admitted, interval) = self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
+        Ok(Some((admitted, watch.serving_pool().to_owned(), interval.start)))
+    }
+
     pub(super) async fn seal_history(&self, request: DecodedSealsAfter) -> Reply<(proto::SealsAfterPage, AnswerRelease)> {
         let id = uuid::Uuid::from_bytes(request.database.0);
-        let (admitted, pool, key) = if self.principal.is_capability() {
-            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            let confirmed = watch.confirm_interval(&self.heads, &self.principal, id).await;
-            let (admitted, interval) = self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
-            (admitted, watch.serving_pool().to_owned(), interval.start)
+        let (admitted, pool, key) = if let Some(confirmed) = self.confirmed_capability(id).await? {
+            confirmed
         } else {
             let Binding { database: admitted, pool, feed_key: key, .. } = self.heads.resolve_database(&self.principal, id)
                 .await.map_err(|error| refusal(&error))??;
@@ -35,11 +42,7 @@ impl BoundHeads {
         }
         let result = log.page(history, start, Lsn(through.position), PAGE_SEALS).await;
 
-        if self.principal.is_capability() {
-            let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            let confirmed = watch.confirm_interval(&self.heads, &self.principal, id).await;
-            self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
-        }
+        self.confirmed_capability(id).await?;
         let database_id = Bytes::copy_from_slice(&request.database.0);
         let entries = result.map_err(|error| match error {
             HistoryError::Retired(floor) => Reason::CutRetired(proto::refusal::CutRetired {
@@ -72,15 +75,22 @@ impl BoundHeads {
     }
 
     pub(super) async fn restore_chain_page(&self, request: DecodedRestoreChain) -> Reply<(proto::RestoreChainPage, AnswerRelease)> {
-        let Binding { database: admitted, pool, .. } = self.heads.resolve_database(&self.principal, uuid::Uuid::from_bytes(request.database.0))
-            .await.map_err(|error| refusal(&error))??;
+        let id = uuid::Uuid::from_bytes(request.database.0);
+        let (admitted, pool) = if let Some((admitted, pool, _)) = self.confirmed_capability(id).await? {
+            (admitted, pool)
+        } else {
+            let Binding { database: admitted, pool, .. } = self.heads.resolve_database(&self.principal, id)
+                .await.map_err(|error| refusal(&error))??;
+            (admitted, pool)
+        };
         let from_marker = request.from_marker.map(std::num::NonZeroU64::get);
         let database_id = Bytes::copy_from_slice(&request.database.0);
         let history = self.heads.seal_history.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let page = self.heads.access
             .restore_chain(&pool, admitted, self.writer_epoch, history, from_marker, PAGE_RESTORES)
-            .await
-            .map_err(|error| chain_refusal(&database_id, from_marker, error))?;
+            .await;
+        self.confirmed_capability(id).await?;
+        let page = page.map_err(|error| chain_refusal(&database_id, from_marker, error))?;
         let entries = page.entries.iter()
             .map(|entry| crate::protocol::seal_evidence::sealed_restore(&database_id, entry))
             .collect::<std::result::Result<Vec<_>, _>>()
