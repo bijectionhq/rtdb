@@ -1,0 +1,92 @@
+{
+  "summary": "The order of byte strings as keys of ordered sets and maps. rtdb_value::byte_order_keys trusts one sentence of the standard library, that [u8], [u8; N] and Vec<u8> compare lexicographically, and proves that this order is lawful and that only equal bytes compare equal. A map keyed by a digest or by a byte string then answers under its key alone, and a key of several parts is ordered as its parts are. One law ties the sentence to the one that lex_native trusts about a call of the same comparison: they agree on bytes.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::byte_order_keys::two_byte_strings": "rust/crates/value/src/byte_order_keys.rs",
+    "proof::byte_order_keys::three_byte_strings": "rust/crates/value/src/byte_order_keys.rs",
+    "proof::byte_order_keys::lawful_by": "rust/crates/value/src/byte_order_keys.rs",
+    "proof::byte_order_keys::arrays_are_ordered": "rust/crates/value/src/byte_order_keys.rs",
+    "proof::byte_order_keys::byte_strings_are_ordered": "rust/crates/value/src/byte_order_keys.rs",
+    "proof::laws::the_two_statements_about_slices_agree": "verification/verus/byte_keys/laws.rs",
+    "proof::laws::one_array_is_found_and_no_other": "verification/verus/byte_keys/laws.rs",
+    "proof::laws::one_byte_string_is_found_and_no_other": "verification/verus/byte_keys/laws.rs",
+    "proof::laws::an_epoch_with_a_digest_is_ordered": "verification/verus/byte_keys/laws.rs"
+  },
+  "controls": {
+    "the_sentence_turns_the_order_of_slices": {
+      "defect": "The trusted order of slices is the reverse of the one that lex_native trusts.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_order_keys.rs",
+          "find": "#[trigger] <[u8] as OrdSpec>::cmp_spec(a, b) == byte_order(a@, b@),",
+          "replace": "#[trigger] <[u8] as OrdSpec>::cmp_spec(a, b) == byte_order(b@, a@),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_order_keys.rs",
+          "function": "byte_strings_are_ordered",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/byte_keys/laws.rs",
+          "function": "the_two_statements_about_slices_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_two_statements_are_tied_the_wrong_way": {
+      "defect": "The law compares the call with the order of the two slices exchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_keys/laws.rs",
+          "find": "ensures item_order(a@, b@) == <[u8] as OrdSpec>::cmp_spec(a, b),",
+          "replace": "ensures item_order(a@, b@) == <[u8] as OrdSpec>::cmp_spec(b, a),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_keys/laws.rs",
+          "function": "the_two_statements_about_slices_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_arrays_may_differ": {
+      "defect": "Arrays that compare equal may hold different bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_order_keys.rs",
+          "find": "        obeys_cmp_concrete_eq::<[u8; N]>(),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_keys/laws.rs",
+          "function": "one_array_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_byte_strings_may_differ": {
+      "defect": "Byte strings that compare equal may hold different bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_order_keys.rs",
+          "find": "        forall|a: Vec<u8>, b: Vec<u8>| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a@ == b@,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_keys/laws.rs",
+          "function": "one_byte_string_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

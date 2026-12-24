@@ -8746,3 +8746,14 @@ verification/verus/frame_keys/laws.rs	frame_keys	verus	keep	r-w1-core	Keys of a 
 verification/verus/frame_keys/laws.rs	-	verus	keep	r-w1-core	Keys of a contributor frame (no Lean rule): keys that are read ascend, and a set of keys has one form (frame_keys)	design	active
 verification/verus/frame_keys/proof.rs	frame_keys	verus	keep	r-w1-core	Keys of a contributor frame (no Lean rule): keys that are read ascend, and a set of keys has one form (frame_keys)	design	active
 verification/verus/frame_keys/proof.rs	-	verus	keep	r-w1-core	Keys of a contributor frame (no Lean rule): keys that are read ascend, and a set of keys has one form (frame_keys)	design	active
+rust/crates/value/src/lex.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+rust/crates/value/src/lex_native.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+rust/crates/value/src/byte_order_keys.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+rust/crates/value/src/comparison.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+rust/crates/value/src/lookup.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+verification/verus/byte_keys/area.json	-	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+verification/verus/byte_keys/area.json	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+verification/verus/byte_keys/laws.rs	-	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+verification/verus/byte_keys/laws.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+verification/verus/byte_keys/proof.rs	-	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
+verification/verus/byte_keys/proof.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active

@@ -857,6 +857,7 @@ The table says what is registered. A run record says what passed.
 | [`byte_budget`](../verus/byte_budget/area.json) | 24 | 21 | `rust/crates/budget/src/memory/overdraft.rs`, `rust/crates/typed/src/maintained/byte_sums.rs`, `rust/crates/typed/src/workspace/meter.rs` |
 | [`byte_difference`](../verus/byte_difference/area.json) | 1 | 3 | `rust/crates/value/src/byte_difference.rs` |
 | [`byte_fields`](../verus/byte_fields/area.json) | 20 | 12 | `rust/crates/value/src/field.rs` |
+| [`byte_keys`](../verus/byte_keys/area.json) | 9 | 4 | `rust/crates/value/src/byte_order_keys.rs` |
 | [`byte_sum`](../verus/byte_sum/area.json) | 8 | 6 | `rust/crates/value/src/byte_sum.rs` |
 | [`cadence`](../verus/cadence/area.json) | 3 | 2 | `rust/crates/cell/src/passes/cadence.rs` |
 | [`canonical_codec`](../verus/canonical_codec/area.json) | 17 | 7 | `rust/crates/value/src/codec.rs` |
@@ -4063,6 +4064,7 @@ None of them is mounted by a flagship area (`retained_watch_ack`, `reclaim_kerne
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
 | The library compares slices item by item, and a proper prefix is less | `rust/crates/value/src/lex_native.rs`, mounted by the areas that walk keys | Accepted: documented by the standard library. That this is the byte order of `lex` is proved. |
+| The library compares two byte strings (`[u8]`, `[u8; N]`, `Vec<u8>`) lexicographically: the first different byte decides, and a proper prefix is less | the axiom `byte_strings_compare_lexicographically` of `rust/crates/value/src/byte_order_keys.rs`, mounted by `byte_keys` | Accepted: documented by the standard library, read in the source of Rust 1.100.0, and a test compares the order with `lex::compare`. That the order is lawful is proved. It overlaps for `u8` with the two rows on slices and on arrays, which state what a call returns and not the order that a map needs. For slices they agree: `bytes_in_order` of `lex_native.rs` and the law `the_two_statements_about_slices_agree`. For arrays no law ties them. The order of texts would follow from this one if the library's comparison of `str` by its bytes were stated instead. That is not done. |
 | The library compares `String` and `str` lexicographically by their bytes | the axiom `texts_compare_by_their_bytes` of `rust/crates/value/src/text_order.rs`, mounted by `text_lookup`, `page_reach`, `entry`, `own_cut`, `adapter_submit_judge`, `domain_epoch`, `epoch_mask` | Accepted: documented by the standard library, and a test compares the order with `lex::compare`. That the order is lawful, and that `String` borrowed as `str` keeps it, is proved. |
 | The library compares arrays item by item | `verification/verus/trie_leaf_merge/laws.rs` | Accepted: documented by the standard library. |
 | `u128::from_be_bytes` gives the number that the bytes spell, the first highest | `rust/crates/format/src/iid_native.rs`, mounted by `iid_block` and `iid_bounds` | Accepted: documented by the standard library. That the numbers order as the bytes do is proved. |
