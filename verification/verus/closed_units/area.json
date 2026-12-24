@@ -1,11 +1,22 @@
 {
-  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and whoever relies on an entry that no run holds is refused, so no entry leaves the ledger before a run holds it and a lost marker is never a \"no\". That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers.",
+  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and whoever relies on an entry that no run holds is refused, so no entry leaves the ledger before a run holds it and a lost marker is never a \"no\". The number of entries that a reader relies on is made only where the listing and the head of the retirement account together for each entry that the masking mark counts, so a lost head is not a ledger that retired nothing. Runs that were opened before an entry was retired refuse whoever relies on it. That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/closed_units.rs",
-    "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
+    "rust/crates/erasure/src/passes/collection/erase_retirement.rs",
+    "rust/crates/erase-ledger/src/erase_ledger.rs"
   ],
   "flags": [
-    "--no-external-by-default"
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "pages",
+    "--verify-module",
+    "runs",
+    "--verify-module",
+    "relied",
+    "--verify-module",
+    "laws"
   ],
   "required_functions": {
     "proof::runs::next_run": "rust/crates/erase-ledger/src/closed_units/runs.rs",
@@ -13,6 +24,8 @@
     "proof::runs::joined_from": "rust/crates/erase-ledger/src/closed_units/runs.rs",
     "proof::runs::is_due": "rust/crates/erase-ledger/src/closed_units/runs.rs",
     "proof::runs::reaches": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+    "proof::relied::relied_on": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+    "proof::relied::Relied::is_held": "rust/crates/erase-ledger/src/closed_units/relied.rs",
     "proof::pages::word": "rust/crates/erase-ledger/src/closed_units/pages.rs",
     "proof::pages::pages_for": "rust/crates/erase-ledger/src/closed_units/pages.rs",
     "proof::pages::page_with": "rust/crates/erase-ledger/src/closed_units/pages.rs",
@@ -30,8 +43,11 @@
     "proof::laws::more_markers_never_answer_for_less": "verification/verus/closed_units/laws.rs",
     "proof::laws::a_joined_run_leaves_out_no_entry": "verification/verus/closed_units/laws.rs",
     "proof::laws::a_join_drops_no_unit": "verification/verus/closed_units/laws.rs",
+    "proof::laws::a_gap_ends_the_runs": "verification/verus/closed_units/laws.rs",
     "proof::laws::a_lost_marker_is_never_a_no": "verification/verus/closed_units/laws.rs",
-    "proof::laws::the_runs_stop_at_the_settled_entries": "verification/verus/closed_units/laws.rs"
+    "proof::laws::the_runs_stop_at_the_settled_entries": "verification/verus/closed_units/laws.rs",
+    "proof::laws::a_lost_head_and_a_lost_marker_give_no_answer": "verification/verus/closed_units/laws.rs",
+    "proof::laws::runs_kept_open_over_a_retirement_give_no_answer": "verification/verus/closed_units/laws.rs"
   },
   "controls": {
     "a_gap_is_passed_over": {
@@ -337,6 +353,91 @@
           "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
           "function": "joined_from",
           "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_lost_head_says_that_nothing_was_retired": {
+      "defect": "A listing that lacks an entry that the mark counts still gives a count.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "find": "Counted::Retired | Counted::Missing => return None,",
+          "replace": "Counted::Retired | Counted::Missing => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "function": "relied_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_retired_entries_are_not_counted": {
+      "defect": "A reader is told that it relies on no entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "find": "Some(Relied { issuer, entries: gone })",
+          "replace": "Some(Relied { issuer, entries: 0 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "function": "relied_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entries_without_a_mark_give_a_count": {
+      "defect": "Two entries stand without a mark at any position, and a count is given.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "find": "None => if positions.len() > 1 { return None; },",
+          "replace": "None => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "function": "relied_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "runs_kept_open_answer_after_a_retirement": {
+      "defect": "Runs that end before the entries that a reader relies on answer it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "find": "self.issuer.same(issuer) && reaches(entries, self.entries)",
+          "replace": "self.issuer.same(issuer)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "function": "is_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_count_of_another_ledger_counts": {
+      "defect": "A reader brings the count of another ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "find": "self.issuer.same(issuer) && reaches(entries, self.entries)",
+          "replace": "reaches(entries, self.entries)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
+          "function": "is_held",
+          "category": "postcondition not satisfied"
         }
       ]
     }

@@ -32,11 +32,36 @@ pub mod trie {
 #[path = "../../../rust/crates/unit-store/src/digest_step.rs"]
 pub mod digest_step;
 
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+pub mod coord {
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};
+}
+
+// What the listing of a ledger, its masking mark and the head of its retirement say together.
+#[path = "../../../rust/crates/erase-ledger/src/masking_mark/decision.rs"]
+mod decision;
+#[path = "../../../rust/crates/erase-ledger/src/retirement/record.rs"]
+mod record;
+mod masking_mark {
+    pub(crate) use crate::decision;
+}
+mod retirement {
+    pub(crate) use crate::record::*;
+}
+
 #[path = "../../../rust/crates/erase-ledger/src/closed_units/pages.rs"]
 mod pages;
 
 #[path = "../../../rust/crates/erase-ledger/src/closed_units/runs.rs"]
 mod runs;
+
+#[path = "../../../rust/crates/erase-ledger/src/closed_units/relied.rs"]
+mod relied;
 
 mod laws;
 

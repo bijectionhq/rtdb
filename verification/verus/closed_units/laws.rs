@@ -1,4 +1,8 @@
 use crate::pages::{self, Said, among};
+use crate::coord::DatabaseId;
+use crate::decision::{cuts, numbers};
+use crate::record::Retirement;
+use crate::relied::{Relied, relied_on};
 use crate::runs::{self, Cover, Span, chained, goes_on, holds, reached};
 use vstd::prelude::*;
 
@@ -142,6 +146,22 @@ fn a_join_drops_no_unit(all: Vec<[u8; 32]>, more: &[[u8; 32]], Ghost(unit): Ghos
     assert(among(joined@, unit));
 }
 
+/// Where no run holds the entry `gone`, the runs that are chosen end before it.
+proof fn a_gap_ends_the_runs(spans: Seq<Span>, runs: Seq<usize>, entries: int, gone: int)
+    requires
+        chained(spans, runs, entries), 1 <= gone,
+        forall|i: int| 0 <= i < spans.len() ==> !holds(#[trigger] spans[i], gone),
+    ensures entries < gone,
+{
+    if gone <= entries {
+        assert(runs.len() > 0);
+        assert(reached(spans, runs, 0) == 0);
+        assert(spans[runs[0] as int].from <= 1);
+        let run = no_entry_lies_between(spans, runs, entries, 0, gone);
+        assert(!holds(spans[runs[run] as int], gone));
+    }
+}
+
 /// CLOSED-8: where the marker of an entry is lost, nobody who relies on that entry or a later one gets an answer from the runs,
 /// so a unit behind the gap is never answered as open. And no entry leaves the ledger before a run holds it.
 fn a_lost_marker_is_never_a_no(spans: &[Span], relied: u64, Ghost(gone): Ghost<int>)
@@ -151,15 +171,7 @@ fn a_lost_marker_is_never_a_no(spans: &[Span], relied: u64, Ghost(gone): Ghost<i
 {
     let cover = runs::cover(spans);
     let answers = runs::reaches(cover.entries, relied);
-    proof {
-        if answers {
-            assert(cover.runs@.len() > 0);
-            assert(reached(spans@, cover.runs@, 0) == 0);
-            assert(spans@[cover.runs@[0] as int].from <= 1);
-            let run = no_entry_lies_between(spans@, cover.runs@, cover.entries as int, 0, gone);
-            assert(!holds(spans@[cover.runs@[run] as int], gone));
-        }
-    }
+    proof { a_gap_ends_the_runs(spans@, cover.runs@, cover.entries as int, gone); }
     assert(!answers);
 }
 
@@ -169,6 +181,45 @@ fn the_runs_stop_at_the_settled_entries(held: u64, settled: u64, awaited: bool)
 {
     let due = runs::is_due(held, settled, awaited);
     assert(!due);
+}
+
+/// CLOSED-10: a lost head of the retirement never says that nothing was retired. The mark counts `entries`, the ledger still
+/// lists `standing` of them, and `gone` is one of the others. Where the marker of its run is lost too, a reader gets either no
+/// count at all or one that the runs do not hold, whatever the head says and also where it is lost.
+fn a_lost_head_and_a_lost_marker_give_no_answer(
+    spans: &[Span], issuer: DatabaseId, positions: &[u64], through: u64, entries: u64, retired: Option<Retirement>,
+    Ghost(standing): Ghost<int>, Ghost(gone): Ghost<int>,
+)
+    requires
+        cuts(positions@, through, standing),
+        1 <= gone <= entries - standing,
+        forall|i: int| 0 <= i < spans@.len() ==> !holds(#[trigger] spans@[i], gone),
+{
+    let cover = runs::cover(spans);
+    if let Some(relied) = relied_on(issuer, positions, Some(through), entries, retired) {
+        let answers = relied.is_held(issuer, cover.entries);
+        proof {
+            let listed = choose|n: int| #[trigger] cuts(positions@, through, n) && numbers(entries as nat, relied.last() as nat, n as nat);
+            if listed < standing { assert(positions@[listed] <= through); }
+            if standing < listed { assert(positions@[standing] <= through); }
+            assert(listed == standing);
+            a_gap_ends_the_runs(spans@, cover.runs@, cover.entries as int, gone);
+        }
+        assert(!answers);
+    }
+}
+
+/// CLOSED-11: runs that were opened before an entry was retired, and that do not hold it, answer nobody who relies on it. So a
+/// register that is kept open never says that a unit of that entry is open.
+fn runs_kept_open_over_a_retirement_give_no_answer(opened: &[Span], issuer: DatabaseId, relied: Relied, Ghost(retired): Ghost<int>)
+    requires
+        1 <= retired <= relied.last(),
+        forall|i: int| 0 <= i < opened@.len() ==> !holds(#[trigger] opened@[i], retired),
+{
+    let cover = runs::cover(opened);
+    let answers = relied.is_held(issuer, cover.entries);
+    proof { a_gap_ends_the_runs(opened@, cover.runs@, cover.entries as int, retired); }
+    assert(!answers);
 }
 
 }

@@ -414,6 +414,17 @@ impl MaskingMarks {
         Ok((mark.erase, positions, prepared))
     }
 
+    /// On which entries of `issuer`'s ledger a reader relies without knowing their units: the retired ones. The head that counts
+    /// them is believed only where the mark counts no entry beside them and the listed ones. A ledger that lost its head, its mark
+    /// and its entries reads as one that never erased, as it does for every reader: only the log still knows then.
+    pub async fn relied_on(&self, store: &UnitStore, issuer: Uuid) -> Result<crate::closed_units::Relied> {
+        let mark = self.read(issuer).await?;
+        let (retired, positions) = retained_positions(store, &self.domain, issuer).await?;
+        let (mark, positions) = self.whole(store, issuer, mark, retired, positions).await?;
+        crate::closed_units::relied_on(rtdb_value::coord::DatabaseId(*issuer.as_bytes()), &positions, mark.erase, mark.entries, retired)
+            .ok_or_else(|| mark.erase.map_or_else(|| missing(Db(issuer)), |through| short_of(issuer, through)))
+    }
+
     /// Which of `issuer`'s erases through `through` have not settled: the entry stands and no receipt of it is published. A
     /// later erase can be due first, because a deadline runs from the request, so each of them is asked.
     pub async fn earliest_unsettled(&self, store: &UnitStore, issuer: Uuid, through: Version) -> Result<Unsettled> {

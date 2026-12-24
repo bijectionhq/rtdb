@@ -12,9 +12,9 @@
 //!
 //! The runs end at the settled entries ([`crate::settled`]), whose rows and units no kept root shows any more.
 //!
-//! A lost marker is a gap, and the runs behind it do not count. So whoever asks says on how many entries it relies, first of all
-//! the retired ones, and is refused where the runs end before them ([`runs::reaches`]). Without that, a unit behind the gap would
-//! be answered as not closed.
+//! A lost marker is a gap, and the runs behind it do not count. So whoever asks says on how many entries it relies ([`Relied`]),
+//! as the masking mark confirms them, and is refused where the runs end before them. Without that, a unit behind the gap would be
+//! answered as not closed. It says so with each question, because an entry can be retired after the runs were opened.
 //!
 //! No opening leaves a unit out of memory yet, and no write asks here. The retirement of an entry does.
 
@@ -23,17 +23,20 @@ use rtdb_blob::{error::Error as BlobError, key::ObjectKey};
 use rtdb_format::{timeseries::PackedBits, trie::{read_filter, write_filter}};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{keyrings::PublicationKeys, scoped_path::ScopedObjectPath, unit_store::UnitStore};
-use rtdb_value::{error::{Anomaly, Result}, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
 use uuid::Uuid;
 
 use crate::{
     erase_ledger::{corrupt, entry, entry_key, put_once, put_unit, stored_positions}, retirement::{self, window::following}, settled::Settled,
 };
 use pages::{Answer, Said, answer, asks_for, dealt, filter_of, gather, is_in, page_with, pages_for};
+pub use relied::Relied;
+pub(crate) use relied::relied_on;
 use runs::{Cover, Span, cover, is_due, joined_from, reaches};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod pages;
+mod relied;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod runs;
 
@@ -121,23 +124,31 @@ impl Standing {
     fn entries(&self) -> u64 { self.reached.map_or(0, |reached| reached.entries) }
 }
 
-/// The runs that stand, where they hold each of the first `relied` entries, and [`crate::errors::CLOSED_UNITS_SHORT`] where
-/// they end before. Whoever relies on an entry has learned of it before this listing.
-///
-/// No marker is opened, so one whose writer stopped before it published its key counts too: its run was complete.
-async fn standing(store: &UnitStore, domain: &str, issuer: Uuid, relied: u64) -> Result<Standing> {
+/// The refusal of runs that end at `entries`, before an entry whose units only they know.
+fn short(issuer: Uuid, entries: u64) -> Anomaly {
+    Anomaly::from_code(crate::errors::CLOSED_UNITS_SHORT, format!(
+        "The runs of closed units of {issuer} end at entry {entries}, and the units of a later one are looked for there"))
+}
+
+/// The runs that stand. No marker is opened, so one whose writer stopped before it published its key counts too: its run was
+/// complete.
+async fn listed(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Standing> {
     let directory = markers(domain, issuer)?;
     let mut named = Vec::new();
     for object in store.list(Some(directory.key())).await? { named.push(Run::parse(&directory, &object.key)?); }
     let spans: Vec<Span> = named.iter().map(|run| run.span).collect();
     let Cover { runs, entries } = cover(&spans);
-    if !reaches(entries, relied) {
-        return Err(Anomaly::from_code(crate::errors::CLOSED_UNITS_SHORT, format!(
-            "The runs of closed units of {issuer} end at entry {entries}, and the units of the entries through {relied} are looked for there")));
-    }
     let chosen: Vec<Run> = runs.into_iter().filter_map(|at| named.get(at).copied()).collect();
     let reached = chosen.last().map(|last| Settled { through: last.span.through, entries });
     Ok(Standing { named, chosen, reached })
+}
+
+/// The runs that stand, where they hold each of the first `through` entries, and [`crate::errors::CLOSED_UNITS_SHORT`] where they
+/// end before.
+async fn standing(store: &UnitStore, domain: &str, issuer: Uuid, through: u64) -> Result<Standing> {
+    let standing = listed(store, domain, issuer).await?;
+    if !reaches(standing.entries(), through) { return Err(short(issuer, standing.entries())); }
+    Ok(standing)
 }
 
 /// The closed units of one ledger through the last entry that its runs hold.
@@ -151,18 +162,32 @@ pub struct ClosedUnits<'a> {
 
 impl<'a> ClosedUnits<'a> {
     /// Reads the markers and the filter of each run that counts. Refuses where a filter cannot be read, or where the runs end
-    /// before entry `relied`: the last one whose units the caller does not know itself, because it was retired or left out of
-    /// memory. The caller reads that number first, and opens again once an entry behind it is retired.
-    pub async fn open(store: &'a UnitStore, domain: &'a str, issuer: Uuid, relied: u64) -> Result<Self> {
-        let standing = standing(store, domain, issuer, relied).await?;
+    /// before an entry that the caller relies on. The caller takes `relied` first
+    /// ([`crate::erase_ledger::MaskingMarks::relied_on`]), so each run that held a retired entry stands by then.
+    pub async fn open(store: &'a UnitStore, domain: &'a str, issuer: Uuid, relied: Relied) -> Result<Self> {
+        let standing = listed(store, domain, issuer).await?;
+        if !relied.is_held(DatabaseId(*issuer.as_bytes()), standing.entries()) { return Err(short(issuer, standing.entries())); }
+        Self::over(store, domain, issuer, standing).await
+    }
+
+    async fn over(store: &'a UnitStore, domain: &'a str, issuer: Uuid, standing: Standing) -> Result<Self> {
         let mut filters = Vec::new();
         for run in &standing.chosen { filters.push(run.read_filter(store, domain, issuer).await?); }
         Ok(Self { store, domain, issuer, standing, filters })
     }
 
-    /// Whether an erase through the last entry of the runs closed `unit`. An error says that a page could not be read and that
-    /// no other one holds the unit. Then nobody knows, and the caller refuses.
-    pub async fn is_closed(&self, unit: &[u8; 32]) -> Result<bool> {
+    /// Whether an erase through the last entry of these runs closed `unit`, for a reader that relies on `relied`. An entry that was
+    /// retired since they were opened may lie behind them. Then the answer is [`crate::errors::CLOSED_UNITS_SHORT`], and the caller
+    /// opens again. Another error says that a page could not be read and that no other one holds the unit: nobody knows, and the
+    /// caller refuses.
+    pub async fn is_closed(&self, relied: Relied, unit: &[u8; 32]) -> Result<bool> {
+        if !relied.is_held(DatabaseId(*self.issuer.as_bytes()), self.standing.entries()) {
+            return Err(short(self.issuer, self.standing.entries()));
+        }
+        self.holds(unit).await
+    }
+
+    async fn holds(&self, unit: &[u8; 32]) -> Result<bool> {
         let (mut said, mut unread) = (Vec::new(), None);
         for (run, marks) in self.standing.chosen.iter().zip(&self.filters) {
             if !asks_for(marks, unit) {
@@ -190,7 +215,8 @@ impl<'a> ClosedUnits<'a> {
 pub async fn close(
     store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, settled: Settled, awaited: bool,
 ) -> Result<()> {
-    // The units of a retired entry are in the runs only.
+    // The units of a retired entry are in the runs only. A lost head needs no other check here: the entries that it counted are
+    // missing below, and that is refused.
     let retired = retirement::entries(retirement::frontier(store, domain, issuer).await?);
     let (Standing { chosen, .. }, held, mut units) = loop {
         let standing = standing(store, domain, issuer, retired).await?;
@@ -260,7 +286,7 @@ async fn units_between(store: &UnitStore, domain: &str, issuer: Uuid, reached: O
 pub async fn outlives(
     store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, entry: Settled, units: &[[u8; 32]],
 ) -> Result<()> {
-    let closed = ClosedUnits::open(store, domain, issuer, entry.entries).await?;
+    let closed = ClosedUnits::over(store, domain, issuer, standing(store, domain, issuer, entry.entries).await?).await?;
     for run in &closed.standing.chosen {
         match opened_marker(store, domain, issuer, &closed.standing.named, run.run).await? {
             Some(marker) => store.publish_erase_closure([marker]).await?,
@@ -268,7 +294,7 @@ pub async fn outlives(
         }
     }
     for unit in units {
-        if !closed.is_closed(unit).await? {
+        if !closed.holds(unit).await? {
             return Err(corrupt(format!("The runs of {issuer} lack a unit that its erase at {} closed", entry.through)));
         }
     }
@@ -327,7 +353,10 @@ mod tests {
             close(&self.store, &self.marks, &self.marking, DOMAIN, ISSUER, settled, awaited).await
         }
 
-        async fn opened(&self) -> ClosedUnits<'_> { ClosedUnits::open(&self.store, DOMAIN, ISSUER, 0).await.unwrap() }
+        /// The runs as they stand, for a caller that relies on none of their entries.
+        async fn opened(&self) -> ClosedUnits<'_> {
+            ClosedUnits::over(&self.store, DOMAIN, ISSUER, listed(&self.store, DOMAIN, ISSUER).await.unwrap()).await.unwrap()
+        }
 
         async fn outlives(&self, entry: u8) -> Result<()> {
             let units = [unit(entry)];
@@ -346,12 +375,12 @@ mod tests {
         let closed = ledger.opened().await;
         assert_eq!((closed.standing.named.len(), closed.standing.chosen.len()), (2, 2), "a repeat writes nothing");
         assert_eq!(closed.standing.reached, Some(Settled { through: 30, entries: 3 }));
-        for number in 1..=3 { assert!(closed.is_closed(&unit(number)).await.unwrap(), "{number}"); }
-        for number in [4, 5, 9] { assert!(!closed.is_closed(&unit(number)).await.unwrap(), "{number} is not settled or not closed"); }
+        for number in 1..=3 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
+        for number in [4, 5, 9] { assert!(!closed.holds(&unit(number)).await.unwrap(), "{number} is not settled or not closed"); }
         ledger.close(4, true).await.unwrap();
         let closed = ledger.opened().await;
         assert_eq!(closed.standing.chosen.len(), 1, "both runs are joined with the new unit");
-        for number in 1..=4 { assert!(closed.is_closed(&unit(number)).await.unwrap(), "{number}"); }
+        for number in 1..=4 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
         ledger.outlives(4).await.unwrap();
         assert_eq!(ledger.outlives(5).await.unwrap_err().code, crate::errors::CLOSED_UNITS_SHORT);
     }
@@ -363,9 +392,9 @@ mod tests {
         ledger.close(1, true).await.unwrap();
         let unnamed = Run { run: Uuid::from_u128(7), ..ledger.opened().await.standing.chosen[0] };
         put_unit(&ledger.marking, unnamed.page(DOMAIN, ISSUER, 0).unwrap(), Bytes::from([PAGE, &unit(2)].concat())).await.unwrap();
-        assert!(!ledger.opened().await.is_closed(&unit(2)).await.unwrap() && ledger.outlives(2).await.is_err());
+        assert!(!ledger.opened().await.holds(&unit(2)).await.unwrap() && ledger.outlives(2).await.is_err());
         ledger.close(2, true).await.unwrap();
-        assert!(ledger.opened().await.is_closed(&unit(2)).await.unwrap() && ledger.outlives(2).await.is_ok());
+        assert!(ledger.opened().await.holds(&unit(2)).await.unwrap() && ledger.outlives(2).await.is_ok());
     }
 
     /// Unrun.
@@ -378,7 +407,7 @@ mod tests {
         let filter = Bytes::from([FILTER, &write_filter(&filter_of(&[unit(1), unit(3)]))].concat());
         put_unit(&ledger.marking, lost.filter(DOMAIN, ISSUER).unwrap(), filter).await.unwrap();
         name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, lost).await.unwrap();
-        assert!(ledger.opened().await.is_closed(&unit(3)).await.is_err(), "a page that is not read is no answer");
+        assert!(ledger.opened().await.holds(&unit(3)).await.is_err(), "a page that is not read is no answer");
         assert!(ledger.outlives(3).await.is_err());
 
         let gap = Ledger::of(1..=1).await;
@@ -387,9 +416,9 @@ mod tests {
         assert!(gap.opened().await.standing.reached.is_none());
     }
 
-    /// Unrun. Entry 2 was retired, so only the runs know its unit, and the marker of the run that holds it is lost.
+    /// Unrun. The runs that hold entry 2 and entry 3 are written, and the marker of the first is lost.
     #[tokio::test]
-    async fn a_lost_marker_refuses_whoever_relies_on_an_entry_behind_it() {
+    async fn an_entry_behind_a_lost_marker_does_not_count_as_held() {
         let ledger = Ledger::of(1..=3).await;
         ledger.close(1, true).await.unwrap();
         let first = ledger.opened().await.standing.chosen[0];
@@ -397,12 +426,53 @@ mod tests {
         let name = async |run: Run| name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, run).await.unwrap();
         name(run(3)).await;
         for relied in [2, 3] {
-            let refused = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, relied).await.err().expect("the runs end at entry 1");
+            let refused = standing(&ledger.store, DOMAIN, ISSUER, relied).await.err().expect("the runs end at entry 1");
             assert_eq!(refused.code, crate::errors::CLOSED_UNITS_SHORT);
         }
-        assert!(ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, 1).await.is_ok());
+        assert!(standing(&ledger.store, DOMAIN, ISSUER, 1).await.is_ok());
         name(run(2)).await;
         assert_eq!(standing(&ledger.store, DOMAIN, ISSUER, 3).await.unwrap().entries(), 3);
+    }
+
+    /// Unrun. The entries 1 and 2 were retired and removed, so only the runs know their units. First the head of the retirement and
+    /// the marker are lost together, then the marker alone. At last entry 3 is retired while the runs are open.
+    #[tokio::test]
+    async fn no_unit_of_a_retired_entry_is_open_whatever_was_lost_with_it() {
+        use crate::{erase_ledger::MaskingMarks, masking_mark::MaskingMarkRegisters, retirement::{Retirement, tests::plant}};
+        use rtdb_store::register::Db;
+
+        let ledger = Ledger::of(3..=4).await;
+        let registers = rtdb_log::terminal_register::Registers::in_memory();
+        let marks = MaskingMarks::new(registers.clone(), DOMAIN.into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        let register = MaskingMarkRegisters::new(registers.objects());
+        register.open_masking_mark(DOMAIN, Db(ISSUER)).await.unwrap();
+        for entry in 1..=4_u64 {
+            let before = (entry > 1).then(|| 10 * (entry - 1));
+            register.advance_masking_mark(DOMAIN, Db(ISSUER), 10 * entry, before, entry).await.unwrap();
+        }
+        let relied = async || marks.relied_on(&ledger.store, ISSUER).await;
+        assert_eq!(relied().await.unwrap_err().code, crate::errors::ERASE_LEDGER, "two entries are missing and no head counts them");
+
+        let head = |entry: u64| Retirement { through: 10 * entry, floor: 10 * entry + 1, digest: [0; 32], entries: entry };
+        plant(&ledger.store, DOMAIN, ISSUER, None, head(2)).await;
+        let two = relied().await.unwrap();
+        let refused = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, two).await.err().expect("no run stands");
+        assert_eq!(refused.code, crate::errors::CLOSED_UNITS_SHORT);
+
+        let units = [unit(1), unit(2)];
+        let run = Run { span: Span { from: 1, to: 2, through: 20 }, units: 2, run: Uuid::from_u128(7), marker: Uuid::from_u128(8) };
+        for (key, bytes) in [
+            (run.filter(DOMAIN, ISSUER).unwrap(), [FILTER, &write_filter(&filter_of(&units))].concat()),
+            (run.page(DOMAIN, ISSUER, 0).unwrap(), [PAGE, units.as_flattened()].concat()),
+        ] { put_unit(&ledger.marking, key, Bytes::from(bytes)).await.unwrap(); }
+        name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, run).await.unwrap();
+        let closed = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, two).await.unwrap();
+        assert!(closed.is_closed(two, &unit(2)).await.unwrap() && !closed.is_closed(two, &unit(9)).await.unwrap());
+
+        plant(&ledger.store, DOMAIN, ISSUER, Some(head(2)), head(3)).await;
+        let three = relied().await.unwrap();
+        let refused = closed.is_closed(three, &unit(3)).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::CLOSED_UNITS_SHORT, "these runs were opened before entry 3 was retired");
     }
 
     /// Unrun. The writer of the only marker stopped before it published the key.
