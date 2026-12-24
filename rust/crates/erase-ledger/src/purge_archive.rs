@@ -219,6 +219,12 @@ impl<'a> PurgeArchive<'a> {
         }
     }
 
+    /// Whether the receipt was given up ([`Self::give_up`]).
+    pub async fn given_up(&self, issuer: Uuid, position: u64) -> Result<bool> {
+        let held = read::<Receipt>(self.registers, &self.key(issuer, position)?).await?;
+        Ok(held.is_some_and(|record| matches!(record.value, Receipt::GivenUp)))
+    }
+
     /// Publishes the prepared receipt, or answers the one that is published. `None` where the proposal was withdrawn, or the
     /// receipt given up.
     pub async fn publish(&self, issuer: Uuid, position: u64, entry: &Entry) -> Result<Option<ArchivedPurge>> {
@@ -364,7 +370,8 @@ pub(crate) mod tests {
         let issuer = Uuid::from_u128(1);
         let entry = entry(issuer);
         archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
-        for _ in 0..2 { assert!(archive.give_up(issuer, 8).await.unwrap()); }
+        assert!(!archive.given_up(issuer, 8).await.unwrap(), "a proposal is no such word");
+        for _ in 0..2 { assert!(archive.give_up(issuer, 8).await.unwrap() && archive.given_up(issuer, 8).await.unwrap()); }
         assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None, "the proposal of another node is lost");
         archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
         assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), None);

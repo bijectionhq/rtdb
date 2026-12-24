@@ -27,6 +27,9 @@ pub(super) struct Asked {
     pub(super) open_elsewhere: bool,
     /// The legal deadline of the erase is past by the keepers' time.
     pub(super) late: bool,
+    /// An earlier pass gave the receipt up for good and stopped before it stored the record. It found every relative without a
+    /// doubt then, and no receipt can come any more.
+    pub(super) given_up: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -45,11 +48,13 @@ verus! {
 
 /// Everything is gone. Where relatives live on, no open line leaves a doubt about what they store.
 pub(crate) open spec fn all_gone(asked: Asked) -> bool {
-    !asked.held && asked.destroyed && (asked.read ==> !asked.needs_pass && !asked.open_elsewhere)
+    !asked.held && asked.destroyed && (asked.read && !asked.given_up ==> !asked.needs_pass && !asked.open_elsewhere)
 }
 
 /// A line never comes, or the law gives no more time for it.
-pub(crate) open spec fn no_proof_comes(asked: Asked) -> bool { asked.needs_issuer || asked.needs_pass || asked.late }
+pub(crate) open spec fn no_proof_comes(asked: Asked) -> bool {
+    asked.needs_issuer || asked.needs_pass || asked.late || asked.given_up
+}
 
 }
 
@@ -60,6 +65,7 @@ pub(crate) open spec fn no_proof_comes(asked: Asked) -> bool { asked.needs_issue
 pub(super) fn word(asked: Asked) -> Word {
     if asked.proved { return Word::Proved; }
     if asked.held || !asked.destroyed { return Word::Wait; }
+    if asked.given_up { return Word::Unproven; }
     if asked.read && (asked.needs_pass || asked.open_elsewhere) { return Word::Wait; }
     if asked.needs_issuer || asked.needs_pass || asked.late { Word::Unproven } else { Word::Wait }
 }

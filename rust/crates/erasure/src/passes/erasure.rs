@@ -587,7 +587,7 @@ pub struct EraseOutcome {
 /// Scheduling outcome only. Neither a timer nor a closed swap is a retirement certificate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArchiveVisit {
-    /// The ledger entry has retired or disposal has settled past its lease.
+    /// The ledger entry has retired, the receipt was given up, or disposal has settled past its lease.
     Done,
     /// Missing evidence or a live hold. Keep this generation's successor.
     Pending,
@@ -1619,6 +1619,8 @@ impl Collector {
             }
         }.await;
         let Some(receipt) = self.paging(issuer, position, published).await? else {
+            // The issuer ended and its disposal gave the receipt up. It stores that itself, so nothing is left to visit.
+            if marks.purge_archive(store).given_up(issuer, position).await? { return Ok(ArchiveVisit::Done); }
             self.page_outstanding(issuer, position, crate::errors::ERASE_AUDIT_FAILED.name).await;
             return Ok(ArchiveVisit::Pending);
         };

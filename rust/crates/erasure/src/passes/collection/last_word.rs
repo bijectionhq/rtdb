@@ -125,6 +125,7 @@ impl Reclamation<'_> {
             proved: false, held, destroyed, read, needs_issuer: open(Needs::Issuer), needs_pass: open(Needs::Pass), open_elsewhere: open(Needs::Elsewhere),
             // With no witness nothing is late, and the next pass asks again.
             late: self.witnessed_lower(issuer).await.is_some_and(|lower| lower.as_timestamp() > erase_by),
+            given_up: records.receipt_given_up(committed).await?,
         });
         if said == Word::Unproven && !records.record_unproven(committed, missing).await? { return Ok(Word::Proved); }
         Ok(said)
@@ -177,6 +178,7 @@ mod tests {
     /// Everything is gone, no relative reads the ledger, and the review of the issuer's own log is open.
     const GONE: Asked = Asked {
         proved: false, held: false, destroyed: true, read: false, needs_issuer: false, needs_pass: false, open_elsewhere: false, late: false,
+        given_up: false,
     };
 
     #[test]
@@ -191,6 +193,16 @@ mod tests {
         assert_eq!(word(GONE), Word::Wait);
         assert_eq!(word(Asked { open_elsewhere: true, ..GONE }), Word::Wait);
         assert_eq!(word(Asked { open_elsewhere: true, late: true, ..GONE }), Word::Unproven);
+    }
+
+    /// The lines can close after an earlier pass gave the receipt up, and then nothing else would end the wait.
+    #[test]
+    fn a_receipt_that_was_given_up_is_followed_by_its_record_unless_a_hold_stands() {
+        let given_up = Asked { given_up: true, ..GONE };
+        assert_eq!(word(given_up), Word::Unproven);
+        assert_eq!(word(Asked { read: true, open_elsewhere: true, ..given_up }), Word::Unproven);
+        assert_eq!(word(Asked { held: true, ..given_up }), Word::Wait);
+        assert_eq!(word(Asked { destroyed: false, ..given_up }), Word::Wait);
     }
 
     #[test]

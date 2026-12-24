@@ -23,7 +23,8 @@
     "proof::laws::no_erase_loses_its_ledger_without_a_word": "verification/verus/erase_last_word/laws.rs",
     "proof::step::giving_up": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
     "proof::laws::a_given_up_receipt_stays_given_up": "verification/verus/erase_last_word/laws.rs",
-    "proof::laws::a_published_receipt_is_never_given_up": "verification/verus/erase_last_word/laws.rs"
+    "proof::laws::a_published_receipt_is_never_given_up": "verification/verus/erase_last_word/laws.rs",
+    "proof::laws::a_given_up_receipt_is_not_waited_for": "verification/verus/erase_last_word/laws.rs"
   },
   "controls": {
     "a_hold_is_ended_by_the_deadline": {
@@ -146,6 +147,23 @@
         {
           "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
           "function": "preparing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_given_up_receipt_is_waited_for": {
+      "defect": "A pass stops after it gave the receipt up, the open line closes, and the erase waits past the legal deadline for a receipt that can not come.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "    if asked.given_up { return Word::Unproven; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "word",
           "category": "postcondition not satisfied"
         }
       ]

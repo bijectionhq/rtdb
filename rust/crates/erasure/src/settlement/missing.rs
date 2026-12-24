@@ -109,6 +109,14 @@ impl ErasureRecords<'_> {
         Ok(true)
     }
 
+    /// Whether an earlier pass gave up the receipt of `committed` for good.
+    pub(crate) async fn receipt_given_up(&self, committed: &CommittedErase) -> Result<bool> {
+        match self.purge_archive() {
+            Some(archive) => archive.given_up(self.issuer, committed.basis.position()).await,
+            None => Ok(false),
+        }
+    }
+
     /// Whether the last word on the erase at `position` is stored.
     pub(crate) async fn has_last_word(&self, position: u64) -> Result<bool> { Ok(self.last_word(position).await?.is_some()) }
 }

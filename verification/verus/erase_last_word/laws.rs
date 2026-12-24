@@ -67,4 +67,13 @@ fn a_published_receipt_is_never_given_up<P>(held: Receipt<P>)
     assert(given is Refuse);
 }
 
+/// LAST-WORD-8: once a receipt is given up, only a legal hold or content that is left keeps its erase waiting, whatever lines
+/// have closed since.
+fn a_given_up_receipt_is_not_waited_for(asked: Asked)
+    requires asked.given_up, !asked.held, asked.destroyed,
+{
+    let said = word(asked);
+    assert(!(said is Wait));
+}
+
 }
