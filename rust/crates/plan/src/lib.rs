@@ -51,6 +51,7 @@ mod decorrelate;
 mod equal_columns;
 mod group_filter;
 mod join_push;
+mod node_walk;
 mod optimize;
 pub mod pushdown;
 mod rewrite;

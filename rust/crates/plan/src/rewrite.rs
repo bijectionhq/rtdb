@@ -122,12 +122,10 @@ pub struct Ids(u32);
 impl Ids {
     pub fn after(relation: &Relation) -> Result<Self> {
         let mut highest = 0;
-        let mut pending = vec![relation];
-        while let Some(relation) = pending.pop() {
+        for relation in relation.nodes() {
             let ids = relation.schema().fields().iter().map(|field| field.id.0)
                 .chain(relation.expressions().into_iter().flat_map(|expression| expression.referenced_columns()).map(|id| id.0));
             highest = ids.fold(highest, u32::max);
-            pending.extend(relation.children().into_iter().map(Arc::as_ref));
         }
         Ok(Self(rtdb_value::counter::next_u32(highest, exhausted)?))
     }

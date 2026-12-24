@@ -1,0 +1,67 @@
+{
+  "summary": "The one walk over the nodes of a plan lists every node once, each before its inputs and the inputs in their written order. A check over a whole plan reads this list.",
+  "caller_sources": [
+    "rust/crates/plan/src/decorrelate.rs",
+    "rust/crates/plan/src/relation.rs",
+    "rust/crates/plan/src/rewrite.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::node_walk::nodes": "rust/crates/plan/src/node_walk.rs"
+  },
+  "controls": {
+    "a_node_is_left_out": {
+      "defect": "A node is walked and not listed, so its inputs stand in its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/node_walk.rs",
+          "find": "        found.push(node);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/node_walk.rs",
+          "function": "nodes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_walk_begins_with_nothing": {
+      "defect": "The list is empty for every plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/node_walk.rs",
+          "find": "    pending.push(root);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/node_walk.rs",
+          "function": "nodes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_node_is_left_out": {
+      "defect": "A volatile call in the last leaf is not seen, and a dependent plan runs once for all rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/node_walk.rs",
+          "find": "    found\n}\n\n#[cfg(all(test",
+          "replace": "    let _ = found.pop();\n    found\n}\n\n#[cfg(all(test"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/node_walk.rs",
+          "function": "nodes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -385,6 +385,14 @@ pub struct Relation { schema: Schema, node: RelationNode }
 #[derive(Serialize, Deserialize)]
 struct RelationParts { schema: Schema, node: RelationNode }
 
+impl crate::node_walk::Inputs for Relation {
+    fn push_inputs<'a>(&'a self, pending: &mut Vec<&'a Self>) {
+        let from = pending.len();
+        self.for_each_child(|input| pending.push(input));
+        if let Some(added) = pending.get_mut(from..) { added.reverse(); }
+    }
+}
+
 impl Relation {
     pub fn new(schema: Schema, node: RelationNode) -> Result<Self> {
         let result = Self { schema, node };
@@ -569,12 +577,17 @@ impl Relation {
         indices
     }
 
-    pub fn dependencies(&self) -> Vec<TableBinding> {
-        let mut result = if let RelationNode::Scan(scan) = &self.node { vec![scan.table.clone()] } else { vec![] };
-        for child in self.children() {
-            for dependency in child.dependencies() { if !result.contains(&dependency) { result.push(dependency); } }
+    /// This relation and every one beneath it, each before its inputs. A reference gives itself and not its binding, which
+    /// the `Let` around it gives.
+    pub fn nodes(&self) -> Vec<&Self> { crate::node_walk::nodes(self) }
+
+    /// The tables that the plan scans, in the order of their first scan.
+    pub fn dependencies(&self) -> Vec<&TableBinding> {
+        let mut found = Vec::new();
+        for relation in self.nodes() {
+            if let RelationNode::Scan(scan) = &relation.node && !found.contains(&&scan.table) { found.push(&scan.table); }
         }
-        result
+        found
     }
 
     pub fn validate(&self) -> Result<()> {

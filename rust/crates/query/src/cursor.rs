@@ -333,7 +333,7 @@ impl PreparedQuery {
 
     async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, fill_row_batches: bool) -> Result<QueryCursor> {
         if parameters.len() < self.required_parameter_count { return Err(invalid(crate::errors::MISSING_PARAMETER, "Query has fewer parameters than its prepared plan")); }
-        let deps = dependencies(self.relation());
+        let deps = self.relation().dependencies();
         let context = context.open_statement(&deps).await?;
         self.check_dependencies(&context, &deps)?;
         let bound = parameters.iter().try_fold(self.allocation_bound()?, |bytes, value| {
@@ -360,7 +360,7 @@ impl PreparedQuery {
         let temporary = context.memory.reserve(bound)?;
         let execution_types = declared_field_types(&self.declared(types.len(), EmissionMode::Execution)?, types, EmissionMode::Execution);
         let mut parameters = BoundParameters::from_arrow(batch, row, execution_types, &context.memory)?;
-        let deps = dependencies(self.relation());
+        let deps = self.relation().dependencies();
         let context = context.open_statement(&deps).await?;
         if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.as_parameters()); }
         self.check_dependencies(&context, &deps)?;
@@ -603,17 +603,6 @@ fn parameter_projection_expression(expression: &Expr) -> bool {
         Expr::Parameter { .. } | Expr::Column { .. } => true,
         _ => rtdb_eval::is_compute_expr(expression),
     })
-}
-
-/// `Relation::dependencies`, borrowed from the plan.
-fn dependencies(relation: &Relation) -> Vec<&rtdb_plan::TableBinding> {
-    fn visit<'a>(relation: &'a Relation, found: &mut Vec<&'a rtdb_plan::TableBinding>) {
-        if let RelationNode::Scan(scan) = relation.node() && !found.contains(&&scan.table) { found.push(&scan.table); }
-        relation.for_each_child(|child| visit(child, found));
-    }
-    let mut found = Vec::new();
-    visit(relation, &mut found);
-    found
 }
 
 fn projection_has_computation(mut relation: &Relation) -> bool {
@@ -1210,9 +1199,8 @@ mod tests {
         };
         let inner = Arc::new(Relation::join(scan("b", 1)?, scan("a", 2)?, JoinKind::Cross, None)?);
         let relation = Relation::join(scan("a", 0)?, inner, JoinKind::Cross, None)?;
-        let borrowed = dependencies(&relation).into_iter().cloned().collect::<Vec<_>>();
-        assert_eq!(borrowed, relation.dependencies());
-        assert_eq!(borrowed.len(), 2);
+        let tables = relation.dependencies().into_iter().map(|table| table.name.table.table.as_str()).collect::<Vec<_>>();
+        assert_eq!(tables, ["a", "b"]);
         Ok(())
     }
 

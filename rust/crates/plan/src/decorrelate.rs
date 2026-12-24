@@ -48,15 +48,12 @@ impl Correlation<'_> {
     }
 
     fn references(&self, relation: &Relation) -> bool {
-        let mut pending = vec![relation];
-        while let Some(relation) = pending.pop() {
+        relation.nodes().into_iter().any(|relation| {
             let mut found = false;
             each_expression(relation, &mut |expression| found |= self.in_expression(expression));
             if let RelationNode::Aggregate { aggregates, .. } = relation.node() { found |= self.in_fractions(aggregates); }
-            if found { return true; }
-            pending.extend(relation.children().into_iter().map(Arc::as_ref));
-        }
-        false
+            found
+        })
     }
 
     /// Whether a percentile reads its fraction from a bound parameter, which no expression can replace.
@@ -92,17 +89,14 @@ fn each_expression(relation: &Relation, f: &mut impl FnMut(&Expr)) {
 /// and each pair of rows its own value, and an outer reference counts the applies around it.
 fn movable(relation: &Relation, arguments: &[(usize, Expr)]) -> bool {
     if arguments.iter().any(|(_, argument)| argument.volatility().is_volatile()) { return false; }
-    let mut pending = vec![relation];
-    while let Some(relation) = pending.pop() {
+    relation.nodes().into_iter().all(|relation| {
         let mut fixed = false;
         each_expression(relation, &mut |expression| {
             fixed |= expression.volatility().is_volatile();
             expression.visit(&mut |expression| fixed |= matches!(expression, Expr::Correlated { .. }));
         });
-        if fixed { return false; }
-        pending.extend(relation.children().into_iter().map(Arc::as_ref));
-    }
-    true
+        !fixed
+    })
 }
 
 /// Row numbering counts the rows of the relation it is evaluated over, which a lifted projection would change.
