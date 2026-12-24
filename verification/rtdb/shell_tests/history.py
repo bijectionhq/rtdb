@@ -374,7 +374,7 @@ class HistoryShellTests(ShellCase):
             ("an older refresh cannot replace a newer cached ledger prefix",
              "if turn > self.turn {", "if true {"),
             ("a refresh answers from the ledgers of its own chain",
-             "Reading::of(own, &judged, &self.birth_masks).erasures", "Arc::clone(&shared.erasures)"),
+             "} else {\n            Reading::of(own, &judged, &self.birth_masks).erasures", "} else {\n            Arc::clone(&shared.erasures)"),
             ("inherited correction subjects come only from the bounded captured ancestor suffix",
              "let end = ledger.positions.binary_search(&through)",
              "let end = ledger.positions.binary_search(&ledger.newest().unwrap())"),
