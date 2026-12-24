@@ -4477,7 +4477,7 @@ async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
     let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
     let publish = async |writer: &mut WriterCore, lease| {
         writer.publish_publication_ordered(admission, &id, staged.manifest, None, None,
-            DecisionVisibility::unrestricted(), Default::default(), false, None, None, lease, Default::default()).await
+            DecisionVisibility::unrestricted(), Default::default(), false, None, None, lease, Default::default(), None).await
     };
     let lease = |until| Some(GenerationLease::new([1; 16], 4, Timestamp(until), [unit]).unwrap());
     let expired = publish(&mut writer, lease(0)).await.unwrap();
@@ -4559,7 +4559,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     let staged = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap();
     let publish = async |writer: &mut WriterCore, id: &PublicationId, turn: Turn| {
         writer.publish_publication_ordered(admission, id, staged.manifest, None, None,
-            DecisionVisibility::unrestricted(), turn, true, None, None, None, Default::default()).await
+            DecisionVisibility::unrestricted(), turn, true, None, None, None, Default::default(), None).await
     };
     let original = publish(&mut writer, &id, turn.clone()).await.unwrap();
     assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));
@@ -12065,7 +12065,7 @@ async fn a_write_waits_its_turn_where_every_place_is_taken() {
     let mut mistaken = behind.admitted_by_mistake();
     // The node of the test has 384 places.
     let others: Vec<_> = mistaken.by_ref().take(400).map(|unit| UnitDigest::of(&unit).0).collect();
-    let ask = |behind: &ClosedBehind| rtdb_erase_ledger::erase_ledger::closes_one(&behind.masks(), others.iter().copied());
+    let ask = |behind: &ClosedBehind| rtdb_erase_ledger::erase_ledger::closes_one(&behind.masks(), None, others.iter().copied());
     assert_eq!(ask(&behind).unwrap_err().code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
 
     let writes = [behind.put(10, vec![], &ClosedBehind::unit(0, 7)), behind.put(11, vec![], &mistaken.next().unwrap())];
@@ -12079,6 +12079,26 @@ async fn a_write_waits_its_turn_where_every_place_is_taken() {
     // The answers of the others were kept long enough, and nobody stands in the line any more.
     assert!(matches!(behind.repeat(&writes[0]).await.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))));
     assert!(matches!(behind.repeat(&writes[1]).await.adapter, Some(Evidence::Applied { .. })));
+}
+
+/// Unrun. The write lacks more units than there are places. It looks them up itself between its turns and keeps the answers, so
+/// one call of its sender decides it.
+#[tokio::test]
+async fn a_write_with_more_units_to_look_up_than_places_is_decided() {
+    let mut behind = ClosedBehind::open().await;
+    behind.retire(0).await;
+    // The node of the test has 384 places.
+    let rows: Vec<_> = behind.admitted_by_mistake().take(1_000).enumerate()
+        .map(|(number, unit)| put_unit(format!("late/{number}").as_bytes(), b"late", &unit)).collect();
+    let open = submission(&behind.cell, &behind.root, 10, vec![], rows.clone());
+    let closed = [rows, vec![put_unit(b"closed", b"late", &ClosedBehind::unit(0, 7))]].concat();
+    let closed = submission(&behind.cell, &behind.root, 11, vec![], closed);
+    let ClosedBehind { cell: _cell, root, epoch, .. } = behind;
+    let handle = crate::WriterHandle::new(root);
+    let (refused, _) = handle.adapter_submit(epoch, PRINCIPAL, closed, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))));
+    let (applied, _) = handle.adapter_submit(epoch, PRINCIPAL, open, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
 }
 
 /// A fork that took an erase of its parent over after its birth, and that has written since.

@@ -441,6 +441,15 @@ impl GuardedWrite {
         self.adapter.as_ref()?.binding_adoption.as_deref()
     }
 
+    /// The closed units that this write looked up.
+    pub fn looked_up(&self) -> Option<&Arc<rtdb_erase_ledger::looked_up::OwnAnswers>> { self.adapter.as_ref()?.looked_up.as_ref() }
+
+    /// The answers in `own` stay with this write until it is decided. Every round of it brings the same ones.
+    pub fn with_looked_up(mut self, own: Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self {
+        if let Some(adapter) = &mut self.adapter { adapter.looked_up = Some(own); }
+        self
+    }
+
     pub fn with_binding_adoption(mut self, evidence: rtdb_typed::erase::binding::AdoptionEvidence) -> Self {
         if let Some(adapter) = &mut self.adapter {
             adapter.binding_adoption = Some(Arc::new(evidence));

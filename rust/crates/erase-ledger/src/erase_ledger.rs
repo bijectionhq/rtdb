@@ -23,7 +23,7 @@ use rtdb_log::terminal_register::Registers;
 use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
 use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_later, is_whole, may_enter}, missing, skipped, unconfigured};
-use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, finished, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
+use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, finished, looked_up::OwnAnswers, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
 use rtdb_layout::FIXED;
@@ -2218,7 +2218,12 @@ impl ErasureReader {
 /// Whether an erase of the chain closed one of `units`, for whoever takes a new version. This never waits. Where only a page of
 /// the runs knows, the page is fetched beside the caller and the answer is [`unit_not_known`]. The repeat finds what was read.
 /// All of `units` are asked at once, so that many of them need no more repeats than one.
-pub fn closes_one(masks: &LineageErasures, units: impl IntoIterator<Item = [u8; 32]>) -> Result<bool> {
+///
+/// A write that is ordered again by itself brings `own`, and nothing is fetched for it: what it lacks is noted there, and it reads
+/// that between its turns.
+pub fn closes_one(
+    masks: &LineageErasures, own: Option<&OwnAnswers>, units: impl IntoIterator<Item = [u8; 32]>,
+) -> Result<bool> {
     let mut waits = false;
     for unit in units {
         match masks.closes(&unit) {
@@ -2231,7 +2236,7 @@ pub fn closes_one(masks: &LineageErasures, units: impl IntoIterator<Item = [u8; 
             continue;
         };
         for runs in runs {
-            match runs.ask(&unit) {
+            match own.map_or_else(|| runs.ask(&unit), |own| own.ask(&runs, &unit)) {
                 Some(true) => return Ok(true),
                 Some(false) => {}
                 None => waits = true,
@@ -3832,8 +3837,8 @@ mod tests {
         let reader = ErasureReader::new(Arc::clone(&store), "test".into(), issuer, Some(marks));
         let masks = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
         assert_eq!([3, 5, 9].map(|unit| masks.closes(&[unit; 32])), [Closes::Ask, Closes::Closed, Closes::Ask], "no run is open");
-        for unit in [3, 9] { assert_eq!(closes_one(&masks, [[unit; 32]]).unwrap_err().code, crate::errors::ERASES_NOT_KNOWN); }
-        assert!(closes_one(&masks, [[9; 32], [5; 32]]).unwrap(), "one that is closed for certain is enough");
+        for unit in [3, 9] { assert_eq!(closes_one(&masks, None, [[unit; 32]]).unwrap_err().code, crate::errors::ERASES_NOT_KNOWN); }
+        assert!(closes_one(&masks, None, [[9; 32], [5; 32]]).unwrap(), "one that is closed for certain is enough");
         assert!(reader.confirmed_masks(&[issuer]).await.unwrap().is_none(), "the runs are tried again");
 
         put_once(&sealing, &marker.key).await.unwrap();
@@ -3841,13 +3846,13 @@ mod tests {
         let masks = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
         assert_eq!(masks.closes(&[3; 32]), Closes::Ask, "the filter admits it, and only the page knows");
         assert!(!masks.closes_in_memory(&[3; 32]));
-        let refused = closes_one(&masks, [[3; 32]]).unwrap_err();
+        let refused = closes_one(&masks, None, [[3; 32]]).unwrap_err();
         assert_eq!(refused.code, crate::errors::ERASES_NOT_KNOWN, "the page is fetched beside the turn");
         let closed = loop {
             tokio::task::yield_now().await;
-            if let Ok(closed) = closes_one(&masks, [[3; 32]]) { break closed; }
+            if let Ok(closed) = closes_one(&masks, None, [[3; 32]]) { break closed; }
         };
-        assert!(closed && closes_one(&masks, [[5; 32]]).unwrap());
+        assert!(closed && closes_one(&masks, None, [[5; 32]]).unwrap());
         assert!(reader.confirmed_masks(&[issuer]).await.unwrap().is_some());
     }
 

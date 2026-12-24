@@ -194,10 +194,14 @@ pub fn dispatch_request(
             DispatchOutcome::Transaction(_) => Err(order_error("Publication dispatch produced a transaction")),
         };
     }
-    let submit = match request {
-        Request::Write(write) => write.adapter_submit().map(|(_, submit)| submit),
+    let write = match request {
+        Request::Write(write) => Some(write),
         _ => None,
     };
+    let submit = write.and_then(|write| write.adapter_submit()).map(|(_, submit)| submit);
+    // The decision finds what its write looked up before. The head itself stays as it is for every other one.
+    let asking = write.and_then(|write| write.looked_up()).map(|own| head.asking(own));
+    let head = asking.as_ref().unwrap_or(head);
     let replays = context.write.answer_replays;
     let resolved = state::prepare(head, memory, reads, submit, RequestDecision { request, context })?;
     Ok(match resolved {

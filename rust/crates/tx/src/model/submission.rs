@@ -78,6 +78,8 @@ pub struct AdapterSubmission {
     pub(crate) binding_adoption: Option<Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
     /// A complete family hold cut, prepared by the ordered writer and excluded from canonical bytes.
     pub(crate) hold_family: Option<Arc<[rtdb_typed::submit::FamilyHoldVersion]>>,
+    /// The closed units that this write looked up, kept over all of its rounds. The canonical bytes leave them out.
+    pub(crate) looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
     /// The held copies that go ahead of this erase, `None` where its own record writes them all.
     pub(crate) held_copies: Option<HeldCopiesAhead>,
 }

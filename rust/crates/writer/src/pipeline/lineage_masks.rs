@@ -111,7 +111,7 @@ impl WriterCore {
         }
         let (epoch, planned) = (self.authority()?.epoch.0, self.erasure_reader.require_reading()?.mark().clone());
         let change = RouterCommit { basis: head.cut().basis, change: RouterChange::Taint { ids, erase_by } };
-        Box::pin(self.writes().apply_router(epoch, &planned, rtdb_tx::request::Request::Router(change))).await?;
+        Box::pin(self.writes().apply_router(epoch, &planned, rtdb_tx::request::Request::Router(change), None)).await?;
         Ok(true)
     }
 

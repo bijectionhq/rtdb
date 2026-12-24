@@ -15,6 +15,8 @@ use super::{Part, PartError, StageLease};
 pub struct StoredPartBody {
     body: Arc<Body>,
     lease: Option<StageLease>,
+    /// The closed units that the Stage of this body looked up, kept over all of its rounds.
+    looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
 }
 
 struct Body {
@@ -30,7 +32,7 @@ impl StoredPartBody {
         let lease = part.stage_lease.take();
         let bytes = part.encode();
         if Part::decode(&bytes)? != part { return Err(PartError::InvalidEncoding); }
-        Ok(Self { body: Arc::new(Body { part, bytes }), lease })
+        Ok(Self { body: Arc::new(Body { part, bytes }), lease, looked_up: None })
     }
 
     /// The part, without its lease.
@@ -42,6 +44,11 @@ impl StoredPartBody {
     pub fn with_stage_lease(self, lease: StageLease) -> Self { Self { lease: Some(lease), ..self } }
 
     pub fn stage_lease(&self) -> Option<StageLease> { self.lease }
+
+    /// The same body, whose Stage keeps in `own` what it looks up.
+    pub fn with_looked_up(self, own: Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self { Self { looked_up: Some(own), ..self } }
+
+    pub fn looked_up(&self) -> Option<&Arc<rtdb_erase_ledger::looked_up::OwnAnswers>> { self.looked_up.as_ref() }
 
     /// Stable custody keys for the row bytes of the body.
     pub fn units(&self) -> BTreeSet<UnitDigest> { self.body.part.units() }

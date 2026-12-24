@@ -316,7 +316,7 @@ impl<'a> Directory<'a> {
                 "The publication reads stored rows, and its caller may not read this database"));
         }
         let units = entries.values().flat_map(|entry| entry.units().iter().map(|unit| unit.0));
-        if rtdb_erase_ledger::erase_ledger::closes_one(snapshot.lineage_erasures(), units)? {
+        if snapshot.closes_one(units)? {
             let kind = Kind::Conflict(ConflictKind::StagedErased { position: predecessor_position, released_bytes: None });
             return Err(Anomaly::from_code(kind.code(), "The staged manifest carries a closed unit"));
         }

@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_budget;
+extern crate self as rtdb_erase_ledger;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_format;
 extern crate self as rtdb_typed;
@@ -36,6 +37,7 @@ pub mod erase { pub mod binding { pub type AdoptionEvidence = crate::Payload<16>
 pub mod history { pub type StagingRootEdit = crate::Payload<17>; }
 pub mod memory { pub type MemoryReservation = crate::Payload<18>; }
 pub mod event { pub type EventAdmission = crate::Payload<19>; }
+pub mod looked_up { pub type OwnAnswers = crate::Payload<33>; }
 pub mod adapter { pub type AppendMark = crate::Payload<20>; }
 pub mod valid_time { pub type ValidTime = crate::Payload<21>; }
 

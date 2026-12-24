@@ -1,3 +1,4 @@
+use rtdb_erase_ledger::looked_up::OwnAnswers;
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, RootBasis, SegmentRef, TenureEvidence, TenureSigner, Versioned};
@@ -179,6 +180,8 @@ pub(super) enum AfterCutControl {
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
+        /// The closed units that the publication looked up in its earlier rounds.
+        looked_up: Arc<OwnAnswers>,
         reply: super::asked::Deciding<Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>>,
     },
     AbandonParts {
@@ -667,9 +670,9 @@ impl AfterCutControl {
                 let result = db.stage_stored_part(admission, &id, key, expected, body, staging_limit).await;
                 finish(db, status, reply, result);
             }
-            Self::PublishParts { admission, id, manifest, tail, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, reply } => {
+            Self::PublishParts { admission, id, manifest, tail, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, looked_up, reply } => {
                 let result = async {
-                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption).await?;
+                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, Some(looked_up)).await?;
                     // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
                     db.write_view().submit_seal(receipt).await
                 }.await;
@@ -749,7 +752,8 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<[u8; 32]>,
         part: Part,
     ) -> Result<StagedPart> {
-        let body = crate::publication::stored_body(part)?;
+        let looked_up = Arc::new(OwnAnswers::new(&self.memory));
+        let body = crate::publication::stored_body(part)?.with_looked_up(Arc::clone(&looked_up));
         let mut reordering = super::Reordering::new(super::binding_caller_end(None, admission.grant));
         loop {
             let mut applied = self.watch_applied();
@@ -760,6 +764,7 @@ impl WriterHandle {
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
                     self.reorder(&mut reordering, &mut applied, error).await?;
                 }
+                Err(error) if super::Reordering::looks_up(&error) => self.look_up(&mut reordering, &looked_up, error).await?,
                 result => return result,
             }
         }
@@ -798,14 +803,17 @@ impl WriterHandle {
 
         let mut reordering = super::Reordering::new(super::binding_caller_end(within, admission.grant));
         let mut probes = ProbeRound::new(descendant_reader);
+        let looked_up = Arc::new(OwnAnswers::new(&self.memory));
         loop {
             let mut applied = self.watch_applied();
             let result = self.call_publication(|reply| AfterCutControl::PublishParts {
                 admission, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(),
                 turn: turn.clone(), require_turn_support, custody_edep, write_admission: write_admission.clone(),
-                generation_lease: generation_lease.clone(), adoption: probes.evidence(), reply,
+                generation_lease: generation_lease.clone(), adoption: probes.evidence(),
+                looked_up: Arc::clone(&looked_up), reply,
             }).await;
             match result {
+                Err(error) if super::Reordering::looks_up(&error) => self.look_up(&mut reordering, &looked_up, error).await?,
                 Err(error) => self.reorder(&mut reordering, &mut applied, error).await?,
                 Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {
                     ProbeProgress::Return => return Ok((receipt, exact)),

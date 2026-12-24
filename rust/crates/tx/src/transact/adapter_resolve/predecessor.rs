@@ -670,7 +670,7 @@ pub(super) fn read_bound_rows(
 /// ledger holds it, or its marker row holds a version.
 pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
     let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
-    let in_family = rtdb_erase_ledger::erase_ledger::closes_one(view.head.snapshot().lineage_erasures(), [digest]);
+    let in_family = view.head.snapshot().closes_one([digest]);
     if matches!(in_family, Ok(true)) {
         return Ok(true);
     }

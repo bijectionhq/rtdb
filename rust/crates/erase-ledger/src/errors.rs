@@ -1,6 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, Kind, UnavailableKind, UnsupportedKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
 
 pub const ERASE_LEDGER: Code = Code::new("rtdb.multi/erase-ledger", Kind::Fault(FaultKind::Internal));
 pub const ERASE_LEDGER_BUDGET: Code = Code::new(rtdb_value::error::Overload::Erase.code(),
@@ -10,6 +10,10 @@ pub const ERASES_UNREAD: Code = Code::new("rtdb.erasure/erases-unread", Kind::Un
 /// A question needs rows of old erases that stay in the ledger, and the ledger could not be read. Whether an erase explains
 /// what was found is not known now. It is neither "erased" nor "lost", and a later try can answer.
 pub const ERASES_NOT_KNOWN: Code = Code::new("rtdb.erasure/erases-not-known", Kind::Unavailable(UnavailableKind::Unavailable));
+/// More units of one write have to be looked up among the older erases than one write may keep answers for. No repeat helps: the
+/// caller divides the write.
+pub const TOO_MANY_UNITS: Code =
+    Code::new("rtdb.erasure/too-many-units", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)));
 /// The runs of closed units end before an entry whose units only they know: a marker of a run is lost. Nobody can tell whether
 /// one of those units is closed.
 pub const CLOSED_UNITS_SHORT: Code = Code::new("rtdb.erasure/closed-units-short", Kind::Fault(FaultKind::Internal));

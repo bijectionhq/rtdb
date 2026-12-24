@@ -443,14 +443,14 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
         attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)),
     };
     let refused = writer.publish_publication_ordered(
-        admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, false, None, None, None, Default::default(),
+        admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, false, None, None, None, Default::default(), None,
     ).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
 
     let own = Turn { attempt: Some(issued.ticket.clone()) };
     let receipt = writer.publish_publication_ordered(
-        admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, false, None, None, None, Default::default(),
+        admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, false, None, None, None, Default::default(), None,
     ).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);

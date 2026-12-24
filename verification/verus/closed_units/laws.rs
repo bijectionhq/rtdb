@@ -3,6 +3,7 @@ use crate::pages::{self, Said, among};
 use crate::coord::DatabaseId;
 use crate::decision::{cuts, numbers};
 use crate::kept::{self, LEAST_KEPT, Slot, Step, Waiting, asks, entered};
+use crate::own::{self, MOST_OWN, Next, Own, speaks};
 use crate::record::Retirement;
 use crate::relied::{Relied, relied_on};
 use crate::runs::{self, Cover, Span, chained, goes_on, holds, reached};
@@ -369,6 +370,45 @@ fn the_places_are_paid_for(limit_bytes: usize, held: usize, places: usize)
         assert(held + room <= most);
         assert(held + room <= places || held + room <= LEAST_KEPT);
     }
+}
+
+/// CLOSED-18: each round answers at least one unit that the write still lacked, and nothing that it has goes away. `held` is what
+/// the write keeps of a unit for which it has no answer yet, and the page says `closed`. The write is ordered again only where at
+/// least one page answered. It is told to divide only where its units never fit beside the answers that it has.
+fn each_round_answers_a_unit_that_was_lacked(
+    held: Option<Own>, closed: bool, through: u64, answers: usize, lacked: usize, learnt: usize,
+)
+    requires !speaks(held, through),
+{
+    let before = own::find(held, through);
+    assert(before is None);
+    let next = own::next(answers, lacked);
+    assert(next is Read ==> lacked > 0 && answers + lacked <= MOST_OWN);
+    assert(next is Divide ==> answers + lacked > MOST_OWN);
+    let again = own::goes_on(learnt);
+    assert(again ==> learnt > 0);
+    let kept = own::keep(held, Own { closed, through });
+    let told = own::find(Some(kept), through);
+    assert(speaks(Some(kept), through));
+    assert(told == Some(closed));
+    assert forall|earlier: u64| speaks(held, earlier) implies speaks(Some(kept), earlier) by {}
+}
+
+/// CLOSED-19: so the rounds end. While the runs stay the same, each one leaves fewer units that the write needs and lacks.
+proof fn the_rounds_end(needed: Set<int>, held: Set<int>, learnt: Set<int>)
+    requires needed.finite(), learnt.len() > 0, learnt.subset_of(needed.difference(held)),
+    ensures needed.difference(held.union(learnt)).len() < needed.difference(held).len(),
+{
+    if forall|one: int| !learnt.contains(one) {
+        assert(learnt =~= Set::<int>::empty());
+        assert(false);
+    }
+    let one = choose|one: int| learnt.contains(one);
+    let lacked = needed.difference(held);
+    let left = needed.difference(held.union(learnt));
+    assert(lacked.contains(one));
+    assert(left.subset_of(lacked.remove(one)));
+    vstd::set_lib::lemma_len_subset(left, lacked.remove(one));
 }
 
 }

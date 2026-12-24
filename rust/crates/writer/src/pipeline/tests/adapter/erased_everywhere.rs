@@ -654,7 +654,7 @@ async fn the_receipt_of_an_erase_by_row_id_waits_for_a_model_that_a_fork_trained
     let mut child = world.cell.writer(CHILD, 1).await;
     let epoch = child.writes().adapter_writer().await.unwrap().epoch;
     let stage = super::super::model_without_units(&child.head(), super::super::table(), Vec::new());
-    child.writes().apply_router(epoch, &LedgerMark::empty(), rtdb_tx::request::Request::Router(stage)).await.unwrap();
+    child.writes().apply_router(epoch, &LedgerMark::empty(), rtdb_tx::request::Request::Router(stage), None).await.unwrap();
     child.forks().retained_root(None).await.unwrap();
 
     let position = world.cell.erase(&mut root, &super::super::erase(3, 1)).await.unwrap().basis.position();
@@ -734,7 +734,7 @@ async fn a_fork_from_before_a_settled_erase_of_a_model_still_loads_its_models() 
     root.apply_transaction(&put(2, 2, "kept")).await.unwrap();
     let epoch = root.writes().adapter_writer().await.unwrap().epoch;
     let stage = model_without_units(&root.head(), table(), Vec::new());
-    root.writes().apply_router(epoch, &LedgerMark::empty(), rtdb_tx::request::Request::Router(stage)).await.unwrap();
+    root.writes().apply_router(epoch, &LedgerMark::empty(), rtdb_tx::request::Request::Router(stage), None).await.unwrap();
     root.forks().retained_root(None).await.unwrap();
     let cut = root.head().cut().basis.position();
     let position = world.cell.erase(&mut root, &erase(3, 1)).await.unwrap().basis.position();

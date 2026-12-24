@@ -12,7 +12,9 @@
         "runs that end before an entry that a caller relies on give no answer": "let standing = listed\\(store, domain, issuer\\)\\.await\\?;\\s*if !reaches\\(standing\\.entries\\(\\), through\\) \\{ return Err\\(short\\(issuer, standing\\.entries\\(\\)\\)\\); \\}\\s*Ok\\(standing\\)[\\s\\S]*?let retired = retirement::entries\\(retirement::frontier\\(store, domain, issuer\\)\\.await\\?\\);\\s*(?://[^\\n]*\\s*)*let [^=]*= loop \\{\\s*let standing = standing\\(store, domain, issuer, retired\\)\\.await\\?;",
         "runs are opened only for a count of retired entries that they hold": "let standing = listed\\(store, domain, issuer\\)\\.await\\?;\\s*if !relied\\.is_held\\(DatabaseId\\(\\*issuer\\.as_bytes\\(\\)\\), standing\\.entries\\(\\)\\) \\{ return Err\\(short\\(issuer, standing\\.entries\\(\\)\\)\\); \\}\\s*Self::over\\(store, domain, issuer, standing, known\\)\\.await",
         "whoever waits for a page is called in the order of the line, and each place beyond the least is paid for": "fn room\\(&mut self, now: u64\\) -> usize \\{[\\s\\S]*?let paid = self\\.pay\\(wanted\\);\\s*room\\(self\\.slots\\.len\\(\\), self\\.most, paid\\)[\\s\\S]*?place\\.slots\\.remove\\(unit\\);\\s*(?://[^\\n]*\\s*)*stand\\(&mut place\\.line, unit, now\\);\\s*let room = place\\.room\\(now\\);\\s*let called = call\\(&mut place\\.line, room, now\\);\\s*for one in &called \\{ place\\.slots\\.insert\\(one\\.unit, Slot::Fetching \\{ since: now \\}\\); \\}",
-        "each question about a unit brings the count of its own reading": "async fn is_closed\\(&self, relied: Relied, unit: &\\[u8; 32\\]\\) -> Result<bool> \\{\\s*if !relied\\.is_held\\(DatabaseId\\(\\*self\\.issuer\\.as_bytes\\(\\)\\), self\\.standing\\.entries\\(\\)\\) \\{\\s*return Err\\(short\\(self\\.issuer, self\\.standing\\.entries\\(\\)\\)\\);\\s*\\}\\s*self\\.holds\\(unit\\)\\.await[\\s\\S]*?self\\.runtime\\.spawn\\(async move \\{\\s*let found = closed\\.is_closed\\(relied, &unit\\)\\.await[\\s\\S]*?fn ask\\(&self, unit: &\\[u8; 32\\]\\) -> Option<bool> \\{\\s*let \\(said, called\\) = self\\.answers\\.ask\\(unit, millis\\(self\\.clock\\.as_ref\\(\\)\\)\\);\\s*for unit in called \\{ self\\.fetch\\(unit\\); \\}\\s*said\\s*\\}",
+        "each question about a unit brings the count of its own reading": "async fn is_closed\\(&self, relied: Relied, unit: &\\[u8; 32\\]\\) -> Result<bool> \\{\\s*if !relied\\.is_held\\(DatabaseId\\(\\*self\\.issuer\\.as_bytes\\(\\)\\), self\\.standing\\.entries\\(\\)\\) \\{\\s*return Err\\(short\\(self\\.issuer, self\\.standing\\.entries\\(\\)\\)\\);\\s*\\}\\s*self\\.holds\\(unit\\)\\.await[\\s\\S]*?self\\.runtime\\.spawn\\(async move \\{ fetch\\.found = read_once\\(&closed, relied, &fetch\\.answers, unit\\)\\.await; \\}\\);[\\s\\S]*?joined\\.page\\.get_or_init\\(\\|\\| async \\{\\s*closed\\.is_closed\\(relied, &unit\\)\\.await[\\s\\S]*?fn ask\\(&self, unit: &\\[u8; 32\\]\\) -> Option<bool> \\{\\s*let \\(said, called\\) = self\\.answers\\.ask\\(unit, millis\\(self\\.clock\\.as_ref\\(\\)\\)\\);\\s*for unit in called \\{ self\\.fetch\\(unit\\); \\}\\s*said\\s*\\}",
+        "the last reader of a page leaves no entry behind": "impl Drop for Joined \\{\\s*fn drop\\(&mut self\\) \\{\\s*let mut place = self\\.answers\\.place\\(\\);\\s*(?://[^\\n]*\\s*)*drop\\(std::mem::take\\(&mut self\\.page\\)\\);\\s*if place\\.reads\\.get\\(&self\\.unit\\)\\.is_some_and\\(\\|page\\| Arc::strong_count\\(page\\) == 1\\) \\{ place\\.reads\\.remove\\(&self\\.unit\\); \\}",
+        "a fetch reports also where its task is dropped before it ran": "impl Drop for Fetch \\{\\s*fn drop\\(&mut self\\) \\{ self\\.answers\\.found\\(self\\.unit, self\\.found, millis\\(self\\.clock\\.as_ref\\(\\)\\)\\); \\}\\s*\\}[\\s\\S]*?let mut fetch = Fetch \\{ answers: Arc::clone\\(&self\\.answers\\), clock: Arc::clone\\(&self\\.clock\\), unit, found: None \\};\\s*self\\.runtime\\.spawn\\(async move \\{ fetch\\.found =",
         "no run is written while the recovery region does not answer": "store\\.publish_erase_closure\\(\\[entry_key\\(domain, issuer, settled\\.through\\)\\?\\]\\)\\.await\\?;[\\s\\S]*?put_unit\\(marking, filter\\.clone\\(\\)",
         "only a marker whose key is lost is replaced": "Err\\(BlobError::UnitKeyMissing \\{ \\.\\. \\} \\| BlobError::KeyPunctured \\{ \\.\\. \\}\\) => \\{\\}\\s*Err\\(error\\) => return Err\\(error\\.into\\(\\)\\),",
         "no settled entry is left out of the runs": "let Some\\(\\(_, number\\)\\) = following\\(last, position, entry\\.number\\) else \\{\\s*return Err\\([\\s\\S]*?gather\\(&mut units, &entry\\.units\\);[\\s\\S]*?if last != Some\\(\\(settled\\.through, settled\\.entries\\)\\) \\{\\s*return Err\\("
@@ -70,10 +72,34 @@
     },
     {
       "paths": [
+        "rust/crates/erase-ledger/src/looked_up.rs"
+      ],
+      "require": {
+        "a write keeps its own answers and reads what it lacks, and too many of them are refused by name": "if let Some\\(closed\\) = find\\(kept\\.answers\\.get\\(&at\\)\\.copied\\(\\), through\\) \\{ return Some\\(closed\\); \\}[\\s\\S]*?kept\\.pays\\(\\) \\{ kept\\.lacked\\.insert\\(at, Arc::clone\\(runs\\)\\); \\}\\s*None\\s*\\}[\\s\\S]*?match next\\(kept\\.answers\\.len\\(\\), lacked\\.len\\(\\)\\) \\{\\s*Next::Read => lacked,\\s*Next::Divide => return Err\\(too_many\\(\\)\\),\\s*Next::Refuse => return Ok\\(false\\),\\s*\\}[\\s\\S]*?if let Some\\(answer\\) = read \\{\\s*self\\.kept\\(\\)\\.keeps\\(at, answer\\);\\s*learnt \\+= 1;\\s*\\}\\s*\\}\\s*Ok\\(goes_on\\(learnt\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/decide.rs"
+      ],
+      "require": {
+        "each round of a write is decided with the answers that it keeps": "let asking = write\\.and_then\\(\\|write\\| write\\.looked_up\\(\\)\\)\\.map\\(\\|own\\| head\\.asking\\(own\\)\\);\\s*let head = asking\\.as_ref\\(\\)\\.unwrap_or\\(head\\);[\\s\\S]*?state::prepare\\(head, memory, reads, submit,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "a submission that lacks units looks them up outside the turn and is ordered again": "let looked_up = Arc::new\\(OwnAnswers::new\\(&self\\.memory\\)\\);\\s*let request = [\\s\\S]*?\\.with_looked_up\\(Arc::clone\\(&looked_up\\)\\)[\\s\\S]*?Err\\(error\\) if Reordering::looks_up\\(&error\\) => \\{\\s*Box::pin\\(self\\.look_up\\(&mut reordering, &looked_up, error\\)\\)\\.await\\?;\\s*continue;\\s*\\}[\\s\\S]*?\\(\\) = self\\.monotonic\\.sleep_until\\(end\\) => Err\\(refusal\\),\\s*read = own\\.look_up\\(\\) => if read\\? \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(refusal\\) \\},"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {
-        "masks and the count of the retired entries come from one reading of the ledger": "let \\(Some\\(marks\\), Some\\(relied\\)\\) = \\(&self\\.marks, ledger\\.relied\\.filter\\(\\|_\\| ledger\\.lacks_runs\\(\\)\\)\\) else \\{ return ledger \\};[\\s\\S]*?OpenRuns::open\\(self\\.store\\.as_ref\\(\\), &self\\.domain, db, relied, known, Arc::clone\\(&marks\\.clock\\), self\\.memory\\.as_ref\\(\\)\\)[\\s\\S]*?let \\(positions, relied\\) = match \\(&self\\.marks, mark\\) \\{\\s*\\(Some\\(marks\\), Some\\(read\\)\\) => marks\\.committed\\(store, \\*db, read, before, positions\\)\\.await\\?,[\\s\\S]*?CapturedLedger \\{ positions: Vec::new\\(\\), retired, masks, left: None, relied, runs: None \\}[\\s\\S]*?pub fn closes_one\\(masks: &LineageErasures, units: impl IntoIterator<Item = \\[u8; 32\\]>\\) -> Result<bool> \\{[\\s\\S]*?let Some\\(runs\\) = masks\\.runs_to_ask\\(&unit\\) else \\{\\s*waits = true;\\s*continue;\\s*\\};[\\s\\S]*?Some\\(true\\) => return Ok\\(true\\),\\s*Some\\(false\\) => \\{\\}\\s*None => waits = true,[\\s\\S]*?if waits \\{ Err\\(unit_not_known\\(\\)\\) \\} else \\{ Ok\\(false\\) \\}",
+        "masks and the count of the retired entries come from one reading of the ledger": "let \\(Some\\(marks\\), Some\\(relied\\)\\) = \\(&self\\.marks, ledger\\.relied\\.filter\\(\\|_\\| ledger\\.lacks_runs\\(\\)\\)\\) else \\{ return ledger \\};[\\s\\S]*?OpenRuns::open\\(self\\.store\\.as_ref\\(\\), &self\\.domain, db, relied, known, Arc::clone\\(&marks\\.clock\\), self\\.memory\\.as_ref\\(\\)\\)[\\s\\S]*?let \\(positions, relied\\) = match \\(&self\\.marks, mark\\) \\{\\s*\\(Some\\(marks\\), Some\\(read\\)\\) => marks\\.committed\\(store, \\*db, read, before, positions\\)\\.await\\?,[\\s\\S]*?CapturedLedger \\{ positions: Vec::new\\(\\), retired, masks, left: None, relied, runs: None \\}[\\s\\S]*?pub fn closes_one\\(\\s*masks: &LineageErasures, own: Option<&OwnAnswers>, units: impl IntoIterator<Item = \\[u8; 32\\]>,\\s*\\) -> Result<bool> \\{[\\s\\S]*?let Some\\(runs\\) = masks\\.runs_to_ask\\(&unit\\) else \\{\\s*waits = true;\\s*continue;\\s*\\};[\\s\\S]*?Some\\(true\\) => return Ok\\(true\\),\\s*Some\\(false\\) => \\{\\}\\s*None => waits = true,[\\s\\S]*?if waits \\{ Err\\(unit_not_known\\(\\)\\) \\} else \\{ Ok\\(false\\) \\}",
         "entry lookup checks retirement on both sides of the physical read": "pub async fn written_entry[\\s\\S]*?retirement::require_entry\\(store, domain, issuer, position\\)\\.await\\?;\\s*let read = store\\.read_object[^\\n]*\\.await;\\s*retirement::require_entry\\(store, domain, issuer, position\\)\\.await\\?;\\s*match read"
       }
     },

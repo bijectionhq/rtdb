@@ -50,6 +50,7 @@ mod member_start;
 
 use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_log::no_writer;
+use rtdb_erase_ledger::looked_up::OwnAnswers;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::Arc,
@@ -168,7 +169,10 @@ enum Submission {
     ReceiptWitness { horizon: Timestamp, reply: Reply<ReceiptWitness> },
     Park(Reply<Parked>),
     Publication(Box<PreparedPublication>, Reply<CatalogDecision>),
-    Router { writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<Request>, reply: Reply<Receipt> },
+    Router {
+        writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<Request>, looked_up: Arc<OwnAnswers>,
+        reply: Reply<Receipt>,
+    },
     RetireRouters {
         erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>>,
     },
@@ -986,7 +990,9 @@ impl WriterHandle {
         );
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
         let mut options = options;
+        let looked_up = Arc::new(OwnAnswers::new(&self.memory));
         let request = Box::pin(GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
+            .with_looked_up(Arc::clone(&looked_up))
             .with_span(options.span)
             .with_fence_premises(fences).map_err(Anomaly::with_prior_use_unknown)?
             .with_custody_edep(custody_edep).map_err(Anomaly::with_prior_use_unknown)?
@@ -1023,6 +1029,10 @@ impl WriterHandle {
             let result = match result {
                 Err(error) if Reordering::waits_on(&error) => {
                     Box::pin(self.reorder(&mut reordering, &mut applied, error)).await?;
+                    continue;
+                }
+                Err(error) if Reordering::looks_up(&error) => {
+                    Box::pin(self.look_up(&mut reordering, &looked_up, error)).await?;
                     continue;
                 }
                 result => result,
@@ -1066,6 +1076,19 @@ impl WriterHandle {
         }
         if self.monotonic.now() >= end { return Err(expired); }
         Ok(())
+    }
+
+    /// Reads the pages of the closed units that `refusal`'s submission lacked, outside every turn, so that it is ordered again. Each
+    /// round answers at least one unit that it still lacked, and `own` keeps the answers until it is decided. Answers the refusal that
+    /// the submission ends with: `refusal` itself where no page could be read or `reordering`'s deadline passes, and another one
+    /// where the units are too many for one write.
+    async fn look_up(&self, reordering: &mut Reordering, own: &OwnAnswers, refusal: Anomaly) -> Result<()> {
+        let end = reordering.deadline(self.monotonic.now(), self.wall.now().as_micros());
+        tokio::select! {
+            biased;
+            () = self.monotonic.sleep_until(end) => Err(refusal),
+            read = own.look_up() => if read? { Ok(()) } else { Err(refusal) },
+        }
     }
 
     pub(crate) fn new(database: WriterCore) -> Self {
@@ -1501,15 +1524,30 @@ impl WriterHandle {
     pub async fn commit_router(
         &self, writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: RouterCommit,
     ) -> Result<Receipt> {
-        self.request(|reply| Submission::Router { writer_epoch, planned, request: Box::new(Request::Router(request)), reply }).await
+        self.order_router(writer_epoch, planned, || Request::Router(request.clone())).await
+    }
+
+    /// Orders a router change, and orders it again once it looked up the closed units that it lacked.
+    async fn order_router(
+        &self, writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: impl Fn() -> Request,
+    ) -> Result<Receipt> {
+        let looked_up = Arc::new(OwnAnswers::new(&self.memory));
+        let mut reordering = Reordering::new(None);
+        loop {
+            let ordered = self.request(|reply| Submission::Router {
+                writer_epoch, planned: planned.clone(), request: Box::new(request()), looked_up: Arc::clone(&looked_up), reply,
+            }).await;
+            match ordered {
+                Err(refusal) if Reordering::looks_up(&refusal) => self.look_up(&mut reordering, &looked_up, refusal).await?,
+                ordered => return ordered,
+            }
+        }
     }
 
     pub(super) async fn commit_router_calibration(
         &self, writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: RouterCalibrationCommit,
     ) -> Result<Receipt> {
-        self.request(|reply| Submission::Router {
-            writer_epoch, planned, request: Box::new(Request::RouterCalibration(request)), reply,
-        }).await
+        self.order_router(writer_epoch, planned, || Request::RouterCalibration(request.clone())).await
     }
 
     /// Commits and witnesses retirement for the erased models in this database.
@@ -2372,8 +2410,8 @@ impl WriterDesk {
                 status.publish(database);
                 let _ = reply.send(result);
             }
-            Submission::Router { writer_epoch, planned, request, reply } => {
-                let result = Box::pin(database.writes().apply_router(writer_epoch, &planned, *request)).await;
+            Submission::Router { writer_epoch, planned, request, looked_up, reply } => {
+                let result = Box::pin(database.writes().apply_router(writer_epoch, &planned, *request, Some(&looked_up))).await;
                 status.publish(database);
                 let _ = reply.send(result);
             }
@@ -3071,6 +3109,9 @@ impl Reordering {
         refusal.code.is_one_of(&[rtdb_tx::errors::BINDING_REPLAN, rtdb_tx::errors::RESERVATION_DEFERRED])
     }
 
+    /// Whether `refusal` orders its submission again after it looked up the units that it lacked ([`WriterHandle::look_up`]).
+    pub(super) fn looks_up(refusal: &Anomaly) -> bool { refusal.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN }
+
     fn deadline(&mut self, now: Tick, wall_micros: i64) -> Tick {
         let end = binding_park_end(now, wall_micros, self.caller_end, self.deadline);
         self.deadline = Some(end);
@@ -3336,7 +3377,7 @@ impl Writes<'_> {
                         change: RouterChange::Retire { id: generation.id().clone(), erased_at },
                     };
                     let mark = self.database.erasure_reader.require_reading()?.mark().clone();
-                    Version(self.apply_router(authority.epoch.0, &mark, Request::Router(request)).await?.basis.position())
+                    Version(self.apply_router(authority.epoch.0, &mark, Request::Router(request), None).await?.basis.position())
                 }
             };
             retired.insert(RouterRetirement { database: self.database.database_id(), model, retired_at });
@@ -3351,7 +3392,7 @@ impl Writes<'_> {
     /// Commits one router change in its order. One that erases models also writes its ledger entry and raises its mark. It never
     /// waits for room under the unpublished limit, as [`WriteView::admit_resolution`] says of a resolution.
     pub(super) async fn apply_router(
-        &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: Request,
+        &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: Request, looked_up: Option<&Arc<OwnAnswers>>,
     ) -> Result<Receipt> {
         if let Request::Router(RouterCommit { change: RouterChange::Retire { id, erased_at }, .. }) = &request {
             let table = router_models_table();
@@ -3362,7 +3403,7 @@ impl Writes<'_> {
         // Every erase finishes the one before it, and its own entry and mark come before the answer.
         if erases { Box::pin(self.database.erasure_work().finish_owed_erasure()).await?; }
         let read = self.database.missed_prefix();
-        let result = match Box::pin(self.apply_router_once(writer_epoch, planned, request)).await {
+        let result = match Box::pin(self.apply_router_once(writer_epoch, planned, request, looked_up)).await {
             Err(refused) => Err(self.database.refused_after_miss(read, refused).await),
             applied => applied,
         };
@@ -3387,7 +3428,7 @@ impl Writes<'_> {
     }
 
     async fn apply_router_once(
-        &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, kernel: Request,
+        &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, kernel: Request, looked_up: Option<&Arc<OwnAnswers>>,
     ) -> Result<Receipt> {
         self.database.refresh_for_write().await?;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
@@ -3419,6 +3460,7 @@ impl Writes<'_> {
         let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
         let missing = head.unresident(&scope_table);
         let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
+        let resident = looked_up.map_or_else(|| resident.clone(), |own| resident.asking(own));
         let (decision, admission) = resolve_prefetched(
             &writer.pipeline, resident.clone(), &self.database.buffers, reads, admission,
             &kernel, context, Some(&resident),

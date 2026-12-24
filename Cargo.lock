@@ -4151,6 +4151,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "ciborium",
+ "futures",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-effects",

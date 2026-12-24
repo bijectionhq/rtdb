@@ -11,7 +11,7 @@ mod mask;
 mod mask_step;
 pub mod policy;
 
-pub use closed_runs::RunsOfUnits;
+pub use closed_runs::{ReadingPage, RunsOfUnits};
 pub use closes_step::Closes;
 pub use held_step::Held;
 pub use ledger_mark::{LedgerMark, admit_publication};

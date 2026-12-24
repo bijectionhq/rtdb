@@ -251,7 +251,7 @@ impl WriterCore {
             };
             let head = whole.as_deref().unwrap_or(&head);
             let masks = rtdb_fold_persisted::read::masks(head);
-            let evidence = self.source_evidence(head, &masks, &source).await?;
+            let evidence = self.source_evidence(head, &masks, &source, request.looked_up().map(AsRef::as_ref)).await?;
             sources.push(GatedSource {
                 edit: source.edit, enrollment: source.enrollment, firing: source.firing, cursor: source.cursor, hash: source.hash,
                 evidence,
@@ -291,7 +291,9 @@ impl WriterCore {
 
     /// Classifies one source from the data that orders it (G3), in order: its mask fact, its committing entry's owner
     /// order, its recorded admission, else legacy bytes with none.
-    async fn source_evidence(&self, head: &HeadState, masks: &LineageErasures, source: &Source) -> Result<SourceEvidence> {
+    async fn source_evidence(
+        &self, head: &HeadState, masks: &LineageErasures, source: &Source, looked_up: Option<&rtdb_erase_ledger::looked_up::OwnAnswers>,
+    ) -> Result<SourceEvidence> {
         let transactions = match self.retained_transactions(source.version).await {
             Ok(Some(transactions)) => transactions,
             Ok(None) => return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
@@ -315,11 +317,11 @@ impl WriterCore {
                 let units = edits().filter(|edit| keys.change_place(&source.table, &edit.place) == *place)
                     .filter_map(|edit| if let Op::Put(sample) = &edit.op { Some(sample) } else { None })
                     .flat_map(|sample| sample.units.iter().map(|unit| UnitDigest::of(unit).0));
-                match rtdb_erase_ledger::erase_ledger::closes_one(masks, units) {
+                match rtdb_erase_ledger::erase_ledger::closes_one(masks, looked_up, units) {
                     Ok(true) => return Ok(SourceEvidence::Masked),
                     Ok(false) => None,
-                    // The firing is withheld, and its repeat finds the answer. No erased sample passes for a live one.
-                    Err(error) if error.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN => return Ok(SourceEvidence::CustodyBusy),
+                    // Nothing is recorded where a unit has to be looked up. The arm looks it up between its turns and is ordered
+                    // again. No erased sample passes for a live one.
                     Err(error) => return Err(error),
                 }
             }

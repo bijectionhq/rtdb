@@ -9,6 +9,7 @@ pub mod erase_ledger;
 pub mod errors;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod finished;
+pub mod looked_up;
 pub mod masking_mark;
 mod mark_step;
 mod operations;

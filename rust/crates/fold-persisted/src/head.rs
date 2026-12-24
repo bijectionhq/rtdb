@@ -365,6 +365,11 @@ impl HeadState {
         self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(erased))
     }
 
+    /// This head for the decision of the write that keeps its answers in `own` ([`Snapshot::asking`]).
+    pub fn asking(&self, own: &Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self {
+        self.clone().with_snapshot(self.snapshot().clone().asking(own))
+    }
+
     /// This head under masks that hold every erased row of `tables` ([`Snapshot::whole_masks`]), and what holds the memory of the
     /// rows that were read for it. It is the head itself where its masks left out none of them.
     pub async fn whole(

@@ -267,7 +267,7 @@ impl GuardedWrite {
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),
-                turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, held_copies: None,
+                turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, looked_up: None, held_copies: None,
             }),
             request_digest: None,
             request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),

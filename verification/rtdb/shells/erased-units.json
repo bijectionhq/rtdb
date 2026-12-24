@@ -79,7 +79,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "Publish rejudges a parked binding instead of returning it": "adoption: probes\\.evidence\\(\\), reply,\\s*\\}\\)\\.await;\\s*match result \\{\\s*Err\\(error\\) => self\\.reorder\\(&mut reordering, &mut applied, error\\)\\.await\\?,",
+        "Publish rejudges a parked binding instead of returning it": "adoption: probes\\.evidence\\(\\),\\s*looked_up: Arc::clone\\(&looked_up\\), reply,\\s*\\}\\)\\.await;\\s*match result \\{\\s*Err\\(error\\) if super::Reordering::looks_up\\(&error\\) => self\\.look_up\\(&mut reordering, &looked_up, error\\)\\.await\\?,\\s*Err\\(error\\) => self\\.reorder\\(&mut reordering, &mut applied, error\\)\\.await\\?,",
         "a parked Publish uses the typed caller deadline": "super::binding_caller_end\\(within, admission\\.grant\\)"
       }
     },
@@ -175,7 +175,7 @@
       ],
       "require": {
         "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(&table,\\s*&id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
-        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*let\\s+in_family\\s*=\\s*rtdb_erase_ledger::erase_ledger::closes_one\\(self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\),\\s*\\[digest\\]\\);\\s*if\\s+matches!\\(in_family,\\s*Ok\\(true\\)\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}[\\s\\S]*?if\\s+marked\\s*\\{\\s*Ok\\(true\\)\\s*\\}\\s*else\\s*\\{\\s*in_family\\s*\\}",
+        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*let\\s+in_family\\s*=\\s*self\\.view\\.head\\.snapshot\\(\\)\\.closes_one\\(\\[digest\\]\\);\\s*if\\s+matches!\\(in_family,\\s*Ok\\(true\\)\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}[\\s\\S]*?if\\s+marked\\s*\\{\\s*Ok\\(true\\)\\s*\\}\\s*else\\s*\\{\\s*in_family\\s*\\}",
         "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\) => \\{\\s*for unit in units \\{\\s*self\\.close_unit\\(&unit\\)\\?;\\s*\\}\\s*\\}"
       }
     },
@@ -217,7 +217,7 @@
       ],
       "require": {
         "the rights and the guards of a write are judged before it is told that a unit has to be looked up": "(?s)if_known\\(erased_unit\\(view, &unit\\)\\)\\?.*?None => \\{ predecessor\\.not_known\\.insert\\(unit\\); \\}.*?if_known\\(self\\.load_unit_binding\\(binding, locator, time\\)\\)\\?.*?if !self\\.not_known\\.contains\\(unit\\) \\{ return Err\\(super::super::db_writer::need_reads\\(\\)\\); \\}\\s*self\\.awaited\\.get_or_init",
-        "The judge checks the committed family mask before the local marker": "(?s)fn erased_unit\\(view: &View.*?let digest = .*?let in_family = rtdb_erase_ledger::erase_ledger::closes_one\\(view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), \\[digest\\]\\);\\s*if matches!\\(in_family, Ok\\(true\\)\\) \\{\\s*return Ok\\(true\\);\\s*\\}.*?if marked \\{ Ok\\(true\\) \\} else \\{ in_family \\}"
+        "The judge checks the committed family mask before the local marker": "(?s)fn erased_unit\\(view: &View.*?let digest = .*?let in_family = view\\.head\\.snapshot\\(\\)\\.closes_one\\(\\[digest\\]\\);\\s*if matches!\\(in_family, Ok\\(true\\)\\) \\{\\s*return Ok\\(true\\);\\s*\\}.*?if marked \\{ Ok\\(true\\) \\} else \\{ in_family \\}"
       }
     },
     {

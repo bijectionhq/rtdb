@@ -1,7 +1,6 @@
 //! Orders the place owner's router lifecycle rows through the ordinary transaction fold.
 
 use prost::Message as _;
-use rtdb_erase_ledger::erase_ledger::closes_one;
 use rtdb_index::{activation_step, generation::{RouterGeneration, RouterGenerationId, RouterGenerationState}};
 use rtdb_value::coord::Version;
 
@@ -121,7 +120,7 @@ pub(crate) fn decide_router<'v>(
             if view.head.snapshot().iter_segments(&scope.table).next().is_some() {
                 return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The place's pre-stage rows must be flushed for the router backfill"));
             }
-            if closes_one(erasures, training.units.iter().copied())? {
+            if view.head.snapshot().closes_one(training.units.iter().copied())? {
                 return Err(Anomaly::from_code(rtdb_index::errors::INVALID_PROJECTION, "The router model uses erased training units"));
             }
             (RouterGeneration::staged(scope.clone(), at), Some(training))
@@ -132,7 +131,7 @@ pub(crate) fn decide_router<'v>(
             let history = view.reads.history(&table, &entity)?;
             let model = db_writer::visible(&history, view.cut.system_time).and_then(|version| version.cells.as_ref())
                 .ok_or_else(invalid_router_record)?;
-            if closes_one(erasures, training_units(model)?)? {
+            if view.head.snapshot().closes_one(training_units(model)?)? {
                 return Err(Anomaly::from_code(rtdb_index::errors::INVALID_PROJECTION, "The router uses erased training units"));
             }
             let model_iid = view.reads.entity_iid(&table, &entity)?;
@@ -209,8 +208,7 @@ pub(crate) fn decide_calibration<'v>(
     if decode_calibration(row, &model)?.is_some() && decode_calibrated_in(row)?.is_none_or(|database| database == measured_in) {
         return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The activation already has a committed calibration"));
     }
-    let erasures = view.head.snapshot().lineage_erasures();
-    if closes_one(erasures, training_units(row)?.chain(request.units.iter().copied()))? {
+    if view.head.snapshot().closes_one(training_units(row)?.chain(request.units.iter().copied()))? {
         return Err(Anomaly::from_code(rtdb_index::errors::INVALID_PROJECTION, "The calibration uses erased sample units"));
     }
     let cells = calibrated_cells(row, request, measured_in)?;

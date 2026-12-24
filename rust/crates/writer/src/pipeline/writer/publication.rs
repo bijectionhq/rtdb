@@ -212,6 +212,7 @@ struct PublishTerms {
     write_admission: Option<WriteAdmission>,
     generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
     adoption: rtdb_typed::erase::binding::AdoptionEvidence,
+    looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
 }
 
 pub(super) enum StagingRootInstall<'a> {
@@ -259,7 +260,7 @@ impl WriterCore {
         let part = body.part();
         let head = self.applied_head()?;
         let snapshot = head.snapshot();
-        let staged_units = part.validate_stage(snapshot, key.cell).map_err(|error| {
+        let staged_units = part.validate_stage(snapshot, key.cell).map(|units| units.asking(body.looked_up())).map_err(|error| {
             use rtdb_tx::publication::PartError;
             match error {
                 PartError::WriterControl => Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A staged part cannot carry erasure"),
@@ -441,7 +442,7 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility,
     ) -> Result<Receipt> {
-        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, None, None, Default::default()).await
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, None, None, Default::default(), None).await
     }
 
     /// Orders Publish under the caller's reservation turn and classifies retained results before fresh admission.
@@ -452,13 +453,13 @@ impl WriterCore {
         require_turn_support: bool, custody_edep: Option<u64>,
         write_admission: Option<WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
-        adoption: rtdb_typed::erase::binding::AdoptionEvidence,
+        adoption: rtdb_typed::erase::binding::AdoptionEvidence, looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
     ) -> Result<Receipt> {
         let call = &PublishCall {
             admission, id, manifest, tail, within, require_turn_support, custody_edep,
             client_admission_tag: write_admission.as_ref().and_then(|admission| admission.client_tag.clone()),
         };
-        let terms = PublishTerms { visibility, turn, write_admission, generation_lease, adoption };
+        let terms = PublishTerms { visibility, turn, write_admission, generation_lease, adoption, looked_up };
         let first = lent(publish_run::begin::<_, Receipt, _, Anomaly>(terms), self);
         let Ok((end, _)) = drive(first, |(ask, db)| async move {
             let told = match ask {
@@ -515,7 +516,7 @@ impl WriterCore {
     ) -> Result<(GuardedWrite, TransactionOrder<'static>)> {
         let &PublishCall { admission, id, manifest, tail, within, require_turn_support, custody_edep, ref client_admission_tag } = call;
         let client_admission_tag = client_admission_tag.clone();
-        let PublishTerms { visibility, turn, write_admission, generation_lease, adoption } = terms;
+        let PublishTerms { visibility, turn, write_admission, generation_lease, adoption, looked_up } = terms;
         self.require_admitted(RequestKind::Write).map_err(Anomaly::with_prior_use_unknown)?;
         self.require_unreleased_publication(id, manifest).await.map_err(release_lookup_failure)?;
         let order = self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;
@@ -528,6 +529,7 @@ impl WriterCore {
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let read = self.erasure_reader.require_reading().map_err(Anomaly::with_prior_use_unknown)?;
         let current = self.require_prefix()?.transactions.head().with_lineage_erasures(Arc::clone(read.erasures()));
+        let current = looked_up.as_ref().map_or_else(|| current.clone(), |own| current.asking(own));
         // A successor of a declared loss starts with no staged part. A publication it holds neither a receipt nor a part of
         // may have been published in the history that was lost, so its absence does not say that nothing applied.
         if current.meta.succeeds_loss().is_some()
@@ -550,6 +552,10 @@ impl WriterCore {
             // Publish always binds the writer epoch, including a terminal-only publication.
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, &self.answer_floor, true).await
             .with_turn(turn);
+        let request = match looked_up {
+            Some(own) => request.with_looked_up(own),
+            None => request,
+        };
         pages.finish().await?;
         Ok((request, order))
     }

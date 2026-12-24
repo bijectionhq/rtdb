@@ -1602,6 +1602,9 @@ mod tests {
         fn through(&self) -> u64 { self.0 }
         fn admits(&self, unit: &[u8; 32]) -> bool { *unit == self.1 }
         fn ask(&self, unit: &[u8; 32]) -> Option<bool> { Some(self.admits(unit)) }
+        fn issuer(&self) -> [u8; 16] { [7; 16] }
+        fn kept(&self, unit: &[u8; 32]) -> Option<bool> { self.ask(unit) }
+        fn read(&self, unit: [u8; 32]) -> crate::erasure::ReadingPage<'_> { Box::pin(async move { self.ask(&unit) }) }
     }
 
     /// Unrun.

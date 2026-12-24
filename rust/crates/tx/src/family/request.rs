@@ -98,7 +98,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 staged_absent: Default::default(),
                 visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
                 witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),
-                turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, held_copies: None,
+                turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, looked_up: None, held_copies: None,
             })
         }).transpose()?,
         request_digest: None,

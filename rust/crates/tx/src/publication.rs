@@ -1,6 +1,6 @@
 //! Assemble the authenticated cell-keyed parts of one staged publication into one typed decision.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_typed::{erase::binding::BindingRef, fence::FenceIncarnation, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
@@ -85,10 +85,17 @@ pub struct StageUnits {
     units: BTreeSet<Vec<u8>>,
     /// The unit of each binding reference, in part order.
     bound: Vec<(crate::anchors::StageBindingLocation, Vec<u8>)>,
+    /// What the Stage of the part looked up of them.
+    looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
 }
 
 impl StageUnits {
     pub fn is_empty(&self) -> bool { self.units.is_empty() }
+
+    /// The same units, asked with the answers that their Stage keeps.
+    pub fn asking(self, own: Option<&Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>) -> Self { Self { looked_up: own.cloned(), ..self } }
+
+    pub(crate) fn looked_up(&self) -> Option<&Arc<rtdb_erase_ledger::looked_up::OwnAnswers>> { self.looked_up.as_ref() }
 
     pub(crate) fn units(&self) -> impl Iterator<Item = &Vec<u8>> { self.units.iter() }
 
@@ -267,7 +274,7 @@ impl Part {
         }
         if units.iter().any(|unit| UnitAnchorKey::of(unit).is_err()) { return Err(PartError::UnitIdTooShort); }
         let bound = self.stage_binding_refs().map(|(location, binding)| (location, binding.intent.unit().bytes())).collect();
-        Ok(StageUnits { units, bound })
+        Ok(StageUnits { units, bound, looked_up: None })
     }
 
     /// Recheck a durable part under the complete publication's catalog declarations.

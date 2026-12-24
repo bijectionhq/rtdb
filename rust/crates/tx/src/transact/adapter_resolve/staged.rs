@@ -66,7 +66,10 @@ impl TransactState {
         family: &std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     ) -> Result<Lookup<()>> {
         let head = self.head().with_lineage_erasures(std::sync::Arc::clone(family));
+        let head = units.looked_up().map_or_else(|| head.clone(), |own| head.asking(own));
         crate::transact::receipts::lookup_view(reads, &head, |view| {
+            // Every unit is asked for first, so one round finds all that have to be looked up. The answers are given below.
+            for unit in units.units() { erased_unit(view, unit).ok(); }
             for (location, unit) in units.bound() {
                 if erased_unit(view, unit)? { return Err(crate::errors::staged_binding_closed(location, unit.clone())); }
             }

@@ -76,6 +76,8 @@ struct VisibleState {
     label_columns: Arc<BTreeMap<TableRef, String>>,
     drops: Option<Arc<TableDrops>>,
     remask: Option<RemaskHandle>,
+    /// What the write that is decided on this snapshot looked up itself. Every other reader has none.
+    looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
     memos: SnapshotMemos,
 }
 
@@ -127,6 +129,7 @@ impl Clone for VisibleState {
             label_columns: Arc::clone(&self.label_columns),
             drops: self.drops.clone(),
             remask: self.remask.clone(),
+            looked_up: self.looked_up.clone(),
             memos: SnapshotMemos::default(),
         }
     }
@@ -177,7 +180,7 @@ impl Snapshot {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: imbl::OrdMap::new(),
                 basis, caps, transaction_time: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(), admitted: None,
-                label_columns: Arc::default(), drops: None, remask: None, memos: SnapshotMemos::default(),
+                label_columns: Arc::default(), drops: None, remask: None, looked_up: None, memos: SnapshotMemos::default(),
             }),
             cold_successors: Arc::new(rtdb_catalog::NoSuccessors),
             mask_history: None, holds: ReadHolds::default(),
@@ -218,6 +221,18 @@ impl Snapshot {
     /// The erases of this database's lineage chain its reads apply: every version they name at or below their `t_e`
     /// reads as absent, unflushed rows included.
     pub fn lineage_erasures(&self) -> &Arc<LineageErasures> { &self.visible.erased }
+
+    /// Whether an erase of the chain closed one of `units`, for whoever takes a new version
+    /// ([`rtdb_erase_ledger::erase_ledger::closes_one`]). A write that looked units up itself finds its own answers here.
+    pub fn closes_one(&self, units: impl IntoIterator<Item = [u8; 32]>) -> rtdb_value::error::Result<bool> {
+        rtdb_erase_ledger::erase_ledger::closes_one(self.lineage_erasures(), self.visible.looked_up.as_deref(), units)
+    }
+
+    /// The same snapshot for the decision of the write that keeps its answers in `own`.
+    pub fn asking(mut self, own: &Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self {
+        self.visible = Arc::new(VisibleState { looked_up: Some(Arc::clone(own)), ..(*self.visible).clone() });
+        self
+    }
 
     /// The same snapshot reading under `erased` on its receiving history.
     pub fn with_lineage_erasures(mut self, erased: Arc<LineageErasures>) -> Self {

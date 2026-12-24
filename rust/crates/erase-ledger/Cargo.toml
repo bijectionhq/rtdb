@@ -15,6 +15,7 @@ rtdb-lineage.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 ciborium.workspace = true
+futures.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true

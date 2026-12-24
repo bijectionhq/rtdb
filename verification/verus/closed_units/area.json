@@ -1,5 +1,5 @@
 {
-  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and whoever relies on an entry that no run holds is refused, so no entry leaves the ledger before a run holds it and a lost marker is never a \"no\". The number of entries that a reader relies on is made only where the listing and the head of the retirement account together for each entry that the masking mark counts, so a lost head is not a ledger that retired nothing. Runs that were opened before an entry was retired refuse whoever relies on it. The masks of a database have three answers, and they never call a unit open that a retired erase closed: where a filter admits it, no run is open or the runs end too early, the runs have to be asked. A question reads no page: the first one starts a fetch, a second one starts none, nobody is told before the page was read, and a repeat within half a minute finds the answer. The answers have places, whose number follows from the memory of the node, and each one beyond the least is paid for. A unit without a place stands in one line of bounded length. The first one there gets the next place, so nobody who goes on asking is overtaken, and a place is free again after a minute at most. That a fetch is started beside the turn stays with the callers. That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers. Premise, by name \"a mark is not lost without a trace\": a mark at no position is refused where its only entry carries a later number or where a run or a settled marker stands, and a mark that counts fewer entries than a settled marker is refused too. A ledger that lost its mark, its head, its entries, its runs and its settled markers together reads as one that never erased, and only the log says otherwise.",
+  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and whoever relies on an entry that no run holds is refused, so no entry leaves the ledger before a run holds it and a lost marker is never a \"no\". The number of entries that a reader relies on is made only where the listing and the head of the retirement account together for each entry that the masking mark counts, so a lost head is not a ledger that retired nothing. Runs that were opened before an entry was retired refuse whoever relies on it. The masks of a database have three answers, and they never call a unit open that a retired erase closed: where a filter admits it, no run is open or the runs end too early, the runs have to be asked. A question reads no page: the first one starts a fetch, a second one starts none, nobody is told before the page was read, and a repeat within half a minute finds the answer. The answers have places, whose number follows from the memory of the node, and each one beyond the least is paid for. A unit without a place stands in one line of bounded length. The first one there gets the next place, so nobody who goes on asking is overtaken, and a place is free again after a minute at most. A write that is ordered again by itself keeps answers of its own until it is decided. Each round answers at least one unit that it lacked and takes no answer away, so the rounds end, and a write whose units never fit is told to divide. That a fetch is started beside the turn stays with the callers. That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers. Premise, by name \"a mark is not lost without a trace\": a mark at no position is refused where its only entry carries a later number or where a run or a settled marker stands, and a mark that counts fewer entries than a settled marker is refused too. A ledger that lost its mark, its head, its entries, its runs and its settled markers together reads as one that never erased, and only the log says otherwise.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/closed_units.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs",
@@ -20,6 +20,8 @@
     "closes_step",
     "--verify-module",
     "kept",
+    "--verify-module",
+    "own",
     "--verify-module",
     "laws"
   ],
@@ -70,7 +72,13 @@
     "proof::laws::keeps_its_turn": "verification/verus/closed_units/laws.rs",
     "proof::laws::nobody_is_overtaken": "verification/verus/closed_units/laws.rs",
     "proof::laws::a_place_is_free_again": "verification/verus/closed_units/laws.rs",
-    "proof::laws::the_places_are_paid_for": "verification/verus/closed_units/laws.rs"
+    "proof::laws::the_places_are_paid_for": "verification/verus/closed_units/laws.rs",
+    "proof::own::find": "rust/crates/erase-ledger/src/closed_units/own.rs",
+    "proof::own::keep": "rust/crates/erase-ledger/src/closed_units/own.rs",
+    "proof::own::next": "rust/crates/erase-ledger/src/closed_units/own.rs",
+    "proof::own::goes_on": "rust/crates/erase-ledger/src/closed_units/own.rs",
+    "proof::laws::each_round_answers_a_unit_that_was_lacked": "verification/verus/closed_units/laws.rs",
+    "proof::laws::the_rounds_end": "verification/verus/closed_units/laws.rs"
   },
   "controls": {
     "a_gap_is_passed_over": {
@@ -716,6 +724,91 @@
           "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
           "function": "call",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_older_answer_speaks_for_later_runs": {
+      "defect": "An answer that a unit is open counts for runs that hold later entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "if closed || through <= known =>",
+          "replace": "if closed || through <= known || through > known =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "function": "find",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answer_is_thrown_away": {
+      "defect": "The first answer about a unit stays, although a later one says more.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "        _ => new,\n",
+          "replace": "        Some(held) => held,\n        None => new,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_passes_its_allowance": {
+      "defect": "A write reads more units than fit beside the answers that it keeps.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "lacked <= MOST_OWN - held {",
+          "replace": "lacked <= MOST_OWN {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_goes_round_for_nothing": {
+      "defect": "A write is ordered again after a round that answered nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "-> bool { learnt > 0 }",
+          "replace": "-> bool { learnt > 0 || learnt == 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_same_number_is_left": {
+      "defect": "A round that answers nothing counts as one that leaves fewer units.",
+      "mutate": [
+        {
+          "file": "verification/verus/closed_units/laws.rs",
+          "find": "needed.finite(), learnt.len() > 0, learnt.subset_of",
+          "replace": "needed.finite(), learnt.subset_of"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_units/laws.rs",
+          "function": "the_rounds_end",
+          "category": "assertion failed"
         }
       ]
     }

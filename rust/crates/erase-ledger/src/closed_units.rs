@@ -17,17 +17,19 @@
 //! answered as not closed. It says so with each question, because an entry can be retired after the runs were opened.
 //!
 //! A database opens the runs of each ledger that retired an entry, beside the masks of the same reading ([`OpenRuns`]). No
-//! decision reads a page in its turn: it refuses, the page is fetched beside it, and the repeat finds the answer ([`kept`]).
+//! decision reads a page in its turn: it refuses, the page is fetched beside it, and the repeat finds the answer ([`kept`]). A
+//! write that is ordered again by itself reads the pages between its turns, and keeps its own answers ([`own`]).
 
 use bytes::Bytes;
 use rtdb_blob::{error::Error as BlobError, key::ObjectKey};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_fold_core::erasure::RunsOfUnits;
+use rtdb_fold_core::erasure::{ReadingPage, RunsOfUnits};
 use rtdb_format::{timeseries::PackedBits, trie::{read_filter, write_filter}};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{keyrings::{LeaseClock, PublicationKeys}, scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
 use std::{collections::BTreeMap, fmt, sync::{Arc, Mutex, MutexGuard, PoisonError}};
+use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use crate::{
@@ -42,6 +44,7 @@ use runs::{Cover, Span, cover, is_due, joined_from, reaches};
 mod pages;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod kept;
+pub(crate) mod own;
 mod relied;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod runs;
@@ -235,6 +238,8 @@ impl ClosedUnits {
 struct Place {
     slots: BTreeMap<[u8; 32], Slot>,
     line: Vec<Waiting>,
+    /// The pages that are being read, by unit. Each entry ends with the last one who waits for it.
+    reads: BTreeMap<[u8; 32], Arc<OnceCell<Option<bool>>>>,
     /// How many slots there are at most ([`most_kept`]).
     most: usize,
     /// Pays for the slots beyond the least ([`price`]). A reader whose memory nobody counts has none, and only the least slots.
@@ -272,7 +277,7 @@ struct Answers(Mutex<Place>);
 impl Answers {
     fn charged_to(memory: Option<&Arc<MemoryBudget>>) -> Self {
         Self(Mutex::new(Place {
-            slots: BTreeMap::new(), line: Vec::new(), most: most_kept(memory.map_or(0, |memory| memory.limit_bytes())),
+            slots: BTreeMap::new(), line: Vec::new(), reads: BTreeMap::new(), most: most_kept(memory.map_or(0, |memory| memory.limit_bytes())),
             charge: memory.and_then(|memory| memory.try_reserve(0)),
         }))
     }
@@ -308,6 +313,20 @@ impl Answers {
         }
     }
 
+    /// The answer about `unit`, where a slot keeps one.
+    fn kept(&self, unit: &[u8; 32]) -> Option<bool> {
+        match self.place().slots.get(unit) {
+            Some(Slot::Known { closed, .. }) => Some(*closed),
+            _ => None,
+        }
+    }
+
+    /// Joins those who read the page of `unit` now.
+    fn join(self: &Arc<Self>, unit: [u8; 32]) -> Joined {
+        let page = Arc::clone(self.place().reads.entry(unit).or_default());
+        Joined { answers: Arc::clone(self), unit, page }
+    }
+
     /// Gives back the memory of the slots that may leave.
     fn give_back(&self, now: u64) {
         let mut place = self.place();
@@ -317,6 +336,35 @@ impl Answers {
         slots.retain(|_, slot| !may_leave(*slot, now));
         charge.settle_to(price(slots.len())).ok();
     }
+}
+
+/// One who reads the page of a unit together with others.
+struct Joined {
+    answers: Arc<Answers>,
+    unit: [u8; 32],
+    page: Arc<OnceCell<Option<bool>>>,
+}
+
+impl Drop for Joined {
+    fn drop(&mut self) {
+        let mut place = self.answers.place();
+        // Each reader gives its page back under the lock, so of two who stop at once the second one sees that it is the last.
+        drop(std::mem::take(&mut self.page));
+        if place.reads.get(&self.unit).is_some_and(|page| Arc::strong_count(page) == 1) { place.reads.remove(&self.unit); }
+    }
+}
+
+/// A fetch beside a turn. It always reports, also where its task is dropped before it ran to its end, as the tasks of a runtime that
+/// has ended are. Then the slot is free at once, and the next question starts another fetch.
+struct Fetch {
+    answers: Arc<Answers>,
+    clock: Arc<dyn LeaseClock>,
+    unit: [u8; 32],
+    found: Option<bool>,
+}
+
+impl Drop for Fetch {
+    fn drop(&mut self) { self.answers.found(self.unit, self.found, millis(self.clock.as_ref())); }
 }
 
 /// The runs of a ledger and the count of the reading that opened them, as one value. So nobody asks them with another count.
@@ -354,13 +402,20 @@ impl OpenRuns {
 
     /// Reads the page of `unit` beside the caller and keeps the answer.
     fn fetch(&self, unit: [u8; 32]) {
-        let (closed, relied, answers, clock) = (Arc::clone(&self.closed), self.relied, Arc::clone(&self.answers), Arc::clone(&self.clock));
-        self.runtime.spawn(async move {
-            let found = closed.is_closed(relied, &unit).await
-                .inspect_err(|error| tracing::warn!(issuer = %closed.issuer, %error, "A page of closed units could not be read. The writes that need it are refused until it can"));
-            answers.found(unit, found.ok(), millis(clock.as_ref()));
-        });
+        let (closed, relied) = (Arc::clone(&self.closed), self.relied);
+        let mut fetch = Fetch { answers: Arc::clone(&self.answers), clock: Arc::clone(&self.clock), unit, found: None };
+        self.runtime.spawn(async move { fetch.found = read_once(&closed, relied, &fetch.answers, unit).await; });
     }
+}
+
+/// Reads the page of `unit`, or waits for the one who reads it. Where that one stops, the next one reads.
+async fn read_once(closed: &ClosedUnits, relied: Relied, answers: &Arc<Answers>, unit: [u8; 32]) -> Option<bool> {
+    let joined = answers.join(unit);
+    *joined.page.get_or_init(|| async {
+        closed.is_closed(relied, &unit).await
+            .inspect_err(|error| tracing::warn!(issuer = %closed.issuer, %error, "A page of closed units could not be read. The writes that need it are refused until it can"))
+            .ok()
+    }).await
 }
 
 fn millis(clock: &dyn LeaseClock) -> u64 { u64::try_from(clock.now().as_millis()).unwrap_or(u64::MAX) }
@@ -381,6 +436,12 @@ impl RunsOfUnits for OpenRuns {
         for unit in called { self.fetch(unit); }
         said
     }
+
+    fn issuer(&self) -> [u8; 16] { *self.closed.issuer.as_bytes() }
+
+    fn kept(&self, unit: &[u8; 32]) -> Option<bool> { self.answers.kept(unit) }
+
+    fn read(&self, unit: [u8; 32]) -> ReadingPage<'_> { Box::pin(read_once(&self.closed, self.relied, &self.answers, unit)) }
 }
 
 /// Writes the units of the entries that `settled` counts and no run holds yet, once enough of them stand there or an entry
@@ -875,5 +936,29 @@ mod tests {
         assert_eq!(open(Some(&runs)).await.ask(&unit(1)), Some(true), "the same runs keep their answers");
         ledger.close(2, true).await.unwrap();
         assert_eq!(open(Some(&runs)).await.ask(&unit(1)), None, "other runs are asked anew");
+    }
+
+    /// Unrun. Whoever reads for himself waits for no task. Where the one who reads the page stops, the next one reads it.
+    #[tokio::test]
+    async fn nobody_waits_for_a_fetch_that_never_ends() {
+        let ledger = Ledger::of(1..=1).await;
+        ledger.close(1, true).await.unwrap();
+        let relied = relied_on(DatabaseId(*ISSUER.as_bytes()), &[10], Some(10), 1, None).ok().unwrap();
+        let clock: Arc<dyn LeaseClock> = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let runs = OpenRuns::open(&ledger.store, DOMAIN, ISSUER, relied, None, clock, None).await.unwrap();
+        let ended = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let runs = OpenRuns { runtime: ended.handle().clone(), ..runs };
+        ended.shutdown_background();
+
+        assert_eq!(runs.ask(&unit(1)), None);
+        assert!(runs.answers.place().slots.is_empty(), "a fetch that was dropped has failed, and its slot is free at once");
+        assert_eq!((runs.ask(&unit(1)), runs.kept(&unit(1))), (None, None), "and it can be asked again");
+
+        let (mut first, second) = (runs.read(unit(1)), runs.read(unit(1)));
+        let read = futures::poll!(&mut first);
+        assert!(!matches!(read, std::task::Poll::Ready(None)));
+        drop(first);
+        assert_eq!(second.await, Some(true));
+        assert!(runs.answers.place().reads.is_empty(), "the last reader leaves nothing behind");
     }
 }
