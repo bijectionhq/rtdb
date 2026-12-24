@@ -16,7 +16,7 @@ use rtdb_text_epochs::epochs::{EpochSelection, TextEpochs};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod parts;
 pub use parts::DerivedFootprint;
-use parts::{ProjectionFootprint, Sections, census_alone};
+use parts::{ProjectionFootprint, Sections, census_alone, earliest};
 mod summary_stay;
 use summary_stay::{Stay, SummaryWindow, stay};
 
@@ -516,10 +516,9 @@ impl<A: Clone> DerivedFootprint<A> {
     /// The instant a read of `section` judged expiry at, where it is later than the cut. An entry that expired by then
     /// was never read, so neither its withdrawal nor its expiry changes the answer.
     pub fn live_at(&self, section: &SectionKey) -> Option<Timestamp> {
-        let mut instants = self.projections.iter()
-            .filter(|projection| projection.sections.keys().any(|key| key == section)).map(|projection| projection.live_at);
-        let first = instants.next()??;
-        instants.try_fold(first, |earliest, instant| Some(earliest.min(instant?)))
+        let instants: Vec<_> = self.projections.iter()
+            .filter(|projection| projection.sections.keys().any(|key| key == section)).map(|projection| projection.live_at).collect();
+        earliest(&instants)
     }
 
     pub fn combine(mut self, other: Self) -> Self {

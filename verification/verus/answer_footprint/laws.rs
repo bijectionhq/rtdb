@@ -76,6 +76,15 @@ fn a_judged_instant_is_read_back<A>(footprint: &mut DerivedFootprint<A>, instant
     assert(judged == Some(instant));
 }
 
+// LAW: a row that had ended by the instant of every part changes none of them. One part that was judged at the cut makes the
+// whole section judged at the cut.
+fn no_part_was_judged_earlier(instants: &[Option<Timestamp>], i: usize) {
+    if i >= instants.len() { return; }
+    let first = earliest(instants);
+    assert(instants@[i as int] is None ==> first is None);
+    assert(first matches Some(first) ==> (instants@[i as int] matches Some(at) && first.0 <= at.0));
+}
+
 // LAW: a footprint that passed the check has no census that its judge overlooks: either the premise is found, or there is none.
 fn no_census_is_overlooked<A>(footprint: &DerivedFootprint<A>)
     requires alone(footprint.parts()),

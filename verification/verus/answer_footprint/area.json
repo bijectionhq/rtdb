@@ -34,7 +34,9 @@
     "proof::laws::a_held_summary_is_live_again": "verification/verus/answer_footprint/laws.rs",
     "proof::laws::an_unclear_section_is_refused": "verification/verus/answer_footprint/laws.rs",
     "proof::laws::a_judged_instant_is_read_back": "verification/verus/answer_footprint/laws.rs",
-    "proof::laws::no_census_is_overlooked": "verification/verus/answer_footprint/laws.rs"
+    "proof::laws::no_census_is_overlooked": "verification/verus/answer_footprint/laws.rs",
+    "proof::parts::earliest": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::laws::no_part_was_judged_earlier": "verification/verus/answer_footprint/laws.rs"
   },
   "controls": {
     "a_copied_key_loses_its_generation": {
@@ -408,6 +410,40 @@
           "file": "rust/crates/index-witness/src/witness/parts.rs",
           "function": "place_census_range_premise",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_instant_is_taken": {
+      "defect": "A section is judged at the latest instant of its parts, and a row that an earlier part still read counts as ended there.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "if at.0 < first.0 { first = at; }",
+          "replace": "if at.0 > first.0 { first = at; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "earliest",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_part_judged_at_the_cut_is_passed_over": {
+      "defect": "One part was judged at the cut, and the section takes the later instant of another. The withdrawal of a row that ended between them is not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "        let at = instants[i]?;\n",
+          "replace": "        let at = match instants[i] { Some(at) => at, None => first };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "earliest",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

@@ -148,6 +148,35 @@ impl<A> DerivedFootprint<A> {
 
 } // verus!
 
+/// The first of the instants at which the parts of one section were judged. A part without one was judged at the cut, which is
+/// earlier than all of them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None ==> instants@.len() == 0 || exists|i: int| 0 <= i < instants@.len() && #[trigger] instants@[i] is None,
+    out matches Some(first) ==> {
+        &&& instants@.contains(Some(first))
+        &&& forall|i: int| 0 <= i < instants@.len() ==> (#[trigger] instants@[i] matches Some(at) && first.0 <= at.0)
+    },
+))]
+pub(super) fn earliest(instants: &[Option<Timestamp>]) -> Option<Timestamp> {
+    if instants.is_empty() { return None; }
+    let mut first = instants[0]?;
+    let mut i: usize = 1;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= i <= instants@.len(), instants@.contains(Some(first)),
+            forall|j: int| 0 <= j < i ==> (#[trigger] instants@[j] matches Some(at) && first.0 <= at.0),
+        decreases instants@.len() - i,
+    ))]
+    while i < instants.len() {
+        let at = instants[i]?;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(instants@[i as int] == Some(at)); }
+        if at.0 < first.0 { first = at; }
+        i += 1;
+    }
+    Some(first)
+}
+
 /// Whether no census premise stands beside another projection.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == alone(projections@)))]
 pub(super) fn census_alone<A>(projections: &[ProjectionFootprint<A>]) -> bool {
