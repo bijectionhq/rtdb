@@ -20,6 +20,11 @@ type) gets exactly one status:
                 is open whatever contract it states: Verus does not read it, so nothing about
                 it is proved and nothing is assumed. A type that is only named to Verus
                 (external_type_specification) is no function: vacuity_audit.py lists it
+  schedule      order and time, which no proof of ours covers (`order_of`, and glue.py): a select,
+                a timeout, a spawn, a poll, a guard held across an await, or a second durable
+                write. It is not covered, also when its steps are proved. The basis names the
+                model or the cancellation test of its order (scope `schedule`), or says "none".
+                In an open function only the text is read, which does not see a second write
   shell         a reviewed shell: census-classified.tsv records the review, but
                 glue.py rejects its body (in scope, not covered)
   out-of-scope  a scope entry or test code, with its reason
@@ -63,7 +68,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from census_cache import Results, Sources, engine_digest, identities  # noqa: E402  (same directory)
-from glue import certify  # noqa: E402  (same directory)
+from glue import STEPS_PROVED, certify  # noqa: E402  (same directory)
 from rust_ast import read_tree  # noqa: E402  (same directory)
 # The runner's own reading of an area: its module tree, and the modules that its flags verify.
 RUNNER = next(folder for folder in (HERE.parent, HERE / "verus", HERE.parent / "verus")
@@ -72,7 +77,7 @@ sys.path.append(str(RUNNER))
 from control_scope import Harness, Layout, layout, rust_texts  # noqa: E402
 
 # `type` declarations decide nothing: listed, but outside both numerator and denominator.
-STATUSES = ("verified", "linked", "glue", "trusted", "open", "shell", "out-of-scope", "type")
+STATUSES = ("verified", "linked", "glue", "trusted", "open", "schedule", "shell", "out-of-scope", "type")
 # A review records a shell that decides something. It never covers one, and nothing is
 # labelled glue by hand: glue.py alone says what is glue.
 SHELL_BASIS = "reviewed shell: "
@@ -305,6 +310,46 @@ def modifiers_before(code: str, start: int, pos: int) -> frozenset[str]:
     return spelled(code[start:pos])
 
 
+# ---------------------------------------------------------------- order and time
+
+ORDER = (
+    ("selects", re.compile(r"\bselect(?:_biased)?!|(?<![.\w])select(?:_all|_ok)?\s*\(")),
+    ("has a timeout", re.compile(r"(?<![.\w])timeout(?:_at)?\s*\(|\.timeout\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*\.await")),
+    ("spawns", re.compile(r"(?<!\w)spawn(?:_blocking|_local|_on)?\s*\(|\bJoinSet\b")),
+    ("polls", re.compile(r"\bpoll_fn\s*\(|\.(?:try_)?poll(?:_\w+)?\s*\(")),
+)
+TAKES_GUARD = (r"\.(?:(?:try_)?(?:lock|read|write)(?:_owned|_arc)?\s*\(\s*\)"
+               r"|(?:try_)?acquire(?:_many)?(?:_owned)?\s*\([^()]*\))")
+OPENED = r"(?:\s*(?:\.await|\?|\.unwrap\(\)|\.expect\([^()]*\)|\.unwrap_or_else\([^()]*\)|\.map_err\([^;]*?\)))*\s*"
+GUARD = re.compile(rf"\blet\s+(?:\w+\s*\(\s*)?(?:mut\s+)?(\w+)\s*\)?\s*(?::[^=;]+)?=[^;{{}}]*?{TAKES_GUARD}{OPENED}(?:;|\belse\b)")
+GUARDED_BLOCK = re.compile(rf"\b(?:match|(?:if|while)\s+let\b[^=;{{}}]*=|for\b[^;{{}}]*?\bin\b)[^;{{}}]*?{TAKES_GUARD}[^;{{}}]*\{{")
+
+
+def order_of(name: str, body: str) -> str | None:
+    """Why the order of a function is not proved, by the text of its body, without its comments and
+    strings. A function of ours with such a name counts too: this only ever takes from the count."""
+    if name == "poll" or name.startswith("poll_"):
+        return "polls"
+    for why, pattern in ORDER:
+        if pattern.search(body):
+            return why
+    if ".await" not in body:
+        return None
+    for m in GUARD.finditer(body):
+        depth, end = 0, m.end()
+        for end in range(m.end(), len(body)):
+            depth += (body[end] == "{") - (body[end] == "}")
+            if depth < 0:
+                break
+        held = re.split(rf"\bdrop\s*\(\s*{m[1]}\s*\)", body[m.end():end])[0]
+        if ".await" in held:
+            return "holds a guard across an await"
+    for m in GUARDED_BLOCK.finditer(body):
+        if ".await" in body[m.end():matching(body, m.end() - 1)]:
+            return "holds a guard across an await"
+    return None
+
+
 # ---------------------------------------------------------------- per-file scan
 
 class Region:
@@ -458,6 +503,8 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
                 "unchecked": bool(UNCHECKED_BODY.search(body)) and kind == "fn",
                 "divergent": kind == "fn" and bool(SHIPPED_ONLY.search(body)),
                 "contract": contract,
+                "async": "async" in mods,
+                "order": order_of(m.group(1), code[brace:end]) if kind == "fn" else None,
                 "at": m.start(),
             })
     if "verus" in code:
@@ -542,6 +589,22 @@ class Repo:
     def record(self, path: str, part: int):
         """One part of the record of `path`, or None when the census does not read that file."""
         return self.known.part(path, part) if self.known and path in self.known.blobs else None
+
+    def check_schedule(self, ordered: dict, rows, scanned) -> None:
+        """Each entry of the scope's `schedule` is of a schedule row and names a model in
+        verification/tla, or a test function by its path."""
+        found = {f"{r['path']}::{r['name']}" for r in rows if r["status"] == "schedule"}
+        for entry, cover in ordered.items():
+            if entry not in found:
+                self.drifted.append(f"census-scope.json schedule: {entry} is no function of order and time")
+            if not cover or set(cover) - {"model", "test"}:
+                self.drifted.append(f"census-scope.json schedule: {entry} names no model and no test")
+            model = self.root / "verification/tla" / cover.get("model", "")
+            if "model" in cover and not (model.is_dir() or model.with_suffix(".tla").is_file()):
+                self.drifted.append(f"census-scope.json schedule: {entry}: no model {cover['model']}")
+            path, _, name = cover.get("test", "::").rpartition("::")
+            if "test" in cover and not any(i["name"] == name and i["kind"] == "fn" for i in scanned.get(path, {"items": ()})["items"]):
+                self.drifted.append(f"census-scope.json schedule: {entry}: no test {cover['test']}")
 
     def crate_of(self, path: str) -> str:
         directory = path.rpartition("/")[0]
@@ -930,6 +993,9 @@ def take_census(repo: Repo):
                 else:
                     basis = "-"
             reviewed = None
+            stepped = status in ("verified", "linked") and item.get("async") and item.get("order")
+            if stepped:  # a contract says what holds once the function answers, and no more
+                status, basis = "schedule", item["order"] + STEPS_PROVED
             if status == "open":
                 for probe in (key, (path, "*")):
                     if probe in manual:
@@ -942,19 +1008,34 @@ def take_census(repo: Repo):
                 "path": path, "line": item["line"], "kind": item["kind"], "name": name,
                 "unit": repo.crate_of(path), "tier": "test" if basis == "test code" else rule["tier"],
                 "status": status, "basis": basis, "item": item, "reviewed": reviewed,
+                **({"stepped": True, "order": item["order"]} if stepped else {}),
             })
     stale = sorted(set(manual) - used_manual)
     if repo.scope.get("mechanical_glue"):
         certify(rows, repo.scope["mechanical_glue"], repo.root, files,
                 [u["prefix"] for u in repo.units if u["tier"] == "trusted"], partial(sources.part, number=TREE))
+    ordered = repo.scope.get("schedule", {})
+    for r in rows:
+        order = r["kind"] == "fn" and r["item"].get("order")
+        if r["status"] == "open" and order and r["basis"] not in (EXTERNAL_BASIS, TWIN_BASIS, UNUSED_LINK, ASSUMED_BASIS):
+            r["status"], r["order"] = "schedule", order
+            r["basis"] = f"{order}; and it decides: {r.get('reason') or r['basis']}"
+        if r["status"] == "schedule":
+            r["cover"] = ordered.get(f"{r['path']}::{r['name']}", {})
+            r["basis"] += "; order covered by " + (" and ".join(f"{k} {v}" for k, v in sorted(r["cover"].items())) or "none")
+    repo.check_schedule(ordered, rows, scanned)
+    if repo.drifted and not repo.report_drift:
+        raise SystemExit("\n".join(repo.drifted))
     certified, needed = set(), set()
     for r in rows:
         if r.get("reviewed") is None:
             continue
         # A review is found by its item, or by "*" for its whole file.
         entry = next(e for e in ((r["path"], r["name"]), (r["path"], "*")) if e in manual)
-        if r["status"] == "glue":
+        if r["status"] == "glue" or r.get("stepped"):
             certified.add(entry)
+        elif r["status"] == "schedule":
+            needed.add(entry)  # what the review says of its decisions still holds
         elif r["status"] == "open":
             r["status"], r["basis"] = "shell", SHELL_BASIS + r["reviewed"]
             needed.add(entry)
@@ -990,13 +1071,21 @@ def scoreboard(name: str, rows, issues=None) -> str:
             f"[decisions covered {covered}/{deciding} = {100.0 * covered / deciding if deciding else 0.0:.2f}%; "
             f"shells reviewed {by['shell']}/{in_scope} = {100.0 * by['shell'] / in_scope if in_scope else 0.0:.2f}%] "
             f"(verified {by['verified']}, linked {by['linked']}, glue {by['glue']}; "
-            f"trusted {by['trusted']}, open {by['open']}, reviewed shell {by['shell']}; "
+            f"trusted {by['trusted']}, open {by['open']}, schedule {by['schedule']}, reviewed shell {by['shell']}; "
             f"out of scope {by['out-of-scope']}; "
             f"types {by['type']}); kernel tier {kc}/{ki} = {kp:.2f}%; "
             f"Verus-only twins {sum(r['basis'] == TWIN_BASIS for r in rows)}; "
-            f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}"
+            f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}; {order_board(rows)}"
             + f"; contracts only assumed {sum(r['basis'] == ASSUMED_BASIS for r in rows)}"
             + (f"; stale Link registrations {len(issues[0])}, on Verus models {len(issues[1])}" if issues else ""))
+
+
+def order_board(rows) -> str:
+    """The second number: the functions of which order and time are left, and what covers them."""
+    found = [r for r in rows if r["status"] == "schedule"]
+    by = Counter("modelled" if "model" in r["cover"] else "tested" if "test" in r["cover"] else "none" for r in found)
+    return (f"order and time {len(found)} (modelled {by['modelled']}, only tested {by['tested']}, none {by['none']}; "
+            f"steps proved {sum(r.get('stepped', False) for r in found)})")
 
 
 def render(rows, name: str, issues=None) -> tuple[str, str]:

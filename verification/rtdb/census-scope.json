@@ -23,8 +23,30 @@
                 "to_vec", "to_owned", "into", "iter", "iter_mut", "into_iter", "into_inner", "cloned", "copied",
                 "by_ref", "as_deref",
                 "into_bytes", "as_u128", "simple", "to_be_bytes", "to_le_bytes", "to_bits", "extend_from_slice", "child_token",
-                "len", "is_empty", "is_some", "is_none"]
+                "len", "is_empty", "is_some", "is_none"],
+    "durable_writes": {
+      "BlobStore": ["create", "replace", "delete_tagged", "stage", "complete", "abort", "allocate_fork", "transfer_fork",
+                    "cancel_fork"],
+      "BlobRetirement": ["erase", "delete_tagged"],
+      "RetentionHolds": ["place_hold"],
+      "RecoveryCopies": ["ship", "retire"],
+      "KeyBucket": ["create", "replace"],
+      "KeyService": ["create"],
+      "RetirementBackend": ["destroy_key"],
+      "SecretRecord": ["create"],
+      "RecoveryCustody": ["register_shipment", "create"],
+      "CoverageJournal": ["publish"],
+      "WitnessRegisters": ["put"],
+      "WriterJournal": ["admit_loss", "compare_and_retire"],
+      "SegmentRegistrar": ["register"],
+      "RootRegisterWrite": ["publish"],
+      "SignerRegisterWrite": ["publish"],
+      "SignerCustody": ["stage"],
+      "RouteAppendAuthority": ["dispatch"]
+    },
+    "answers": {}
   },
+  "schedule": {},
   "units": [
     {"prefix": "rust/crates/", "tier": "kernel"},
     {"prefix": "rust/crates/acceptance/", "tier": "out-of-scope", "reason": "black-box acceptance suite (tests)"},

@@ -18,6 +18,15 @@ receiver's type, or a path does not resolve, the function stays open and `reason
 row says so. A call through a trait counts only when every production implementation does.
 Glue is the least fixpoint: recursion certifies nothing.
 
+A `match` and a `loop` count in one shape (`Judge.on_match`): the scrutinee is a call of a verified
+function that answers an enum of ours, each arm names a variant and does glue with all that the
+answer holds, only an arm leaves the loop, and a shell law that the scope lists under `answers`
+names the function, the step and every variant.
+
+Order and time are proved by nothing here. A function that holds a lock's guard across an await,
+or makes a second durable write (scope `durable_writes`), is `schedule`: not covered, with its
+steps proved. Glue may call it, and its basis then says on whose order it rests.
+
 One body with a `match` counts too, under its own basis: a table that gives each variant its
 own text, no two alike. The source shows all that there is to say about it, so it needs no
 proof. `BodyReader.names_each_case` is the whole rule.
@@ -38,6 +47,9 @@ from rust_ast import (Adt, Alias, Const, Decides, FORMAT_MACROS, Fn, Impl, Modul
 COVERED = ("verified", "linked", "glue")
 BASIS = "mechanical: no branch, calls only covered code"
 NAMES_BASIS = "mechanical: names each case, no two alike"
+HELD_GUARD = "holds a guard across an await"
+SECOND_WRITE = "makes a second durable write"
+STEPS_PROVED = "; its steps are proved"
 
 # Attributes that leave a function's body as written. Any other may rewrite it.
 INERT_ATTRIBUTES = {
@@ -95,6 +107,10 @@ def parts(e) -> tuple:
         return e[1], e[3]
     if e[0] in ("let", "closure"):
         return (e[3],)
+    if e[0] == "match":
+        return e[1], tuple(body for _, _, body in e[2])
+    if e[0] == "leave":
+        return (e[2],)
     return e[1:] if isinstance(e[0], str) else e
 
 
@@ -687,6 +703,12 @@ class Judge:
         self.x, self.config, self.fn = index, config, fn
         self.scope = index.scope(fn)
         self.calls: list[Fn] = []
+        # The same calls for `writes`: each group is one call and all that it may run, or the
+        # ("either", groups of each arm) of a match. A loop's groups stand twice.
+        self.groups: list = []
+        self.ran: list[Fn] = []  # what the last call of our own runs
+        self.locked = False  # whether a guard made in this statement still lives
+        self.order: str | None = None  # why the order of this body is not proved
         self.fixed: set[str] = set()  # locals bound to a value fixed in code
         self.unmade: set[str] = set()  # locals that only the code makes, also through calls
         self.locals: dict[str, object] = {}
@@ -850,7 +872,9 @@ class Judge:
         outer, module, fixed = dict(self.locals), self.scope.module, set(self.fixed)
         unmade = set(self.unmade)
         _, statements, tail = block
+        locked = self.locked
         for s in statements:
+            self.locked = locked  # what a statement does not name ends with it
             if s[0] == "use":
                 self.enter(s[1])
             elif s[0] == "let":
@@ -878,6 +902,7 @@ class Judge:
                 self.discard(s[1], self.eval(s[1]))
                 if self.reads(s[1], self.locals.keys() - self.unmade):
                     self.unmade -= self.names_in(s[1])
+        self.locked = locked
         ty = self.eval(tail, want) if tail else UNIT
         self.locals, self.scope.module, self.fixed, self.unmade = outer, module, fixed, unmade
         return ty
@@ -1241,7 +1266,77 @@ class Judge:
         if e[1][0] not in ("call", "method", "async"):
             raise Decides("awaits a value it did not call")
         ty = self.eval(e[1])
+        if self.locked or any(map(self.guards, self.locals.values())):
+            self.order = HELD_GUARD
         return ty[2][0] if ty and short(ty) == "std:Future" and ty[2] else None
+
+    @classmethod
+    def guards(cls, ty) -> bool:
+        """Whether a value is, or visibly holds, the guard of a lock."""
+        if not ty or ty[0] not in ("lib", "tuple", "poison", "repo"):
+            return False
+        if ty[0] == "poison":
+            return cls.guards(ty[1])
+        return ty[0] == "lib" and ty[1][-1].endswith("Guard") or any(map(cls.guards, ty[1] if ty[0] == "tuple" else ty[2]))
+
+    # ------------------------------------------------------------ what a step answered
+
+    def on_match(self, e, want):
+        _, asked, arms = e
+        self.ran = []
+        ty = self.eval(asked, None)
+        call = asked[1] if asked[0] == "try" else asked
+        name = call[2] if call[0] == "method" else call[1][1][-1][0]
+        if not self.ran or any(fn.name != name or fn.row is None or fn.row["status"] not in ("verified", "linked")
+                               for fn in self.ran):
+            raise Decides("branches with match on what no verified step answered")
+        if not ty or ty[0] != "repo" or not ty[1].variants:
+            raise Decides("branches with match on an answer that is no enum of ours")
+        self.bound_by_law(name, ty[1], [path[-1] for path, _, _ in arms])
+        types, either = [], []
+        for path, pattern, body in arms:
+            found = self.x.path(path, self.scope.module)
+            if found != [("variant", ty[1], path[-1])]:
+                raise Decides(f"has an arm for {'::'.join(path)}, which is no variant of the step's answer")
+            outer, fixed, groups = dict(self.locals), set(self.fixed), self.groups
+            self.groups = []
+            fields = self.variant(ty, path[-1])[1]
+            for field, part in pattern[2] if pattern else ():
+                self.bind(part, fields.get(field))
+                self.fixed -= self.names(part)
+                if not all(self.uses(body, held) for held in self.names(part)):
+                    raise Decides("passes over a part of what the step answered")
+            told = body[2] if body[0] == "leave" else body
+            if told not in (None, UNIT) and not (told[0] == "call" and told[2] == (UNIT,)) and self.closed(told, self.fixed):
+                raise Decides("answers a constant fixed in code in an arm")
+            answer = self.eval(body, want)
+            if body[0] != "leave":
+                types.append(answer)
+            either.append(self.groups)
+            self.locals, self.fixed, self.groups = outer, fixed, groups
+        self.groups.append(("either", either))
+        return UNIT if not types else types[0] if all(repr(t) == repr(types[0]) for t in types) else None
+
+    def on_leave(self, e, want):
+        if e[2] is not None:
+            self.eval(e[2], self.outcome if e[1] == "return" else None)
+        return UNIT
+
+    def on_loop(self, e, want):
+        groups, self.groups = self.groups, []
+        self.block(e[1])
+        self.groups = groups + self.groups * 2  # a write of a loop may come a second time
+        return want or UNIT
+
+    def bound_by_law(self, step: str, answer: Adt, arms):
+        """A shell law must say which call each answer leads to. The scope names it by function."""
+        law = self.config.get("answers", {}).get(f"{self.fn.file}::{self.fn.name}")
+        if law is None:
+            raise Decides("branches with match on a step's answer, and no law binds each answer to its call")
+        text = self.x.once(("law", law), lambda: (self.x.root / law).read_text())
+        missing = [n for n in (self.fn.name, step, *(f"{answer.name}::{arm}" for arm in arms)) if n not in text]
+        if missing or self.fn.file not in text:
+            raise Decides(f"matches on a step's answer, and {law} does not name {(missing or [self.fn.file])[0]}")
 
     def on_try(self, e, want):
         if not self.is_call(e[1]):
@@ -1290,6 +1385,8 @@ class Judge:
 
     def require(self, fns):
         self.calls.extend(fns)
+        if fns:
+            self.groups.append(list(fns))
 
     def arguments(self, args, fn: Fn | None = None, receiver=None, skip_self=False):
         """Evaluate every argument, expecting the callee's parameter types when known."""
@@ -1306,6 +1403,7 @@ class Judge:
     def run(self, fns, args, receiver, skip_self=False):
         self.require(fns)
         self.arguments(args, fns[0], receiver, skip_self)
+        self.ran = list(fns)
         types = [self.x.result(fn, receiver) for fn in fns]
         return types[0] if all(repr(t) == repr(types[0]) for t in types[1:]) else None
 
@@ -1404,6 +1502,8 @@ class Judge:
             return None
         if path[0] == "std" and path[-2:] == ("mem", "drop"):
             self.discard(args[0], self.arguments(args)[0])
+            if args[0][0] == "path" and args[0][1][0][0] in self.locals:
+                self.locals[args[0][1][0][0]] = None  # a dropped guard is held no more
             return UNIT
         if path[0] == "std" and path[-2:] in (("From", "from"), ("Into", "into")):
             self.convert(self.arguments(args)[0], want)
@@ -1481,6 +1581,7 @@ class Judge:
             held = ty[2][0] if ty[2] else None
             if name in ("lock", "read", "write") and not args and kind in POISONING_LOCKS | PLAIN_LOCKS:
                 guard = lib(("std", "sync", "Guard"), held)
+                self.locked = True
                 return ("poison", guard) if kind in POISONING_LOCKS else guard
             if kind in COLLECTIONS and name in BUILDING:
                 if name == "retain" and not (args and args[0][0] == "path" and not (
@@ -1623,32 +1724,46 @@ def find_index(config: dict, root: Path, files, library_dirs=(), tree=None) -> I
 JUDGED_ASIDE = 4000
 
 
-def judge_rows(shared, part: tuple[int, int]) -> list[tuple[str | None, list[int], bool]]:
+def judge_rows(shared, part: tuple[int, int]) -> list[tuple]:
     """For each function of one part of `wanted`: the reason it decides, or None with the ids of the
-    functions that it calls, and whether it is a table of names. An `Aside` has the ids of its parent."""
+    functions that it calls, whether it is a table of names, the calls as `Judge.groups` of ids, and
+    why its order is not proved. An `Aside` has the ids of its parent."""
     index, config, wanted = shared
+
+    def ids(groups):
+        return [("either", [ids(arm) for arm in g[1]]) if isinstance(g, tuple) else [id(fn) for fn in g] for g in groups]
+
     out = []
     for (path, line), r in wanted[part[0]:part[1]]:
         needs: list[Fn] = []
-        table = False
+        table, order, bodies = False, None, []
         try:
             fns = index.fns.get((path, line, r["name"]))
             if not fns:
-                raise Decides("is in a file no crate's module tree reaches, or could not be read")
+                raise Decides("is in the body of a function or a macro, which the module tree does not hold, "
+                              "or could not be read")
             for fn in fns:
                 block = "has no readable body" if fn.body is None else fn.body
                 if isinstance(block, str):
                     raise Decides(block)
-                needs += Judge(index, config, fn).judge(block)
-                table = table or block == NAMES
-            out.append((None, [id(fn) for fn in needs], table))
+                judge = Judge(index, config, fn)
+                needs += judge.judge(block)
+                table, order = table or block == NAMES, order or judge.order
+                bodies.append(ids(judge.groups))
+            out.append((None, [id(fn) for fn in needs], table, [("either", bodies)], order))
         except Decides as reason:
-            out.append((str(reason), [], False))
+            out.append((str(reason), [], False, [], None))
     return out
 
 
+def counts(row) -> bool:
+    """Whether glue may call a function: covered, or all but its order proved."""
+    return row is not None and (row["status"] in COVERED or row.get("stepped", False))
+
+
 def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None, index: Index | None = None) -> None:
-    """Mark mechanical functions `glue`; leave the reason on every other open one.
+    """Mark mechanical functions `glue`, or `schedule` when nothing but their order is left; leave
+    the reason on every other open one.
 
     `files` are all production sources, also those without a function: module
     declarations, re-exports and types decide what a name means."""
@@ -1660,6 +1775,7 @@ def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None, i
             fn.row = r
     calls: dict[int, tuple[dict, list[Fn]]] = {}
     tables: dict[int, str] = {}  # id(row) -> the basis of a table of names
+    bodies: dict[int, tuple[list, str | None]] = {}  # id(row) -> its groups of calls, and its order
     shared = (index, config, list(wanted.items()))
     if len(wanted) < JUDGED_ASIDE:
         judged = judge_rows(shared, (0, len(wanted)))
@@ -1669,19 +1785,66 @@ def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None, i
             running = [aside.submit(judge_rows, (at, at + size)) for at in range(0, len(wanted), size)]
             judged = [answer for part in running for answer in part.result()]
     named = {id(fn): fn for fns in index.fns.values() for fn in fns}
-    for r, (reason, needs, table) in zip(wanted.values(), judged):
+    for r, (reason, needs, table, groups, order) in zip(wanted.values(), judged):
         # Until `settle` says otherwise.
         r["reason"] = reason
         if reason is None:
             calls[id(r)] = (r, [named[fn] for fn in needs])
+            bodies[id(r)] = (groups, order)
             if table:
                 tables[id(r)] = NAMES_BASIS
     settle(calls.values(), tables)
     for r, needs in calls.values():
-        if r["status"] == "glue":
+        if counts(r):
             continue
-        blocked = next(fn for fn in needs if fn.row is None or fn.row["status"] not in COVERED)
+        blocked = next(fn for fn in needs if not counts(fn.row))
         r["reason"] = f"calls {blocked.name} ({blocked.file}:{blocked.line}), which is not covered"
+    ordered([(r, needs, *bodies[id(r)]) for r, needs in calls.values() if counts(r)], named, config)
+
+
+def ordered(done, named: dict[int, Fn], config: dict) -> None:
+    """Find the order that no step proves in the functions of `done`, which are glue: each is
+    (row, functions called, groups of calls, why its order is not proved)."""
+    listed = config.get("durable_writes", {})
+
+    def durable(fn: Fn) -> bool:
+        holders = [fn.impl.name] if isinstance(fn.impl, Trait) else [
+            ast[1][-1][0] for ast in (fn.impl.trait, fn.impl.self_ty) if ast and ast[0] == "path"] if fn.impl else []
+        # A contract does not say how often its function writes.
+        return any(fn.name in listed.get(h, ()) for h in holders) or bool(
+            fn.is_async and fn.row and fn.row["status"] in ("verified", "linked", "schedule"))
+
+    writing = {id(fn) for fn in named.values() if durable(fn)}
+    writers = {id(fn.row) for fn in named.values() if id(fn) in writing and fn.row is not None}
+    users, pending = defaultdict(list), []
+    for r, needs, _, _ in done:
+        for fn in needs:
+            users[id(fn.row)].append(r)
+    pending = list(writers)
+    while pending:
+        for r in users.get(pending.pop(), ()):
+            if id(r) not in writers:
+                writers.add(id(r))
+                pending.append(id(r))
+
+    def writes(groups) -> int:
+        return sum(max(map(writes, g[1]), default=0) if isinstance(g, tuple) else
+                   any(fn in writing or id(named[fn].row) in writers for fn in g) for g in groups)
+
+    for r, _, groups, order in done:
+        order = order or (SECOND_WRITE if writes(groups) > 1 else None)
+        if order:
+            r["status"], r["basis"], r["stepped"], r["order"] = "schedule", order + STEPS_PROVED, True, order
+    # Glue shows on whose order it rests, through every glue between.
+    resting = {id(fn.row): fn for fn in named.values() if fn.row is not None and fn.row["status"] == "schedule"}
+    pending = list(resting)
+    while pending:
+        source = pending.pop()
+        for r in users.get(source, ()):
+            if id(r) not in resting and r["status"] == "glue":
+                fn = resting[id(r)] = resting[source]
+                r["basis"] += f"; rests on the order of {fn.name} ({fn.file}:{fn.line})"
+                pending.append(id(r))
 
 
 def settle(judged, tables: dict[int, str]) -> None:
@@ -1692,7 +1855,7 @@ def settle(judged, tables: dict[int, str]) -> None:
     ready = []
     for r, needs in judged:
         # A callee without a row is never covered.
-        open_ = {id(fn.row) for fn in needs if fn.row is None or fn.row["status"] not in COVERED}
+        open_ = {id(fn.row) for fn in needs if not counts(fn.row)}
         waits[id(r)] = (r, open_)
         for callee in open_:
             users[callee].append(id(r))
