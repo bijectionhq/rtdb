@@ -1,0 +1,68 @@
+{
+  "summary": "How full an erase ledger may become before a new erase is refused, and by when the units that an erase closed are removed. How many subjects a chain holds, and whether the deadline runs from an earlier request, stay with the callers.",
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/erase_ledger.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::limits::LedgerRoom::of": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+    "proof::limits::removal_due": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+    "proof::laws::a_growing_ledger_gains_no_room": "verification/verus/erase_limits/laws.rs",
+    "proof::laws::a_punctual_erase_keeps_its_deadline": "verification/verus/erase_limits/laws.rs"
+  },
+  "controls": {
+    "a_full_ledger_has_room": {
+      "defect": "A ledger past its limit only fills up.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "if bytes > limit { Self::Full }",
+          "replace": "if bytes > limit { Self::Filling }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_operator_is_told_too_late": {
+      "defect": "Past half of the limit the ledger still counts as free.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "else if bytes > limit / 2 { Self::Filling } else",
+          "replace": "else if bytes > limit { Self::Filling } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_erase_is_removed_at_once": {
+      "defect": "An erase whose deadline has passed at its commit leaves the removal no window.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "if earlier && window > erase_by { window }",
+          "replace": "if earlier && window > erase_by { erase_by }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "removal_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

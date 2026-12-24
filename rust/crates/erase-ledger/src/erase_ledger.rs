@@ -45,38 +45,18 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod limits;
+
+pub use limits::{LedgerRoom, SUBJECT_BYTES};
+
 /// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
 pub const LEDGER_PAGE_SUBJECTS: usize = 4096;
 
-/// What one subject costs a database that reads its chain's ledgers (`LineageErasures::subjects`). A row or a version stands
-/// in the ledger as read, in the masks merged from the chain and, in a fork, in the masks bound to its own history. Each copy
-/// is a map entry of at most 56 bytes in nodes at least half full, and the copies share one allocation of about 100 bytes
-/// that names the row's ledger entries.
-pub const SUBJECT_BYTES: u64 = 192;
 
 
 pub fn overtaken_refusal() -> Anomaly {
     Anomaly::from_code(crate::errors::PUBLISH_LEDGER_OVERTAKEN,
         "An erase ledger of the lineage chain holds an entry newer than the job was planned against; it is planned again")
-}
-
-/// How full `subjects` make the ledgers of a chain that new erases may fill to `limit` bytes. The limit stops a new erase
-/// alone. Every read goes on above it, and so does an entry that resolves an ancestor's erase: a fork reads the ledgers of its
-/// ancestors, whose erases it can neither refuse nor foresee.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum LedgerRoom {
-    Free,
-    /// Past half of the limit: the operator is told, and erases still pass.
-    Filling,
-    /// Past the limit: no new erase is recorded.
-    Full,
-}
-
-impl LedgerRoom {
-    pub fn of(subjects: usize, limit: u64) -> Self {
-        let bytes = (subjects as u64).saturating_mul(SUBJECT_BYTES);
-        if bytes > limit { Self::Full } else if bytes > limit / 2 { Self::Filling } else { Self::Free }
-    }
 }
 
 // Keep UUID boundaries without one CBOR integer per octet.
@@ -189,9 +169,8 @@ impl Entry {
     /// incidents.
     fn removal_due(&self) -> Timestamp {
         let earlier = self.requested_at.is_some_and(|requested| requested < self.t_e) || !self.resolves.is_empty() || self.part_of.is_some();
-        if !earlier { return self.erase_by; }
-        rtdb_value::lapse::arm(self.t_e, rtdb_fold_core::erasure::ERASE_WINDOW)
-            .map_or(self.erase_by, |window| self.erase_by.max(window))
+        let window = rtdb_value::lapse::arm(self.t_e, rtdb_fold_core::erasure::ERASE_WINDOW);
+        Timestamp(limits::removal_due(self.erase_by.0, earlier, window.map(|end| end.0)))
     }
 
     /// Projects only the effect other members owe from an issuer's erase by unit.
