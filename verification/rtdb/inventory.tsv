@@ -11035,3 +11035,13 @@ verification/verus/topology_matrix/laws.rs	-	verus	keep	r-w4-query	The named pre
 verification/verus/topology_matrix/laws.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
 verification/verus/topology_matrix/proof.rs	-	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
 verification/verus/topology_matrix/proof.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
+rust/crates/typed/src/query/tuple_expr/connective.rs	tuple_condition	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	design	active
+rust/crates/typed/src/query/tuple_expr/kind.rs	tuple_condition	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	design	active
+rust/crates/typed/src/query/tuple_expr.rs	tuple_condition	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	inferred	active
+rust/crates/typed/src/query/tuple_predicate.rs	tuple_condition	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	inferred	active
+verification/verus/tuple_condition/area.json	-	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	design	active
+verification/verus/tuple_condition/area.json	tuple_condition	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	design	active
+verification/verus/tuple_condition/laws.rs	-	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	design	active
+verification/verus/tuple_condition/laws.rs	tuple_condition	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	design	active
+verification/verus/tuple_condition/proof.rs	-	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	design	active
+verification/verus/tuple_condition/proof.rs	tuple_condition	verus	keep	r-w1-core	The conditions of a typed join: what can fail, and which term decides (tuple_condition)	design	active

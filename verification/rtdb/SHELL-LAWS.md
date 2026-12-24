@@ -123,7 +123,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`erase-retirement-refused-until-safe`](shells/erase-retirement-refused-until-safe.json) | 1 | 0 | - | `erase-ledger` |
 | [`erase-retirement`](shells/erase-retirement.json) | 59 | 0 | - | `cell-due`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `reclaim-ledger`, `tx`, `writer` |
 | [`erase-shards`](shells/erase-shards.json) | 19 | 0 | - | `erasure`, `lineage`, `unit-store` |
-| [`erased-units`](shells/erased-units.json) | 80 | 1 | - | `adapter-server`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `tx`, `typed`, `value`, `writer` |
+| [`erased-units`](shells/erased-units.json) | 84 | 1 | - | `adapter-server`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `tx`, `typed`, `value`, `writer` |
 | [`erasure-removal`](shells/erasure-removal.json) | 89 | 4 | - | `budget`, `catalog`, `cell`, `erase-ledger`, `fold-core`, `fold-persisted`, `format`, `history`, `host`, `maintenance`, `pgwire`, `query-operators`, `tx`, `unit-store`, `writer` |
 | [`error-as-answer`](shells/error-as-answer.json) | 0 | 2 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `erase-ledger`, `erasure`, `host`, `keys`, `lineage`, `log`, `maintenance`, `pool-feed`, `reclaim-ledger`, `reclaim`, `session`, `unit-store`, `writer` |
 | [`escrow-bounds`](shells/escrow-bounds.json) | 9 | 0 | - | `typed` |

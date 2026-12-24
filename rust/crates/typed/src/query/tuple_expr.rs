@@ -8,8 +8,8 @@
 //!   below `+0`, and every `NaN` is one value, equal to itself and above `+inf`. This is the native typed
 //!   profile. In the SQL profile both zeros are one number (`spec/sql.allium`), and
 //!   `rtdb_value::order::OrderKey` decides it, never this module.
-//! - Logical `And`, `Or` and `Not` follow three-valued SQL logic and short-circuit left-to-right so
-//!   unreachable operands never trigger checked arithmetic errors.
+//! - Logical `And`, `Or` and `Not` follow three-valued SQL logic. A false operand of `And` and a true one of `Or` decide
+//!   also beside an operand that fails, in every order (verified `connective`).
 //! - `Coalesce` and `Case` short-circuit so unreachable branches never evaluate.
 //! - `Membership` is the disjunction of the same equalities: unknown for a `Null` value, and unknown rather than false
 //!   when no member matches and one is `Null`. An empty list holds no value, so it is false.
@@ -21,16 +21,22 @@
 //!   integer division in RTDB does.
 mod alike;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(super) mod connective;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod kind;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rescale;
 mod value_order;
 
 use alike::alike;
+use connective::Connective;
+pub use kind::Kind;
 pub use value_order::compare_values;
 
 use crate::{
     errors::{INVALID_PREDICATE, SCALAR_BY_ZERO, SCALAR_INEXACT, SCALAR_OVERFLOW},
     filter::Compare,
-    model::{F64, MAX_DECIMAL_PRECISION, MAX_FILTER_TERMS, Value},
+    model::{ColumnType, F64, MAX_DECIMAL_PRECISION, MAX_FILTER_TERMS, Value},
     ordered_merge::keyset::componentwise,
     query::equijoin::join_key::has_order,
 };
@@ -225,54 +231,59 @@ impl<C> ScalarExpr<C> {
         }
     }
 
-    /// Whether evaluating this scalar expression can raise a runtime [`ScalarError`]
-    /// (such as checked arithmetic overflow or a checked decimal cast).
-    /// Join-order planners treat fallible expressions as effect barriers across
-    /// filtering joins so error outcomes stay identical when statistics change.
-    pub fn is_fallible(&self) -> bool {
+    /// Whether the expression can fail for a row, where `kinds` says what a column can hold. True where that is not known.
+    ///
+    /// The planner of a join, a live join and the early stop of a fresh one all ask this, and a row is judged by the same
+    /// table ([`Kind::compares`]).
+    pub fn can_fail(&self, kinds: &impl Fn(&C) -> Kind) -> bool { self.outcome(kinds).0 }
+
+    /// Whether the expression can fail as a condition, which has to be true, false or unknown.
+    pub(super) fn can_fail_as_truth(&self, kinds: &impl Fn(&C) -> Kind) -> bool {
+        let (fails, kind) = self.outcome(kinds);
+        fails || !kind.is_truth()
+    }
+
+    /// What the value of one of several expressions can be, where each of them can be asked.
+    fn one_of<'e>(values: impl Iterator<Item = &'e Self>, kinds: &impl Fn(&C) -> Kind) -> (bool, Kind)
+    where
+        C: 'e,
+    {
+        let mut either = (false, Kind::Null);
+        for value in values {
+            let (fails, kind) = value.outcome(kinds);
+            either = (either.0 || fails, either.1.or(kind));
+        }
+        either
+    }
+
+    /// Whether the expression can fail, and what it gives where it doesn't.
+    pub(crate) fn outcome(&self, kinds: &impl Fn(&C) -> Kind) -> (bool, Kind) {
         match self {
-            Self::Column(_) | Self::Literal(_) => false,
-            Self::Apply { op, args } => {
-                matches!(
-                    op,
-                    ScalarOp::Add
-                        | ScalarOp::Subtract
-                        | ScalarOp::Multiply
-                        | ScalarOp::Divide
-                        | ScalarOp::AddMicros
-                ) || args.iter().any(Self::is_fallible)
+            Self::Column(column) => (false, kinds(column)),
+            Self::Literal(value) => (false, Kind::of_value(value)),
+            Self::Membership { value, members } => {
+                let (fails, kind) = value.outcome(kinds);
+                let compares = kind.compares(Kind::Null) && members.iter().all(|member| kind.compares(Kind::of_value(member)));
+                (fails || !compares, Kind::Bool)
             }
-            Self::Membership { value, .. } => value.is_fallible(),
             Self::Case { branches, otherwise } => {
-                branches
-                    .iter()
-                    .any(|branch| branch.condition.is_fallible() || branch.value.is_fallible())
-                    || otherwise.is_fallible()
+                let asked = branches.iter().any(|branch| branch.condition.can_fail_as_truth(kinds));
+                let (fails, kind) = Self::one_of(branches.iter().map(|branch| &branch.value).chain([otherwise.as_ref()]), kinds);
+                (asked || fails, kind)
             }
-            Self::CastDecimal { .. } => true,
-        }
-    }
-
-    /// Whether the expression has a value for whatever its columns hold.
-    fn never_fails(&self) -> bool {
-        match self {
-            Self::Column(_) | Self::Literal(_) => true,
-            Self::Apply { op: ScalarOp::Coalesce, args } => !args.is_empty() && args.iter().all(Self::never_fails),
-            Self::Case { branches, otherwise } => otherwise.never_fails()
-                && branches.iter().all(|branch| branch.condition.never_fails_as_truth() && branch.value.never_fails()),
-            _ => self.never_fails_as_truth(),
-        }
-    }
-
-    /// Whether the expression is true, false or unknown for whatever its columns hold.
-    pub(super) fn never_fails_as_truth(&self) -> bool {
-        match self {
-            Self::Literal(value) => matches!(value, Value::Bool(_) | Value::Null),
-            Self::Apply { op: ScalarOp::IsNull, args } => matches!(args.as_slice(), [arg] if arg.never_fails()),
-            Self::Apply { op: ScalarOp::Not, args } => matches!(args.as_slice(), [arg] if arg.never_fails_as_truth()),
-            Self::Apply { op: ScalarOp::And | ScalarOp::Or, args } =>
-                !args.is_empty() && args.iter().all(Self::never_fails_as_truth),
-            _ => false,
+            Self::CastDecimal { .. } => (true, Kind::Exact),
+            Self::Apply { op, args } => match (op, args.as_slice()) {
+                (ScalarOp::Eq | ScalarOp::Ne | ScalarOp::Lt | ScalarOp::Le | ScalarOp::Gt | ScalarOp::Ge, [left, right]) => {
+                    let ((left_fails, left), (right_fails, right)) = (left.outcome(kinds), right.outcome(kinds));
+                    (left_fails || right_fails || !left.compares(right), Kind::Bool)
+                }
+                (ScalarOp::And | ScalarOp::Or, [_, ..]) | (ScalarOp::Not, [_]) =>
+                    (args.iter().any(|arg| arg.can_fail_as_truth(kinds)), Kind::Bool),
+                (ScalarOp::IsNull, [arg]) => (arg.can_fail(kinds), Kind::Bool),
+                (ScalarOp::Coalesce, [_, ..]) => Self::one_of(args.iter(), kinds),
+                // Arithmetic can overflow. Any other form is refused for its number of operands.
+                _ => (true, Kind::Open),
+            },
         }
     }
 
@@ -387,6 +398,23 @@ impl<C> ScalarExpr<C> {
     }
 }
 
+impl<C> ScalarExpr<C> {
+    /// Whether the expression keeps a tuple as an ON or a WHERE. Each operand of its outermost `And` is a conjunct: one that is
+    /// false or unknown drops the tuple, also beside one that fails.
+    pub(super) fn keeps<'v>(&self, read: &impl Fn(&C) -> &'v Value) -> Result<bool, ScalarError> {
+        match self {
+            Self::Apply { op: ScalarOp::And, args } if !args.is_empty() => {
+                let mut held = Connective::and();
+                for arg in args {
+                    if held.take(arg.keeps(read).map(Some)) { break; }
+                }
+                Ok(held.finish()? == Some(true))
+            }
+            condition => condition.holds(read),
+        }
+    }
+}
+
 /// The value of a truth: unknown is `Null`.
 fn from_truth(truth: Option<bool>) -> Value {
     truth.map_or(Value::Null, Value::Bool)
@@ -417,24 +445,38 @@ pub fn is_comparable_scalar(value: &Value) -> bool { has_order(value) }
 /// and `Decimal`) share one exact numeric domain; binary64 (`Float64`) never compares
 /// with exact integers or decimals.
 pub fn same_value_domain(left: &Value, right: &Value) -> bool {
-    if !is_comparable_scalar(left) || !is_comparable_scalar(right) {
-        return false;
+    Kind::of_value(left).compares(Kind::of_value(right))
+}
+
+impl Kind {
+    pub fn of_value(value: &Value) -> Self {
+        match value {
+            Value::Null => Self::Null,
+            Value::Bool(_) => Self::Bool,
+            Value::Int64(_) | Value::Decimal { .. } => Self::Exact,
+            Value::Float64(_) => Self::Float,
+            Value::Utf8(_) => Self::Utf8,
+            Value::Binary(_) => Self::Binary,
+            Value::Timestamp(_) => Self::Timestamp,
+            Value::Id(_) => Self::Id,
+            Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Geometry(_) => Self::Open,
+        }
     }
-    matches!(
-        (left, right),
-        (Value::Null, _)
-            | (_, Value::Null)
-            | (Value::Bool(_), Value::Bool(_))
-            | (Value::Int64(_), Value::Int64(_))
-            | (Value::Decimal { .. }, Value::Decimal { .. })
-            | (Value::Int64(_), Value::Decimal { .. })
-            | (Value::Decimal { .. }, Value::Int64(_))
-            | (Value::Float64(_), Value::Float64(_))
-            | (Value::Utf8(_), Value::Utf8(_))
-            | (Value::Binary(_), Value::Binary(_))
-            | (Value::Timestamp(_), Value::Timestamp(_))
-            | (Value::Id(_), Value::Id(_))
-    )
+
+    /// What a column of the type can hold, or [`Kind::Open`] where the type is not known.
+    pub fn of_type(ty: Option<&ColumnType>) -> Self {
+        match ty {
+            Some(ColumnType::Bool) => Self::Bool,
+            Some(ColumnType::Int64 | ColumnType::Decimal { .. }) => Self::Exact,
+            Some(ColumnType::Float64) => Self::Float,
+            Some(ColumnType::Utf8) => Self::Utf8,
+            Some(ColumnType::Binary) => Self::Binary,
+            Some(ColumnType::Timestamp) => Self::Timestamp,
+            Some(ColumnType::Id) => Self::Id,
+            Some(ColumnType::Vector { .. } | ColumnType::Point | ColumnType::List(_) | ColumnType::Struct(_)
+                | ColumnType::Geometry) | None => Self::Open,
+        }
+    }
 }
 
 /// The order of two values of one kind that is no number and that no ordered index holds.
@@ -596,21 +638,11 @@ fn eval_apply<'v, C>(
             if args.is_empty() {
                 return Err(ScalarError::Invalid(format!("Logical {op:?} expects at least 1 operand")));
             }
-            let decisive = op == ScalarOp::Or;
-            let mut unknown = false;
+            let mut held = if op == ScalarOp::Or { Connective::or() } else { Connective::and() };
             for arg in args {
-                match arg.eval(read)? {
-                    Value::Bool(value) if value == decisive => return Ok(Value::Bool(decisive)),
-                    Value::Bool(_) => {}
-                    Value::Null => unknown = true,
-                    other => {
-                        return Err(ScalarError::Invalid(format!(
-                            "Logical {op:?} expects boolean or null, got {other:?}"
-                        )));
-                    }
-                }
+                if held.take(arg.truth(read)) { break; }
             }
-            Ok(if unknown { Value::Null } else { Value::Bool(!decisive) })
+            Ok(from_truth(held.finish()?))
         }
         ScalarOp::Not => {
             let [arg] = args else {
@@ -842,7 +874,7 @@ fn cast_decimal(value: Value, target: CheckedDecimalCast) -> Result<Value, Scala
 
 #[cfg(test)]
 mod tests {
-    use super::{CaseBranch, CheckedDecimalCast, ScalarError, ScalarExpr, ScalarOp, compare_values};
+    use super::{CaseBranch, CheckedDecimalCast, Kind, ScalarError, ScalarExpr, ScalarOp, compare_values};
     use crate::model::{F64, Value};
     use std::cmp::Ordering;
 
@@ -878,6 +910,12 @@ mod tests {
             ],
         );
         assert_eq!(true_or.eval(&read).unwrap(), Value::Bool(true));
+        // The term that decides wins in the other order too.
+        for decided in [&false_and, &true_or] {
+            let ScalarExpr::Apply { op, args } = decided else { unreachable!() };
+            let turned = apply(*op, args.iter().rev().cloned().collect());
+            assert_eq!(turned.eval(&read).unwrap(), decided.eval(&read).unwrap());
+        }
         let reached = apply(
             ScalarOp::And,
             vec![
@@ -1256,33 +1294,39 @@ mod tests {
     }
 
     #[test]
-    fn is_fallible_classifies_arithmetic_casts_nested_case_coalesce_and_membership() {
+    fn can_fail_classifies_arithmetic_casts_nested_case_coalesce_and_membership() {
+        let (int, unknown) = (|_: &usize| Kind::Exact, |_: &usize| Kind::Open);
         let safe_cmp = apply(ScalarOp::Gt, vec![col(0), lit(Value::Int64(0))]);
+        // An integer beside a float fails at its row, and so can a column of which nothing is known.
+        assert!(apply(ScalarOp::Gt, vec![col(0), lit(Value::Float64(F64(0.0)))]).can_fail(&int));
+        assert!(safe_cmp.can_fail(&unknown));
+        assert!(!apply(ScalarOp::IsNull, vec![col(0)]).can_fail(&unknown));
+        assert!(col(0).can_fail_as_truth(&int), "a number is no condition");
         let safe_case = ScalarExpr::Case {
             branches: vec![CaseBranch { condition: safe_cmp.clone(), value: lit(Value::Bool(true)) }],
             otherwise: Box::new(lit(Value::Bool(false))),
         };
         let safe_coalesce = apply(ScalarOp::Coalesce, vec![col(0), lit(Value::Int64(1))]);
         let safe_in = ScalarExpr::Membership { value: Box::new(col(0)), members: vec![Value::Int64(1)] };
-        assert!(!col(0).is_fallible());
-        assert!(!lit(Value::Int64(1)).is_fallible());
-        assert!(!safe_cmp.is_fallible());
-        assert!(!safe_case.is_fallible());
-        assert!(!safe_coalesce.is_fallible());
-        assert!(!safe_in.is_fallible());
-        assert!(!apply(ScalarOp::IsNull, vec![col(0)]).is_fallible());
-        assert!(!apply(ScalarOp::And, vec![safe_cmp.clone(), safe_case.clone()]).is_fallible());
+        assert!(!col(0).can_fail(&int));
+        assert!(!lit(Value::Int64(1)).can_fail(&int));
+        assert!(!safe_cmp.can_fail(&int));
+        assert!(!safe_case.can_fail(&int));
+        assert!(!safe_coalesce.can_fail(&int));
+        assert!(!safe_in.can_fail(&int));
+        assert!(!apply(ScalarOp::IsNull, vec![col(0)]).can_fail(&int));
+        assert!(!apply(ScalarOp::And, vec![safe_cmp.clone(), safe_case.clone()]).can_fail(&int));
 
         for op in [ScalarOp::Add, ScalarOp::Subtract, ScalarOp::Multiply, ScalarOp::Divide, ScalarOp::AddMicros] {
-            assert!(apply(op, vec![col(0), lit(Value::Int64(1))]).is_fallible(), "{op:?} must be fallible");
+            assert!(apply(op, vec![col(0), lit(Value::Int64(1))]).can_fail(&int), "{op:?} must be fallible");
         }
         let cast = ScalarExpr::CastDecimal {
             value: Box::new(col(0)),
             target: CheckedDecimalCast { precision: 10, scale: 2 },
         };
-        assert!(cast.is_fallible());
-        assert!(ScalarExpr::Membership { value: Box::new(cast.clone()), members: vec![] }.is_fallible());
-        assert!(apply(ScalarOp::Coalesce, vec![col(0), cast.clone()]).is_fallible());
+        assert!(cast.can_fail(&int));
+        assert!(ScalarExpr::Membership { value: Box::new(cast.clone()), members: vec![] }.can_fail(&int));
+        assert!(apply(ScalarOp::Coalesce, vec![col(0), cast.clone()]).can_fail(&int));
         let nested_case = ScalarExpr::Case {
             branches: vec![CaseBranch { condition: safe_cmp.clone(), value: lit(Value::Int64(1)) }],
             otherwise: Box::new(ScalarExpr::Case {
@@ -1293,7 +1337,7 @@ mod tests {
                 otherwise: Box::new(lit(Value::Int64(3))),
             }),
         };
-        assert!(nested_case.is_fallible());
-        assert!(apply(ScalarOp::Or, vec![safe_cmp, apply(ScalarOp::Eq, vec![nested_case, lit(Value::Int64(2))])]).is_fallible());
+        assert!(nested_case.can_fail(&int));
+        assert!(apply(ScalarOp::Or, vec![safe_cmp, apply(ScalarOp::Eq, vec![nested_case, lit(Value::Int64(2))])]).can_fail(&int));
     }
 }

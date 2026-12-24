@@ -4,7 +4,7 @@
 //! so an unmatched left partner passes no comparison and `IsNull` asks for it. A condition that restricts which partners
 //! match belongs to the relation's own read instead, because under a left join the two answer differently. Computed scalar
 //! predicates evaluate through [`ScalarExpr`](super::tuple_expr::ScalarExpr) and propagate checked arithmetic or cast errors.
-use super::tuple_expr::{MAX_EXPR_DEPTH, ScalarError, ScalarExpr, compare_truth, is_comparable_scalar};
+use super::tuple_expr::{Kind, MAX_EXPR_DEPTH, ScalarError, ScalarExpr, compare_truth, connective::Connective, is_comparable_scalar};
 use crate::{errors::INVALID_PREDICATE, filter::Compare, model::{MAX_FILTER_TERMS, Value}};
 use rtdb_value::{error::{Anomaly, Result}, truth};
 
@@ -71,24 +71,16 @@ impl<C> TuplePredicate<C> {
         }
     }
 
-    /// Whether evaluating this predicate can raise a runtime [`ScalarError`].
-    pub fn is_fallible(&self) -> bool {
+    /// Whether the predicate can fail for a tuple, where `kinds` says what a column can hold ([`ScalarExpr::can_fail`]).
+    pub fn can_fail(&self, kinds: &impl Fn(&C) -> Kind) -> bool {
         match self {
-            Self::Compare { .. } => false,
-            Self::Expr(expr) => expr.is_fallible(),
-            Self::All(terms) | Self::Any(terms) => terms.iter().any(Self::is_fallible),
-            Self::Not(term) => term.is_fallible(),
-        }
-    }
-
-    /// Whether no tuple makes the predicate fail, whatever values its columns hold. Unlike [`Self::is_fallible`] it takes
-    /// nothing from the caller about types, so a comparison is never safe: it refuses two values of different kinds.
-    pub(crate) fn never_fails(&self) -> bool {
-        match self {
-            Self::Compare { .. } => false,
-            Self::Expr(expr) => expr.never_fails_as_truth(),
-            Self::All(terms) | Self::Any(terms) => terms.iter().all(Self::never_fails),
-            Self::Not(term) => term.never_fails(),
+            Self::Compare { left, right, .. } => !kinds(left).compares(match right {
+                Operand::Value(value) => Kind::of_value(value),
+                Operand::Column(column) => kinds(column),
+            }),
+            Self::Expr(expr) => expr.can_fail_as_truth(kinds),
+            Self::All(terms) | Self::Any(terms) => terms.iter().any(|term| term.can_fail(kinds)),
+            Self::Not(term) => term.can_fail(kinds),
         }
     }
 
@@ -132,7 +124,7 @@ impl<C> TuplePredicate<C> {
     }
 
     /// The predicate's SQL truth, `None` where it is unknown. An absent field or partner resolves to null.
-    /// A connective stops at the term that decides it. An unknown term decides nothing, so a later term's error surfaces.
+    /// A term that decides a connective decides it also beside one that fails, in every order.
     fn truth<'v>(&self, value: &impl Fn(&C) -> &'v Value) -> std::result::Result<Option<bool>, ScalarError> {
         match self {
             Self::Compare { left, op, right } => {
@@ -143,43 +135,22 @@ impl<C> TuplePredicate<C> {
                 compare_truth(*op, value(left), right)
             }
             Self::Expr(expr) => expr.truth(value),
-            Self::All(terms) => {
-                let mut held = Some(true);
-                for term in terms {
-                    held = truth::and(held, term.truth(value)?);
-                    if held == Some(false) {
-                        break;
-                    }
-                }
-                Ok(held)
-            }
-            Self::Any(terms) => {
-                let mut held = Some(false);
-                for term in terms {
-                    held = truth::or(held, term.truth(value)?);
-                    if held == Some(true) {
-                        break;
-                    }
-                }
-                Ok(held)
-            }
+            Self::All(terms) => connected(Connective::and(), terms.iter().map(|term| term.truth(value))),
+            Self::Any(terms) => connected(Connective::or(), terms.iter().map(|term| term.truth(value))),
             Self::Not(term) => Ok(truth::not(term.truth(value)?)),
         }
     }
 
     /// Whether the tuple whose columns `value` resolves passes, propagating checked scalar errors.
-    /// The [`Self::conjuncts`] are tested in order and the first that is not true drops the tuple, so a join that tests
-    /// them in stages keeps the same tuples and raises the same errors.
+    /// One of the [`Self::conjuncts`] that is false or unknown drops the tuple, also beside one that fails. So the tuple fails
+    /// only where a conjunct fails and every other one is true, and a join can test them in stages and in any order.
     pub fn holds_checked<'v>(&self, value: &impl Fn(&C) -> &'v Value) -> std::result::Result<bool, ScalarError> {
         match self {
             Self::All(terms) => {
-                for term in terms {
-                    if !term.holds_checked(value)? {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
+                let held = connected(Connective::and(), terms.iter().map(|term| term.holds_checked(value).map(Some)))?;
+                Ok(held == Some(true))
             }
+            Self::Expr(expr) => expr.keeps(value),
             term => Ok(term.truth(value)? == Some(true)),
         }
     }
@@ -191,13 +162,22 @@ impl<C> TuplePredicate<C> {
     }
 }
 
+/// The truth of a connective, which asks no term behind the one that decides it.
+fn connected<E>(mut held: Connective<E>, terms: impl Iterator<Item = std::result::Result<Option<bool>, E>>)
+    -> std::result::Result<Option<bool>, E> {
+    for term in terms {
+        if held.take(term) { break; }
+    }
+    held.finish()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Operand, TuplePredicate};
     use crate::{
         filter::Compare,
         model::{MAX_FILTER_TERMS, Value},
-        query::tuple_expr::{ScalarError, ScalarExpr, ScalarOp},
+        query::tuple_expr::{Kind, ScalarError, ScalarExpr, ScalarOp},
     };
 
     fn compare(left: usize, op: Compare, right: Operand<usize>) -> TuplePredicate<usize> {
@@ -263,6 +243,23 @@ mod tests {
             ],
         });
         assert!(matches!(overflow.holds_checked(&read), Err(ScalarError::OutOfRange(_))));
+        // A conjunct that is false or unknown lets the failure go, in every order, and a true one doesn't.
+        let equals = |value| compare(0, Compare::Eq, Operand::Value(value));
+        for (other, fails) in [(equals(Value::Int64(9)), false), (equals(Value::Null), false), (equals(Value::Int64(10)), true)] {
+            for terms in [vec![other.clone(), overflow.clone()], vec![overflow.clone(), other.clone()]] {
+                assert_eq!(TuplePredicate::All(terms).holds_checked(&read).ok(), (!fails).then_some(false));
+            }
+        }
+        // The operands of a scalar AND are conjuncts too.
+        let unknown = ScalarExpr::Literal(Value::Null);
+        let TuplePredicate::Expr(failing) = overflow.clone() else { unreachable!() };
+        for args in [vec![unknown.clone(), failing.clone()], vec![failing, unknown]] {
+            let conjunction = TuplePredicate::Expr(ScalarExpr::Apply { op: ScalarOp::And, args });
+            assert!(!conjunction.holds_checked(&read).unwrap());
+        }
+        // Below a NOT an unknown term decides nothing.
+        let beside_unknown = TuplePredicate::All(vec![equals(Value::Null), overflow.clone()]);
+        assert!(TuplePredicate::Not(Box::new(beside_unknown)).holds_checked(&read).is_err());
     }
 
     #[test]
@@ -298,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn is_fallible_propagates_through_connectives_and_keeps_plain_compare_safe() {
+    fn can_fail_propagates_through_connectives_and_asks_the_kinds() {
         use crate::query::tuple_expr::CheckedDecimalCast;
 
         let safe_cmp = compare(0, Compare::Eq, Operand::Value(Value::Int64(1)));
@@ -306,15 +303,15 @@ mod tests {
             op: ScalarOp::IsNull,
             args: vec![ScalarExpr::Column(1)],
         });
-        assert!(!safe_cmp.is_fallible());
-        assert!(!safe_cmp.never_fails(), "the values can be of two kinds");
-        assert!(TuplePredicate::All(vec![safe_expr.clone()]).never_fails());
-        assert!(!TuplePredicate::Any(vec![safe_expr.clone(), safe_cmp.clone()]).never_fails());
-        assert!(!TuplePredicate::Expr(ScalarExpr::Column(1)).never_fails(), "the column can hold a number");
-        assert!(!safe_expr.is_fallible());
-        assert!(!TuplePredicate::All(vec![safe_cmp.clone(), safe_expr.clone()]).is_fallible());
-        assert!(!TuplePredicate::Any(vec![safe_cmp.clone(), safe_expr.clone()]).is_fallible());
-        assert!(!TuplePredicate::Not(Box::new(safe_cmp.clone())).is_fallible());
+        let int = |_: &usize| Kind::Exact;
+        assert!(!safe_cmp.can_fail(&int));
+        assert!(safe_cmp.can_fail(&|_| Kind::Open), "the values can be of two kinds");
+        assert!(compare(0, Compare::Eq, Operand::Value(Value::Bool(true))).can_fail(&int));
+        assert!(TuplePredicate::Expr(ScalarExpr::Column(1)).can_fail(&int), "a number is no condition");
+        assert!(!safe_expr.can_fail(&int));
+        assert!(!TuplePredicate::All(vec![safe_cmp.clone(), safe_expr.clone()]).can_fail(&int));
+        assert!(!TuplePredicate::Any(vec![safe_cmp.clone(), safe_expr.clone()]).can_fail(&int));
+        assert!(!TuplePredicate::Not(Box::new(safe_cmp.clone())).can_fail(&int));
 
         let fallible_cast = TuplePredicate::Expr(ScalarExpr::Apply {
             op: ScalarOp::Gt,
@@ -326,9 +323,9 @@ mod tests {
                 ScalarExpr::Literal(Value::Decimal { scale: 1, unscaled: 0 }),
             ],
         });
-        assert!(fallible_cast.is_fallible());
-        assert!(TuplePredicate::All(vec![safe_cmp.clone(), fallible_cast.clone()]).is_fallible());
-        assert!(TuplePredicate::Any(vec![safe_cmp, fallible_cast.clone()]).is_fallible());
-        assert!(TuplePredicate::Not(Box::new(fallible_cast)).is_fallible());
+        assert!(fallible_cast.can_fail(&int));
+        assert!(TuplePredicate::All(vec![safe_cmp.clone(), fallible_cast.clone()]).can_fail(&int));
+        assert!(TuplePredicate::Any(vec![safe_cmp, fallible_cast.clone()]).can_fail(&int));
+        assert!(TuplePredicate::Not(Box::new(fallible_cast)).can_fail(&int));
     }
 }

@@ -127,13 +127,13 @@
         }
       ]
     },
-    "a_later_conjunct_hides_an_error": {
-      "defect": "A conjunct after one that can fail is tested before it.",
+    "a_failing_conjunct_does_not_wait": {
+      "defect": "A conjunct that can fail is tested before a later step of the join leaves its tuple out.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/query/join_chain/stage.rs",
-          "find": "        if self.failing {\n",
-          "replace": "        if can_fail {\n"
+          "find": "        if can_fail {\n            self.last\n        } else if ready < self.least {",
+          "replace": "        if ready < self.least {"
         }
       ],
       "expect": [

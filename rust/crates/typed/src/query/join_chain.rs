@@ -14,7 +14,7 @@ mod stage;
 use super::{
     NULL,
     equijoin::{JoinKey, JoinedRow, KeyEquality, MAX_JOIN_KEYS, Mode, SIDE_LIMIT, entry, row_key},
-    tuple_expr::{ScalarError, ScalarExpr},
+    tuple_expr::{Kind, ScalarError, ScalarExpr},
     tuple_predicate::TuplePredicate,
 };
 use crate::{
@@ -161,29 +161,28 @@ pub struct StageStep {
 }
 
 /// Split a predicate over complete tuples into what each step of `run` can test: entry 0 once the base is read, entry
-/// `p + 1` once `run[p]` is composed, and entry `run.len()` once every relationship has completed. Safe leading
-/// conjuncts run at their earliest ready stage (shrinking held tuples without changing answers or errors); starting at
-/// the first fallible conjunct, that conjunct and every subsequent conjunct wait for the final surviving-tuple stage in
-/// declared left-to-right order.
+/// `p + 1` once `run[p]` is composed, and entry `run.len()` once every relationship has completed. A conjunct that can't fail
+/// runs at its earliest ready stage, which shrinks the held tuples without changing answers or errors. Those that can fail wait
+/// for the tuples that survive, and are tested as one condition. `kinds` says what a column can hold.
 pub fn stages(
-    predicate: TuplePredicate<TupleColumn>, relationships: &[Relationship], run: &[usize],
+    predicate: TuplePredicate<TupleColumn>, relationships: &[Relationship], run: &[usize], kinds: &impl Fn(&TupleColumn) -> Kind,
 ) -> Result<Vec<TuplePredicate<TupleColumn>>> {
     let modes: Vec<Mode> = relationships.iter().map(|relationship| relationship.mode).collect();
-    stages_for_modes(predicate, &modes, run)
+    stages_for_modes(predicate, &modes, run, kinds)
 }
 
 /// Split a tuple predicate across execution order `run` given each relationship's join [`Mode`],
 /// assuming join steps themselves perform only non-fallible key/match evaluation.
 /// Callers with fallible computed join keys or fallible `on_predicate`s should call [`stages_for_steps`].
 pub fn stages_for_modes(
-    predicate: TuplePredicate<TupleColumn>, modes: &[Mode], run: &[usize],
+    predicate: TuplePredicate<TupleColumn>, modes: &[Mode], run: &[usize], kinds: &impl Fn(&TupleColumn) -> Kind,
 ) -> Result<Vec<TuplePredicate<TupleColumn>>> {
     let steps: Vec<StageStep> = modes
         .iter()
         .copied()
         .map(|mode| StageStep { mode, fallible_eval: false })
         .collect();
-    stages_for_steps(predicate, &steps, run)
+    stages_for_steps(predicate, &steps, run, kinds)
 }
 
 /// Single authoritative post-join predicate staging rule shared across physical execution orders
@@ -193,15 +192,12 @@ pub fn stages_for_modes(
 ///    that every referenced relation emits rows (`0` or an `Inner`/`Left` step).
 /// 2. Computes `min_stage` as the stage strictly after the last step in `run` with `fallible_eval == true`
 ///    (or `0` if none). No post-join conjunct — even a safe one — runs ahead of a fallible join step.
-/// 3. Walks the flattened left-to-right `predicate.conjuncts()`:
-///    - Safe leading conjuncts (before the first fallible conjunct) stage at `ready.max(min_stage)`,
-///      preserving legal early pushdown.
-///    - Starting at the first fallible conjunct, that conjunct and every subsequent conjunct (including
-///      later safe ones) are pinned to the final stage `run.len()` in exact declared left-to-right order.
-///      Fallible post-join expressions therefore execute only on surviving logical tuples, and no later
-///      safe `false` conjunct can overtake an earlier error.
+/// 3. Stages each of `predicate.conjuncts()` ([`TuplePredicate::can_fail`] by `kinds`):
+///    - One that fails for no tuple stands at `ready.max(min_stage)`, wherever it is written.
+///    - Those that can fail stand together at the final stage `run.len()`. They are asked only for tuples that survive the
+///      join and every other conjunct, and among them one that is not true lets the failure of another go.
 pub fn stages_for_steps(
-    predicate: TuplePredicate<TupleColumn>, steps: &[StageStep], run: &[usize],
+    predicate: TuplePredicate<TupleColumn>, steps: &[StageStep], run: &[usize], kinds: &impl Fn(&TupleColumn) -> Kind,
 ) -> Result<Vec<TuplePredicate<TupleColumn>>> {
     let invalid = |detail| Anomaly::from_code(INVALID_PREDICATE, detail);
     predicate.check()?;
@@ -226,7 +222,7 @@ pub fn stages_for_steps(
         .unwrap_or(0);
 
     let mut stages: Vec<Vec<_>> = (0..=final_stage).map(|_| Vec::new()).collect();
-    let mut place = stage::Stages { least: min_stage, last: final_stage, failing: false };
+    let place = stage::Stages { least: min_stage, last: final_stage };
     for conjunct in predicate.conjuncts() {
         let mut ready = 0usize;
         for TupleColumn { relation, .. } in conjunct.columns() {
@@ -238,7 +234,7 @@ pub fn stages_for_steps(
                 .ok_or_else(|| invalid("A tuple predicate names a relation the join runs"))?;
             ready = ready.max(pos + 1);
         }
-        let stage = place.next(ready, conjunct.is_fallible());
+        let stage = place.next(ready, conjunct.can_fail(kinds));
         stages.get_mut(stage).ok_or_else(|| invalid("A tuple predicate names a relation the join runs"))?.push(conjunct);
     }
     Ok(stages.into_iter().map(TuplePredicate::All).collect())
@@ -512,7 +508,7 @@ mod tests {
         query::{
             Group,
             equijoin::{Column, Fold, JoinReduction, JoinedGroup, JoinedMeasure, JoinedRow, Mode, Resume, SIDE_LIMIT, Side, page},
-            tuple_expr::{ScalarExpr, ScalarOp},
+            tuple_expr::{Kind, ScalarExpr, ScalarOp},
             tuple_predicate::{Operand, TuplePredicate},
         },
         read::Admission,
@@ -703,17 +699,17 @@ mod tests {
             right: Operand::Column(TupleColumn { relation: 1, field: "a".to_owned() }),
         };
         let conjuncts = [equals(0, "a", Value::Null), equals(2, "a", Value::Null), across.clone()];
-        let staged = stages(TuplePredicate::All(conjuncts.to_vec()), &relationships, &run).unwrap();
+        let staged = stages(TuplePredicate::All(conjuncts.to_vec()), &relationships, &run, &|_| Kind::Utf8).unwrap();
         assert_eq!(staged, [
             TuplePredicate::All(vec![conjuncts[0].clone()]), TuplePredicate::All(vec![]),
             TuplePredicate::All(vec![conjuncts[1].clone()]), TuplePredicate::All(vec![across]),
         ]);
         // A disjunction is one conjunct: it waits for every relation it names.
         let any = TuplePredicate::Any(conjuncts[..2].to_vec());
-        assert_eq!(stages(any.clone(), &relationships, &run).unwrap()[2], TuplePredicate::All(vec![any]));
+        assert_eq!(stages(any.clone(), &relationships, &run, &|_| Kind::Utf8).unwrap()[2], TuplePredicate::All(vec![any]));
         // A semi relation emits nothing, and relation 4 does not exist.
         for relation in [3, 4] {
-            assert!(stages(equals(relation, "a", Value::Null), &relationships, &run).is_err());
+            assert!(stages(equals(relation, "a", Value::Null), &relationships, &run, &|_| Kind::Utf8).is_err());
         }
     }
 
@@ -841,7 +837,12 @@ mod tests {
             .iter()
             .map(|r| super::StageStep { mode: r.relationship.mode, fallible_eval: false })
             .collect();
-        let mut staged = super::stages_for_steps(matching, &steps, run)?;
+        let mut staged = super::stages_for_steps(matching, &steps, run, &|named| match named.field.as_str() {
+            "active" | "ready" => Kind::Bool,
+            "points" | "limit" | "raw_dec" => Kind::Exact,
+            "tier" => Kind::Utf8,
+            _ => Kind::Open,
+        })?;
         let (&last, composed) = run.split_last().unwrap();
         let side = |relation: usize, field: &str| {
             if relation == last + 1 {
@@ -952,16 +953,16 @@ mod tests {
         });
         let order_active = equals(0, "active", Value::Bool(true));
         let item_ready = equals(2, "ready", Value::Bool(true));
+        let bools = |_: &TupleColumn| Kind::Bool;
         let inner_steps = [
             StageStep { mode: Mode::Inner, fallible_eval: false },
             StageStep { mode: Mode::Inner, fallible_eval: false },
         ];
 
-        // 1. Safe leading conjunct pushes early; fallible conjunct pins itself and every later
-        //    conjunct (even safe ones) to the final stage in exact left-to-right order.
+        // 1. A conjunct that fails for no tuple is pushed early, and one that can fail waits for the final stage.
         let earlier_safe = TuplePredicate::All(vec![order_active.clone(), overflow_customer.clone()]);
         assert_eq!(
-            stages_for_steps(earlier_safe.clone(), &inner_steps, &[0, 1]).unwrap(),
+            stages_for_steps(earlier_safe.clone(), &inner_steps, &[0, 1], &bools).unwrap(),
             [
                 TuplePredicate::All(vec![order_active.clone()]),
                 TuplePredicate::All(vec![]),
@@ -969,7 +970,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            stages_for_steps(earlier_safe, &inner_steps, &[1, 0]).unwrap(),
+            stages_for_steps(earlier_safe, &inner_steps, &[1, 0], &bools).unwrap(),
             [
                 TuplePredicate::All(vec![order_active.clone()]),
                 TuplePredicate::All(vec![]),
@@ -978,16 +979,22 @@ mod tests {
         );
 
         let later_safe = TuplePredicate::All(vec![overflow_customer.clone(), order_active.clone(), item_ready.clone()]);
-        for run in [[0, 1], [1, 0]] {
-            assert_eq!(
-                stages_for_steps(later_safe.clone(), &inner_steps, &run).unwrap(),
-                [
-                    TuplePredicate::All(vec![]),
-                    TuplePredicate::All(vec![]),
-                    TuplePredicate::All(vec![overflow_customer.clone(), order_active.clone(), item_ready.clone()]),
-                ]
-            );
-        }
+        assert_eq!(
+            stages_for_steps(later_safe.clone(), &inner_steps, &[0, 1], &bools).unwrap(),
+            [
+                TuplePredicate::All(vec![order_active.clone()]),
+                TuplePredicate::All(vec![]),
+                TuplePredicate::All(vec![overflow_customer.clone(), item_ready.clone()]),
+            ]
+        );
+        assert_eq!(
+            stages_for_steps(later_safe, &inner_steps, &[1, 0], &bools).unwrap(),
+            [
+                TuplePredicate::All(vec![order_active.clone()]),
+                TuplePredicate::All(vec![item_ready.clone()]),
+                TuplePredicate::All(vec![overflow_customer.clone()]),
+            ]
+        );
 
         // 2. A fallible join step clamps even safe post-join conjuncts after that step.
         let fallible_step_0 = [
@@ -995,7 +1002,7 @@ mod tests {
             StageStep { mode: Mode::Inner, fallible_eval: false },
         ];
         assert_eq!(
-            stages_for_steps(order_active.clone(), &fallible_step_0, &[0, 1]).unwrap(),
+            stages_for_steps(order_active.clone(), &fallible_step_0, &[0, 1], &bools).unwrap(),
             [
                 TuplePredicate::All(vec![]),
                 TuplePredicate::All(vec![order_active.clone()]),
@@ -1003,9 +1010,9 @@ mod tests {
             ]
         );
         // Invalid run permutations refuse cleanly.
-        assert!(stages_for_steps(TuplePredicate::All(vec![]), &inner_steps, &[0]).is_err());
-        assert!(stages_for_steps(TuplePredicate::All(vec![]), &inner_steps, &[0, 0]).is_err());
-        assert!(stages_for_steps(TuplePredicate::All(vec![]), &inner_steps, &[0, 2]).is_err());
+        assert!(stages_for_steps(TuplePredicate::All(vec![]), &inner_steps, &[0], &bools).is_err());
+        assert!(stages_for_steps(TuplePredicate::All(vec![]), &inner_steps, &[0, 0], &bools).is_err());
+        assert!(stages_for_steps(TuplePredicate::All(vec![]), &inner_steps, &[0, 2], &bools).is_err());
 
         // 3. Canonical counterexample (P01-1): customer.points = i64::MAX, matching customer,
         //    NO matching item -> Ok([]) under BOTH [0, 1] and [1, 0].
@@ -1045,29 +1052,19 @@ mod tests {
             assert_eq!(err.code, SCALAR_OVERFLOW, "surviving tuple must overflow under {run:?}");
         }
 
-        // 4. Earlier false conjunct short-circuits vs later false conjunct does NOT overtake overflow (P01-2).
+        // 4. A false conjunct lets the overflow of another one go, wherever it is written (P01-2).
         for run in [[0, 1], [1, 0]] {
-            assert_eq!(
-                fold_with_matching(
-                    &orders,
-                    &rights_with_item,
-                    &run,
-                    &[(0, "customer")],
-                    TuplePredicate::All(vec![order_active.clone(), overflow_customer.clone()]),
-                )
-                .unwrap(),
-                vec![],
-                "earlier safe false conjunct must short-circuit overflow under {run:?}"
-            );
-            let err = fold_with_matching(
-                &orders,
-                &rights_with_item,
-                &run,
-                &[(0, "customer")],
-                TuplePredicate::All(vec![overflow_customer.clone(), order_active.clone()]),
-            )
-            .unwrap_err();
-            assert_eq!(err.code, SCALAR_OVERFLOW, "later safe false conjunct must not overtake overflow under {run:?}");
+            for conjuncts in [
+                vec![order_active.clone(), overflow_customer.clone()],
+                vec![overflow_customer.clone(), order_active.clone()],
+            ] {
+                let matching = TuplePredicate::All(conjuncts);
+                assert_eq!(
+                    fold_with_matching(&orders, &rights_with_item, &run, &[(0, "customer")], matching).unwrap(),
+                    vec![],
+                    "{run:?}"
+                );
+            }
         }
 
         // 5. Nested CASE + checked CastDecimal inexactness (P01-3).
@@ -1099,7 +1096,7 @@ mod tests {
                 otherwise: Box::new(ScalarExpr::Literal(Value::Bool(false))),
             }),
         });
-        assert!(nested_case_cast.is_fallible());
+        assert!(nested_case_cast.can_fail(&bools));
         for run in [[0, 1], [1, 0]] {
             assert_eq!(
                 fold_with_matching(&orders, &rights_no_item, &run, &[(0, "customer")], nested_case_cast.clone()).unwrap(),

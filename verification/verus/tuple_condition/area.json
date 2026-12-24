@@ -1,0 +1,229 @@
+{
+  "summary": "The conditions of a typed join. One table of kinds says at a row whether two values compare, and before any row whether a comparison can fail, so a condition that is planned as safe fails for no row. A term that decides an AND or an OR decides it also beside one that fails, in every order.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/query/tuple_predicate.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::connective::Connective::and": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+    "proof::connective::Connective::or": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+    "proof::connective::Connective::take": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+    "proof::connective::Connective::finish": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+    "proof::kind::Kind::compares": "rust/crates/typed/src/query/tuple_expr/kind.rs",
+    "proof::kind::Kind::or": "rust/crates/typed/src/query/tuple_expr/kind.rs",
+    "proof::kind::Kind::is_truth": "rust/crates/typed/src/query/tuple_expr/kind.rs",
+    "proof::laws::a_safe_comparison_fails_for_no_row": "verification/verus/tuple_condition/laws.rs",
+    "proof::laws::a_safe_choice_fails_for_no_branch": "verification/verus/tuple_condition/laws.rs",
+    "proof::laws::one_more_term": "verification/verus/tuple_condition/laws.rs",
+    "proof::laws::the_order_of_the_terms_decides_nothing": "verification/verus/tuple_condition/laws.rs"
+  },
+  "controls": {
+    "an_unknown_kind_compares": {
+      "defect": "A column of which nothing is known counts as one that compares, so a plan calls a comparison safe that fails for a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/kind.rs",
+          "find": "(Self::Open, _) | (_, Self::Open) => false,",
+          "replace": "(Self::Open, Self::Open) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/kind.rs",
+          "function": "compares",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_integer_compares_with_a_float": {
+      "defect": "An integer and a float count as one kind, and fail at the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/kind.rs",
+          "find": "(Self::Exact, Self::Exact) |",
+          "replace": "(Self::Exact, Self::Exact | Self::Float) |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/kind.rs",
+          "function": "compares",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_choice_has_the_kind_of_its_first_branch": {
+      "defect": "A CASE has the kind of its first branch, whatever the others give.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/kind.rs",
+          "find": "if self.compares(other) { self } else { Self::Open }",
+          "replace": "self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/kind.rs",
+          "function": "or",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_is_a_truth": {
+      "defect": "A number counts as a condition.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/kind.rs",
+          "find": "Self::Null | Self::Bool)",
+          "replace": "Self::Null | Self::Bool | Self::Exact)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/kind.rs",
+          "function": "is_truth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_and_is_decided_by_true": {
+      "defect": "An AND begins as an OR.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+          "find": "pub(crate) fn and() -> Self { Self { decisive: false,",
+          "replace": "pub(crate) fn and() -> Self { Self { decisive: true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+          "function": "and",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_or_is_decided_by_false": {
+      "defect": "An OR begins as an AND.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+          "find": "pub(crate) fn or() -> Self { Self { decisive: true,",
+          "replace": "pub(crate) fn or() -> Self { Self { decisive: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+          "function": "or",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_hides_a_later_false": {
+      "defect": "A term behind one that failed decides nothing, so the order of the terms decides whether the condition fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+          "find": "if held == self.decisive { self.decided = true; }",
+          "replace": "if held == self.decisive && self.failure.is_none() { self.decided = true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_wins_over_a_false": {
+      "defect": "A condition fails although one of its terms is false.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+          "find": "        if self.decided { return Ok(Some(self.decisive)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_is_unknown": {
+      "defect": "A term that failed counts as unknown, and the query answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+          "find": "Some(why) => Err(why),",
+          "replace": "Some(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/connective.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_term_is_left_out": {
+      "defect": "The last term is never asked.",
+      "mutate": [
+        {
+          "file": "verification/verus/tuple_condition/laws.rs",
+          "find": "    while i < terms.len()\n",
+          "replace": "    while i + 1 < terms.len()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tuple_condition/laws.rs",
+          "function": "the_order_of_the_terms_decides_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_plan_calls_every_comparison_safe": {
+      "defect": "The planner asks nothing about the kinds.",
+      "mutate": [
+        {
+          "file": "verification/verus/tuple_condition/laws.rs",
+          "find": "!left.compares(right) || held_left.compares(held_right)",
+          "replace": "held_left.compares(held_right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tuple_condition/laws.rs",
+          "function": "a_safe_comparison_fails_for_no_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_is_judged_by_the_other": {
+      "defect": "A comparison with a CASE is safe where it is safe for its first branch.",
+      "mutate": [
+        {
+          "file": "verification/verus/tuple_condition/laws.rs",
+          "find": "!either.compares(other) || taken.compares(other)",
+          "replace": "!first.compares(other) || taken.compares(other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tuple_condition/laws.rs",
+          "function": "a_safe_choice_fails_for_no_branch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

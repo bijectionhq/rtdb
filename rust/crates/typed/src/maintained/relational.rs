@@ -35,7 +35,7 @@ use crate::{
         equijoin::{JoinKey, JoinedRow, KeyEquality, KeyWithoutOrder, MAX_JOIN_KEYS, Mode, row_key},
         group_page::{GroupOrder, GroupPage, order_groups},
         join_chain::{MAX_RELATIONSHIPS, StageStep, TupleColumn, stages_for_steps},
-        tuple_expr::{GroupKey, RelationValue, ScalarError, ScalarExpr},
+        tuple_expr::{GroupKey, Kind, RelationValue, ScalarError, ScalarExpr},
         tuple_predicate::TuplePredicate,
     },
     workspace::fields_bytes,
@@ -399,17 +399,18 @@ fn delta_join_kind(mode: Mode) -> Join {
 fn stage_predicates(
     predicate: TuplePredicate<TupleColumn>,
     steps: &[JoinStepSpec],
+    kinds: &impl Fn(&TupleColumn) -> Kind,
 ) -> Result<Vec<TuplePredicate<TupleColumn>>, Refusal> {
     let stage_steps: Vec<StageStep> = steps
         .iter()
         .map(|step| StageStep {
             mode: step.mode,
-            fallible_eval: step.keys.iter().any(|pair| pair.left.is_fallible())
-                || step.on_predicate.as_ref().is_some_and(TuplePredicate::is_fallible),
+            fallible_eval: step.keys.iter().any(|pair| pair.left.can_fail(kinds))
+                || step.on_predicate.as_ref().is_some_and(|on| on.can_fail(kinds)),
         })
         .collect();
     let declared_run: Vec<usize> = (0..steps.len()).collect();
-    stages_for_steps(predicate, &stage_steps, &declared_run).map_err(|_| Refusal::InvalidPlan)
+    stages_for_steps(predicate, &stage_steps, &declared_run, kinds).map_err(|_| Refusal::InvalidPlan)
 }
 
 fn validate_emitted_relation(relation: usize, steps: &[JoinStepSpec]) -> Result<(), Refusal> {
@@ -493,6 +494,8 @@ pub enum PartnerScope {
 pub struct MaintainedRelation {
     spec: RelationSpec,
     stages: Vec<TuplePredicate<TupleColumn>>,
+    /// Whether each stage can fail for a tuple. Such a stage judges the tuples that a commit leaves, and no other.
+    failing_stages: Vec<bool>,
     joins: Vec<DeltaJoin<JoinKey, ComposedTuple>>,
     partner_scopes: Vec<PartnerScope>,
     groups: Groups<GroupKey, RelationValue>,
@@ -501,7 +504,11 @@ pub struct MaintainedRelation {
 }
 
 impl MaintainedRelation {
-    pub fn new(spec: RelationSpec) -> Result<Self, Refusal> {
+    /// A relation of whose columns nothing is known, so every comparison counts as one that can fail.
+    pub fn new(spec: RelationSpec) -> Result<Self, Refusal> { Self::with_kinds(spec, &|_| Kind::Open) }
+
+    /// `kinds` says what each column can hold. A condition that can't fail runs as early as its columns are there.
+    pub fn with_kinds(spec: RelationSpec, kinds: &impl Fn(&TupleColumn) -> Kind) -> Result<Self, Refusal> {
         if spec.steps.len() > MAX_RELATIONSHIPS
             || spec.measures.is_empty()
             || spec.group_limit == 0
@@ -564,7 +571,8 @@ impl MaintainedRelation {
                 }
             }
         }
-        let stages = stage_predicates(spec.matching.clone(), &spec.steps)?;
+        let stages = stage_predicates(spec.matching.clone(), &spec.steps, kinds)?;
+        let failing_stages = stages.iter().map(|stage| stage.can_fail(kinds)).collect();
         let joins = spec.steps.iter().map(|step| DeltaJoin::new(delta_join_kind(step.mode))).collect();
         let partner_scopes = vec![PartnerScope::Complete; spec.steps.len()];
         let reductions = spec.measures.iter().map(RelationMeasure::reduction).collect();
@@ -572,7 +580,7 @@ impl MaintainedRelation {
         if spec.group_by.is_empty() && spec.empty_global {
             groups.finish(Some(GroupKey::empty()), |_, _, _| ())?.readable()?;
         }
-        let mut relation = Self { spec, stages, joins, partner_scopes, groups, retained: 0, poisoned: false };
+        let mut relation = Self { spec, stages, failing_stages, joins, partner_scopes, groups, retained: 0, poisoned: false };
         relation.retained = relation.measure_retained_bytes()?;
         Ok(relation)
     }
@@ -731,7 +739,7 @@ impl MaintainedRelation {
         // one commit never raise a spurious scalar error before net-zero elimination.
         let mut current_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
         let stage0 = self.stages.first().ok_or(Refusal::InvalidPlan)?;
-        let defer_stage0 = !stage0.is_trivial() && stage0.is_fallible();
+        let defer_stage0 = *self.failing_stages.first().ok_or(Refusal::InvalidPlan)?;
         if let Some(base_rows) = batch.relations.remove(&0) {
             for (row, weight) in base_rows {
                 if weight == 0 {
@@ -776,7 +784,7 @@ impl MaintainedRelation {
             let mut fanout_remaining = self.spec.max_bytes.checked_sub(retained).ok_or(Refusal::MemoryBound)?;
             let step = self.spec.steps.get(s).ok_or(Refusal::InvalidPlan)?;
             let post_filter = self.stages.get(right_rel).ok_or(Refusal::InvalidPlan)?;
-            let defer_post_filter = !post_filter.is_trivial() && post_filter.is_fallible();
+            let defer_post_filter = *self.failing_stages.get(right_rel).ok_or(Refusal::InvalidPlan)?;
             let emits_right = matches!(step.mode, Mode::Inner | Mode::Left);
 
             let mut left_items: Vec<(Option<JoinKey>, ComposedTuple, i64)> = Vec::with_capacity(current_delta.len());
@@ -1057,6 +1065,28 @@ impl RelationInputSpec {
 }
 
 impl IntermediateSpec {
+    /// What `field` of an output row can hold.
+    fn kind_of(&self, field: &str, types: &SourceTypes<'_>) -> Kind {
+        match self {
+            Self::Query { node, dimension_names, measure_names, extend, .. } => {
+                let given = |expr: &ScalarExpr<TupleColumn>| expr.outcome(&|named: &TupleColumn| kind_of(&node.inputs, named, types)).1;
+                if let Some((_, expr)) = dimension_names.iter().zip(&node.spec.group_by).find(|(name, _)| *name == field) {
+                    return given(expr);
+                }
+                match measure_names.iter().zip(&node.spec.measures).find(|(name, _)| *name == field) {
+                    Some((_, RelationMeasure::Count | RelationMeasure::CountField(_) | RelationMeasure::CountDistinct(_)
+                        | RelationMeasure::DecimalSum { .. })) => Kind::Exact,
+                    Some((_, RelationMeasure::FloatSum(_))) => Kind::Float,
+                    Some((_, RelationMeasure::Sum(expr) | RelationMeasure::Min(expr) | RelationMeasure::Max(expr))) => given(expr),
+                    Some((_, RelationMeasure::Average(_))) => Kind::Open,
+                    None => extend.get(field).map_or(Kind::Open, Kind::of_value),
+                }
+            },
+            Self::UnionAll { branches, .. } =>
+                branches.iter().fold(Kind::Null, |kind, branch| kind.or(branch.kind_of(field, types))),
+        }
+    }
+
     fn without_order(&self, field: &str, types: &SourceTypes<'_>) -> Option<KeyWithoutOrder> {
         match self {
             Self::Query { node, dimension_names, measure_names, extend, .. } => {
@@ -1086,6 +1116,15 @@ impl IntermediateSpec {
                 branches.iter().try_for_each(|branch| branch.check_keys(types, depth))
             },
         }
+    }
+}
+
+/// What a column of the inputs can hold.
+fn kind_of(inputs: &[RelationInputSpec], named: &TupleColumn, types: &SourceTypes<'_>) -> Kind {
+    match inputs.get(named.relation) {
+        Some(RelationInputSpec::Leaf { source_id }) => Kind::of_type(types(*source_id, &named.field).as_ref()),
+        Some(RelationInputSpec::Intermediate(inter)) => inter.kind_of(&named.field, types),
+        None => Kind::Open,
     }
 }
 
@@ -1183,6 +1222,7 @@ impl IntermediateNode {
         spec: IntermediateSpec,
         depth: usize,
         seen_sources: &mut BTreeSet<usize>,
+        types: &SourceTypes<'_>,
     ) -> Result<(Self, BTreeMap<JoinedRow, i64>), Refusal> {
         if depth > MAX_MAINTAINED_INTERMEDIATE_DEPTH {
             return Err(Refusal::InvalidPlan);
@@ -1214,7 +1254,7 @@ impl IntermediateNode {
                 if counted && !measure_names.iter().any(|n| n == "copies") {
                     return Err(Refusal::InvalidPlan);
                 }
-                let built = RelationNode::build(*node_spec, depth, seen_sources)?;
+                let built = RelationNode::build(*node_spec, depth, seen_sources, types)?;
                 // Propagate any initial live groups (e.g. an empty global aggregate)
                 // into the enclosing parent so empty-table seeds match fresh snapshots.
                 let mut initial_rows: BTreeMap<JoinedRow, i64> = BTreeMap::new();
@@ -1250,7 +1290,7 @@ impl IntermediateNode {
                 let mut initial_rows: BTreeMap<JoinedRow, i64> = BTreeMap::new();
                 let mut live_rows = HeldRows::within(max_rows);
                 for branch in branches {
-                    let (node, init) = Self::build(branch, depth + 1, seen_sources)?;
+                    let (node, init) = Self::build(branch, depth + 1, seen_sources, types)?;
                     for (row, weight) in init {
                         live_rows.take_row(weight)?;
                         consolidate_entry(&mut initial_rows, row, weight)?;
@@ -1366,11 +1406,12 @@ impl RelationNode {
         spec: RelationNodeSpec,
         depth: usize,
         seen_sources: &mut BTreeSet<usize>,
+        types: &SourceTypes<'_>,
     ) -> Result<Self, Refusal> {
         if spec.inputs.len() != spec.spec.steps.len() + 1 {
             return Err(Refusal::InvalidPlan);
         }
-        let mut relation = MaintainedRelation::new(spec.spec)?;
+        let mut relation = MaintainedRelation::with_kinds(spec.spec, &|named: &TupleColumn| kind_of(&spec.inputs, named, types))?;
         let mut inputs = Vec::with_capacity(spec.inputs.len());
         let mut initial_batch = RelationBatch::new();
         for (ordinal, input) in spec.inputs.into_iter().enumerate() {
@@ -1382,7 +1423,7 @@ impl RelationNode {
                     inputs.push(RelationInputNode::Leaf { source_id });
                 },
                 RelationInputSpec::Intermediate(inter) => {
-                    let (node, init_rows) = IntermediateNode::build(inter, depth + 1, seen_sources)?;
+                    let (node, init_rows) = IntermediateNode::build(inter, depth + 1, seen_sources, types)?;
                     for (row, weight) in init_rows {
                         initial_batch.change(ordinal, row, weight)?;
                     }
@@ -1493,7 +1534,7 @@ impl MaintainedTree {
     pub fn new(root_spec: RelationNodeSpec, max_bytes: u64, types: &SourceTypes<'_>) -> Result<Self, Undefined> {
         root_spec.check_keys(types, 0)?;
         let mut seen_sources = BTreeSet::new();
-        let root = RelationNode::build(root_spec, 0, &mut seen_sources)?;
+        let root = RelationNode::build(root_spec, 0, &mut seen_sources, types)?;
         let source_count = seen_sources.len();
         if source_count == 0
             || seen_sources.iter().enumerate().any(|(expected, &actual)| expected != actual)
@@ -3304,7 +3345,7 @@ mod tests {
         assert!(!rel3.is_poisoned());
         assert_eq!(rel3.snapshot_groups().unwrap(), vec![]);
 
-        // 4. Earlier false conjunct short-circuits vs later false conjunct does not overtake error (P01-2).
+        // 4. A false conjunct lets the overflow of another one go, wherever it is written (P01-2).
         let mut earlier_false = MaintainedRelation::new(make_spec(
             Mode::Inner,
             None,
@@ -3324,7 +3365,8 @@ mod tests {
             TuplePredicate::All(vec![overflow_customer.clone(), order_active.clone()]),
         ))
         .unwrap();
-        assert_eq!(later_false.apply_batch(all_three.clone()), BatchAnswer::Failed(Refusal::Overflow));
+        assert_eq!(applied(later_false.apply_batch(all_three.clone())), vec![]);
+        assert!(!later_false.is_poisoned());
 
         // 5. Nested CASE + checked CastDecimal inexactness (P01-3).
         let nested_cast = TuplePredicate::Expr(ScalarExpr::Case {
