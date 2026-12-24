@@ -86,9 +86,11 @@ fn each_expression(relation: &Relation, f: &mut impl FnMut(&Expr)) {
     }
 }
 
-/// Whether the dependent plan may be evaluated once rather than per input row: a volatile call would give each row its
-/// own value, and an outer reference counts the applies around it.
-fn movable(relation: &Relation) -> bool {
+/// Whether the dependent plan may be evaluated once rather than per input row, with each argument in the places that read
+/// its parameter: a volatile call in the plan would give each row its own value, one in an argument would give each place
+/// and each pair of rows its own value, and an outer reference counts the applies around it.
+fn movable(relation: &Relation, arguments: &[(usize, Expr)]) -> bool {
+    if arguments.iter().any(|(_, argument)| argument.volatility().is_volatile()) { return false; }
     let mut pending = vec![relation];
     while let Some(relation) = pending.pop() {
         let mut fixed = false;
@@ -119,7 +121,7 @@ fn apply(input: Arc<Relation>, dependent: Arc<Relation>, arguments: &[(usize, Ex
 
 /// The apply as a join, where one of the reference's rules applies.
 fn rewrite(input: &Arc<Relation>, dependent: &Arc<Relation>, arguments: &[(usize, Expr)], kind: ApplyKind, output: Option<&Field>, schema: &Schema, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
-    if !movable(dependent) { return Ok(None); }
+    if !movable(dependent, arguments) { return Ok(None); }
     let correlation = Correlation { arguments };
     if !correlation.references(dependent) { return uncorrelated(input, dependent, kind, output, schema, ids); }
     if let Some(rewritten) = keyed_collection(input, dependent, &correlation, kind, output, schema, ids)? {
@@ -734,7 +736,7 @@ fn decorrelate_mark(
     output: &Field,
     schema: &Schema,
 ) -> Result<Arc<Relation>> {
-    if !arguments.is_empty() && movable(&dependent) {
+    if !arguments.is_empty() && movable(&dependent, arguments) {
         let correlation = Correlation { arguments };
         if let Some(lifted) = lift(&dependent, &correlation, Needed::Rows)?
             && input.schema().ids().is_disjoint(&lifted.base.schema().ids())
@@ -1185,7 +1187,7 @@ fn filter_over_at(input: Arc<Relation>, conjuncts: Vec<Expr>, ids: &mut Ids) -> 
             let (dep_pushed, mut kept) = split_pushable(kept, dependent.schema(), apply_push::selection_moves(*kind, false));
             let outer = if pushed.is_empty() { decorrelate(Arc::clone(outer), ids)? } else { filter_over(Arc::clone(outer), pushed, ids)? };
             let dependent = if dep_pushed.is_empty() { decorrelate(Arc::clone(dependent), ids)? } else { filter_over(Arc::clone(dependent), dep_pushed, ids)? };
-            if let Some(output) = output && movable(&dependent)
+            if let Some(output) = output && movable(&dependent, arguments)
                 && let Some((position, negated)) = mark_test(&kept, output.id)
             {
                 let correlation = Correlation { arguments: arguments.as_slice() };

@@ -403,6 +403,32 @@ fn a_dependent_plan_with_a_volatile_call_keeps_its_apply() {
     assert_eq!(applies(&prepared), 1, "{prepared:?}");
 }
 
+/// The apply draws a volatile argument once for each row of its input. A join would draw it again in each place that reads
+/// the parameter, so that a row could be less than its number in one condition and greater in the next.
+#[test]
+fn a_volatile_argument_keeps_its_apply() {
+    let random = || Expr::call(rtdb_plan::ScalarId::Random, Vec::new()).unwrap();
+    let drawn = typed(0, "drawn", LogicalType::Scalar(ScalarType::F64));
+    let half = || Expr::Literal(Value::F64(0.5));
+    let contradiction = Expr::binary(BinaryOp::And,
+        Expr::binary(BinaryOp::Gt, parameter(0, &drawn), half()), Expr::binary(BinaryOp::Lt, parameter(0, &drawn), half()));
+    let nothing = || one(select(orders(), contradiction.clone()));
+    let mark = typed(11, "_sq_11", bool_type());
+    let arguments = || vec![(0, random())];
+    let relations = [
+        exists(nothing(), arguments(), false, None),
+        exists(nothing(), arguments(), true, None),
+        apply(&customers(), nothing(), arguments(), ApplyKind::Exists, Some(mark)),
+        apply(&customers(), nothing(), arguments(), ApplyKind::Inner, None),
+        apply(&customers(), nothing(), arguments(), ApplyKind::Left, None),
+        scalar(nothing(), arguments()),
+    ];
+    for relation in relations {
+        let prepared = prepare(relation).unwrap();
+        assert_eq!(applies(&prepared), 1, "{prepared:?}");
+    }
+}
+
 /// Five tables of different sizes, with duplicates and nulls, whose first `count` are crossed and selected on a chain of
 /// equalities, as the SQL binder plans `FROM a, b, ... WHERE ...`.
 #[test]
