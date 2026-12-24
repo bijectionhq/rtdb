@@ -169,7 +169,7 @@ fn quarter_more(bytes: u64) -> u64 { bytes.saturating_mul(5) / 4 }
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.rate >= seen,
     out.at + 10_000_000_000 > now,
-    held matches Some(held) && held.at + 10_000_000_000 > now ==> out.rate >= held.rate,
+    held matches Some(peak) ==> (peak.at + 10_000_000_000 > now ==> out.rate >= peak.rate),
     out == (Peak { rate: seen, at: now }) || held == Some(out),
 ))]
 fn peak_after(held: Option<Peak>, seen: u64, now: u64) -> Peak {

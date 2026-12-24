@@ -18,7 +18,8 @@
     "proof::extent_read::prove_next": "rust/crates/log/src/unread/extent_read.rs",
     "proof::extent_read::ExtentRead::step": "rust/crates/log/src/unread/extent_read.rs",
     "proof::laws::an_extent_answers_the_walk": "verification/verus/uncovered_extent/laws.rs",
-    "proof::laws::a_given_up_position_is_served_by_nobody": "verification/verus/uncovered_extent/laws.rs"
+    "proof::laws::a_given_up_position_is_served_by_nobody": "verification/verus/uncovered_extent/laws.rs",
+    "proof::extent_read::take_in": "rust/crates/log/src/unread/extent_read.rs"
   },
   "controls": {
     "a_closed_segment_is_forgotten": {
@@ -26,14 +27,14 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/unread/extent_read.rs",
-          "find": "                        unopened.push_back(Unopened::Closed(Kept { id, keepers }));\n",
+          "find": "            others.push_back(Unopened::Closed(Kept { id, keepers }));\n",
           "replace": ""
         }
       ],
       "expect": [
         {
           "file": "rust/crates/log/src/unread/extent_read.rs",
-          "function": "step",
+          "function": "take_in",
           "category": "postcondition not satisfied"
         }
       ]
