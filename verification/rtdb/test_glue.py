@@ -10,6 +10,7 @@ import pickle
 import subprocess
 import tempfile
 import unittest
+from functools import partial
 from pathlib import Path
 
 import census
@@ -58,7 +59,8 @@ def certified(source: str, files: dict[str, str] | None = None) -> dict[str, dic
         root = Path(directory)
         tree = {"src/lib.rs": source, **(files or {})}
         (root / "Cargo.toml").write_text('[package]\nname = "sample"\n[dependencies]\n'
-                                         'parking_lot = "1"\ntokio = "1"\nanyhow = "1"\n')
+                                         'parking_lot = "1"\ntokio = "1"\nanyhow = "1"\ntokio-util = "1"\n'
+                                         'uuid = "1"\nzeroize = "1"\nimbl = "1"\nbytes = "1"\n')
         rows = []
         for path, text in tree.items():
             (root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -475,6 +477,52 @@ class Accepted(unittest.TestCase):
         named = "pub struct Odd { block: Vec<u64>, lit: Vec<u64>, path: Vec<u64>, call: Vec<u64> }\n"
         self.accept("fn f() -> Odd { Odd { block: Vec::new(), lit: Vec::new(), path: Vec::new(), call: Vec::new() } }", extra=named)
         self.accept("fn f(call: Vec<u64>) -> Odd { Odd { block: Vec::new(), lit: Vec::new(), path: Vec::new(), call } }", extra=named)
+
+    def test_an_exact_conversion_loses_nothing(self):
+        """Another view of the same bits, both ways."""
+        for listed, function in {
+            "Uuid::from_bytes": "fn f(x: [u8; 16]) -> uuid::Uuid { uuid::Uuid::from_bytes(x) }",
+            "Uuid::from_u128": "fn f(x: u128) -> uuid::Uuid { uuid::Uuid::from_u128(x) }",
+            "into_bytes": "fn f(x: uuid::Uuid) -> [u8; 16] { x.into_bytes() }",
+            "as_u128": "fn f(x: uuid::Uuid) -> u128 { x.as_u128() }",
+            "simple": "fn f(x: uuid::Uuid) -> uuid::fmt::Simple { x.simple() }",
+            "u64::from_be_bytes": "fn f(x: [u8; 8]) -> u64 { u64::from_be_bytes(x) }",
+            "u32::from_le_bytes": "fn f(x: [u8; 4]) -> u32 { u32::from_le_bytes(x) }",
+            "to_be_bytes": "fn f(x: u64) -> [u8; 8] { x.to_be_bytes() }",
+            "to_le_bytes": "fn f(x: u32) -> [u8; 4] { x.to_le_bytes() }",
+            "f64::from_bits": "fn f(x: u64) -> f64 { f64::from_bits(x) }",
+            "to_bits": "fn f(x: f64) -> u64 { x.to_bits() }",
+        }.items():
+            self.follows_the_list(listed, function)
+
+    def test_a_constructor_wraps_what_it_is_given(self):
+        for listed, function in {
+            "AtomicU64::new": "fn f(x: u64) -> std::sync::atomic::AtomicU64 { std::sync::atomic::AtomicU64::new(x) }",
+            "AtomicBool::new": "fn f(x: bool) -> std::sync::atomic::AtomicBool { std::sync::atomic::AtomicBool::new(x) }",
+            "OnceLock::new": "fn f() -> std::sync::OnceLock<u64> { std::sync::OnceLock::new() }",
+            "Zeroizing::new": "fn f(x: Vec<u8>) -> zeroize::Zeroizing<Vec<u8>> { zeroize::Zeroizing::new(x) }",
+            "Notify::new": "fn f() -> tokio::sync::Notify { tokio::sync::Notify::new() }",
+            "Semaphore::new": "fn f(x: usize) -> tokio::sync::Semaphore { tokio::sync::Semaphore::new(x) }",
+            "CancellationToken::new": "fn f() -> tokio_util::sync::CancellationToken { tokio_util::sync::CancellationToken::new() }",
+            "OrdMap::new": "fn f() -> imbl::OrdMap<u64, u64> { imbl::OrdMap::new() }",
+            "BTreeMap::default": "fn f() -> BTreeMap<u64, u64> { BTreeMap::default() }",
+        }.items():
+            self.follows_the_list(listed, function)
+
+    def test_another_holder_holds_the_same_value(self):
+        for listed, function in {
+            "Arc::downgrade": "fn f(&self) -> std::sync::Weak<Inner> { Arc::downgrade(&self.shared) }",
+            "Bytes::copy_from_slice": "fn f(x: &[u8]) -> bytes::Bytes { bytes::Bytes::copy_from_slice(x) }",
+            "Bytes::from_owner": "fn f(x: Vec<u8>) -> bytes::Bytes { bytes::Bytes::from_owner(x) }",
+            "child_token": "fn f(x: &tokio_util::sync::CancellationToken) -> tokio_util::sync::CancellationToken { x.child_token() }",
+            "extend_from_slice": "fn f(mut all: Vec<u64>, x: &[u64]) -> Vec<u64> { all.extend_from_slice(x); all }",
+        }.items():
+            self.follows_the_list(listed, function)
+
+    def follows_the_list(self, listed: str, function: str):
+        """Each repository lists its own operations: what one does not list is no glue there."""
+        known = listed in CONFIG["paths"] or listed in CONFIG["methods"]
+        (self.accept if known else partial(Rejected.reject, self))(function)
 
     def test_the_inherent_function_runs_before_a_trait_of_the_name(self):
         extra = ("pub struct Cut;\npub trait Go { fn checked(&self, n: u64) -> u64; }\n"
