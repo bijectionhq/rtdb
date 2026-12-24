@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_typed::{erase::binding::BindingRef, fence::FenceIncarnation, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
+use rtdb_typed::{erase::binding::BindingRef, judge::stage_rights::UnitWrite, fence::FenceIncarnation, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
 use rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, retry_identity::RetryIdentity, unit_digest::{UnitAnchorKey, UnitDigest}};
 use rtdb_domain::{cell::{CellRange}};
 use rtdb_value::cell::{Cell};
@@ -234,6 +234,11 @@ impl Part {
             Some(Condition::Adds(group)) => group.adds(),
             Some(Condition::Guards(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_)) | None => &[],
         }
+    }
+
+    /// The writes of both arms and of the condition that name units.
+    pub(crate) fn unit_writes(&self) -> impl Iterator<Item = UnitWrite<'_>> {
+        self.ops().filter_map(UnitWrite::of).chain(self.condition_adds().iter().filter_map(UnitWrite::of_add))
     }
 
     /// Validate both arms and condition adds before admitting durable bytes.

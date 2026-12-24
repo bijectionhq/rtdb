@@ -164,6 +164,8 @@ pub(super) enum AfterCutControl {
         key: PartKey,
         expected: Option<[u8; 32]>,
         body: StoredPartBody,
+        /// The labels that the caller may write.
+        visibility: DecisionVisibility,
         reply: Reply<StagedPart>,
     },
     PublishParts {
@@ -665,9 +667,9 @@ impl AfterCutControl {
                 let result = db.redeem_local_conflict(epoch, conflict, deadline).await;
                 finish(db, status, reply, result);
             }
-            Self::StagePart { admission, id, key, expected, body, reply } => {
+            Self::StagePart { admission, id, key, expected, body, visibility, reply } => {
                 let staging_limit = db.options.staging_stock_bytes;
-                let result = db.stage_stored_part(admission, &id, key, expected, body, staging_limit).await;
+                let result = db.stage_stored_part(admission, &id, key, expected, body, staging_limit, &visibility).await;
                 finish(db, status, reply, result);
             }
             Self::PublishParts { admission, id, manifest, tail, within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, looked_up, reply } => {
@@ -750,7 +752,7 @@ impl WriterHandle {
     /// here, on the caller's task, so its size does not hold the writer.
     pub async fn stage_publication_part(
         &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<[u8; 32]>,
-        part: Part,
+        part: Part, visibility: DecisionVisibility,
     ) -> Result<StagedPart> {
         let looked_up = Arc::new(OwnAnswers::new(&self.memory));
         let body = crate::publication::stored_body(part)?.with_looked_up(Arc::clone(&looked_up));
@@ -758,7 +760,8 @@ impl WriterHandle {
         loop {
             let mut applied = self.watch_applied();
             let result = self.call_after_cut(|reply| AfterCutControl::StagePart {
-                admission, id: id.clone(), key: key.clone(), expected, body: body.clone(), reply,
+                admission, id: id.clone(), key: key.clone(), expected, body: body.clone(),
+                visibility: visibility.clone(), reply,
             }).await;
             match result {
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {

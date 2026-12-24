@@ -201,13 +201,14 @@ impl WriteCall {
         let (change, writer, id) = self.publication_binding(Verb::AdmitPublicationPart, &target).await?;
         let lease = request.lease_until_micros.map(|until| StageLease::Requested { until: Timestamp(until) });
         let part = stage_body(&target, body, wire_bytes)?.with_stage_lease(lease);
-        self.authorize_submit(part_rights(Some(&part))).map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
+        let (visibility, _) = self.submit_admission(part_rights(Some(&part)), None)
+            .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
         self.admit_writer_guard(part.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
             .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
         let bindings = part.stage_binding_refs().map(|(location, binding)| (location, binding.clone())).collect();
         let staged = self.attachment().adapter_stage_publication(
             append_as(&change, &writer, writer.epoch.0), submit_grant(&self.principal),
-            id, key, expected, part, &self.cancellation,
+            id, key, expected, part, visibility, &self.cancellation,
         )
             .await.map_err(|error| stage_refusal(error, &bindings))?;
         Ok(proto::AdmitPublicationPartReply {

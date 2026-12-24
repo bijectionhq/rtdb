@@ -1547,10 +1547,10 @@ impl HostedDatabase {
         &self, writer: rtdb_typed::submit::AdapterWriter, grant: Option<rtdb_typed::submit::SubmitGrant>,
         id: rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<rtdb_value::hash::Digest>, part: rtdb_tx::publication::Part,
-        cancellation: &CancellationToken,
+        visibility: rtdb_value::labels::DecisionVisibility, cancellation: &CancellationToken,
     ) -> Result<rtdb_writer::publication::StagedPart> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant, request: None };
-        cancellation.run_until_cancelled(self.handle.stage_publication(admission, id, key, expected, part))
+        cancellation.run_until_cancelled(self.handle.stage_publication(admission, id, key, expected, part, visibility))
             .await.ok_or_else(interrupted)?
     }
 

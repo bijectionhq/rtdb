@@ -239,7 +239,7 @@ impl WriterCore {
     pub(in crate::pipeline) async fn stage_stored_part(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, body: rtdb_tx::publication::StoredPartBody,
-        staging_limit: u64,
+        staging_limit: u64, visibility: &DecisionVisibility,
     ) -> Result<crate::publication::StagedPart> {
         use rtdb_tx::publication::StageLease;
 
@@ -272,6 +272,7 @@ impl WriterCore {
                 _ => Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range"),
             }
         })?;
+        self.require_stage_rights(part, &staged_units, visibility).await?;
         self.require_staging_units_open(&staged_units).await?;
         let unchanged_prefix = if part.guards().any(|guard| matches!(guard,
             rtdb_typed::submit::Guard::Absent { .. } | rtdb_typed::submit::Guard::Unchanged { .. })) {
@@ -317,7 +318,8 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, part: rtdb_tx::publication::Part, staging_limit: u64,
     ) -> Result<crate::publication::StagedPart> {
-        self.stage_stored_part(admission, id, key, expected, crate::publication::stored_body(part)?, staging_limit).await
+        self.stage_stored_part(admission, id, key, expected, crate::publication::stored_body(part)?, staging_limit,
+            &DecisionVisibility::unrestricted()).await
     }
 
     /// Uploads a prepared Stage and installs its root.
@@ -416,6 +418,18 @@ impl WriterCore {
                 return Err(release_refusal(prior));
             }
         }
+        Ok(())
+    }
+
+    /// The rights to the rows whose units a part names come before any answer about those units.
+    async fn require_stage_rights(
+        &mut self, part: &rtdb_tx::publication::Part, units: &rtdb_tx::publication::StageUnits, visibility: &DecisionVisibility,
+    ) -> Result<()> {
+        if units.is_empty() || visibility.writes_every_label() { return Ok(()); }
+        let read = self.erasure_reader.require_reading()?;
+        self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
+            state.require_stage_rights(reads, part, read.erasures(), visibility)
+        }).await?;
         Ok(())
     }
 

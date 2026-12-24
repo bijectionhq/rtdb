@@ -1,0 +1,155 @@
+//! Whether the caller of a Stage may write the rows whose units its part names.
+//!
+//! A Stage refuses a part that names a closed unit, long before the publication is decided. The refusal tells of an erase. So the
+//! rights to the row are judged first, as the judge does before it looks at a unit: with the same gate, on the rows that stand
+//! now. The caller judges them whether or not a unit is closed, so that the refusal of a right says nothing of an erase.
+
+use rtdb_value::{labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
+
+use super::write_gate::{Written, may_change};
+use crate::{model::{PLACE, Row, TableDef, TableName, ValidTime, Value}, submit::{BoundedAdd, DeleteValidTime, Instant, Mutation, PutRow, Term}};
+
+/// A staged write that names units, and the row that they go with.
+pub struct UnitWrite<'a> {
+    pub table: &'a TableName,
+    place: &'a [u8],
+    id: &'a [u8],
+    change: Change<'a>,
+}
+
+enum Change<'a> {
+    Put(&'a PutRow),
+    Delete,
+    Retract(Option<Instant>, Option<Instant>),
+    Add,
+}
+
+impl<'a> UnitWrite<'a> {
+    /// `None` for a mutation that names no unit.
+    pub fn of(op: &'a Mutation) -> Option<Self> {
+        match op {
+            Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } =>
+                (!row.units.is_empty() || !op.binding_refs().is_empty())
+                    .then_some(Self { table, place: &row.place, id: &row.id, change: Change::Put(row) }),
+            Mutation::Delete { table, place, id, units } =>
+                (!units.is_empty()).then_some(Self { table, place, id, change: Change::Delete }),
+            Mutation::Retract { table, place, id, from, to, units } =>
+                (!units.is_empty()).then_some(Self { table, place, id, change: Change::Retract(*from, *to) }),
+            Mutation::Add(add) => Self::of_add(add),
+            _ => None,
+        }
+    }
+
+    pub fn of_add(add: &'a BoundedAdd) -> Option<Self> {
+        (!add.units_on_create.is_empty() || !add.bindings.is_empty())
+            .then_some(Self { table: &add.table, place: &add.place, id: &add.id, change: Change::Add })
+    }
+
+    pub fn key(&self) -> Vec<u8> { row_key(self.place, self.id) }
+
+    /// Whether the caller may make this write over the versions `stored` at its key. `column` labels the table.
+    pub fn is_admitted(
+        &self, def: &TableDef, column: Option<&str>, stored: &[Row], visibility: &DecisionVisibility, time: Timestamp,
+    ) -> bool {
+        let Some(column) = column else { return true };
+        let may = |label: Option<&[u8]>| {
+            may_change(Written::Row(label), visibility.writes_every_label(), |label| visibility.admits_write_label(label))
+        };
+        if column == PLACE && !may(Some(self.place)) { return false; }
+        let standing = || stored.iter().find(|row| row.valid.contains(time.0) && row.live_at(time.0));
+        match self.change {
+            Change::Put(put) => {
+                let label = match put.columns.get(column) {
+                    _ if column == PLACE => Some(self.place),
+                    Some(Term::Value(Value::Binary(label))) => Some(label.as_slice()),
+                    _ => None,
+                };
+                let from = put.valid_from.map_or(time.0, |from| from.at_commit(time));
+                let valid = if def.valid_time() { ValidTime::new(from, put.valid_to.map(|to| to.at_commit(time))) } else { None };
+                let valid = valid.unwrap_or(ValidTime::ALWAYS);
+                may(label) && stored.iter().filter(|row| row.live_at(time.0) && row.valid.overlaps(&valid))
+                    .all(|row| may(row.visibility_label(column)))
+            }
+            Change::Delete => {
+                let ended = if def.valid_time() { DeleteValidTime::FromCommit } else { DeleteValidTime::All }.at(time.0);
+                standing().is_none()
+                    || stored.iter().filter(|row| row.valid.overlaps(&ended)).all(|row| may(row.visibility_label(column)))
+            }
+            Change::Retract(from, to) => {
+                let ended = Instant::retract_interval(from, to, time).unwrap_or(ValidTime::ALWAYS);
+                stored.iter().filter(|row| row.live_at(time.0) && row.valid.overlaps(&ended)).all(|row| {
+                    let label = row.visibility_label(column);
+                    visibility.require(true, label).is_ok() && may(label)
+                })
+            }
+            Change::Add => column == PLACE || may(standing().and_then(|row| row.visibility_label(column))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    use super::*;
+
+    const NOW: Timestamp = Timestamp(10);
+
+    fn team() -> DecisionVisibility {
+        let team = BTreeSet::from([b"team".to_vec()]);
+        ReaderScope::Scoped { labels: LabelScope { read: team.clone(), write: team } }.for_decision()
+    }
+
+    fn def() -> TableDef {
+        TableDef {
+            table: TableName::new("app", "rows").unwrap(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(),
+            expires: false, place_by: None, domain: None,
+        }
+    }
+
+    fn put(label: &[u8], place: &[u8]) -> Mutation {
+        Mutation::Put { table: def().table, row: PutRow {
+            id: b"row".to_vec(), place: place.to_vec(), units: [b"unit".to_vec()].into(), valid_from: None, valid_to: None, expires: None,
+            columns: BTreeMap::from([("label".to_owned(), Term::Value(Value::Binary(label.to_vec())))]), bound_debits: Default::default(),
+        } }
+    }
+
+    fn delete(place: &[u8]) -> Mutation {
+        Mutation::Delete { table: def().table, place: place.to_vec(), id: b"row".to_vec(), units: [b"unit".to_vec()].into() }
+    }
+
+    fn stored(label: &[u8]) -> Row {
+        Row {
+            id: b"row".to_vec(), place: b"home".to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
+            columns: BTreeMap::from([("label".to_owned(), Value::Binary(label.to_vec()))]),
+        }
+    }
+
+    fn admitted(op: &Mutation, column: Option<&str>, stored: &[Row], visibility: &DecisionVisibility) -> bool {
+        UnitWrite::of(op).unwrap().is_admitted(&def(), column, stored, visibility, NOW)
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_staged_write_needs_the_label_that_it_states_and_the_one_that_it_replaces() {
+        let (own, other) = (stored(b"team"), stored(b"other"));
+        let label = Some("label");
+        assert!(admitted(&put(b"team", b"home"), label, &[], &team()) && admitted(&put(b"team", b"home"), label, &[own.clone()], &team()));
+        assert!(!admitted(&put(b"other", b"home"), label, &[], &team()));
+        assert!(!admitted(&put(b"team", b"home"), label, &[other.clone()], &team()));
+        assert!(admitted(&delete(b"home"), label, &[own], &team()) && admitted(&delete(b"home"), label, &[], &team()));
+        assert!(!admitted(&delete(b"home"), label, &[other.clone()], &team()));
+        assert!(admitted(&delete(b"home"), label, &[other.clone()], &DecisionVisibility::unrestricted()));
+        assert!(admitted(&delete(b"home"), None, &[other], &team()), "a table without labels is open");
+        assert!(admitted(&delete(b"team"), Some(PLACE), &[], &team()) && !admitted(&delete(b"home"), Some(PLACE), &[], &team()));
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_write_without_units_is_left_to_its_publication() {
+        let op = Mutation::Delete { table: def().table, place: b"home".to_vec(), id: b"row".to_vec(), units: BTreeSet::new() };
+        assert!(UnitWrite::of(&op).is_none());
+    }
+}

@@ -885,13 +885,13 @@ async fn publication_commands_require_the_seated_writer_binding() {
     let id = PublicationId { database: writer.db_log, principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
     let key = PartKey { cell: PartCell::HOME, name: vec![4] };
     let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
-    let stage = |admission| handle.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone());
+    let stage = |admission| handle.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone(), DecisionVisibility::unrestricted());
 
     assert_eq!(stage(stale).await.unwrap_err().code, crate::errors::FENCED);
     assert_eq!(stage(expired).await.unwrap_err().code, crate::errors::WORKLOAD_GRANT);
     let overstock = PartKey { cell: PartCell::HOME, name: vec![4, 5] };
     assert_eq!(
-        handle.stage_publication_part(admission, id.clone(), overstock, None, part.clone()).await.unwrap_err().code,
+        handle.stage_publication_part(admission, id.clone(), overstock, None, part.clone(), DecisionVisibility::unrestricted()).await.unwrap_err().code,
         crate::errors::STAGING_EXHAUSTED,
     );
     let staged = stage(admission).await.unwrap();

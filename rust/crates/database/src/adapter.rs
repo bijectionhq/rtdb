@@ -137,8 +137,9 @@ impl DatabaseHandle {
 
     pub(crate) async fn stage_publication(
         &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<Digest>, part: Part,
+        visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<StagedPart> {
-        self.writes.stage_publication_part(admission, id, key, expected, part).await
+        self.writes.stage_publication_part(admission, id, key, expected, part, visibility).await
     }
 
     pub(crate) async fn publish_publication(

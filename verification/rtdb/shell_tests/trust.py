@@ -382,6 +382,8 @@ class TrustShellTests(ShellCase):
              "reads: part.is_some_and(Part::reads_rows)", "reads: false"),
             ("a staged part and the terminal part of a publication ask the rights of a typed write of them",
              "part_rights(terminal.as_ref()), tag)", "part_rights(None), tag)"),
+            ("a staged part and the terminal part of a publication ask the rights of a typed write of them",
+             "id, key, expected, part, visibility, &self.cancellation,", "id, key, expected, part, DecisionVisibility::unrestricted(), &self.cancellation,"),
             ("native ordering rechecks erasure and other writes on the bound attachment",
              "authorize_principal(ports.principal, ports.database, needed, ports.node.now())?))",
              "authorize_principal(ports.principal, ports.database, RightSet::only(Right::Write), ports.node.now())?))"),

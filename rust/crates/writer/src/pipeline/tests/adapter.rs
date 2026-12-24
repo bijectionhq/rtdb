@@ -669,7 +669,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     let incarnation = writer.head().meta.fence_incarnation();
     writer.options.staging_stock_bytes = 8192;
     let writer = crate::pipeline::WriterHandle::new(writer);
-    let staged = writer.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone()).await.unwrap();
+    let staged = writer.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone(), DecisionVisibility::unrestricted()).await.unwrap();
     let held = writer.applied_head().await.unwrap().meta.staging_root().clone();
     let tail = part.clone().with_fence_claims(vec![FenceClaim { fence, value: NonZeroU64::MIN }])
         .with_expected_incarnation(Some(incarnation)).unwrap();
@@ -678,7 +678,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     let original = publish().await.unwrap().0;
     assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
     assert_eq!(writer.applied_head().await.unwrap().meta.staging_root(), &held);
-    let error = writer.stage_publication_part(admission, id.clone(), key, Some(staged.part), part).await.unwrap_err();
+    let error = writer.stage_publication_part(admission, id.clone(), key, Some(staged.part), part, DecisionVisibility::unrestricted()).await.unwrap_err();
     assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
     assert_eq!(writer.abandon_publication(admission, id.clone(), staged.manifest).await.unwrap(), held.charged_bytes());
 
@@ -10992,7 +10992,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
         let publication = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: b"reaction".to_vec() };
         let part = Part::new(Vec::new(), ops, None).unwrap();
-        let staged = writer.stage_publication_part(admission, publication.clone(), key, None, part).await.unwrap();
+        let staged = writer.stage_publication_part(admission, publication.clone(), key, None, part, DecisionVisibility::unrestricted()).await.unwrap();
         (publication, staged.manifest)
     };
     let publish = async |(publication, manifest)| {
@@ -12099,6 +12099,50 @@ async fn a_write_with_more_units_to_look_up_than_places_is_decided() {
     assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Erased { .. }))));
     let (applied, _) = handle.adapter_submit(epoch, PRINCIPAL, open, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+}
+
+/// Unrun. A Stage tells of a closed unit only whoever may write its row. Anybody else hears the same for a closed unit and for an
+/// open one.
+#[tokio::test]
+async fn a_stage_judges_the_right_to_a_row_before_its_units() {
+    use crate::publication::PublicationAdmission;
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::{model::{PLACE, TableDef, TableName}, submit::PutRow};
+    use rtdb_value::labels::{LabelScope, ReaderScope, Visibility};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let table = TableName::new("app", "governed").unwrap();
+    let define = adapter::Mutation::DefineGoverned {
+        def: TableDef { table: table.clone(), ..adapter_definition() }, visibility: Visibility { column: PLACE.into() },
+    };
+    let define = submission(&cell, &root, 1, vec![], vec![define]);
+    assert!(matches!(submit(&mut root, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+    let erase = adapter::Mutation::Erase(adapter::EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
+    let erase = submission(&cell, &root, 2, vec![], vec![erase]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+
+    let team = BTreeSet::from([b"team".to_vec()]);
+    let team = ReaderScope::Scoped { labels: LabelScope { read: team.clone(), write: team } }.for_decision();
+    let binding = root.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: None, request: None };
+    let mut answers = Vec::new();
+    for (key, (place, unit)) in (3_u8..).zip([(b"team", b"unit/gone"), (b"else", b"unit/gone"), (b"else", b"unit/open"), (b"team", b"unit/open")]) {
+        let id = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap() };
+        let row = PutRow {
+            id: b"row".to_vec(), place: place.to_vec(), units: [unit.to_vec()].into(), valid_from: None, valid_to: None, expires: None,
+            columns: Default::default(), bound_debits: Default::default(),
+        };
+        let part = Part::new(Vec::new(), vec![adapter::Mutation::Put { table: table.clone(), row }], None).unwrap();
+        let body = crate::publication::stored_body(part).unwrap();
+        answers.push(root.stage_stored_part(admission, &id, PartKey { cell: PartCell::HOME, name: b"part".to_vec() }, None, body, 8192, &team).await);
+    }
+    let [own, closed, open, admitted]: [_; 4] = answers.try_into().unwrap();
+    assert_eq!(own.unwrap_err().erased_unit(), Some(b"unit/gone".as_slice()));
+    let (closed, open) = (closed.unwrap_err(), open.unwrap_err());
+    assert_eq!((closed.erased_unit(), &closed.code, closed.to_string()), (None, &open.code, open.to_string()));
+    admitted.unwrap();
 }
 
 /// A fork that took an erase of its parent over after its birth, and that has written since.

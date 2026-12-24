@@ -24,6 +24,7 @@ mod fence;
 mod unique;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod write_gate;
+pub mod stage_rights;
 pub use fence::judge_fence_claims;
 mod bounds;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
