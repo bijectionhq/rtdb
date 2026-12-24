@@ -116,14 +116,26 @@ impl Windows {
 #[derive(Clone, Copy, Debug)]
 pub struct EnabledRetirement(Windows);
 
+/// Whether a write asks the runs of closed units ([`crate::closed_units`]) for a unit whose entry was retired. While it does
+/// not, a retired unit would be taken again, so nothing is retired.
+const WRITES_ASK_THE_RUNS: bool = false;
+
 impl EnabledRetirement {
     pub fn authorize(windows: Windows, producers: &BTreeSet<String>) -> Result<Self> {
         if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption") {
             return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED,
                 "Erase retirement requires both family subject scan and unit binding adoption producers"));
         }
+        if !WRITES_ASK_THE_RUNS {
+            return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED,
+                "Erase retirement is not available yet: no write asks for the units of a retired erase, so they would be taken again"));
+        }
         Ok(Self(windows))
     }
+
+    /// The authority for a test of the retirement itself, which [`Self::authorize`] does not give yet.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test(windows: Windows) -> Self { Self(windows) }
 
     pub fn windows(self) -> Windows { self.0 }
 }

@@ -142,12 +142,25 @@ fn a_join_drops_no_unit(all: Vec<[u8; 32]>, more: &[[u8; 32]], Ghost(unit): Ghos
     assert(among(joined@, unit));
 }
 
-/// CLOSED-8: no entry leaves the ledger before the runs hold it.
-fn an_entry_leaves_only_behind_its_run(held: Option<u64>, position: u64)
-    requires held is None || held->0 < position,
+/// CLOSED-8: where the marker of an entry is lost, nobody who relies on that entry or a later one gets an answer from the runs,
+/// so a unit behind the gap is never answered as open. And no entry leaves the ledger before a run holds it.
+fn a_lost_marker_is_never_a_no(spans: &[Span], relied: u64, Ghost(gone): Ghost<int>)
+    requires
+        1 <= gone <= relied,
+        forall|i: int| 0 <= i < spans@.len() ==> !holds(#[trigger] spans@[i], gone),
 {
-    let leaves = runs::may_leave(held, position);
-    assert(!leaves);
+    let cover = runs::cover(spans);
+    let answers = runs::reaches(cover.entries, relied);
+    proof {
+        if answers {
+            assert(cover.runs@.len() > 0);
+            assert(reached(spans@, cover.runs@, 0) == 0);
+            assert(spans@[cover.runs@[0] as int].from <= 1);
+            let run = no_entry_lies_between(spans@, cover.runs@, cover.entries as int, 0, gone);
+            assert(!holds(spans@[cover.runs@[run] as int], gone));
+        }
+    }
+    assert(!answers);
 }
 
 /// CLOSED-9: the runs never pass the settled entries, so an erase that is not settled stays in memory whole.

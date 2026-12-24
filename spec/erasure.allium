@@ -1763,6 +1763,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An entry that names versions of a row also waits while a database of the family has a deadline of that row. Whether such a deadline ended is asked of the time of the erase, and a retired entry gives none.
 -- Retirement is opt-in through domainStorage.eraseRetirement, which sets witnessWindow, decisionLease and skew.
 -- EnabledRetirement::authorize checks producer readiness and refuses FormatUnsupported unless typed.family-subject-scan and typed.unit-binding-adoption are configured.
+-- It refuses with both of them too while no write asks the runs of closed units for the units of a retired erase (WRITES_ASK_THE_RUNS).
 -- The hosted and collection setters and the eligibility check require that authority.
 -- A deployment retiring closed digests mints every incarnation once and admits reused units only with positive liveness.
 -- Its policy bounds must cover all outstanding witnesses and leases, including those admitted under earlier settings.

@@ -10,7 +10,9 @@
       ],
       "note": "REDESIGNED under Child-only units rev 2 \u00a72.4 and SHARD-v2 \u00a75. The required shells check the family scan, the placed POINT receiver, the witnessed birth bound and the durable retirement windows.",
       "require": {
-        "authorize checks readiness and refuses unless both producers are declared": "^impl EnabledRetirement \\{\\s*pub fn authorize\\(windows: Windows, producers: &BTreeSet<String>\\) -> Result<Self> \\{\\s*if !producers\\.contains\\(\\\"typed\\.family-subject-scan\\\"\\) \\|\\| !producers\\.contains\\(\\\"typed\\.unit-binding-adoption\\\"\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED,\\s*\\\"[^\\\"\\n]+\\\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(windows\\)\\)\\s*\\}",
+        "authorize checks readiness and refuses unless both producers are declared": "^impl EnabledRetirement \\{\\s*pub fn authorize\\(windows: Windows, producers: &BTreeSet<String>\\) -> Result<Self> \\{\\s*if !producers\\.contains\\(\\\"typed\\.family-subject-scan\\\"\\) \\|\\| !producers\\.contains\\(\\\"typed\\.unit-binding-adoption\\\"\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED,\\s*\\\"[^\\\"\\n]+\\\"\\)\\);\\s*\\}\\s*if !WRITES_ASK_THE_RUNS \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED,\\s*\\\"[^\\\"\\n]+\\\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(windows\\)\\)\\s*\\}",
+        "no retirement is authorized while no write asks for the units of a retired erase": "^const WRITES_ASK_THE_RUNS: bool = false;",
+        "only a test gets the authority without the check": "#\\[cfg\\(any\\(test, feature = \"test-support\"\\)\\)\\]\\s*pub fn for_test\\(windows: Windows\\) -> Self \\{ Self\\(windows\\) \\}",
         "only checked retirement authority can make an entry eligible to publish": "^pub fn retire_through\\(\\s*issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: Option<&ArchivedPurge>,\\s*enabled: EnabledRetirement, now: Witnessed, previous: Option<Retirement>,\\s*\\) -> Option<EligibleRetirement>"
       }
     },

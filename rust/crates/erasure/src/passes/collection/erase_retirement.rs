@@ -1,10 +1,11 @@
-use rtdb_erase_ledger::{closed_units, erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement}, settled::{self, Joined, Review, Step}};
+use rtdb_erase_ledger::{closed_units, erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement}, settled::{self, Joined, Review, Settled, Step}};
 use rtdb_lineage::lineage::{Ancestry, Birth, fence_forks};
 use rtdb_value::{coord::DatabaseId, error::Result};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 use super::{Collected, CollectionRecords, Reclamation};
+use crate::passes::erasure::ErasureIncident;
 
 /// What the next erase in the order waits for.
 #[derive(Clone, Copy, Debug)]
@@ -273,7 +274,14 @@ impl Reclamation<'_> {
                 break;
             };
             marks.publish().await?;
-            let closed = closed_units::close(store, &marks, &marking, domain, issuer, standing, retiring.is_some()).await;
+            let mut closed = closed_units::close(store, &marks, &marking, domain, issuer, standing, retiring.is_some()).await;
+            if closed.is_ok() && retiring.is_some() {
+                let leaving = Settled { through: position, entries: entry.number };
+                closed = closed_units::outlives(store, &marks, &marking, domain, issuer, leaving, &entry.units).await;
+            }
+            if let Err(error) = &closed && error.code == rtdb_erase_ledger::errors::CLOSED_UNITS_SHORT {
+                ErasureIncident::ClosedUnitsShort { issuer, refusal: error.to_string() }.raise(self.storage.incidents());
+            }
             let Some(eligible) = retiring else {
                 // The entry stays, and its units with it. The next settled erase tries again.
                 if let Err(error) = closed {
@@ -284,10 +292,6 @@ impl Reclamation<'_> {
             };
             *held = Some((position, HeldBy::ClosedUnits));
             closed?;
-            if !closed_units::outlives(store, &marks, &marking, domain, issuer, position, &entry.units).await? {
-                result.pending += 1;
-                break;
-            }
             let record = retirement::publish(store, domain, eligible).await?;
             retirement::remove(store, objects, domain, issuer, position).await?;
             previous = Some(record);

@@ -536,6 +536,11 @@ Every pass counts it again, and the files that the erase jobs of that database c
 The error log names the database as `issuer`. The link:../dev/architecture/erasure.md[erasure guide] says under "An erase ledger that lost an entry" what to do.
 |`RtdbErasureLedgerShort`
 
+|`rtdb_erasure_closed_units_short_total`
+|The runs of closed units of a database end before an erase that was retired, so a marker of a run is lost. Its units are then neither closed nor open for anybody, and no further erase of the database is retired. Each review of the next erase counts it again.
+The error log names the database as `issuer`, the last entry that the runs hold and the one that is looked for. Put the missing marker below `data/<domain>/erase-ledger/closed/<database>/` back from the recovery bucket or from a version of the bucket, under the same name and with the same bytes. The first two numbers of its name are the first and the last entry of its run.
+|`RtdbErasureClosedUnitsShort`
+
 |`rtdb_erasure_ledger_silent_total`
 |A collection pass found the same loss still open. It counts again about every ten minutes, also for a parked database, until the entry is back or a person removes the incident.
 |`RtdbErasedRowsCanShow`

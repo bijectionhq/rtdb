@@ -89,6 +89,7 @@ incidents! {
     ObjectUnsettled, OBJECT_UNSETTLED_TOTAL, "rtdb_erasure_object_unsettled_total";
     UploadUnrooted, UPLOAD_UNROOTED_TOTAL, "rtdb_erasure_upload_unrooted_total";
     LedgerShort, LEDGER_SHORT_TOTAL, "rtdb_erasure_ledger_short_total";
+    ClosedUnitsShort, CLOSED_UNITS_SHORT_TOTAL, "rtdb_erasure_closed_units_short_total";
     LedgerSilent, LEDGER_SILENT_TOTAL, "rtdb_erasure_ledger_silent_total";
     AuditFailed, AUDIT_FAILED_TOTAL, "rtdb_erasure_audit_failed_total";
     ReachedAfterPurge, REACHED_AFTER_PURGE_TOTAL, "rtdb_erasure_reached_after_purge_total";

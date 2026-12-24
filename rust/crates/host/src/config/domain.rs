@@ -171,7 +171,7 @@ impl ColdTierSettings {
 }
 
 /// `domainStorage.eraseRetirement`: authoritative window bounds for a domain whose producers mint a new unit for each
-/// incarnation. Unset by default.
+/// incarnation. Unset by default, and refused at startup for now, because no write asks yet for the units of a retired erase.
 ///
 /// Danger: a retired erase no longer closes its units in every database. Only the one that ordered the erase still refuses
 /// them. A fork cut before the erase, or a database restored to a cut before it, accepts data of the erased unit again and
@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn startup_requires_both_erase_retirement_producers() {
+    fn startup_refuses_erase_retirement_with_and_without_its_producers() {
         let engine = |yaml: &str| {
             let value = super::super::yaml::parse_yaml(yaml).unwrap();
             super::super::NodeConfiguration::from_engine(value, std::time::UNIX_EPOCH)
@@ -348,13 +348,12 @@ mod tests {
         };
         assert_eq!(engine("{}").unwrap().domain_storage.erase_retirement, None);
         assert_eq!(engine("domainStorage: {eraseRetirement: null}").unwrap().domain_storage.erase_retirement, None);
-        for producers in ["", "typed.family-subject-scan", "typed.unit-binding-adoption"] {
+        // Both producers are not enough while no write asks for the units of a retired erase.
+        let both = "typed.family-subject-scan, typed.unit-binding-adoption";
+        for producers in ["", "typed.family-subject-scan", "typed.unit-binding-adoption", both] {
             let refused = configured(producers).unwrap_err();
             assert_eq!(refused.code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
         }
-        let configuration = configured("typed.family-subject-scan, typed.unit-binding-adoption").unwrap();
-        let authority = configuration.domain_storage.erase_retirement.unwrap().authorize().unwrap();
-        assert_eq!(authority.windows().witness, Duration::from_secs(2 * 24 * 60 * 60));
     }
 
     #[test]

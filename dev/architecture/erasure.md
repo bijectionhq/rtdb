@@ -348,7 +348,8 @@ A missing checkpoint or an unreadable suffix gives no authority to initialize a 
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
 Retirement is opt-in and `EnabledRetirement::authorize` issues its authority only when the policy declares both `typed.family-subject-scan` and `typed.unit-binding-adoption` in `producers`.
 Startup returns `rtdb/format-unsupported` when either capability is missing.
-The units that an entry closed outlive it. It leaves only once the [runs of closed units](#closed-units-beside-the-ledger) hold it and each of its units is found there (`HeldBy::ClosedUnits`). No write asks the runs yet, so with this setting a retired unit is still not refused.
+For now startup refuses this setting with both producers too (`WRITES_ASK_THE_RUNS`), because no write asks yet for the units of a retired erase, and one of them would be taken again. The rest of this section says what holds once writes ask.
+The units that an entry closed outlive it. It leaves only once the [runs of closed units](#closed-units-beside-the-ledger) hold it and each of its units is found there (`HeldBy::ClosedUnits`).
 Both retirement setters and the retirement eligibility check require the checked authority.
 Retirement relies on landing adoption that proves unit liveness and a root erase-by-name scan that includes bindings issued in descendant databases.
 An enabled domain also requires producers to mint an unrepeatable incarnation and require a live-incarnation witness before using an existing unit.
@@ -406,8 +407,10 @@ How an opening can use it to need less memory is a [proposal](settled-erases-pro
 A run holds every unit of a range of entries, in pages of about 1,024 units, below `erase-ledger/closed-pages/<database>/<run>/`. The digest of a unit chooses its page.
 An empty marker below `erase-ledger/closed/<database>/` names a run with its entries. It is written last, after the pages, their keys and their copies for the recovery region. A crash before it leaves a run that does not count, and the next try takes another name.
 The runs that count are chosen from the markers without a gap (`runs::cover`). The review of settled erases writes a run once 1,024 settled entries stand behind the last one, or for each entry where `eraseRetirement` waits for it. Small runs at the end are joined into the new one, so few of them stand. Nothing is deleted until the disposal sweeps the ledger.
+Before it writes anything, the review asks the recovery region to take the last of the entries again, so a region that is away leaves no new objects at each try.
+Whoever asks the runs says on how many entries it relies: those that were retired, or that it left out of memory. Where the runs end before the last of them, the marker of a run is lost. Then nothing is answered (`rtdb.erasure/closed-units-short`), since a unit behind the gap would look like one that no erase closed. The review of the next erase raises `RtdbErasureClosedUnitsShort`, and an operator puts the marker back from its recovery copy.
 A lookup reads one page of each run whose filter admits the unit. A page or a filter that cannot be read is an error and never "not closed".
-Verus area `closed_units` proves that a unit of a run is always found, that no entry lies between two runs, that more markers never answer for less and that an unread page never admits.
+Verus area `closed_units` proves that a unit of a run is always found, that no entry lies between two runs, that more markers never answer for less, that a lost marker refuses and that an unread page never admits.
 No opening leaves a unit out of memory yet.
 
 ## The key of an erased row in the embedded engine

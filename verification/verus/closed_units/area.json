@@ -1,5 +1,5 @@
 {
-  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and no entry leaves the ledger before a run holds it. That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers.",
+  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and whoever relies on an entry that no run holds is refused, so no entry leaves the ledger before a run holds it and a lost marker is never a \"no\". That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/closed_units.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
@@ -12,7 +12,7 @@
     "proof::runs::cover": "rust/crates/erase-ledger/src/closed_units/runs.rs",
     "proof::runs::joined_from": "rust/crates/erase-ledger/src/closed_units/runs.rs",
     "proof::runs::is_due": "rust/crates/erase-ledger/src/closed_units/runs.rs",
-    "proof::runs::may_leave": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+    "proof::runs::reaches": "rust/crates/erase-ledger/src/closed_units/runs.rs",
     "proof::pages::word": "rust/crates/erase-ledger/src/closed_units/pages.rs",
     "proof::pages::pages_for": "rust/crates/erase-ledger/src/closed_units/pages.rs",
     "proof::pages::page_with": "rust/crates/erase-ledger/src/closed_units/pages.rs",
@@ -30,7 +30,7 @@
     "proof::laws::more_markers_never_answer_for_less": "verification/verus/closed_units/laws.rs",
     "proof::laws::a_joined_run_leaves_out_no_entry": "verification/verus/closed_units/laws.rs",
     "proof::laws::a_join_drops_no_unit": "verification/verus/closed_units/laws.rs",
-    "proof::laws::an_entry_leaves_only_behind_its_run": "verification/verus/closed_units/laws.rs",
+    "proof::laws::a_lost_marker_is_never_a_no": "verification/verus/closed_units/laws.rs",
     "proof::laws::the_runs_stop_at_the_settled_entries": "verification/verus/closed_units/laws.rs"
   },
   "controls": {
@@ -102,36 +102,36 @@
         }
       ]
     },
-    "an_entry_leaves_before_its_run": {
-      "defect": "An entry leaves where no run stands or none could be read.",
+    "a_lost_marker_is_not_noticed": {
+      "defect": "A caller that relies on a retired entry is answered by runs that end before it.",
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
-          "find": "Some(through) => position <= through, None => false",
-          "replace": "Some(through) => position <= through, None => true"
+          "find": "-> bool { relied <= entries }",
+          "replace": "-> bool { relied <= entries || entries > 0 }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
-          "function": "may_leave",
+          "function": "reaches",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "an_entry_leaves_past_the_runs": {
-      "defect": "An entry leaves that the runs do not hold.",
+    "no_marker_at_all_is_not_noticed": {
+      "defect": "A caller that relies on a retired entry is answered although no run stands.",
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
-          "find": "Some(through) => position <= through, None => false",
-          "replace": "Some(_) => true, None => false"
+          "find": "-> bool { relied <= entries }",
+          "replace": "-> bool { relied <= entries || entries == 0 }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
-          "function": "may_leave",
+          "function": "reaches",
           "category": "postcondition not satisfied"
         }
       ]

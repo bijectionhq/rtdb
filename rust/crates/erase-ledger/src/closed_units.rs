@@ -12,19 +12,25 @@
 //!
 //! The runs end at the settled entries ([`crate::settled`]), whose rows and units no kept root shows any more.
 //!
+//! A lost marker is a gap, and the runs behind it do not count. So whoever asks says on how many entries it relies, first of all
+//! the retired ones, and is refused where the runs end before them ([`runs::reaches`]). Without that, a unit behind the gap would
+//! be answered as not closed.
+//!
 //! No opening leaves a unit out of memory yet, and no write asks here. The retirement of an entry does.
 
 use bytes::Bytes;
-use rtdb_blob::key::ObjectKey;
+use rtdb_blob::{error::Error as BlobError, key::ObjectKey};
 use rtdb_format::{timeseries::PackedBits, trie::{read_filter, write_filter}};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{keyrings::PublicationKeys, scoped_path::ScopedObjectPath, unit_store::UnitStore};
-use rtdb_value::{error::Result, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
+use rtdb_value::{error::{Anomaly, Result}, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
 use uuid::Uuid;
 
-use crate::{erase_ledger::{corrupt, entry, put_once, put_unit, stored_positions}, retirement::window::following, settled::Settled};
+use crate::{
+    erase_ledger::{corrupt, entry, entry_key, put_once, put_unit, stored_positions}, retirement::{self, window::following}, settled::Settled,
+};
 use pages::{Answer, Said, answer, asks_for, dealt, filter_of, gather, is_in, page_with, pages_for};
-use runs::{Cover, Span, cover, is_due, joined_from, may_leave};
+use runs::{Cover, Span, cover, is_due, joined_from, reaches};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod pages;
@@ -111,13 +117,24 @@ struct Standing {
     reached: Option<Settled>,
 }
 
+impl Standing {
+    fn entries(&self) -> u64 { self.reached.map_or(0, |reached| reached.entries) }
+}
+
+/// The runs that stand, where they hold each of the first `relied` entries, and [`crate::errors::CLOSED_UNITS_SHORT`] where
+/// they end before. Whoever relies on an entry has learned of it before this listing.
+///
 /// No marker is opened, so one whose writer stopped before it published its key counts too: its run was complete.
-async fn standing(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Standing> {
+async fn standing(store: &UnitStore, domain: &str, issuer: Uuid, relied: u64) -> Result<Standing> {
     let directory = markers(domain, issuer)?;
     let mut named = Vec::new();
     for object in store.list(Some(directory.key())).await? { named.push(Run::parse(&directory, &object.key)?); }
     let spans: Vec<Span> = named.iter().map(|run| run.span).collect();
     let Cover { runs, entries } = cover(&spans);
+    if !reaches(entries, relied) {
+        return Err(Anomaly::from_code(crate::errors::CLOSED_UNITS_SHORT, format!(
+            "The runs of closed units of {issuer} end at entry {entries}, and the units of the entries through {relied} are looked for there")));
+    }
     let chosen: Vec<Run> = runs.into_iter().filter_map(|at| named.get(at).copied()).collect();
     let reached = chosen.last().map(|last| Settled { through: last.span.through, entries });
     Ok(Standing { named, chosen, reached })
@@ -133,9 +150,11 @@ pub struct ClosedUnits<'a> {
 }
 
 impl<'a> ClosedUnits<'a> {
-    /// Reads the markers and the filter of each run that counts. Refuses where a filter cannot be read.
-    pub async fn open(store: &'a UnitStore, domain: &'a str, issuer: Uuid) -> Result<Self> {
-        let standing = standing(store, domain, issuer).await?;
+    /// Reads the markers and the filter of each run that counts. Refuses where a filter cannot be read, or where the runs end
+    /// before entry `relied`: the last one whose units the caller does not know itself, because it was retired or left out of
+    /// memory. The caller reads that number first, and opens again once an entry behind it is retired.
+    pub async fn open(store: &'a UnitStore, domain: &'a str, issuer: Uuid, relied: u64) -> Result<Self> {
+        let standing = standing(store, domain, issuer, relied).await?;
         let mut filters = Vec::new();
         for run in &standing.chosen { filters.push(run.read_filter(store, domain, issuer).await?); }
         Ok(Self { store, domain, issuer, standing, filters })
@@ -171,10 +190,21 @@ impl<'a> ClosedUnits<'a> {
 pub async fn close(
     store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, settled: Settled, awaited: bool,
 ) -> Result<()> {
-    let Standing { chosen, reached, .. } = standing(store, domain, issuer).await?;
-    let held = reached.map_or(0, |reached| reached.entries);
-    if !is_due(held, settled.entries, awaited) { return Ok(()); }
-    let mut units = units_between(store, domain, issuer, reached, settled).await?;
+    // The units of a retired entry are in the runs only.
+    let retired = retirement::entries(retirement::frontier(store, domain, issuer).await?);
+    let (Standing { chosen, .. }, held, mut units) = loop {
+        let standing = standing(store, domain, issuer, retired).await?;
+        let held = standing.entries();
+        if !is_due(held, settled.entries, awaited) { return Ok(()); }
+        match units_between(store, domain, issuer, standing.reached, settled).await {
+            Ok(units) => break (standing, held, units),
+            // Another pass may have written these entries into a run and retired them since. Then the runs go on further.
+            Err(missing) => if self::standing(store, domain, issuer, retired).await?.entries() <= held { return Err(missing); },
+        }
+    };
+    // Nothing is written while the recovery region does not take what the ledger holds: each try would leave another run without
+    // a marker.
+    store.publish_erase_closure([entry_key(domain, issuer, settled.through)?]).await?;
     let sizes: Vec<u64> = chosen.iter().map(|run| run.units).collect();
     let joined: Vec<Run> = chosen.into_iter().skip(joined_from(&sizes, units.len() as u64)).collect();
     for run in &joined {
@@ -225,27 +255,39 @@ async fn units_between(store: &UnitStore, domain: &str, issuer: Uuid, reached: O
     Ok(units)
 }
 
-/// Whether the entry at `position`, which closed `units`, may leave the ledger: the runs hold it, each of its units is found
-/// there, and the markers of the runs are in the recovery region with their pages. A unit that is not found is an error.
+/// Refuses unless `entry`, which closed `units`, may leave the ledger: the runs hold it, each of its units is found there, and
+/// the markers of the runs are in the recovery region with their pages.
 pub async fn outlives(
-    store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, position: u64, units: &[[u8; 32]],
-) -> Result<bool> {
-    let closed = ClosedUnits::open(store, domain, issuer).await?;
-    if !may_leave(closed.standing.reached.map(|reached| reached.through), position) { return Ok(false); }
+    store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, entry: Settled, units: &[[u8; 32]],
+) -> Result<()> {
+    let closed = ClosedUnits::open(store, domain, issuer, entry.entries).await?;
     for run in &closed.standing.chosen {
-        let mut shipped = false;
-        for named in closed.standing.named.iter().filter(|named| named.run == run.run) {
-            shipped |= store.publish_erase_closure([markers(domain, issuer)?.object(named.name())?]).await.is_ok();
+        match opened_marker(store, domain, issuer, &closed.standing.named, run.run).await? {
+            Some(marker) => store.publish_erase_closure([marker]).await?,
+            None => name_run(store, marks, marking, domain, issuer, Run { marker: fresh(), ..*run }).await?,
         }
-        // The writer of this marker may have stopped before it published the key, and then nobody opens or ships it any more.
-        if !shipped { name_run(store, marks, marking, domain, issuer, Run { marker: fresh(), ..*run }).await?; }
     }
     for unit in units {
         if !closed.is_closed(unit).await? {
-            return Err(corrupt(format!("The runs of {issuer} lack a unit that its erase at {position} closed")));
+            return Err(corrupt(format!("The runs of {issuer} lack a unit that its erase at {} closed", entry.through)));
         }
     }
-    Ok(true)
+    Ok(())
+}
+
+/// A marker of `run` among `named` that opens. The writer of a marker may have stopped before it published the key, and then
+/// nobody opens or ships that one any more. A marker that could not be read for another reason is an error, not a lost one.
+async fn opened_marker(store: &UnitStore, domain: &str, issuer: Uuid, named: &[Run], run: Uuid) -> Result<Option<ObjectKey>> {
+    let directory = markers(domain, issuer)?;
+    for named in named.iter().filter(|named| named.run == run) {
+        let marker = directory.object(named.name())?;
+        match store.read_object(&marker, ObjectRead::Fresh).await {
+            Ok(_) => return Ok(Some(marker)),
+            Err(BlobError::UnitKeyMissing { .. } | BlobError::KeyPunctured { .. }) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -285,10 +327,12 @@ mod tests {
             close(&self.store, &self.marks, &self.marking, DOMAIN, ISSUER, settled, awaited).await
         }
 
-        async fn opened(&self) -> ClosedUnits<'_> { ClosedUnits::open(&self.store, DOMAIN, ISSUER).await.unwrap() }
+        async fn opened(&self) -> ClosedUnits<'_> { ClosedUnits::open(&self.store, DOMAIN, ISSUER, 0).await.unwrap() }
 
-        async fn outlives(&self, entry: u8) -> Result<bool> {
-            outlives(&self.store, &self.marks, &self.marking, DOMAIN, ISSUER, 10 * u64::from(entry), &[unit(entry)]).await
+        async fn outlives(&self, entry: u8) -> Result<()> {
+            let units = [unit(entry)];
+            let entry = Settled { through: 10 * u64::from(entry), entries: entry.into() };
+            outlives(&self.store, &self.marks, &self.marking, DOMAIN, ISSUER, entry, &units).await
         }
     }
 
@@ -308,7 +352,8 @@ mod tests {
         let closed = ledger.opened().await;
         assert_eq!(closed.standing.chosen.len(), 1, "both runs are joined with the new unit");
         for number in 1..=4 { assert!(closed.is_closed(&unit(number)).await.unwrap(), "{number}"); }
-        assert!(ledger.outlives(4).await.unwrap() && !ledger.outlives(5).await.unwrap());
+        ledger.outlives(4).await.unwrap();
+        assert_eq!(ledger.outlives(5).await.unwrap_err().code, crate::errors::CLOSED_UNITS_SHORT);
     }
 
     /// Unrun. The filter and the page of a run stand, and its writer stopped before the marker.
@@ -318,9 +363,9 @@ mod tests {
         ledger.close(1, true).await.unwrap();
         let unnamed = Run { run: Uuid::from_u128(7), ..ledger.opened().await.standing.chosen[0] };
         put_unit(&ledger.marking, unnamed.page(DOMAIN, ISSUER, 0).unwrap(), Bytes::from([PAGE, &unit(2)].concat())).await.unwrap();
-        assert!(!ledger.opened().await.is_closed(&unit(2)).await.unwrap() && !ledger.outlives(2).await.unwrap());
+        assert!(!ledger.opened().await.is_closed(&unit(2)).await.unwrap() && ledger.outlives(2).await.is_err());
         ledger.close(2, true).await.unwrap();
-        assert!(ledger.opened().await.is_closed(&unit(2)).await.unwrap() && ledger.outlives(2).await.unwrap());
+        assert!(ledger.opened().await.is_closed(&unit(2)).await.unwrap() && ledger.outlives(2).await.is_ok());
     }
 
     /// Unrun.
@@ -340,6 +385,41 @@ mod tests {
         gap.enter(3).await;
         assert!(gap.close(3, true).await.is_err(), "entry 2 is missing");
         assert!(gap.opened().await.standing.reached.is_none());
+    }
+
+    /// Unrun. Entry 2 was retired, so only the runs know its unit, and the marker of the run that holds it is lost.
+    #[tokio::test]
+    async fn a_lost_marker_refuses_whoever_relies_on_an_entry_behind_it() {
+        let ledger = Ledger::of(1..=3).await;
+        ledger.close(1, true).await.unwrap();
+        let first = ledger.opened().await.standing.chosen[0];
+        let run = |entry: u64| Run { span: Span { from: entry, to: entry, through: 10 * entry }, run: Uuid::from_u128(entry.into()), ..first };
+        let name = async |run: Run| name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, run).await.unwrap();
+        name(run(3)).await;
+        for relied in [2, 3] {
+            let refused = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, relied).await.err().expect("the runs end at entry 1");
+            assert_eq!(refused.code, crate::errors::CLOSED_UNITS_SHORT);
+        }
+        assert!(ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, 1).await.is_ok());
+        name(run(2)).await;
+        assert_eq!(standing(&ledger.store, DOMAIN, ISSUER, 3).await.unwrap().entries(), 3);
+    }
+
+    /// Unrun. The writer of the only marker stopped before it published the key.
+    #[tokio::test]
+    async fn a_marker_that_does_not_open_is_replaced_once() {
+        let ledger = Ledger::of(1..=1).await;
+        ledger.close(1, true).await.unwrap();
+        let closed = ledger.opened().await.standing.chosen[0];
+        let marks = Arc::new(PublicationKeys::new(Arc::clone(ledger.store.keys()), rtdb_keys::names::LineageId(*ISSUER.as_bytes())));
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&ledger.store), ISSUER, 0);
+        let unopened = Run { marker: Uuid::from_u128(9), ..closed };
+        let marker = markers(DOMAIN, ISSUER).unwrap().object(unopened.name()).unwrap();
+        put_once(&ledger.store.sealing(marks, tag), &marker).await.unwrap();
+        let found = opened_marker(&ledger.store, DOMAIN, ISSUER, &[unopened], closed.run).await.unwrap();
+        assert_eq!(found, None);
+        for _ in 0..2 { ledger.outlives(1).await.unwrap(); }
+        assert_eq!(ledger.opened().await.standing.named.len(), 2, "the marker that opens is enough");
     }
 
     /// Unrun.

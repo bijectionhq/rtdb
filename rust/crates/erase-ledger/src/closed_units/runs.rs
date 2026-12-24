@@ -152,12 +152,10 @@ pub(crate) fn is_due(held: u64, settled: u64, awaited: bool) -> bool {
     held < settled && (awaited || settled - held >= DUE_ENTRIES)
 }
 
-/// Whether the entry at `position` may leave the ledger as far as its units go. `held` is the position of the last entry in
-/// the runs, and none where no run stands.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held is Some && position <= held->0)))]
-pub(crate) fn may_leave(held: Option<u64>, position: u64) -> bool {
-    match held { Some(through) => position <= through, None => false }
-}
+/// Whether runs that hold the first `entries` entries hold all that a caller relies on: each of the first `relied`, whose units
+/// nobody else knows, or will know once an entry left the ledger. Where they do not, a marker is lost, and no unit is answered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (relied <= entries)))]
+pub(crate) fn reaches(entries: u64, relied: u64) -> bool { relied <= entries }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
@@ -182,6 +180,6 @@ mod tests {
         assert_eq!(joined_from(&[MOST_UNITS], MOST_UNITS), 1, "a full run is joined no more");
         assert!(!is_due(1, DUE_ENTRIES, false) && is_due(1, DUE_ENTRIES, true) && is_due(0, DUE_ENTRIES, false));
         assert!(!is_due(7, 7, true) && !is_due(8, 7, true));
-        assert!(may_leave(Some(9), 9) && !may_leave(Some(9), 10) && !may_leave(None, 0));
+        assert!(reaches(9, 9) && !reaches(9, 10) && reaches(0, 0));
     }
 }

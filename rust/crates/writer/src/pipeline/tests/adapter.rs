@@ -11842,7 +11842,7 @@ async fn an_erase_that_a_fork_inherits_wakes_its_reaction_and_the_next_firing_pa
 
 /// Retires the entry of the erase at `position` of the root [`DATABASE`], as the collection does once the receipt has settled.
 async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
-    use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
+    use std::{collections::BTreeMap, time::Duration};
     use rtdb_erase_ledger::{erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement, Windows}};
     use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState, destroyed_log_line};
     use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
@@ -11875,10 +11875,7 @@ async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
         },
     };
     let second = Duration::from_secs(1);
-    let enabled = EnabledRetirement::authorize(
-        Windows { witness: second, decision: second, skew: second },
-        &BTreeSet::from(["typed.family-subject-scan".into(), "typed.unit-binding-adoption".into()]),
-    ).unwrap();
+    let enabled = EnabledRetirement::for_test(Windows { witness: second, decision: second, skew: second });
     let late = entry.inflight().unwrap().duration() + 10 * second;
     cell.reach(entry.t_e.0 + i64::try_from(late.as_micros()).unwrap());
     let now = cell.keeper_time(DATABASE).witness().await.unwrap();

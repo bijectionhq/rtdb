@@ -10,6 +10,9 @@ pub const ERASES_UNREAD: Code = Code::new("rtdb.erasure/erases-unread", Kind::Un
 /// A question needs rows of old erases that stay in the ledger, and the ledger could not be read. Whether an erase explains
 /// what was found is not known now. It is neither "erased" nor "lost", and a later try can answer.
 pub const ERASES_NOT_KNOWN: Code = Code::new("rtdb.erasure/erases-not-known", Kind::Unavailable(UnavailableKind::Unavailable));
+/// The runs of closed units end before an entry whose units only they know: a marker of a run is lost. Nobody can tell whether
+/// one of those units is closed.
+pub const CLOSED_UNITS_SHORT: Code = Code::new("rtdb.erasure/closed-units-short", Kind::Fault(FaultKind::Internal));
 pub const ERASE_RETIRED: Code = Code::new("rtdb.erasure/erase-retired", Kind::Conflict(ConflictKind::EraseRetired));
 pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// A publisher tried to raise the mark of a database that has ended.

@@ -737,6 +737,8 @@ pub enum ErasureIncident {
     /// lost. Each file that an erase job of `issuer` claimed is kept until the ledger is whole. An entry that cannot be read
     /// when `issuer` ends is raised here as well, and the record of its owed erases then gives its position.
     LedgerShort { issuer: Uuid, code: String, refusal: String },
+    /// The runs of closed units of `issuer` end before a retired erase, whose units nobody else knows: a marker is lost.
+    ClosedUnitsShort { issuer: Uuid, refusal: String },
     /// The head of `issuer` names the erase at `position`, and a writer found no entry and no mark in its ledger. Its
     /// living `descendants` can show the erased rows, also where they could not be listed. No reader refuses.
     LedgerSilent { issuer: Uuid, position: u64, descendants: std::result::Result<Vec<Uuid>, String> },
@@ -879,6 +881,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::LedgerShort.metric(), %issuer, %code, %refusal,
                     "An erase ledger lacks an entry or its masking mark, or holds an entry that cannot be read, so an erase can be owed that nothing names in full. The files that its erase jobs claimed are kept while the database lives");
                 (IncidentKind::LedgerShort, Some(*issuer))
+            }
+            Self::ClosedUnitsShort { issuer, refusal } => {
+                tracing::error!(metric = IncidentKind::ClosedUnitsShort.metric(), %issuer, %refusal,
+                    "The marker of a run of closed units is lost, so nobody can tell which units old erases of this database closed. Put the marker back from its recovery copy");
+                (IncidentKind::ClosedUnitsShort, Some(*issuer))
             }
             Self::LedgerSilent { issuer, position, descendants } => {
                 let (living, named, unlisted) = match descendants {
