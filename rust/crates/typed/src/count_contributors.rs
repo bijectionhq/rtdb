@@ -17,6 +17,7 @@ use crate::{
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod cursor;
+mod ascent;
 mod frame;
 mod row;
 
@@ -499,6 +500,24 @@ mod tests {
         let mut trailing = frame.clone();
         trailing.push(0);
         assert_eq!(row::open(&trailing), None);
+
+        let unit = |unit: &[u8]| [&(unit.len() as u64).to_be_bytes()[..], unit].concat();
+        let exchanged = |frame: &[u8], first: &[u8], second: &[u8]| {
+            let (written, other) = ([first, second].concat(), [second, first].concat());
+            let at = frame.windows(written.len()).position(|part| part == written).unwrap();
+            [&frame[..at], &other, &frame[at + other.len()..]].concat()
+        };
+        let mut two = contributor(BTreeMap::from([("a".into(), Value::Null), ("b".into(), Value::Null)]), None);
+        two.units = BTreeSet::from([vec![1], vec![2]]);
+        let frame = Projected::from(&two).encode().unwrap();
+        assert_eq!(row::open(&frame), Some(two));
+        assert_eq!(row::open(&exchanged(&frame, &unit(&[1]), &unit(&[2]))), None);
+        let field = |name: &[u8]| [&unit(name)[..], &[0]].concat();
+        assert_eq!(row::open(&exchanged(&frame, &field(b"a"), &field(b"b"))), None);
+        let fields = Value::Struct(BTreeMap::from([("a".into(), Value::Bool(false)), ("b".into(), Value::Bool(false))]));
+        let frame = Projected::from(&contributor(BTreeMap::from([("body".into(), fields)]), None)).encode().unwrap();
+        let field = |name: &[u8]| [&unit(name)[..], &[1, 0]].concat();
+        assert_eq!(row::open(&exchanged(&frame, &field(b"a"), &field(b"b"))), None);
 
         let least = Projected::from(&contributor(BTreeMap::new(), None)).encode().unwrap();
         assert!(open(&vec![least.clone(); PAGE_OCCURRENCES], None).is_ok());

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_index::projection::VersionId;
 use rtdb_value::byte_reader::Reader;
 
-use super::{Contributor, Occurrence, frame::Frame};
+use super::{Contributor, Occurrence, ascent::Ascent, frame::Frame};
 use crate::model::{F32, F64, ValidTime, Value};
 
 /// The deepest list or struct nesting a frame carries. Protobuf and Arrow, which carry every
@@ -165,24 +165,24 @@ fn put_value(frame: &mut Frame, value: &Value, nesting: usize) -> Option<()> {
     }
 }
 
-/// Read one frame. Trailing bytes, a repeated name or unit, a null inside a list or struct, and an
-/// empty valid interval refuse.
+/// Read one frame. Trailing bytes, a name or unit that is not after the one before it, a null inside
+/// a list or struct, and an empty valid interval refuse. So a contributor opens from one frame only.
 pub(super) fn open(frame: &[u8]) -> Option<Contributor> {
     let reader = &mut Reader::new(frame);
     let id = bytes(reader)?.to_vec();
     let place = bytes(reader)?.to_vec();
     let label = if flag(reader)? { Some(bytes(reader)?.to_vec()) } else { None };
     let mut units = BTreeSet::new();
-    for _ in 0..count(reader)? {
-        if !units.insert(bytes(reader)?.to_vec()) { return None; }
-    }
+    let mut ascent = Ascent::new();
+    for _ in 0..count(reader)? { units.insert(ascent.next(reader)?.to_vec()); }
     let from = reader.u64_be().ok()? as i64;
     let to = if flag(reader)? { Some(reader.u64_be().ok()? as i64) } else { None };
     let valid = ValidTime::new(from, to)?;
     let mut columns = BTreeMap::new();
+    let mut ascent = Ascent::new();
     for _ in 0..count(reader)? {
-        let name = text(reader)?;
-        if columns.insert(name, value(reader, NESTING)?).is_some() { return None; }
+        let name = owned_text(ascent.next(reader)?)?;
+        columns.insert(name, value(reader, NESTING)?);
     }
     let occurrence = if flag(reader)? {
         let database = if flag(reader)? { Some(reader.array().ok()?) } else { None };
@@ -207,7 +207,9 @@ fn count(reader: &mut Reader<'_>) -> Option<usize> { usize::try_from(reader.u64_
 
 fn bytes<'a>(reader: &mut Reader<'a>) -> Option<&'a [u8]> { reader.prefixed64_be(usize::MAX).ok() }
 
-fn text(reader: &mut Reader<'_>) -> Option<String> { String::from_utf8(bytes(reader)?.to_vec()).ok() }
+fn owned_text(bytes: &[u8]) -> Option<String> { std::str::from_utf8(bytes).ok().map(str::to_owned) }
+
+fn text(reader: &mut Reader<'_>) -> Option<String> { owned_text(bytes(reader)?) }
 
 fn float(reader: &mut Reader<'_>) -> Option<F64> { Some(F64(f64::from_bits(reader.u64_be().ok()?))) }
 
@@ -241,9 +243,10 @@ fn value(reader: &mut Reader<'_>, nesting: usize) -> Option<Value> {
         STRUCT => {
             let nesting = nesting.checked_sub(1)?;
             let mut fields = BTreeMap::new();
+            let mut ascent = Ascent::new();
             for _ in 0..count(reader)? {
-                let name = text(reader)?;
-                if fields.insert(name, member(reader, nesting)?).is_some() { return None; }
+                let name = owned_text(ascent.next(reader)?)?;
+                fields.insert(name, member(reader, nesting)?);
             }
             Value::Struct(fields)
         }
