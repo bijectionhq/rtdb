@@ -71,9 +71,9 @@ impl Rewrite {
         })
     }
 
-    /// The other walk, which rewrites a plan from its leaves. `step` rewrites each node once its inputs are rewritten, so it is one local
-    /// rewrite and never a recursion of its own. `below` gives what an input is told of the nodes above it, or none for an
-    /// input that stays as it is.
+    /// The other walk, which rewrites a plan from its leaves. `step` rewrites each node once its inputs are rewritten, so it
+    /// is one local rewrite and never a recursion of its own. `below` gives what an input is told of the nodes above it, or
+    /// none for an input that stays as it is.
     ///
     /// The step owes a `Rewrite` of the node it was given, and the walk puts them together with `beneath` and `then`. So the
     /// plan answers the query whichever steps the walk makes (Lean `Plan.rewrites_refine`).
