@@ -1,0 +1,127 @@
+{
+  "summary": "The seal that ends a lost head. It is sent only for a case that was judged over the same version, after the segments are held in the pool, and after every member of the segment before the lost one was asked again if that one is given up too. A caller is told the loss only once the End is certified, the seat is given back and the collection is armed that puts the legal holds of the lost database on record before it frees them. An unknown answer ends the run without another act.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/loss.rs"
+  ],
+  "required_functions": {
+    "proof::lose_run::begin": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+    "proof::lose_run::LoseRun::on": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+    "proof::lose_run::LoseRun::step": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+    "proof::laws::every_hold_gates_from_the_slot_or_the_record": "verification/verus/lose_run/laws.rs",
+    "proof::laws::nothing_is_freed_before_the_pass_is_due": "verification/verus/lose_run/laws.rs",
+    "proof::laws::a_seal_without_an_answer_ends_the_run": "verification/verus/lose_run/laws.rs",
+    "proof::laws::a_refused_end_arms_nothing": "verification/verus/lose_run/laws.rs",
+    "proof::laws::the_members_are_asked_right_before_the_seal": "verification/verus/lose_run/laws.rs"
+  },
+  "controls": {
+    "the_loss_is_told_before_its_collection_is_armed": {
+      "defect": "The caller is told the loss while nothing will hand the legal holds of the database over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "                Next::Ask(Act::Arm, LoseRun { over, stage: Stage::Arming { outcome } }),",
+          "replace": "                Next::Done(Ok(outcome)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_older_segment_is_given_up_unasked": {
+      "defect": "A member of the segment before the lost one came back with its records, and nobody asks it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "Told::Held) => if gives_up {\n                Next::Ask(",
+          "replace": "Told::Held) => if !gives_up {\n                Next::Ask("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_segments_are_not_held": {
+      "defect": "The End gives up the route of the pool while nothing holds its segments there.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "Next::Ask(Act::Hold, LoseRun { over, stage: Stage::Holding { case, gives_up } }),",
+          "replace": "Next::Ask(Act::Seal { over, case }, LoseRun { over, stage: Stage::Sealing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_is_freed_without_its_record": {
+      "defect": "The pass takes a hold out of the slot that no record names.",
+      "mutate": [
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "find": "Step::Free(hold) => if left.due && left.recorded.contains(hold) {",
+          "replace": "Step::Free(hold) => if left.due {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lose_run/laws.rs",
+          "function": "every_hold_gates_from_the_slot_or_the_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_end_keeps_the_seat": {
+      "defect": "The seal was refused, and the run ends without giving the seat back.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "Next::Ask(Act::Release, LoseRun { over, stage: Stage::Refused(why) }),",
+          "replace": "Next::Done(Err(Unfinished::Failed(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_is_told_whose_collection_was_not_armed": {
+      "defect": "The timer of the collection was not written, and the caller is told the loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "            (Stage::Arming { outcome }, Told::Failed(_)) => Next::Done(Ok(outcome)),\n            (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/lose_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,6 +1,33 @@
 //! Ends a declared-lost head and constructs its successor root.
 
+use std::convert::Infallible;
+
+use super::lose_run::{self, Act, Told, Unfinished};
 use super::*;
+use rtdb_effects::plan::drive;
+
+/// The case for the End of a lost head, judged over the one read of it in `current`.
+struct LossCase {
+    current: HeadObservation,
+    /// The hot segment that the loss gives up.
+    genesis: logkeeper_contract::SegmentGenesis,
+    /// The end of the durable point that survives.
+    through: Lsn,
+    continued: Continued,
+    survivor: rtdb_log::lost_end::Survivor,
+    /// The version of `survivor`. The successor goes on from its birth root, so its versions are counted from there.
+    start_version: Version,
+    /// What the members of the segment before the lost one proved to be gone of it.
+    given_up: Option<rtdb_log::lost_end::GivenUp>,
+}
+
+/// The End that this node sealed over the head in `current`.
+struct SealedLoss {
+    head: Versioned<Head>,
+    current: HeadObservation,
+    genesis: logkeeper_contract::SegmentGenesis,
+    given_up: Option<rtdb_log::lost_end::GivenUp>,
+}
 
 /// Refuses while the store holds a root at `end`, the end of a segment that a loss would give up. A root object at or below
 /// `end` that does not open refuses too: once an older version of the object is put back, it can hold those records.
@@ -41,9 +68,22 @@ impl Seats {
     /// waited out the quiet window first. A head sealed onward by a quorum lost nothing and refuses
     /// [`rtdb_cell_records::errors::LOSS_REFUTED`]; a retry that finds the loss sealed to `successor` answers it.
     pub(in crate::lifecycle) async fn declare_lost(&self, db: Db, version: u64, order: Box<crate::lifecycle::acts::LossOrder>) -> Result<SealOutcome> {
+        let order = &*order;
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.lose_act(db, order, act).await.unwrap_or_else(Told::Failed))
+        };
+        let Ok(end) = drive(lose_run::begin(version), port).await;
+        end.map_err(|unfinished| match unfinished {
+            Unfinished::Unsettled => crate::lifecycle::pool_heads::seal_unsettled(db),
+            Unfinished::Failed(error) => error,
+        })
+    }
+
+    /// The case for the End of `order` over the head at `version`, and whether it also gives up records of the segment before
+    /// the lost one.
+    async fn judge_loss(&self, db: Db, version: u64, order: &crate::lifecycle::acts::LossOrder) -> Result<(LossCase, bool)> {
         let successor = order.successor;
         let current = self.admit_loss(db, version, successor, &order.evidence).await?;
-        let name = db.to_string();
         rtdb_log::head_annex::HeadAnnex::decode(&current.head.annex).ok_or_else(|| log_error(Refusal::Corrupted))?;
         let (durable, given_up) = self.loss_durable(db, &current).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
@@ -65,63 +105,92 @@ impl Seats {
                  declare the loss again under a new retry key",
             )));
         };
-        // The successor goes on from this root, so its versions are counted from the version that the root states.
         let start_version = ColdRoot::decode(birth_root)?.version_line()?.version(durable.through())?;
         let Head::Hot { genesis, .. } = &current.head.value else {
             return Err(head_moved(db, "a declared loss needs the hot segment it gives up"));
         };
-        let segment = rtdb_log::lost_end::LostSegment::of(genesis);
-        // The loss vacates this pool's route while the lost segment, and what the durable point does not cover, stay on
-        // this pool's keepers under live keys. The hold comes first, so the pool cannot retire in between. A refused
-        // loss leaves a hold that ends once the database has left or ended here.
-        self.records.hold_pool_segments(&self.pool, db).await?;
-        // A member can have come back since the birth, so all of them are asked again, right before the seal.
-        // The seal waits out the lost writer's lease, so the head register asks them once more right before its write.
-        let given_up = match gives_up {
-            true => Some(self.give_up_replaced(db, &current, genesis, durable.through(), &order.evidence).await?),
-            false => None,
-        };
-        let next = decide::lost(&order.evidence, continued);
-        let admitted = order.evidence.clone();
-        let envelope = crate::lifecycle::pool_heads::encode_terminal(&crate::lifecycle::pool_heads::PreparedTerminal::Loss {
-            predecessor: version,
-            database: db,
-            cut: ParkedCut {
-                head_version: version,
-                head_position: current.head.value.recorded().0,
-                time_micros: current.cut.time_micros,
-                frame_digest: current.cut.frame_digest,
-            },
-            order,
-            segment,
-            start_version,
-            survivor,
-            given_up: given_up.clone(),
-        })?;
-        let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, next, envelope, None).await?;
-        self.release(db).await;
-        match sealed {
-            Ok(head) => {
-                // The End carries Logkeeper's certificate of the fence round: it must be of the segment and the head
-                // version admitted here, under the operator's names (X-4 only for those names).
+        let genesis = genesis.clone();
+        Ok((LossCase { current, genesis, through: durable.through(), continued, survivor, start_version, given_up: None }, gives_up))
+    }
+
+    /// Carries out one act of the seal of `order`. An error says nothing of whether a write landed.
+    async fn lose_act(
+        &self, db: Db, order: &crate::lifecycle::acts::LossOrder, act: Act<Box<LossCase>, Box<SealedLoss>>,
+    ) -> Result<Told<Box<LossCase>, Box<SealedLoss>, SealOutcome, Anomaly>> {
+        Ok(match act {
+            Act::Judge { over } => {
+                let (case, gives_up) = self.judge_loss(db, over, order).await?;
+                Told::Judged { case: Box::new(case), gives_up }
+            }
+            // The loss vacates this pool's route while the lost segment, and what the durable point does not cover, stay on
+            // this pool's keepers under live keys. The hold comes first, so the pool cannot retire in between. A refused
+            // loss leaves a hold that ends once the database has left or ended here.
+            Act::Hold => {
+                self.records.hold_pool_segments(&self.pool, db).await?;
+                Told::Held
+            }
+            // A member can have come back since the birth, so all of them are asked again, right before the seal.
+            // The seal waits out the lost writer's lease, so the head register asks them once more right before its write.
+            Act::Account { mut case, .. } => {
+                let given_up = self.give_up_replaced(db, &case.current, &case.genesis, case.through, &order.evidence).await?;
+                case.given_up = Some(given_up);
+                Told::Accounted(case)
+            }
+            Act::Seal { over, case } => {
+                let LossCase { current, genesis, continued, survivor, start_version, given_up, .. } = *case;
+                let segment = rtdb_log::lost_end::LostSegment::of(&genesis);
+                let next = decide::lost(&order.evidence, continued);
+                let envelope = crate::lifecycle::pool_heads::encode_terminal(&crate::lifecycle::pool_heads::PreparedTerminal::Loss {
+                    predecessor: over,
+                    database: db,
+                    cut: ParkedCut {
+                        head_version: over,
+                        head_position: current.head.value.recorded().0,
+                        time_micros: current.cut.time_micros,
+                        frame_digest: current.cut.frame_digest,
+                    },
+                    order: Box::new(order.clone()),
+                    segment,
+                    start_version,
+                    survivor,
+                    given_up: given_up.clone(),
+                })?;
+                let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, next, envelope, None).await?;
+                match sealed {
+                    Ok(head) => Told::Landed(Box::new(SealedLoss { head, current, genesis, given_up })),
+                    // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced, and the
+                    // next wake fails it over as a takeover does.
+                    Err(Refusal::NotLost) => Told::Refused(decide::not_lost(&db.to_string(), db)),
+                    // `admit_loss` judged the names over this same head version, so only an answer from a named keeper is left.
+                    Err(Refusal::UnprovenLoss) => Told::Refused(decide::loss_contradicted(&db.to_string(), db)),
+                    Err(refusal) => Told::Refused(log_error(refusal)),
+                }
+            }
+            Act::Release => {
+                self.release(db).await;
+                Told::Released
+            }
+            // The End carries Logkeeper's certificate of the fence round: it must be of the segment and the head
+            // version admitted here, under the operator's names (X-4 only for those names).
+            Act::Certify(ended) => {
+                let SealedLoss { head, current, genesis, given_up } = *ended;
                 decide::certified_loss(
-                    &name, db, &head.value, genesis, current.head.version, &admitted,
+                    &db.to_string(), db, &head.value, &genesis, current.head.version, &order.evidence,
                     self.log(db).verifier.as_ref(),
                 )?;
                 if let Some(given_up) = &given_up {
                     tracing::warn!(target: "rtdb_multi::cell", %db, ?given_up,
                         "A declared loss gave up acknowledged records of the segment before the lost one");
                 }
-                self.arm_lost_collection(db).await?;
-                Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch.0 })
+                Told::Certified(SealOutcome::Sealed {
+                    version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch.0,
+                })
             }
-            // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced, and the
-            // next wake fails it over as a takeover does.
-            Err(Refusal::NotLost) => Err(decide::not_lost(&name, db)),
-            // `admit_loss` judged the names over this same head version, so only an answer from a named keeper is left.
-            Err(Refusal::UnprovenLoss) => Err(decide::loss_contradicted(&name, db)),
-            Err(refusal) => Err(log_error(refusal)),
-        }
+            Act::Arm => {
+                self.arm_lost_collection(db).await?;
+                Told::Armed
+            }
+        })
     }
 
     /// What a declared loss of `db` over the `observed` head continues: `db`'s durable point ([`Self::durable`]),
