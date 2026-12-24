@@ -10,6 +10,9 @@ pub use diagnostics::Diagnostics;
 mod kind;
 mod facts;
 mod pool_need;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod reading;
+use facts::ROOT_VERSION;
 pub use facts::{CurrentLineage, HeldScope, HeldSuspension, MovedHead, UndoneBy};
 pub use pool_need::{PoolNeed, PoolWork};
 mod remedy;
@@ -20,7 +23,7 @@ pub use kind::{
     RouteRefusal, UnavailableKind, UnsupportedKind,
 };
 pub use crate::outcome::{OutcomeEffect, Retry};
-use crate::{ending::{self, Ending, Stop, StopReason, WriteState}, outcome::{Fate, classify}};
+use crate::{ending::{Stop, StopReason, WriteState}, outcome::Fate};
 
 pub type Result<T> = std::result::Result<T, Anomaly>;
 
@@ -367,7 +370,7 @@ struct Carried {
 
 impl From<Anomaly> for Carried {
     fn from(anomaly: Anomaly) -> Self {
-        Self { code: anomaly.busy_code().unwrap_or_else(|| anomaly.kind.name()).to_owned(),
+        Self { code: anomaly.name_told(anomaly.kind.name()).to_owned(),
             kind: anomaly.kind, message: anomaly.message, context: anomaly.context,
             diagnostics: anomaly.diagnostics }
     }
@@ -441,23 +444,21 @@ impl Anomaly {
 
     /// The producer's name for a non-overload Busy refusal, including when forwarded by a peer.
     pub fn busy_code(&self) -> Option<&str> {
-        match self.kind {
-            Kind::Busy(BusyKind::Overloaded(_)) => None,
-            Kind::Busy(_) => Some(self.diagnostics.busy_code.as_deref().unwrap_or(self.code.name)),
-            _ => None,
-        }
+        self.kind.busy_name(self.diagnostics.busy_code.as_deref(), self.code.name)
     }
 
     /// Retain the diagnostic code received with a Busy kind. It cannot change the kind or its policy.
     pub fn with_busy_code(mut self, code: String) -> Self {
-        if self.busy_code().is_some() && code != self.code.name && !code.is_empty() && !code.contains('\0') {
-            self.diagnostics.busy_code = Some(code);
-        }
+        let held = std::mem::take(&mut self.diagnostics.busy_code);
+        self.diagnostics.busy_code = self.kind.kept_name(self.code.name, held, code);
         self
     }
 
-    pub fn diagnostic_code(&self) -> &str {
-        self.busy_code().unwrap_or(self.code.name)
+    pub fn diagnostic_code(&self) -> &str { self.name_told(self.code.name) }
+
+    /// The producer's name for a Busy refusal, and `otherwise` for any other.
+    fn name_told<'a>(&'a self, otherwise: &'a str) -> &'a str {
+        self.kind.told_name(self.diagnostics.busy_code.as_deref(), self.code.name, otherwise)
     }
 
     /// The fit or full result of an ordered constraint, without occupancy or domain details.
@@ -479,8 +480,8 @@ impl Anomaly {
     }
 
     /// The database left the addressed pool: `pool` holds it now, at route generation `generation`.
-    pub fn moved(pool: impl Into<String>, generation: u64) -> Self {
-        let pool = pool.into();
+    pub fn moved(pool: impl Wording, generation: u64) -> Self {
+        let pool = pool.worded();
         let message = format!("The database moved to pool {pool} (route generation {generation})");
         Self::route(RouteRefusal::Moved { pool, generation }, message)
     }
@@ -493,28 +494,16 @@ impl Anomaly {
     }
 
     /// The unit an `Erased` refusal names.
-    pub fn erased_unit(&self) -> Option<&[u8]> {
-        match &self.kind {
-            Kind::Conflict(ConflictKind::Erased { unit }) => Some(unit),
-            _ => None,
-        }
-    }
+    pub fn erased_unit(&self) -> Option<&[u8]> { self.kind.erased_unit() }
 
-    pub fn with_rejected_grant_root(mut self, root: RejectedGrantRoot<'_>) -> Self {
-        self = self.with_context("root-id", root.id.into()).with_context("root-version", root.version.into());
-        if let Some(version) = root.current_version {
-            self = self.with_current_root_version(version);
-        }
-        if let Some(pool) = root.pool {
-            self = self.with_context("root-pool", pool.into());
-        }
-        self
+    pub fn with_rejected_grant_root(self, root: RejectedGrantRoot<'_>) -> Self {
+        self.with_context("root-id", root.id.into()).with_context("root-version", root.version.into())
+            .with_known(ROOT_VERSION, root.current_version.map(|version| version.into()))
+            .with_known("root-pool", root.pool.map(|pool| pool.into()))
     }
 
     pub fn rejected_grant_root(&self) -> Option<RejectedGrantRoot<'_>> {
-        if !matches!(self.kind, Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed)) {
-            return None;
-        }
+        if !self.kind.judges_grant_root() { return None; }
         Some(RejectedGrantRoot {
             id: self.context.get("root-id")?.as_str()?,
             version: self.context.get("root-version")?.as_u64()?,
@@ -529,10 +518,7 @@ impl Anomaly {
         self.context.get("expected-calibration-bound")?.as_f64()
     }
 
-    pub fn admits_calibration_bound(&self) -> bool {
-        matches!(self.kind, Kind::Unavailable(UnavailableKind::VectorUncalibrated)
-            | Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)))
-    }
+    pub fn admits_calibration_bound(&self) -> bool { self.kind.admits_calibration_bound() }
 
     pub fn with_expected_calibration_bound(self, bound: f64) -> Self {
         match serde_json::Number::from_f64(bound) {
@@ -542,12 +528,7 @@ impl Anomaly {
     }
 
     /// The pool and route generation of a `Moved` refusal.
-    pub fn moved_to(&self) -> Option<(&str, u64)> {
-        match &self.kind {
-            Kind::Route(RouteRefusal::Moved { pool, generation }) => Some((pool, *generation)),
-            _ => None,
-        }
-    }
+    pub fn moved_to(&self) -> Option<(&str, u64)> { self.kind.moved_to() }
 
     pub fn cut_undone(database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
         Self::undone_by(
@@ -556,32 +537,28 @@ impl Anomaly {
         )
     }
 
-    /// A refusal of the `CutUndone` kind under its own `code` (SHARD-v2 R60 §3): what an in-place restore whose marker is
+    /// A refusal of the `CutUndone` kind under the name of `code` (SHARD-v2 R60 §3): what an in-place restore whose marker is
     /// `marker`, at the cut `cap` (time `cap_time`) of `database`, undid, with the context the typed `Undone` refusal names.
     pub fn undone_by(code: Code, message: impl Wording, database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
-        debug_assert!(matches!(code.kind, Kind::Conflict(ConflictKind::CutUndone)), "an undone refusal is of the CutUndone kind");
-        Self::from_code(code, message).with_undone(UndoneBy { database, marker, cap, cap_time_micros: cap_time })
+        Self::from_code(Code::new(code.name, Kind::Conflict(ConflictKind::CutUndone)), message).with_undone(UndoneBy { database, marker, cap, cap_time_micros: cap_time })
     }
 
-    pub fn is_gone(&self) -> bool {
-        matches!(self.kind, Kind::Route(RouteRefusal::Gone))
-    }
+    pub fn is_gone(&self) -> bool { self.kind.is_gone() }
 
     /// This node does not hold the database the call names; another node may take the call.
-    pub fn is_not_here(&self) -> bool {
-        matches!(self.kind, Kind::Route(RouteRefusal::NotHere { .. }))
-    }
+    pub fn is_not_here(&self) -> bool { self.kind.is_not_here() }
 
     /// The overload dimension that refused this call, if it is an overload refusal.
-    pub fn overload(&self) -> Option<Overload> {
-        match self.kind {
-            Kind::Busy(BusyKind::Overloaded(dimension)) => Some(dimension),
-            _ => None,
-        }
+    pub fn overload(&self) -> Option<Overload> { self.kind.overload() }
+
+    pub fn with_context(mut self, key: impl Wording, value: Value) -> Self {
+        self.context.insert(key.worded(), value);
+        self
     }
 
-    pub fn with_context(mut self, key: impl Into<String>, value: Value) -> Self {
-        self.context.insert(key.into(), value);
+    /// Adds what is known under `key`, and no entry where nothing is.
+    fn with_known(mut self, key: &str, known: Option<Value>) -> Self {
+        self.context.extend(known.map(|value| (key.to_owned(), value)));
         self
     }
 
@@ -601,7 +578,7 @@ impl Anomaly {
     }
 
     pub fn retry(&self) -> Retry {
-        if self.prior_use_unknown() { Retry::ResolveFirst } else { self.kind.retry() }
+        self.kind.retry_under(self.prior_use_unknown())
     }
 
     pub fn prior_use_unknown(&self) -> bool {
@@ -616,8 +593,8 @@ impl Anomaly {
 
     /// The end of a call that `stop` ended while its write stood at `write`. `told` gives the front end's words.
     pub fn stopped(stop: Stop, write: WriteState, told: impl FnOnce(StopReason) -> Self) -> Self {
-        let Ending { reason, effect } = ending::ended(stop, write);
-        told(reason).with_effect(effect)
+        let (error, effect): (Self, OutcomeEffect) = reading::told_end(stop, write, told);
+        error.with_effect(effect)
     }
 
     /// The error as the end of a call whose write stood at `write`: it keeps its reason.
@@ -629,8 +606,9 @@ impl Anomaly {
     /// its reason and tells the count, since the caller sends only the rest again. A batch whose own write is in doubt is named.
     pub fn after_committed_rows(mut self, rows: u64) -> Self {
         let in_doubt = self.prior_use_unknown();
-        let told = self.message.take().unwrap_or_else(|| self.diagnostic_code().to_owned());
-        let batch = if in_doubt { "; the batch that stopped may be committed too" } else { "" };
+        let message = std::mem::take(&mut self.message);
+        let told = reading::words(message, self.diagnostic_code());
+        let batch = reading::batch_doubt(in_doubt);
         self.message = Some(format!("{told} (committed rows of the batches before: {rows}{batch})"));
         self.with_context("committed-rows", rows.into())
             .with_context("batch-in-doubt", in_doubt.into())
@@ -638,11 +616,9 @@ impl Anomaly {
     }
 
     /// Raises the effect to `effect`, and never lowers it.
-    fn with_effect(self, effect: OutcomeEffect) -> Self {
-        match effect {
-            OutcomeEffect::NotApplied => self,
-            OutcomeEffect::MayHaveApplied => self.with_prior_use_unknown(),
-        }
+    fn with_effect(mut self, effect: OutcomeEffect) -> Self {
+        self.diagnostics.prior_use_unknown = reading::doubt_after(self.prior_use_unknown(), effect);
+        self
     }
 
     pub fn retry_after(&self) -> Option<Duration> {
@@ -650,30 +626,25 @@ impl Anomaly {
     }
 
     pub fn effect(&self) -> OutcomeEffect {
-        if self.prior_use_unknown() { OutcomeEffect::MayHaveApplied } else { self.kind.effect() }
+        self.kind.effect_under(self.prior_use_unknown())
     }
 
     /// What the error says of its request, where it ended the request.
     pub fn fate(&self) -> Fate {
-        classify(self.effect(), self.retry(), self.prior_use_unknown(), false)
+        self.kind.fate_under(self.prior_use_unknown())
     }
 
     /// What the error says of a request that was sent, as the reply to it. A cancellation or a deadline that the other
     /// side reports does not say whether it had already handed the request on.
     pub fn fate_after_send(&self) -> Fate {
-        let interrupted = matches!(self.kind,
-            Kind::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Cancelled | InterruptedKind::DeadlineExceeded));
-        classify(self.effect(), self.retry(), self.prior_use_unknown(), interrupted)
+        self.kind.fate_of_reply(self.prior_use_unknown())
     }
 
     pub fn limit(&self) -> Option<LimitKind> {
         self.kind.limit()
     }
 
-    pub fn is_caller_error(&self) -> bool {
-        matches!(self.kind.category(), AnomalyCategory::Incorrect | AnomalyCategory::Unsupported
-            | AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict)
-    }
+    pub fn is_caller_error(&self) -> bool { self.kind.is_caller_error() }
 }
 
 impl fmt::Display for Anomaly {
