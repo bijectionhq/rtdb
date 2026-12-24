@@ -9085,3 +9085,9 @@ verification/verus/settled_keys/laws.rs	-	verus	keep	r-w1-core	The order of two 
 verification/verus/settled_keys/laws.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
 verification/verus/settled_keys/proof.rs	-	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
 verification/verus/settled_keys/proof.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/typed/src/model/declared_name.rs	declared_name	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	design	active
+rust/crates/typed/src/model.rs	declared_name	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	inferred	active
+verification/verus/declared_name/area.json	-	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	design	active
+verification/verus/declared_name/area.json	declared_name	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	design	active
+verification/verus/declared_name/proof.rs	-	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	design	active
+verification/verus/declared_name/proof.rs	declared_name	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	design	active

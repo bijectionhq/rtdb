@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_index::total::Overflow;
 
+mod declared_name;
 pub(crate) mod valid_time;
 
 pub use valid_time::ValidTime;
@@ -53,10 +54,7 @@ pub const MAX_QUERIES: usize = 64;
 
 /// A declared identifier: lowercase, at most [`MAX_NAME_BYTES`], and never starting with `_`.
 pub fn declared_identifier(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    bytes.first().is_some_and(u8::is_ascii_lowercase)
-        && bytes.len() <= MAX_NAME_BYTES
-        && bytes.iter().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_')
+    declared_name::is_declared(name.as_bytes(), MAX_NAME_BYTES)
 }
 
 /// The schemas typed tables live in: guest tables in `app`, kernel records in `sys`.
