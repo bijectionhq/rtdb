@@ -77,17 +77,18 @@ impl ControlRecords {
         let reg = self.due_reports();
         let mut last_superseded = Vec::new();
         let outcome = reg
-            .update(&key, DEFAULT_CAS_BUDGET, |current| {
+            .exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |current| {
                 let stored = current.map(|rec| (rec.position, &rec.set));
                 match DueSet::apply_report(stored, position, set.clone()) {
-                    ReportApplied::Ignored => Ok(UpdateAction::Noop),
+                    ReportApplied::Ignored => Ruling::Keep,
                     ReportApplied::Updated { position, set, superseded } => {
                         last_superseded = superseded;
-                        Ok(UpdateAction::Write(DueReportRecord { position, set }))
+                        Ruling::Write(DueReportRecord { position, set })
                     }
                 }
             })
-            .await;
+            .await
+            .and_then(|ended| ended.into_update(&key));
         // Asked whatever the answer says: the end may be recorded since, and a write without an answer may have landed.
         if self.ended(cell, db).await?.is_some() {
             self.forget_due_report(pool, db).await?;

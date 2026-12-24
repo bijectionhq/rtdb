@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use rtdb_identity::CONTROL_POOL;
 
-use super::{*, member_end_step::{EndRefused, HeldMember, ending}};
+use super::{*, member_end_step::{EndRefused, HeldMember, ending}, roster_step::{HeldSeat, seating, stays}};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -270,24 +270,23 @@ impl MemberStanding<'_> {
     ) -> Result<bool> {
         let (register, key) = self.records.control_roster()?;
         let outcome = register
-            .update(&key, DEFAULT_CAS_BUDGET, |observed| {
-                let held = observed.and_then(|roster| roster.0.get(self.node));
-                let expected_matches = held.map(|lease| &lease.registration) == expected;
-                let expired_at_join =
-                    expected.is_none() && held.is_some_and(|lease| lease.expires_at_millis <= now);
-                if !expected_matches && !expired_at_join {
-                    return Ok(UpdateAction::Noop);
-                }
-                let mut roster = observed.cloned().unwrap_or_default();
-                roster.0.retain(|_, lease| lease.expires_at_millis > now);
-                if let Some(lease) = &next {
-                    roster.0.insert(self.node.clone(), lease.clone());
-                } else {
-                    roster.0.remove(self.node);
-                }
-                Ok(UpdateAction::Write(roster))
+            .exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |observed| {
+                let seat = observed.and_then(|roster| roster.0.get(self.node)).map(|lease| HeldSeat {
+                    named: Some(&lease.registration) == expected, expires_at_millis: lease.expires_at_millis,
+                });
+                seating(seat, expected.is_some(), now).map(|()| {
+                    let mut roster = observed.cloned().unwrap_or_default();
+                    roster.0.retain(|_, lease| stays(lease.expires_at_millis, now));
+                    if let Some(lease) = &next {
+                        roster.0.insert(self.node.clone(), lease.clone());
+                    } else {
+                        roster.0.remove(self.node);
+                    }
+                    roster
+                })
             })
-            .await?;
+            .await?
+            .into_update(&key)?;
         match outcome {
             UpdateOutcome::Applied(_) => Ok(true),
             UpdateOutcome::Unchanged(_) => Ok(false),

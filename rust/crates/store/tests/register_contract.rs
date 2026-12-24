@@ -615,11 +615,11 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
 }
 
 #[tokio::test]
-async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_update_settles_write_id() {
+async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_exchange_settles_write_id() {
     use rtdb_store::{
         fork_upload::staging::ForkStaging,
         register::{
-            Db, GrantClass, RegisterFamily, RemovableRegister, SendOutcome, UpdateAction, UpdateOutcome,
+            Attempts, Db, GrantClass, RegisterFamily, RemovableRegister, Ruling, SendOutcome, UpdateOutcome,
             WriteDiscipline,
         },
     };
@@ -669,21 +669,23 @@ async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_update
     let del_err = reg.settle_delete(&del).await.unwrap_err();
     assert_eq!(del_err.code, rtdb_store::errors::OUTCOME_UNKNOWN);
 
-    // 2. Register::update settles lost-ack wins via WriteId, preserves OUTCOME_UNKNOWN on dropped
+    // 2. Register::exchange settles lost-ack wins via WriteId, preserves OUTCOME_UNKNOWN on dropped
     //    writes (never silently resending), and refuses to forge apply on interrupted read-back.
     let upd_key = reg.key("pool-a", &["update-settle"]).unwrap();
     reg.create(&upd_key, &1).await.unwrap().applied().unwrap();
     faulty.push_fault(WriteFault::LandedThenUnknown);
     let outcome = reg
-        .update(&upd_key, 4, |cur| Ok(UpdateAction::Write(cur.copied().unwrap_or(0) + 1)))
+        .exchange(&upd_key, Attempts::UpTo(4), |cur| Ruling::Write(cur.copied().unwrap_or(0) + 1))
         .await
+        .and_then(|ended| ended.into_update(&upd_key))
         .unwrap();
     assert!(matches!(outcome, UpdateOutcome::Applied(tagged) if tagged.value == 2));
 
     faulty.push_fault(WriteFault::DroppedUnknown);
     let err = reg
-        .update(&upd_key, 4, |cur| Ok(UpdateAction::Write(cur.copied().unwrap_or(0) + 1)))
+        .exchange(&upd_key, Attempts::UpTo(4), |cur| Ruling::Write(cur.copied().unwrap_or(0) + 1))
         .await
+        .and_then(|ended| ended.into_update(&upd_key))
         .unwrap_err();
     assert_eq!(err.code, rtdb_store::errors::OUTCOME_UNKNOWN);
     assert_eq!(reg.read(&upd_key).await.unwrap().unwrap().value, 2);
@@ -803,20 +805,27 @@ async fn a_send_dropped_anywhere_keeps_the_doubt_of_a_write_that_may_have_landed
     assert_eq!((awaits, landed_unheard), (2, 1));
 }
 
+async fn add_one(reg: &rtdb_store::register::Register<u64>, key: &rtdb_store::register::RegisterKey) -> rtdb_value::error::Result<()> {
+    use rtdb_store::register::{Attempts, Ruling};
+
+    let ended = reg.exchange(key, Attempts::UpTo(3), |held| held.map_or(Ruling::Keep, |held| Ruling::Write(held + 1))).await?;
+    ended.into_update(key).map(drop)
+}
+
 #[tokio::test]
 async fn an_update_dropped_anywhere_changed_the_record_once_or_not_at_all_and_stops_nobody() {
     use rtdb_effects::cancel::{Cut, at_every_await};
 
     let awaits = at_every_await(
         slow_record,
-        async |(reg, key)| reg.cas_update(key, 3, |held| Ok(held.map(|held| held + 1))).await.map(drop),
+        async |(reg, key)| add_one(reg, key).await,
         async |(reg, key), cut| {
             let left = reg.read(&key).await.unwrap().unwrap().value;
             match cut {
                 Cut::Ended(answer) => assert_eq!((answer.is_ok(), left), (true, 2)),
                 Cut::Dropped => assert!(left == 1 || left == 2),
             }
-            reg.cas_update(&key, 3, |held| Ok(held.map(|held| held + 1))).await.unwrap();
+            add_one(&reg, &key).await.unwrap();
             assert_eq!(reg.read(&key).await.unwrap().unwrap().value, left + 1);
         },
     ).await;

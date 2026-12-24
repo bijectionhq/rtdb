@@ -1,6 +1,6 @@
 //! Who ordered each rotation of a pool's key-encryption key (KEK), and when it was seen to stand.
 
-use super::*;
+use super::{*, kek_order_step::{ordering, telling}};
 
 /// An operator and the time of the request. The time decides nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,9 +45,10 @@ impl ControlRecords {
         let order = PoolKekOrder {
             pool: pool.clone(), replaced, successor, ordered: OperatorRequest { by: by.to_owned(), at }, settled: None,
         };
-        let outcome = self.pool_kek_orders().cas_update(&key(cell, pool, replaced)?, DEFAULT_CAS_BUDGET, |current| {
-            Ok(current.is_none().then(|| order.clone()))
-        }).await?;
+        let key = key(cell, pool, replaced)?;
+        let outcome = self.pool_kek_orders().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            ordering(held.is_some()).map(|()| order.clone())
+        }).await?.into_update(&key)?;
         match outcome {
             UpdateOutcome::Applied(record) | UpdateOutcome::Unchanged(Some(record)) => Ok(record.value),
             UpdateOutcome::Unchanged(None) | UpdateOutcome::Contended => Err(contended()),
@@ -59,11 +60,12 @@ impl ControlRecords {
     pub async fn settle_pool_kek(
         &self, cell: &Cell, pool: &Pool, replaced: u32, by: &str, at: Millis,
     ) -> Result<Option<PoolKekOrder>> {
-        let outcome = self.pool_kek_orders().cas_update(&key(cell, pool, replaced)?, DEFAULT_CAS_BUDGET, |current| {
-            Ok(current.filter(|order| order.settled.is_none()).map(|order| PoolKekOrder {
+        let key = key(cell, pool, replaced)?;
+        let outcome = self.pool_kek_orders().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            telling(held, held.is_some_and(|order| order.settled.is_some())).map(|order| PoolKekOrder {
                 settled: Some(OperatorRequest { by: by.to_owned(), at }), ..order.clone()
-            }))
-        }).await?;
+            })
+        }).await?.into_update(&key)?;
         match outcome {
             UpdateOutcome::Applied(record) => Ok(Some(record.value)),
             UpdateOutcome::Unchanged(current) => Ok(current.map(|record| record.value)),

@@ -36,12 +36,12 @@ impl ControlRecords {
         let key = ControlFamily::ServedExit.key(pool.as_str(), &[])?;
         let rows: Register<ServedExit> = self.store.family(ControlFamily::ServedExit.declaration());
         let mut won = false;
-        rows.cas_update(&key, DEFAULT_CAS_BUDGET, |row| {
+        rows.exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |row| {
             let last = row.map(|row| LastExit { own: row.node == *node, at: row.at_millis });
             let ruled = exit(last, now);
             won = ruled != Exit::TooSoon;
-            Ok((ruled == Exit::Claim).then(|| ServedExit { node: node.clone(), at_millis: now }))
-        }).await?.or_contended(&key)?;
+            if ruled == Exit::Claim { Ruling::Write(ServedExit { node: node.clone(), at_millis: now }) } else { Ruling::Keep }
+        }).await?.into_update(&key)?.or_contended(&key)?;
         Ok(won)
     }
 }

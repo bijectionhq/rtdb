@@ -24,8 +24,8 @@ use rtdb_store::removable_family;
 use rtdb_store::register::{Millis, NodeId};
 use rtdb_store::register::{
     Attempts, DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, Owner, Register, RegisterKey,
-    RegisterPrefix, RegisterStore, RemovableRegister, Ruling, SendOutcome, Tagged, UpdateAction,
-    UpdateOutcome, WriteSettlement,
+    RegisterPrefix, RegisterStore, RemovableRegister, Ruling, SendOutcome, Tagged, UpdateOutcome,
+    WriteSettlement,
 };
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace, Tag};
 use rtdb_store::register::{CasOutcome, RegisterRead};
@@ -43,10 +43,13 @@ mod control_family;
 pub use control_family::{ControlFamily, CreateOnlyScope, MembershipHistory};
 mod control_members;
 pub use control_members::{ControlRoster, MemberStanding};
+mod admission_floor_step;
 mod authority_cut;
 mod cut_step;
+mod kek_order_step;
 mod member_end_step;
 mod receipt_write_step;
+mod roster_step;
 use receipt_write_step::{HeldReceipt, finishing, reserving};
 pub use authority_cut::AuthorityEpoch;
 mod drop;

@@ -1,0 +1,187 @@
+{
+  "summary": "Three small records of the control plane. Who gets a seat in the roster of the control pool and which seats a write leaves out, when keepers may refuse the appends of an older generation of admitted builds, and that the first order to replace a pool key and the first word on it stand.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/control_members.rs",
+    "rust/crates/cell-records/src/records/store_admission.rs",
+    "rust/crates/cell-records/src/records/pool_kek.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "roster_step",
+    "--verify-module",
+    "admission_floor_step",
+    "--verify-module",
+    "kek_order_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::roster_step::seating": "rust/crates/cell-records/src/records/roster_step.rs",
+    "proof::roster_step::stays": "rust/crates/cell-records/src/records/roster_step.rs",
+    "proof::admission_floor_step::last_acceptance": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+    "proof::admission_floor_step::settling": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+    "proof::kek_order_step::ordering": "rust/crates/cell-records/src/records/kek_order_step.rs",
+    "proof::kek_order_step::telling": "rust/crates/cell-records/src/records/kek_order_step.rs",
+    "proof::laws::a_running_seat_is_given_only_to_its_holder": "verification/verus/control_words/laws.rs",
+    "proof::laws::only_an_ended_lease_is_left_out": "verification/verus/control_words/laws.rs",
+    "proof::laws::the_floor_waits_for_every_older_append": "verification/verus/control_words/laws.rs",
+    "proof::laws::an_older_round_moves_no_floor": "verification/verus/control_words/laws.rs",
+    "proof::laws::the_first_order_and_the_first_word_stay": "verification/verus/control_words/laws.rs"
+  },
+  "controls": {
+    "a_newcomer_takes_a_running_seat": {
+      "defect": "A new process takes the seat of a replica whose lease runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "Some(seat) => seat.expires_at_millis <= now_millis,\n        None",
+          "replace": "Some(_) => true,\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "function": "seating",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_holder_takes_the_seat_back": {
+      "defect": "A caller with another registration changes the seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "Some(seat) if names_one => seat.named,",
+          "replace": "Some(_) if names_one => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "function": "seating",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_running_lease_is_left_out": {
+      "defect": "A write drops every other replica.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "    expires_at_millis > now_millis\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "function": "stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_keeper_is_forgotten": {
+      "defect": "The wait does not count how late a keeper may run.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "find": "+ term_micros as i128 + behind_micros as i128",
+          "replace": "+ term_micros as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "function": "last_acceptance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_floor_does_not_wait": {
+      "defect": "The floor rises before the wait is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "find": "Some(closes) if lo_micros > closes =>",
+          "replace": "Some(closes) if lo_micros <= closes =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "function": "settling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_round_for_another_generation_counts": {
+      "defect": "A round that began before the recorded generation settles it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "find": "held.generation != judged || held.floor == held.generation",
+          "replace": "held.floor == held.generation"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "function": "settling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_order_is_replaced": {
+      "defect": "A later order replaces the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "if stands { Ruling::Keep } else { Ruling::Write(()) }",
+          "replace": "Ruling::Write(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "function": "ordering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_word_is_replaced": {
+      "defect": "A later word replaces the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "find": "if told { Ruling::Keep } else { Ruling::Write(order) }",
+          "replace": "Ruling::Write(order)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
+          "function": "telling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_the_wait": {
+      "defect": "The contract lets the first round fix any wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "find": " (next.closes_after_micros matches Some(closes)\n                && (hi_micros + term_micros + behind_micros <= closes || closes == i64::MAX)),",
+          "replace": " next.closes_after_micros is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/control_words/laws.rs",
+          "function": "the_floor_waits_for_every_older_append",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

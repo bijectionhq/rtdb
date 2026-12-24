@@ -4,15 +4,17 @@
 //! (`rtdb_cell::store_admission`). A caller's `ServedRevisions` never reaches it.
 
 use rtdb_domain::revision::RevisionSet;
-use rtdb_store::register::NumberedEdit;
+use rtdb_store::register::{Attempts, NumberedEdit, Ruling};
 use serde::{Deserialize, Serialize};
 
+use super::admission_floor_step::{HeldFloor, settling};
 use super::{Anomaly, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey, Result, UpdateOutcome};
 use crate::timing::ForkTimeWitness;
 
 /// How far past the keeper time of one observation of the record an append made under it may be accepted.
 /// Each append carries that instant as its keeper ceiling, so it bounds a process that pauses after its last check.
-pub const STORE_ADMISSION_TERM_MICROS: i64 = 20_000_000;
+pub const STORE_ADMISSION_TERM_MICROS: i64 = TERM_MICROS as i64;
+const TERM_MICROS: u32 = 20_000_000;
 
 /// The builds admitted to write. A cell without a record is at generation 0, which admits every build.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -31,28 +33,6 @@ pub struct StoreAdmissionRecord {
 impl StoreAdmissionRecord {
     pub fn admits(&self, revision: &str) -> bool {
         self.revisions.contains(revision)
-    }
-
-    /// The record after `witness`, a keeper round begun after this record was read, or `None` when it changes nothing.
-    ///
-    /// An observation of an older generation began before this one was recorded, so its keeper time is at most the
-    /// round's upper bound and its ceiling at most one term later. A keeper that runs behind accepts it for
-    /// `max_behind_us` more. Only a round that starts beyond that instant moves the floor.
-    fn settled(&self, witness: ForkTimeWitness) -> Option<Self> {
-        if self.floor == self.generation {
-            return None;
-        }
-        match self.closes_after_micros {
-            None => {
-                let behind = i64::try_from(witness.effective_bounds().into_inner().max_behind_us).unwrap_or(i64::MAX);
-                let closes = witness.hi_micros().saturating_add(STORE_ADMISSION_TERM_MICROS).saturating_add(behind);
-                Some(Self { closes_after_micros: Some(closes), ..self.clone() })
-            }
-            Some(closes) if witness.lo_micros() > closes => {
-                Some(Self { floor: self.generation, closes_after_micros: None, ..self.clone() })
-            }
-            Some(_) => None,
-        }
     }
 }
 
@@ -99,9 +79,20 @@ impl ControlRecords {
     pub async fn settle_store_admission(
         &self, cell: &Cell, generation: u64, witness: ForkTimeWitness,
     ) -> Result<Option<StoreAdmissionRecord>> {
-        let outcome = self.store_admissions().cas_update(&key(cell)?, DEFAULT_CAS_BUDGET, |current| {
-            Ok(current.filter(|record| record.generation == generation).and_then(|record| record.settled(witness)))
-        }).await?;
+        let key = key(cell)?;
+        let behind = witness.effective_bounds().into_inner().max_behind_us;
+        let outcome = self.store_admissions().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            let floor = held.map(|record| HeldFloor {
+                generation: record.generation, floor: record.floor, closes_after_micros: record.closes_after_micros,
+            });
+            match (settling(floor, generation, witness.lo_micros(), witness.hi_micros(), TERM_MICROS, behind), held) {
+                (Ruling::Write(next), Some(record)) => Ruling::Write(StoreAdmissionRecord {
+                    floor: next.floor, closes_after_micros: next.closes_after_micros, ..record.clone()
+                }),
+                (Ruling::Refuse(refusal), _) => Ruling::Refuse(refusal),
+                (Ruling::Keep, _) | (Ruling::Write(_), None) => Ruling::Keep,
+            }
+        }).await?.into_update(&key)?;
         match outcome {
             UpdateOutcome::Applied(record) => Ok(Some(record.value)),
             UpdateOutcome::Unchanged(current) => Ok(current.map(|record| record.value)),
