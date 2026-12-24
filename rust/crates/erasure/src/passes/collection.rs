@@ -47,7 +47,7 @@ use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Res
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
-use super::{collector::Collector, erasure::{LineageScope, PrimarySuccessors}};
+use super::{collector::Collector, erasure::{LineageScope, PrimarySuccessors, images::holder, upload_claim}};
 use rtdb_reclaim_ledger::collection::{
     Claim, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, LossRemains, LostLog, PublishedRoot, RegisteredRoot,
     Retirement, RetirementSettlement, RootRegister, Tombstone,
@@ -4028,8 +4028,8 @@ fn leased_swap_claim(claim: &Claim) -> bool {
 
 fn swap_claim_closed(claim: &Claim, closed: &BTreeMap<(Uuid, u64), u64>) -> bool {
     match claim.claimant {
-        Claimant::EraseJob { issuer, position, expires } if expires != 0 =>
-            closed.get(&(issuer, position)).is_some_and(|through| expires <= *through),
+        Claimant::EraseJob { issuer, position, expires } =>
+            upload_claim::swaps_closed(expires, closed.get(&(issuer, position)).copied()),
         _ => true,
     }
 }
@@ -4060,12 +4060,10 @@ fn claim_evidence(claim: &Claim, witnessed_lower: Option<Timestamp>) -> ClaimEvi
 fn claim_lease_scopes(claims: &[Claim]) -> Vec<LeaseScope> {
     let mut scopes = Vec::new();
     for claim in claims {
-        let scope = match claim.claimant {
-            // A fork's aligned birth version does not bound its selected source.
-            Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch::GENESIS, .. } => LeaseScope::Unbounded,
-            Claimant::WriterEpoch { projected, .. } => LeaseScope::OrphanProjected { projected: projected.0 },
-            Claimant::LogTail { projected, .. } if projected.0 > 0 => LeaseScope::OrphanProjected { projected: projected.0 },
-            Claimant::EraseJob { .. } | Claimant::LogTail { .. } | Claimant::Rewrite(_) => LeaseScope::Unbounded,
+        // A fork's aligned birth version does not bound its selected source.
+        let scope = match upload_claim::taken_from(holder(claim.claimant, claim.db)) {
+            Some(projected) => LeaseScope::OrphanProjected { projected },
+            None => LeaseScope::Unbounded,
         };
         if !scopes.contains(&scope) {
             scopes.push(scope);

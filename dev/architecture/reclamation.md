@@ -360,6 +360,7 @@ What an audit proved counts only while each audit that failed has an answer from
 `erasure/src/passes/collection/coverage/gaps.rs` names the generations of an ended database that nothing certifies. Verus area `generation_gaps` proves that each position up to the end is certified or named.
 `erase-ledger/src/retirement/window.rs` decides when the entry of an erase may be retired. Verus area `retirement_window` proves that no witness, lease or captured answer from before the erase is left then, and that no entry is skipped.
 `erasure/src/settlement/member_log.rs` joins what several erase jobs show of one log. Verus area `member_log` proves that the log is settled only once every job shows it settled.
+`erasure/src/passes/erasure/upload_claim.rs` decides what the claim on an upload that no root names proves about an erase. Verus area `upload_claim` proves that a claim without a version of the erase's history clears nothing.
 
 #### Where the destruction of a key can stop
 

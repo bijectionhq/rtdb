@@ -33,6 +33,7 @@ mod retractions;
 mod swap;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod unseen;
+pub(in crate::passes) mod upload_claim;
 pub(in crate::passes) mod walks;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};

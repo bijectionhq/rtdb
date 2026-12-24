@@ -16,7 +16,7 @@ use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
 use rtdb_value::coord::{Cut as Basis, Lsn, Version};
 
 use super::super::collection::{Covered, covered_root, current_roots_unbounded, db_root, pending_roots, reach_catalogs_in};
-use super::{frames::{Drive, Standing}, holders::RootHolder, retained::{Retained, Root}, *};
+use super::{frames::{Drive, Standing}, holders::RootHolder, retained::{Retained, Root}, upload_claim::{self, Holder}, *};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
 /// What holds a member's state from before an erase.
@@ -123,13 +123,18 @@ pub(super) fn resolved(
 /// erase's upload—or an unaudited stopped upload of this erase itself (`at == position`)—holds the review; and if an audit
 /// of this erase ever failed (`audit_failed`), a later erase's stopped upload holds it too.
 pub(crate) fn clean(claims: &[Claim], reflected_at: u64, issuer: Uuid, position: u64, audit_failed: bool) -> bool {
-    claims.iter().any(|claim| match claim.claimant {
-        // A birth claim cannot attest to a projection on the child history.
-        Claimant::WriterEpoch { epoch, projected, .. } => epoch != rtdb_value::coord::WriterEpoch::GENESIS && projected.0 >= reflected_at,
-        Claimant::LogTail { projected, .. } => projected.0 > 0 && projected.0 >= reflected_at,
-        Claimant::EraseJob { issuer: job, position: at, .. } => !audit_failed && job == issuer && at > position,
-        Claimant::Rewrite(_) => false,
-    })
+    claims.iter().any(|claim| upload_claim::proves(holder(claim.claimant, issuer), reflected_at, position, audit_failed))
+}
+
+/// The claimant as it stands to an erase of `issuer`.
+pub(in crate::passes) fn holder(claimant: Claimant, issuer: Uuid) -> Holder {
+    match claimant {
+        Claimant::WriterEpoch { epoch, projected, .. } =>
+            Holder::Writer { genesis: epoch == rtdb_value::coord::WriterEpoch::GENESIS, projected: projected.0 },
+        Claimant::LogTail { projected, .. } => Holder::Log { projected: projected.0 },
+        Claimant::EraseJob { issuer: job, position, .. } => Holder::Job { same: job == issuer, position },
+        Claimant::Rewrite(_) => Holder::Rewrite,
+    }
 }
 
 /// What a member keeps once everything it stores reflects an erase.

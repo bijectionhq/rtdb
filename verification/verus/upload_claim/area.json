@@ -1,0 +1,105 @@
+{
+  "summary": "What the claim on an uploaded object proves about an erase, and when the swaps of a job are closed. An object that no root names holds the erase until its claim proves otherwise. The claims themselves, and the version from which the roots reflect the erase, stay with the callers.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/images.rs",
+    "rust/crates/erasure/src/passes/collection.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::upload_claim::taken_from": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+    "proof::upload_claim::proves": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+    "proof::upload_claim::swaps_closed": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+    "proof::laws::a_claim_without_a_later_version_holds_the_erase": "verification/verus/upload_claim/laws.rs",
+    "proof::laws::an_earlier_erase_is_cleared_with_a_later_one": "verification/verus/upload_claim/laws.rs",
+    "proof::laws::a_closed_swap_stays_closed": "verification/verus/upload_claim/laws.rs"
+  },
+  "controls": {
+    "a_birth_names_a_version": {
+      "defect": "The version that a birth claim names is taken for one of the child history.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "pub(crate) fn taken_from(holder: Holder) -> Option<u64> {\n    match holder {\n        Holder::Writer { genesis, projected } => if genesis { None }",
+          "replace": "pub(crate) fn taken_from(holder: Holder) -> Option<u64> {\n    match holder {\n        Holder::Writer { genesis, projected } => if genesis { Some(projected) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "function": "taken_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_audit_is_forgotten": {
+      "defect": "A later erase job clears the object although an audit of the erase failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "return !audit_failed && same",
+          "replace": "return same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "function": "proves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_upload_of_the_erase_itself_proves_it": {
+      "defect": "The stopped upload of the erase itself counts as a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "same && position > erase;",
+          "replace": "same && position >= erase;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "function": "proves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "content_from_before_the_erase_is_clean": {
+      "defect": "Content from the version before the erase counts as clean.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "Some(version) => version >= reflected_at,",
+          "replace": "Some(version) => version >= reflected_at || version > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "function": "proves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_swap_counts_as_closed": {
+      "defect": "A leased job that nobody closed counts as one that can swap nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "        Some(through) => expires <= through,\n        None => false,",
+          "replace": "        Some(through) => expires <= through,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "function": "swaps_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
