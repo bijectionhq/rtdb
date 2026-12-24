@@ -197,7 +197,11 @@ impl Collector {
             }
             DisposalVerdict::Await(AwaitReason::HoldInstanceStands) => {
                 // A closed mark settled every instance the database issued. Without one nothing ever will.
-                if inquiry.mark.is_none() {
+                // With one, the record of the database's legal holds was damaged or full. The order's decision about holds, which
+                // this verdict comes after, writes it anew, and the next pass frees the slot.
+                if inquiry.mark.is_some() {
+                    LostHolds::decide(self.storage.store().as_ref(), database).await?;
+                } else {
                     super::erasure::ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(self.storage.incidents());
                 }
                 reclamation.disposal_progress(database).await
@@ -213,7 +217,7 @@ impl Collector {
                 };
                 // The order's decision about legal holds admitted this, also for those that the database left in the family's slot.
                 let store = self.storage.store().as_ref();
-                if inquiry.mark.is_some() && !LostHolds::of(store, database).await.is_ok_and(|holds| holds.is_final()) {
+                if inquiry.mark.is_some() && !LostHolds::of(store, database).await.is_ok_and(|holds| holds.is_some_and(|holds| holds.is_final())) {
                     LostHolds::decide(store, database).await?;
                 }
                 reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;
@@ -319,7 +323,8 @@ impl Collector {
             return Err(Anomaly::from_code(rtdb_log::errors::NOT_ENDED, "The admitted close names another database"));
         }
         // The End of a drop is a commit of its own log, so every hold that somebody was told of stands in it, and the drop's order
-        // decides about them. Only where a part of the log is lost for good nobody can say so.
+        // decides about them. For a quarantined log that rests on the clause `heldBound` of Logkeeper's contract: the held end
+        // is at or after every acknowledged one. Only where a part of the log is lost for good nobody can say so.
         let store = self.storage.store().as_ref();
         let told = OwedErase::of(store, ended.db()).await?.is_some_and(|record| !record.unreadable.is_empty());
         LostHolds::open(store, ended.db(), told).await?;

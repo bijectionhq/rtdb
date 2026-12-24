@@ -13,5 +13,6 @@ pub const LINEAGE_MANIFEST_FORMAT: Code = Code::new("rtdb/lineage-manifest-forma
 pub const LINEAGE_UNLINKED: Code = Code::new("rtdb/lineage-unlinked", Kind::Fault(FaultKind::Internal));
 pub const LINEAGE_UNRESOLVED: Code = Code::new("rtdb/lineage-unresolved", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LOST_HOLDS_FULL: Code = Code::new("rtdb/lost-holds-full", Kind::Fault(FaultKind::Internal));
+pub const LOST_HOLDS_MISSING: Code = Code::new("rtdb/lost-holds-missing", Kind::Fault(FaultKind::Internal));
 pub const LOST_REGION_UNKNOWN: Code = Code::new("rtdb/lost-region-unknown", Kind::Incorrect(IncorrectKind::Invalid));
 pub const HOLD_GATED: Code = Code::new("rtdb/hold-gated", Kind::Conflict(ConflictKind::HoldGated));

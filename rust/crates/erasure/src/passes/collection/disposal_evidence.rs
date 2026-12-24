@@ -140,9 +140,9 @@ impl std::fmt::Display for UnreadWait {
                         legal holds can end this: for a declared loss with `decide_loss_holds`, for a drop with the hold decision in its order. \
                         The record `lineage/<database>/lost-holds` names the units by their digests."),
             Self::LostHoldsUnread { code } => write!(f, "The record `lineage/<database>/lost-holds` of the legal holds that the ended database left failed ({code}). \
-                        An outage explains one such pass. While it fails, a hold of the database that still stands in the family's fence slot \
-                        stays there and stops every other hold and restore of the family, and the units of the holds that the record named \
-                        are not known. A person puts the object back from a version of the bucket, or the custodian of the legal holds \
+                        An outage explains one such pass. While it fails, nobody knows which units the record named. So the successor of the \
+                        database and every fork of it refuse each write (`rtdb.error/busy-erasure-fenced`), and a hold of the database that still \
+                        stands in the family's fence slot stops every other hold and restore of the family. A person puts the object back from a version of the bucket, or the custodian of the legal holds \
                         decides, which writes the record anew: for a declared loss with `decide_loss_holds`, for a drop with the hold \
                         decision in its order."),
             Self::LossStart { code } => {

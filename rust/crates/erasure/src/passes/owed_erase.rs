@@ -165,7 +165,7 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
 pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid, closed: &ClosedMark, family: Uuid) -> Result<()> {
     let wait = match closed.settle_instances(storage.store().as_ref(), family).await {
         Ok(record) => {
-            let (holds, units) = record.kept().fold((0, 0), |(holds, units), hold| (holds + 1, units + hold.units.len()));
+            let (holds, units) = record.waiting();
             if holds == 0 { return Ok(()); }
             UnreadWait::LostHolds { holds, units }
         }
@@ -176,10 +176,12 @@ pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid,
     Ok(())
 }
 
-/// Whether a legal hold that the lost `database` left waits for the custodian, or its record can not be read.
+/// Whether a legal hold that the lost `database` left waits for the custodian, or its record is missing or can not be read. A
+/// database without a birth record has no family whose slot it could stand in.
 pub(super) async fn holds_wait(store: &UnitStore, database: Uuid) -> Result<bool> {
     match LostHolds::of(store, database).await {
-        Ok(record) => Ok(record.kept().next().is_some()),
+        Ok(Some(record)) => Ok(record.kept().next().is_some()),
+        Ok(None) => lineage_secrets::has_birth(store, database).await,
         Err(error) if error.fate().turn() == Turn::Stop => Ok(true),
         Err(error) => Err(error),
     }

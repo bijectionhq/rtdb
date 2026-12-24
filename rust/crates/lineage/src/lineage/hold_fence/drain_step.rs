@@ -4,7 +4,8 @@
 //! that opened before it knows which of the two holds would let a write past an erase.
 //!
 //! And when the instance of a legal hold ends whose issuer ended: never before it is on record, and where somebody may have been
-//! told that the hold was placed, not before the custodian decided. Verus area `closed_mark_gate`.
+//! told that the hold was placed, not before the custodian decided. That holds for a hold whose erase was already committed too
+//! ([`gates`]). Verus area `closed_mark_gate`.
 
 #![allow(unexpected_cfgs)]
 
@@ -58,3 +59,31 @@ pub fn leaves_slot(closed: bool, hold: HoldRecord) -> bool { closed && hold.hand
     closed && hold.handed && (hold.decided || !hold.told) ==> over,
 ))]
 pub fn hold_over(closed: bool, hold: HoldRecord) -> bool { leaves_slot(closed, hold) && (!hold.told || hold.decided) }
+
+/// What an instance of an issuer with a closed mark still gates.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Gates {
+    Everything,
+    /// The units of the legal hold that opened the instance.
+    HeldUnits,
+    Nothing,
+}
+
+/// What an instance gates whose issuer's mark is closed. `drained` says that no publication of it is waited for any more, and
+/// `hold` what is on record about it, if a legal hold opened it. `named` says that the units of the hold are known. While they
+/// are not, every unit counts as held.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !drained ==> out is Everything,
+    hold matches Some(hold) && hold.told && !hold.decided ==> !(out is Nothing),
+    hold is Some && !(out is Nothing) && !named ==> out is Everything,
+    drained && (hold is None || (hold->0.handed && (hold->0.decided || !hold->0.told))) ==> out is Nothing,
+    drained && named ==> !(out is Everything),
+))]
+pub(crate) fn gates(drained: bool, hold: Option<HoldRecord>, named: bool) -> Gates {
+    if !drained { return Gates::Everything; }
+    match hold {
+        None => Gates::Nothing,
+        Some(hold) => if hold_over(true, hold) { Gates::Nothing } else if named { Gates::HeldUnits } else { Gates::Everything },
+    }
+}

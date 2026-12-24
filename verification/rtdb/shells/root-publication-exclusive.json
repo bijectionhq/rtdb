@@ -14,7 +14,7 @@
       ],
       "require": {
         "H.18 a publication is added beside any instance; holds stay mutually exclusive (REDESIGNED \u00a72.10-H.19 U6: a standing hold answers Busy, never an instance beside it)": "if let Some\\(standing\\) = slot\\.instances\\.iter\\(\\)\\.find\\(\\|instance\\| instance\\.is_hold\\(\\)\\) \\{[\\s\\S]*?return Ok\\(if superseded \\{ SlotEdit::Write\\(busy\\) \\} else \\{ SlotEdit::Keep\\(busy\\) \\}\\);\\s*\\}",
-        "H.19 G4 a committed hold becomes its mark's publication in one CAS: a fresh instance gating every unit (\u00a72.10-H.19 G4, U5)": "let\\s*hold\\s*=\\s*slot\\.instances\\.remove\\(at\\);\\s*slot\\.instances\\.push\\(FenceInstance\\s*\\{\\s*identity:\\s*FenceIdentity \\{\\s*instance: super::fresh_uuid\\(store\\.keys\\(\\)\\.entropy\\(\\)\\.as_ref\\(\\)\\)\\?\\.into_bytes\\(\\),\\s*\\.\\.hold\\.identity\\s*\\},\\s*added_at:\\s*0,\\s*phase:\\s*publishing,\\s*held:\\s*HeldUnits::All,\\s*subtree:\\s*hold\\.subtree,\\s*coordinator:\\s*None,\\s*ticket:\\s*None,"
+        "H.19 G4 a committed hold becomes its mark's publication in one CAS: a fresh instance gating every unit (\u00a72.10-H.19 G4, U5)": "let\\s*hold\\s*=\\s*slot\\.instances\\.remove\\(at\\);\\s*let units = hold\\.hold_units\\(\\);\\s*slot\\.instances\\.push\\(FenceInstance\\s*\\{\\s*identity:\\s*FenceIdentity \\{\\s*instance: super::fresh_uuid\\(store\\.keys\\(\\)\\.entropy\\(\\)\\.as_ref\\(\\)\\)\\?\\.into_bytes\\(\\),\\s*\\.\\.hold\\.identity\\s*\\},\\s*added_at:\\s*0,\\s*phase:\\s*publishing,\\s*held:\\s*HeldUnits::AllFor\\(units\\),\\s*subtree:\\s*hold\\.subtree,\\s*coordinator:\\s*None,\\s*ticket:\\s*None,"
       }
     },
     {
@@ -31,7 +31,7 @@
         "rust/crates/lineage/src/lineage/hold_fence/gate.rs"
       ],
       "require": {
-        "H.16.1 a Publishing instance gates every unit": "HeldUnits::All => gating\\.all = true,"
+        "H.16.1 a Publishing instance gates every unit": "HeldUnits::All \\| HeldUnits::AllFor\\(_\\) => gating\\.all = true,"
       }
     },
     {

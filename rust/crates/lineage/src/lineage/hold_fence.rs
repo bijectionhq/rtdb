@@ -16,7 +16,7 @@ mod gate;
 pub use drain_step::{HoldRecord, ReadMark, hold_over, leaves_slot};
 pub use gate::{Closes, GateCheck, GateTicket, HoldGate, HoldMarks, HOLD_LEASE, hold_poll};
 
-const SLOT_FORMAT: u8 = 5;
+const SLOT_FORMAT: u8 = 6;
 const LEASE_FORMAT: u8 = 2;
 /// H.19 U6's TURN_CAP plus X8.
 const HOLD_HEAD_GRACE_MICROS: i64 = {
@@ -47,11 +47,25 @@ pub enum FencePhase {
     Publishing { mark: u64 },
 }
 
-/// The units an instance gates: a hold's subject digests, or every unit while a mask publishes (H.16.1).
+/// The units an instance gates: a hold's subject digests, or every unit while a mask publishes (H.16.1). A digest is the one
+/// under which the erase ledger closes the unit.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum HeldUnits {
     Units(BTreeSet<[u8; 32]>),
     All,
+    /// Every unit, for the publication of a hold's erase. It names the hold's units, because the log can be lost before the
+    /// erase ledger names them, and then nothing else says what the hold covers.
+    AllFor(BTreeSet<[u8; 32]>),
+}
+
+impl HeldUnits {
+    /// The units of the legal hold that opened the instance.
+    fn of_hold(&self) -> Option<&BTreeSet<[u8; 32]>> {
+        match self {
+            Self::Units(units) | Self::AllFor(units) => Some(units),
+            Self::All => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -80,6 +94,19 @@ impl FenceInstance {
     /// Whether a legal hold opened this instance, also where it has become the publication of its erase since
     /// ([`HoldFence::publish_hold`]). The publication of any other erase names no request.
     pub fn is_of_hold(&self) -> bool { self.is_hold() || self.identity.request_id != NO_REQUEST }
+
+    /// The units of the legal hold that opened it. Empty where nobody can say which they are.
+    pub fn hold_units(&self) -> BTreeSet<[u8; 32]> { self.held.of_hold().cloned().unwrap_or_default() }
+
+    /// Whether the units fit the phase. The publication of a hold names the units of the hold.
+    fn is_sound(&self) -> bool {
+        match (&self.held, self.phase) {
+            (HeldUnits::Units(_), phase) => phase.is_hold(),
+            (HeldUnits::All, FencePhase::Publishing { .. }) => !self.is_of_hold(),
+            (HeldUnits::AllFor(units), FencePhase::Publishing { .. }) => self.is_of_hold() && !units.is_empty(),
+            (HeldUnits::All | HeldUnits::AllFor(_), _) => false,
+        }
+    }
 }
 
 /// One queue entry for an ordinary hold or an issuer's restore party (H.19 U6, G10).
@@ -150,8 +177,12 @@ enum SlotDuty {
 
 impl SlotRecord {
     pub async fn read(store: &UnitStore, family: Uuid) -> Result<Option<(Self, Tag)>> {
-        read_hold_record(store, &slot_key(family)?, SLOT_FORMAT, "A family fence slot").await
+        let read = read_hold_record::<Self>(store, &slot_key(family)?, SLOT_FORMAT, "A family fence slot").await?;
+        if read.as_ref().is_some_and(|(slot, _)| !slot.is_sound()) { return Err(malformed()); }
+        Ok(read)
     }
+
+    fn is_sound(&self) -> bool { self.instances.iter().all(FenceInstance::is_sound) }
 
     /// The slot as a reader sees it: an absent record has no instance and generation 0.
     pub async fn current(store: &UnitStore, family: Uuid) -> Result<Self> {
@@ -196,7 +227,7 @@ impl SlotRecord {
         let mut backoff = store.cas_backoff();
         loop {
             backoff.wait().await;
-            let read = read_hold_record::<Self>(store, &key, SLOT_FORMAT, "A family fence slot").await?;
+            let read = Self::read(store, family).await?;
             let (mut slot, tag) = match read {
                 Some((slot, tag)) => (slot, Some(tag)),
                 None => (Self::default(), None),
@@ -206,6 +237,7 @@ impl SlotRecord {
                 SlotEdit::Keep(answer) => return Ok((answer, slot)),
                 SlotEdit::Write(answer) => answer,
             };
+            if !slot.is_sound() { return Err(malformed()); }
             slot.version = rtdb_value::counter::next_u64(slot.version, malformed)?;
             let after: BTreeSet<FenceIdentity> = slot.instances.iter().map(|instance| instance.identity).collect();
             if after != before {
@@ -506,7 +538,8 @@ impl HoldFence {
 
     /// Replaces this hold instance, in a phase `from` admits, by the publication of its erase's mask at `mark` (H.19 G4):
     /// one CAS removes it and adds a fresh `Publishing { mark }` instance of the same issuer and request, gating every unit,
-    /// so the gating is never absent in between (H.19 U5). `true` once that publication stands; `false` if neither does.
+    /// so the gating is never absent in between (H.19 U5). It keeps the units of the hold ([`HeldUnits::AllFor`]).
+    /// `true` once that publication stands; `false` if neither does.
     pub async fn publish_hold(&self, store: &UnitStore, from: impl Fn(&FencePhase) -> bool, mark: u64) -> Result<bool> {
         let identity = self.identity()?;
         let publishing = FencePhase::Publishing { mark };
@@ -522,13 +555,14 @@ impl HoldFence {
                 return Ok(SlotEdit::Keep(false));
             };
             let hold = slot.instances.remove(at);
+            let units = hold.hold_units();
             slot.instances.push(FenceInstance {
                 identity: FenceIdentity {
                     instance: super::fresh_uuid(store.keys().entropy().as_ref())?.into_bytes(),
                     ..hold.identity
                 },
                 added_at: 0, phase: publishing,
-                held: HeldUnits::All, subtree: hold.subtree, coordinator: None, ticket: None,
+                held: HeldUnits::AllFor(units), subtree: hold.subtree, coordinator: None, ticket: None,
             });
             Ok(SlotEdit::Write(true))
         }).await?;
@@ -608,7 +642,7 @@ impl HoldFence {
 
     fn phase(&self) -> FencePhase {
         match self.held {
-            HeldUnits::All => FencePhase::Publishing { mark: self.attempt.h },
+            HeldUnits::All | HeldUnits::AllFor(_) => FencePhase::Publishing { mark: self.attempt.h },
             HeldUnits::Units(_) => FencePhase::Arming,
         }
     }
@@ -895,6 +929,22 @@ mod tests {
         }
     }
 
+    /// Unrun. Neither a publication of a hold without its units nor one of a plain erase with some is ever read or written.
+    #[test]
+    fn a_publication_of_a_hold_names_the_units_of_the_hold() {
+        let published = |request_id, held| FenceInstance {
+            identity: FenceIdentity { request_id, ..instance(1).identity }, phase: FencePhase::Publishing { mark: 9 }, held, ..instance(1)
+        };
+        let units = || HeldUnits::AllFor([[7; 32]].into());
+        assert!(published([2; 32], units()).is_sound() && published(NO_REQUEST, HeldUnits::All).is_sound());
+        for unsound in [
+            published([2; 32], HeldUnits::All), published([2; 32], HeldUnits::AllFor(BTreeSet::new())),
+            published([2; 32], HeldUnits::Units([[7; 32]].into())), published(NO_REQUEST, units()),
+        ] {
+            assert!(!unsound.is_sound(), "{unsound:?}");
+        }
+    }
+
     #[tokio::test]
     async fn retirement_waits_for_every_hold_instance_waiter_and_lease() {
         let store = rtdb_unit_store::memory::units();
@@ -1119,7 +1169,7 @@ mod tests {
         assert!(hold.follow_ticket(&store, (2, 7)).await.unwrap(), "a home failover's new ticket is recorded (H.15.4)");
         assert_eq!(hold.grant(&store, Version(9)).await.unwrap_err().code, fenced().code, "only a Captured instance is granted");
         hold.seal_capture(&store).await.unwrap();
-        let superseded = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new());
+        let superseded = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
         let HoldOpen::Opened(_) = superseded.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("same request supersedes") };
         assert_eq!(hold.grant(&store, Version(9)).await.unwrap_err().code, fenced().code, "the superseded attempt's CAS fails (H.2.3)");
         superseded.seal_capture(&store).await.unwrap();
@@ -1136,8 +1186,8 @@ mod tests {
         let slot = SlotRecord::current(&store, family).await.unwrap();
         assert_eq!(slot.instances.len(), 1);
         let publishing = &slot.instances[0];
-        assert_eq!((publishing.phase, publishing.held.clone(), publishing.added_at), (FencePhase::Publishing { mark: 9 }, HeldUnits::All, before + 1),
-            "one CAS replaces the hold by a fresh Publishing instance gating every unit (H.19 G4, U5)");
+        assert_eq!((publishing.phase, publishing.held.clone(), publishing.added_at), (FencePhase::Publishing { mark: 9 }, HeldUnits::AllFor([[7; 32]].into()), before + 1),
+            "one CAS replaces the hold by a fresh Publishing instance gating every unit, with the units of the hold (H.19 G4, U5)");
         assert_ne!(publishing.identity, superseded.identity().unwrap());
         assert!(superseded.publish_hold(&store, |_| true, 9).await.unwrap(), "the loser of the replace finds its request publishing");
         assert_eq!(retry.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Wait { v: Version(9) });

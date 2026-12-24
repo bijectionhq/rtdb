@@ -14,7 +14,7 @@ use rtdb_value::outcome::Turn;
 
 
 use super::*;
-use super::drain_step::{ReadMark, drained};
+use super::drain_step::{Gates, ReadMark, drained, gates};
 use crate::lineage::{lost_holds::LostHolds, owed_erase::OwedErase};
 use logkeeper_contract::Lsn as KeeperLsn;
 
@@ -24,6 +24,9 @@ pub const HOLD_LEASE: Duration = Duration::from_secs(1);
 /// How long an ancestor's fence stands before a refused write tells an operator of it. A hold takes seconds, and one whose
 /// issuer has no writer never ends by itself.
 const FENCE_STANDS_LONG: Duration = Duration::from_secs(60);
+
+/// What counts for a hold of an ended issuer while its record is missing or can not be read.
+const UNREAD: HoldRecord = HoldRecord { told: true, handed: false, decided: false };
 
 /// `HOLD_POLL`: 1 ms doubling to 50 ms (H.15.11). Answers the pause after `pause`.
 pub fn hold_poll(pause: Option<Duration>) -> Duration {
@@ -106,7 +109,7 @@ impl GateState {
         let mut gating = Gating { all: !self.draining.is_empty(), units: BTreeSet::new() };
         for fence in &self.view.applicable {
             match &fence.held {
-                HeldUnits::All => gating.all = true,
+                HeldUnits::All | HeldUnits::AllFor(_) => gating.all = true,
                 HeldUnits::Units(units) => gating.units.extend(units.iter().copied()),
             }
         }
@@ -392,13 +395,14 @@ impl HoldGate {
                 SeenFence { identity, phase, held, since, told }
             }).collect(),
         };
-        // H.19 U5: a removed hold instance drops its units at once, unless its issuer ended and its record keeps them; a removed publication keeps every unit gated
-        // until its issuer's refreshed mark reaches the published one. An issuer that was lost or dropped can have closed its mark
-        // below it. Its stored record then flags this member, or the ancestor that this member was born of since.
+        // H.19 U5: a removed hold instance drops its units at once, unless its issuer ended and its record keeps them. A removed
+        // publication keeps every unit gated until its issuer's refreshed mark reaches the published one, also where that record
+        // still names it as a hold. An issuer that was lost or dropped can have closed its mark below it. Its stored record then
+        // flags this member, or the ancestor that this member was born of since.
         let mut draining = state.draining.clone();
         for SeenFence { identity, phase, .. } in &state.view.applicable {
             if let FencePhase::Publishing { mark } = phase
-                && !view.applicable.iter().any(|standing| standing.identity == *identity)
+                && !view.applicable.iter().any(|standing| standing.identity == *identity && !standing.phase.is_hold())
             {
                 let held = draining.entry(identity.issuer).or_insert(*mark);
                 *held = (*held).max(*mark);
@@ -439,7 +443,8 @@ impl HoldGate {
     ///
     /// A publication goes where [`drained`] ends the wait for it. A legal hold is put on the ancestor's record first
     /// ([`LostHolds::hand_over`]) and goes where that record releases it. One that the record keeps gates its units, also when
-    /// the slot no longer has it. While the record can not be read or takes no more, what the slot has gates as before.
+    /// the slot no longer has it, and also when its erase was committed and lost ([`gates`]). While the record is missing or can
+    /// not be read, nobody knows which units it named, so every unit is gated until the custodian decides or it is back.
     async fn judge_ended(
         &self, read: &BTreeMap<Uuid, ReadMark>, state: &mut GateState, standing: &mut Vec<FenceInstance>,
     ) -> Result<()> {
@@ -449,25 +454,41 @@ impl HoldGate {
             if own.is_empty() && state.final_holds.contains(&issuer) { continue; }
             let record = match LostHolds::hand_over(&self.store, issuer, own.iter().filter(|instance| instance.is_of_hold())).await {
                 Ok(record) => Some(record),
-                Err(error) if error.fate().turn() == Turn::Stop => None,
+                // It takes no more, or it can not be read. In the first case it still says what it keeps.
+                Err(error) if error.fate().turn() == Turn::Stop => match LostHolds::of(&self.store, issuer).await {
+                    Ok(record) => record,
+                    Err(error) if error.fate().turn() == Turn::Stop => None,
+                    Err(error) => return Err(error),
+                },
                 Err(error) => return Err(error),
             };
+            let held = |identity, held| FenceInstance {
+                identity, added_at: 0, phase: FencePhase::Captured, held, subtree: Vec::new(), coordinator: None, ticket: None,
+            };
+            if record.is_none() {
+                let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 0, h: 0 };
+                standing.push(held(FenceIdentity { issuer, request_id: NO_REQUEST, attempt, instance: [0; 16] }, HeldUnits::All));
+            }
             if record.as_ref().is_some_and(LostHolds::is_final) { state.final_holds.insert(issuer); }
             let flagged = own.iter().any(|instance| !instance.is_hold()) && OwedErase::of(&self.store, issuer).await?.is_some();
             for instance in own {
-                let on_record = !instance.is_of_hold() || record.as_ref().is_some_and(|record| record.leaves_slot(&instance.identity));
                 let over = match instance.phase {
-                    FencePhase::Publishing { mark: published } => on_record && drained(mark, published, flagged),
-                    _ => record.as_ref().is_some_and(|record| record.is_over(&instance.identity)),
+                    FencePhase::Publishing { mark: published } => drained(mark, published, flagged),
+                    _ => true,
                 };
-                if !over { standing.push(instance); }
+                let hold = instance.is_of_hold().then(|| record.as_ref().map_or(UNREAD, |record| record.says(&instance.identity)));
+                let units = instance.hold_units();
+                match gates(over, hold, !units.is_empty()) {
+                    Gates::Everything if over => standing.push(held(instance.identity, HeldUnits::All)),
+                    Gates::Everything => standing.push(instance),
+                    Gates::HeldUnits => standing.push(held(instance.identity, HeldUnits::Units(units))),
+                    Gates::Nothing => {}
+                }
             }
-            for hold in record.iter().flat_map(LostHolds::kept).filter(|hold| hold.published.is_none()) {
+            for hold in record.iter().flat_map(LostHolds::kept) {
                 if standing.iter().any(|instance| instance.identity == hold.identity) { continue; }
-                standing.push(FenceInstance {
-                    identity: hold.identity, added_at: 0, phase: FencePhase::Captured, held: HeldUnits::Units(hold.units.clone()),
-                    subtree: Vec::new(), coordinator: None, ticket: None,
-                });
+                let units = if hold.units.is_empty() { HeldUnits::All } else { HeldUnits::Units(hold.units.clone()) };
+                standing.push(held(hold.identity, units));
             }
         }
         Ok(())
@@ -585,6 +606,7 @@ mod tests {
         assert!(opens().await);
         HoldFence::publication(FAMILY, FAMILY, 7).open_publication(&store, Vec::new()).await.unwrap();
         assert!(!opens().await);
+        LostHolds::open(&store, FAMILY, false).await.unwrap();
         HoldFence::release_ended(&store, FAMILY, FAMILY).await.unwrap();
         assert!(!opens().await, "the mark is open, so a late publisher can still raise it");
         marks.0.store(true, Ordering::SeqCst);
@@ -645,7 +667,7 @@ mod tests {
             let HoldOpen::Opened(late) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("it opens") };
             let kept = Gating { all: false, units: if told { BTreeSet::from([unit]) } else { BTreeSet::new() } };
             assert_eq!(renewed(&gate).await, kept);
-            let record = LostHolds::of(&store, FAMILY).await.unwrap();
+            let record = LostHolds::of(&store, FAMILY).await.unwrap().unwrap();
             assert_eq!(record.holds.iter().map(|hold| hold.identity).collect::<Vec<_>>(), [late.identity]);
 
             HoldFence::release_ended(&store, FAMILY, FAMILY).await.unwrap();
@@ -654,6 +676,52 @@ mod tests {
             LostHolds::decide(&store, FAMILY).await.unwrap();
             assert!(renewed(&gate).await.is_open());
         }
+    }
+
+    /// Unrun. The hold's erase is lost with the log, either just before the hold became its publication or just after, when no
+    /// ledger entry names the units yet. The caller had no answer. The units stay gated until the custodian decides, and until
+    /// the member is flagged with the lost erase, every unit.
+    #[tokio::test]
+    async fn a_hold_whose_committed_erase_was_lost_gates_its_units_until_the_decision() {
+        let units = BTreeSet::from([[7; 32], [8; 32]]);
+        for published in [false, true] {
+            let store = Arc::new(rtdb_unit_store::memory::units());
+            let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
+            let hold = HoldFence::hold(FAMILY, FAMILY, [2; 32], attempt, BTreeSet::from([(b"case".to_vec(), units.clone())]));
+            let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("it opens") };
+            hold.seal_capture(&store).await.unwrap();
+            if published { assert!(hold.publish_hold(&store, |phase| *phase == FencePhase::Captured, 9).await.unwrap()); }
+
+            LostHolds::open(&store, FAMILY, true).await.unwrap();
+            let gate = gate_after_a_loss(&store);
+            assert_eq!(renewed(&gate).await.all, published, "nobody told the member of the erase at 9");
+            OwedErase {
+                database: FAMILY, end: 9, erased_through: Some(4), last_masking: 9, unreadable: Vec::new(), named: Vec::new(),
+                refusal: "declared-loss".into(), relatives: BTreeSet::from([Uuid::from_u128(2)]),
+            }.record(&store).await.unwrap();
+            let kept = Gating { all: false, units: units.clone() };
+            assert_eq!(renewed(&gate).await, kept);
+            let record = HoldFence::release_ended(&store, FAMILY, FAMILY).await.unwrap();
+            assert_eq!(record.waiting(), (1, 2), "the operator learns of one hold on two units");
+            assert_eq!(renewed(&gate).await, kept);
+            assert_eq!(renewed(&gate_after_a_loss(&store)).await, kept, "a gate that never saw the instance knows the units too");
+
+            LostHolds::decide(&store, FAMILY).await.unwrap();
+            assert!(renewed(&gate).await.is_open());
+            let record = LostHolds::of(&store, FAMILY).await.unwrap().unwrap();
+            assert!(record.holds.len() == 1 && record.holds[0].units.is_empty(), "the digests go with the decision");
+        }
+    }
+
+    /// Unrun. The record is gone although the mark is closed. Nobody knows what it named, so everything is gated until the
+    /// custodian decides.
+    #[tokio::test]
+    async fn a_missing_record_of_an_ended_issuer_gates_every_unit() {
+        let store = Arc::new(rtdb_unit_store::memory::units());
+        let gate = gate_after_a_loss(&store);
+        assert!(renewed(&gate).await.all);
+        LostHolds::decide(&store, FAMILY).await.unwrap();
+        assert!(renewed(&gate).await.is_open());
     }
 
     async fn stored(gate: &HoldGate) -> HoldLease {

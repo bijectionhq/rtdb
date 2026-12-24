@@ -1,5 +1,5 @@
 {
-  "summary": "When a gate stops to wait for an ancestor's erase whose fence instance is gone: its mark covers the erase, or the mark is closed below it and the member is flagged with what the issuer never published. The caller reads the flag from the issuer's stored record, which follows every flag. And when the instance of an ended issuer's legal hold ends: it is on the issuer's record before it leaves the slot or a gate ignores it, and where a caller may have been told of the hold, a gate waits for the custodian's decision.",
+  "summary": "When a gate stops to wait for an ancestor's erase whose fence instance is gone: its mark covers the erase, or the mark is closed below it and the member is flagged with what the issuer never published. The caller reads the flag from the issuer's stored record, which follows every flag. And when the instance of an ended issuer's legal hold ends: it is on the issuer's record before it leaves the slot or a gate ignores it, and where a caller may have been told of the hold, a gate waits for the custodian's decision. It gates its units until then, also where its erase was committed and lost, and every unit where nobody knows its units.",
   "caller_sources": [
     "rust/crates/lineage/src/lineage/hold_fence/gate.rs",
     "rust/crates/erasure/src/passes/owed_erase.rs",
@@ -25,7 +25,10 @@
     "proof::drain_step::hold_over": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
     "proof::laws::no_hold_ends_before_it_is_on_record": "verification/verus/closed_mark_gate/laws.rs",
     "proof::laws::a_hold_that_somebody_was_told_of_waits_for_the_custodian": "verification/verus/closed_mark_gate/laws.rs",
-    "proof::laws::a_decision_or_a_clean_end_frees_the_family": "verification/verus/closed_mark_gate/laws.rs"
+    "proof::laws::a_decision_or_a_clean_end_frees_the_family": "verification/verus/closed_mark_gate/laws.rs",
+    "proof::drain_step::gates": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::laws::a_told_hold_gates_from_the_loss_to_the_decision": "verification/verus/closed_mark_gate/laws.rs",
+    "proof::laws::a_drained_instance_gates_no_more_than_its_hold": "verification/verus/closed_mark_gate/laws.rs"
   },
   "controls": {
     "a_closed_mark_opens_without_the_flag": {
@@ -160,6 +163,74 @@
         {
           "file": "verification/verus/closed_mark_gate/laws.rs",
           "function": "a_hold_that_somebody_was_told_of_waits_for_the_custodian",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_published_hold_counts_as_over": {
+      "defect": "A gate drops the publication of a hold's erase as soon as nobody waits for it, although the custodian did not decide about the hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "Some(hold) => if hold_over(true, hold) { Gates::Nothing } else if named { Gates::HeldUnits } else { Gates::Everything },",
+          "replace": "Some(_) => Gates::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "gates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_units_gate_nothing_else": {
+      "defect": "A hold whose units nobody knows gates only the units that are named, so none.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "Some(hold) => if hold_over(true, hold) { Gates::Nothing } else if named { Gates::HeldUnits } else { Gates::Everything },",
+          "replace": "Some(hold) => if hold_over(true, hold) { Gates::Nothing } else { Gates::HeldUnits },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "gates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_stops_the_family": {
+      "defect": "A hold whose units are known stops every write of the family until the decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "Some(hold) => if hold_over(true, hold) { Gates::Nothing } else if named { Gates::HeldUnits } else { Gates::Everything },",
+          "replace": "Some(hold) => if hold_over(true, hold) { Gates::Nothing } else { Gates::Everything },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "gates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_the_told_hold": {
+      "defect": "The contract lets a gate ignore a hold that somebody may have been told of.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "    hold matches Some(hold) && hold.told && !hold.decided ==> !(out is Nothing),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "a_told_hold_gates_from_the_loss_to_the_decision",
           "category": "assertion failed"
         }
       ]

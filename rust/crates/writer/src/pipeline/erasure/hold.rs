@@ -231,6 +231,12 @@ impl WriterCore {
         // are never gated by it nor in its worklist.
         self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
         self.erasure_work().finish_owed_erasure().await?;
+        // The fence of a hold names its units to the end, and one without a unit would hold nothing.
+        if units.is_empty() {
+            return Err(rtdb_value::error::Anomaly::from_code(
+                Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(), "A legal hold names no unit",
+            ));
+        }
         let (retry, _) = self
             .write_view()
             .durable_lookup(BTreeSet::new(), |state, reads| {
