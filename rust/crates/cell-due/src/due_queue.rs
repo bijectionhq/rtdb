@@ -1,9 +1,10 @@
 //! Pool-scoped due work. A subject register records its exact pending markers, and each bucket has a deadline-ordered
 //! queue of invitations to fire them. The subject register owns each marker's payload and current queue location.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, convert::Infallible, sync::Arc};
 
 use parking_lot::Mutex;
+use rtdb_effects::plan::drive;
 
 use crate::arm_step::{brings_forward, fires_again_now};
 use crate::database_dues::DatabaseDue;
@@ -25,6 +26,8 @@ use rtdb_store::{removable_family, register::RemovableKey};
 use rtdb_store::register::{CasOutcome, Db, Millis, NodeId, Pool, RegisterRead, RegisterStore, Tagged};
 use rtdb_store::register::{check_component, decode_envelope, encode_envelope};
 use rtdb_row_deadlines::{EventTimer, TimerId};
+
+mod unindex_run;
 
 async fn read_env<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
     let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
@@ -1542,22 +1545,14 @@ impl DueRegisters<'_> {
     /// stops (`RTDB.Erase.DeadlineTimers.a_named_deadline_has_a_timer`).
     pub async fn clear_listed(&self, listed: &ListedDeadline) -> Result<bool> {
         let marker = &listed.marker;
-        let key = subject_key(&marker.pool, marker.subject())?;
-        let Some(mut index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(true) };
-        if index.tag != listed.tag { return Ok(false); }
-        let Some(entry) = index.value.remove(&marker.index_key()) else { return Ok(true) };
-        let cleared = if index.value.is_empty() {
-            self.store.delete_tagged(&removable_subject(&key)?, &listed.tag).await?.is_absent()
-        } else {
-            cas_env(self.store, &key, Some(&listed.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
-        };
-        if !cleared { return Ok(false); }
-        let work = DueWork { marker: marker.clone(), shard: entry.shard, generation: entry.generation };
-        self.remove_invitation(&work).await?;
-        if work.shard.parent().is_some() {
-            self.refresh_summary(&marker.pool, &work.shard, marker.at.max(0)).await?;
+        match self.unindex(marker, Wanted::Listed(&listed.tag)).await? {
+            Some(Cleared::Gone) => Ok(true),
+            None | Some(Cleared::Rearmed) => Ok(false),
+            Some(Cleared::Removed(shard)) => {
+                if shard.parent().is_some() { self.refresh_summary(&marker.pool, &shard, marker.at.max(0)).await?; }
+                Ok(true)
+            }
         }
-        Ok(true)
     }
 
     async fn clear_marker(&self, marker: &DueMarker, disposing: bool) -> Result<()> {
@@ -1578,36 +1573,81 @@ impl DueRegisters<'_> {
     }
 
     async fn clear_generation(&self, marker: &DueMarker, generation: uuid::Uuid, clearing: Clearing) -> Result<Cleared> {
-        let key = subject_key(&marker.pool, marker.subject())?;
-        let item = marker.index_key();
-        while let Some(mut index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
-            let Some(entry) = index.value.remove(&item).filter(|entry| entry.generation == generation) else { break };
-            if clearing == Clearing::Settle && entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed) {
-                return Ok(Cleared::Rearmed);
+        loop {
+            if let Some(cleared) = self.unindex(marker, Wanted::Generation(generation, clearing)).await? { return Ok(cleared); }
+        }
+    }
+
+    /// One attempt to take `marker` off its subject's index ([`unindex_run`]). `None`: somebody else changed the index after it
+    /// was read.
+    async fn unindex(&self, marker: &DueMarker, wanted: Wanted<'_>) -> Result<Option<Cleared>> {
+        let disposing = matches!(wanted, Wanted::Generation(_, Clearing::Dispose));
+        let key = &subject_key(&marker.pool, marker.subject())?;
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.unindex_act(marker, wanted, key, act).await.unwrap_or_else(unindex_run::Told::Failed))
+        };
+        let Ok(end) = drive(unindex_run::begin(disposing), port).await;
+        match end {
+            Ok(unindex_run::Cleared::Gone) => Ok(Some(Cleared::Gone)),
+            Ok(unindex_run::Cleared::Rearmed) => Ok(Some(Cleared::Rearmed)),
+            Ok(unindex_run::Cleared::Removed(work)) => Ok(Some(Cleared::Removed(work.shard))),
+            Err(unindex_run::Unfinished::Moved) => Ok(None),
+            Err(unindex_run::Unfinished::Failed(error)) => Err(error),
+            Err(unindex_run::Unfinished::Mismatch) => Err(invalid_key(key)),
+        }
+    }
+
+    /// Carries out one act of [`unindex_run`] on the index at `key`. An error says nothing of whether a write landed.
+    async fn unindex_act(
+        &self, marker: &DueMarker, wanted: Wanted<'_>, key: &str, act: unindex_run::Act<(Tagged<MarkerIndex>, DueWork), DueWork>,
+    ) -> Result<unindex_run::Told<(Tagged<MarkerIndex>, DueWork), DueWork, Anomaly>> {
+        use unindex_run::{Act, Told};
+        Ok(match act {
+            Act::Read => {
+                let Some(mut index) = read_env::<MarkerIndex>(self.store, key, DUE_FORMAT).await? else { return Ok(Told::Gone) };
+                if let Wanted::Listed(tag) = wanted && index.tag != *tag { return Ok(Told::Rearmed); }
+                let Some(entry) = index.value.remove(&marker.index_key()) else { return Ok(Told::Gone) };
+                if let Wanted::Generation(generation, clearing) = wanted {
+                    if entry.generation != generation { return Ok(Told::Gone); }
+                    if clearing == Clearing::Settle && entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed) {
+                        return Ok(Told::Rearmed);
+                    }
+                }
+                let work = DueWork { marker: marker.clone(), shard: entry.shard, generation: entry.generation };
+                Told::Entry((index, work))
             }
-            let work = DueWork { marker: marker.clone(), shard: entry.shard, generation };
-            if clearing == Clearing::Dispose {
-                // Disposal has its own durable work item. Keep the index until it can no longer strand this invitation.
+            // Disposal has its own durable work item. The index stays until it can no longer strand this invitation.
+            Act::Uninvite((index, work)) => {
                 let invitation = work.key();
                 self.change_summary(&marker.pool, &work.shard, |summary| {
                     summary.publishing.remove(&invitation).is_some()
                 }).await?;
                 self.remove_invitation(&work).await?;
+                Told::Uninvited((index, work))
             }
-            let cleared = if index.value.is_empty() {
-                self.store.delete_tagged(&removable_subject(&key)?, &index.tag).await?.is_absent()
-            } else {
-                cas_env(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
-            };
-            if cleared {
-                if clearing != Clearing::Dispose {
-                    self.remove_invitation(&work).await?;
-                }
-                return Ok(Cleared::Removed(work.shard));
+            Act::Store((index, work)) => {
+                let stored = if index.value.is_empty() {
+                    self.store.delete_tagged(&removable_subject(key)?, &index.tag).await?.is_absent()
+                } else {
+                    cas_env(self.store, key, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
+                };
+                if stored { Told::Stored(work) } else { Told::Moved }
             }
-        }
-        Ok(Cleared::Gone)
+            Act::Clean(work) => {
+                self.remove_invitation(&work).await?;
+                Told::Cleaned(work)
+            }
+        })
     }
+}
+
+/// Which write of a marker is taken off the index.
+#[derive(Clone, Copy)]
+enum Wanted<'a> {
+    /// The marker in the write of the index that was listed.
+    Listed(&'a Tag),
+    /// The marker of this generation, in whatever write of the index.
+    Generation(uuid::Uuid, Clearing),
 }
 
 /// Why a generation is cleared from its subject's index.

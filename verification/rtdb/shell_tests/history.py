@@ -103,7 +103,7 @@ class HistoryShellTests(ShellCase):
             ("the listing comes before the head whose version the round remembers",
              "let seen = log.observe_head().await.map_err(rtdb_log::log_error)?.head.version;", "let seen = head.version;"),
             ("a round deletes only below a head that moved after its listing, by what that head names",
-             "            if !fences_publication(listed.seen.0, head.version.0) { return Ok(()); }\n", ""),
+             "let at = moved.version.0;", "let at = u64::MAX;"),
             ("every checkpoint of the head and of the slots an ended head keeps is named",
              "checkpoints.extend(index.reaction_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);", ""),
             ("a prepared trim lands only on the head it was staged over", " || head.version != trim.over", ""),

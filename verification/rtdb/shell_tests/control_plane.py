@@ -1852,7 +1852,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a listed timer is cleared only at the write it was listed at",
-            "if index.tag != listed.tag { return Ok(false); }", ("",),
+            "if let Wanted::Listed(tag) = wanted && index.tag != *tag { return Ok(Told::Rearmed); }", ("",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a review clears timers only after the head moved",

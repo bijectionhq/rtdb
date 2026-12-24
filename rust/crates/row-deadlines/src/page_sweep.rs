@@ -16,15 +16,16 @@
 //!
 //! The state is in memory. The next owner of the database begins a new round.
 
-use std::{collections::BTreeSet, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
+use std::{collections::BTreeSet, convert::Infallible, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
 
 use logkeeper_contract::{Head, HeadVersion, Refusal, Versioned, WriteError, effects::{Monotonic, Tick}};
 use rtdb_budget::memory::MemoryReservation;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots};
 use rtdb_store::register::{self, ListContinuation, Tag};
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 
-use super::{RowDeadlineIndex, fences_publication, lost_page::judged, stored::{LISTED_BYTES, LIST_PAGE, Named, ROUND, Stored}};
+use super::{RowDeadlineIndex, lost_page::judged, stored::{LISTED_BYTES, LIST_PAGE, Named, ROUND, Stored}, sweep_run};
 
 /// How long a listed object stays readable after nothing named it. A longer read of one head ends in a retry.
 const READER_GRACE: Duration = Duration::from_secs(5 * 60);
@@ -133,24 +134,58 @@ impl State {
         Ok(Round::Delete(Listed { objects, seen, at, next }))
     }
 
-    /// Deletes some of `listed` and takes them from it. The head must have moved since the listing.
+    /// Deletes some of `listed` and takes them from it, once the head moved since the listing ([`sweep_run`]).
     async fn delete(&mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, listed: &mut Listed) -> Result<()> {
-        let mut head = log.observe_head().await.map_err(rtdb_log::log_error)?.head;
-        if !matches!(head.value, Head::Hot { .. }) { listed.objects.clear(); return Ok(()); }
-        if !fences_publication(listed.seen.0, head.version.0) {
-            let annex = log.read_annex(&head).await.map_err(rtdb_log::log_error)?;
-            if annex.has_pending_row_deadline_append() { return Ok(()); }
-            head = match log.compare_row_deadline_roots(head, annex.row_deadlines).await {
-                Ok(moved) => moved,
-                Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Ended { .. } | Refusal::Busy)) => return Ok(()),
-                Err(error) => return Err(rtdb_log::write_error(error)),
-            };
-            if !fences_publication(listed.seen.0, head.version.0) { return Ok(()); }
+        let first = sweep_run::begin(listed.seen.0);
+        let Ok((end, (_, listed))) = drive(lent(first, (self, listed)), |(act, (state, listed))| async move {
+            let told = state.sweep_act(index, log, listed, act).await.unwrap_or_else(sweep_run::Told::Failed);
+            Ok::<_, Infallible>((told, (state, listed)))
+        }).await;
+        match end {
+            Ok(sweep_run::Swept::Forget) => listed.objects.clear(),
+            Ok(sweep_run::Swept::Deleted | sweep_run::Swept::Later) => {}
+            Err(sweep_run::Unfinished::Failed(error)) => return Err(error),
+            Err(sweep_run::Unfinished::Mismatch) =>
+                return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_INDEX, "An answer of the page sweep belongs to another act")),
         }
-        let Some(named) = self.named(index, log, &head, false).await? else { return Ok(()) };
-        let rest = listed.objects.len().saturating_sub(DELETES);
-        let objects = listed.objects.split_off(rest);
-        index.delete_stored(objects, &|object| self.names(&named, object)).await.map(drop)
+        Ok(())
+    }
+
+    /// Carries out one act of [`sweep_run`]. An error says nothing of whether a write landed.
+    async fn sweep_act(
+        &mut self, index: &RowDeadlineIndex<'_>, log: &DatabaseLog, listed: &mut Listed, act: sweep_run::Act<Versioned<Head>, Named>,
+    ) -> Result<sweep_run::Told<Versioned<Head>, Named, Anomaly>> {
+        use sweep_run::{Act, Told};
+        Ok(match act {
+            Act::Look => {
+                let head = log.observe_head().await.map_err(rtdb_log::log_error)?.head;
+                if !matches!(head.value, Head::Hot { .. }) { return Ok(Told::Cold); }
+                let at = head.version.0;
+                Told::Head(head, at)
+            }
+            Act::Move(head) => {
+                let annex = log.read_annex(&head).await.map_err(rtdb_log::log_error)?;
+                if annex.has_pending_row_deadline_append() { return Ok(Told::NotNow); }
+                match log.compare_row_deadline_roots(head, annex.row_deadlines).await {
+                    Ok(moved) => {
+                        let at = moved.version.0;
+                        Told::Head(moved, at)
+                    }
+                    Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Ended { .. } | Refusal::Busy)) => Told::NotNow,
+                    Err(error) => return Err(rtdb_log::write_error(error)),
+                }
+            }
+            Act::Names(head) => match self.named(index, log, &head, false).await? {
+                Some(named) => Told::Named(named),
+                None => Told::NotNow,
+            },
+            Act::Delete(named) => {
+                let rest = listed.objects.len().saturating_sub(DELETES);
+                let objects = listed.objects.split_off(rest);
+                index.delete_stored(objects, &|object| self.names(&named, object)).await?;
+                Told::Deleted
+            }
+        })
     }
 
     fn names(&self, named: &Named, object: Stored) -> bool {

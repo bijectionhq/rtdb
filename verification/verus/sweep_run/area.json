@@ -1,0 +1,92 @@
+{
+  "summary": "How a round deletes pages and roots of the row deadlines that no head named when they were listed. It deletes only by the names of a head past the one of the listing, so a publication that was staged before the listing has landed or never will.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/row-deadlines/src/page_sweep.rs"
+  ],
+  "required_functions": {
+    "proof::sweep_run::begin": "rust/crates/row-deadlines/src/sweep_run.rs",
+    "proof::sweep_run::SweepRun::on": "rust/crates/row-deadlines/src/sweep_run.rs",
+    "proof::sweep_run::SweepRun::step": "rust/crates/row-deadlines/src/sweep_run.rs",
+    "proof::head_fence::fences_publication": "rust/crates/row-deadlines/src/head_fence.rs",
+    "proof::laws::a_head_that_stands_deletes_nothing": "verification/verus/sweep_run/laws.rs",
+    "proof::laws::a_lost_move_deletes_nothing": "verification/verus/sweep_run/laws.rs",
+    "proof::laws::a_delete_goes_by_a_later_head": "verification/verus/sweep_run/laws.rs"
+  },
+  "controls": {
+    "an_unmoved_head_is_enough": {
+      "defect": "A publication that was staged before the listing lands after the delete, and the deadlines that it names have no page.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "find": "Next::Ask(Act::Move(head), SweepRun { seen, stage: Stage::Moving })",
+          "replace": "Next::Ask(Act::Names(head), SweepRun { seen, stage: Stage::Naming })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_that_left_the_head_counts": {
+      "defect": "The head did not pass the one of the listing, and the round deletes by its names.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "find": "                Next::Done(Ok(Swept::Later))\n",
+          "replace": "                Next::Ask(Act::Names(moved), SweepRun { seen, stage: Stage::Naming })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_undecided_append_forgets_the_listing": {
+      "defect": "An append is not decided, and the round drops a listing that it still has to delete.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "find": "(Stage::Moving, Told::NotNow) => Next::Done(Ok(Swept::Later))",
+          "replace": "(Stage::Moving, Told::NotNow) => Next::Done(Ok(Swept::Forget))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unread_names_count_as_deleted": {
+      "defect": "Checkpoints are unread, and the round says that it deleted by their names.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "find": "(Stage::Naming, Told::NotNow) => Next::Done(Ok(Swept::Later))",
+          "replace": "(Stage::Naming, Told::NotNow) => Next::Done(Ok(Swept::Deleted))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

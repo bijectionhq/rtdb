@@ -10408,3 +10408,22 @@ verification/verus/chosen_rows/laws.rs	-	verus	keep	r-w1-core	What a rule chose 
 verification/verus/chosen_rows/laws.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	design	active
 verification/verus/chosen_rows/proof.rs	-	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	design	active
 verification/verus/chosen_rows/proof.rs	chosen_rows	verus	keep	r-w1-core	What a rule chose from a list of rows: none missing, none twice, in order; the partners of a join and the rows under a key (chosen_rows)	design	active
+rust/crates/row-deadlines/src/sweep_run.rs	sweep_run	verus	keep	r-w1-core	A page of row deadlines goes only by the names of a head past the one of its listing (sweep_run)	design	active
+rust/crates/row-deadlines/src/page_sweep.rs	sweep_run	verus	keep	r-w1-core	A page of row deadlines goes only by the names of a head past the one of its listing (sweep_run)	design	active
+rust/crates/row-deadlines/src/head_fence.rs	sweep_run	verus	keep	r-w1-core	A page of row deadlines goes only by the names of a head past the one of its listing (sweep_run)	design	active
+rust/crates/effects/src/plan/contract.rs	sweep_run	verus	keep	r-w1-core	A page of row deadlines goes only by the names of a head past the one of its listing (sweep_run)	design	active
+verification/verus/sweep_run/area.json	-	verus	keep	r-w1-core	A page of row deadlines goes only by the names of a head past the one of its listing (sweep_run)	design	active
+verification/verus/sweep_run/area.json	sweep_run	verus	keep	r-w1-core	A page of row deadlines goes only by the names of a head past the one of its listing (sweep_run)	design	active
+verification/verus/sweep_run/laws.rs	-	verus	keep	r-w1-core	A page of row deadlines goes only by the names of a head past the one of its listing (sweep_run)	design	active
+verification/verus/sweep_run/laws.rs	sweep_run	verus	keep	r-w1-core	A page of row deadlines goes only by the names of a head past the one of its listing (sweep_run)	design	active
+verification/verus/sweep_run/proof.rs	-	verus	keep	r-w1-core	A page of row deadlines goes only by the names of a head past the one of its listing (sweep_run)	design	active
+verification/verus/sweep_run/proof.rs	sweep_run	verus	keep	r-w1-core	A page of row deadlines goes only by the names of a head past the one of its listing (sweep_run)	design	active
+rust/crates/cell-due/src/due_queue/unindex_run.rs	unindex_run	verus	keep	r-w1-core	The invitation of a due item goes only after the index let the item go, except in a disposal (unindex_run)	design	active
+rust/crates/cell-due/src/due_queue.rs	unindex_run	verus	keep	r-w1-core	The invitation of a due item goes only after the index let the item go, except in a disposal (unindex_run)	design	active
+rust/crates/effects/src/plan/contract.rs	unindex_run	verus	keep	r-w1-core	The invitation of a due item goes only after the index let the item go, except in a disposal (unindex_run)	design	active
+verification/verus/unindex_run/area.json	-	verus	keep	r-w1-core	The invitation of a due item goes only after the index let the item go, except in a disposal (unindex_run)	design	active
+verification/verus/unindex_run/area.json	unindex_run	verus	keep	r-w1-core	The invitation of a due item goes only after the index let the item go, except in a disposal (unindex_run)	design	active
+verification/verus/unindex_run/laws.rs	-	verus	keep	r-w1-core	The invitation of a due item goes only after the index let the item go, except in a disposal (unindex_run)	design	active
+verification/verus/unindex_run/laws.rs	unindex_run	verus	keep	r-w1-core	The invitation of a due item goes only after the index let the item go, except in a disposal (unindex_run)	design	active
+verification/verus/unindex_run/proof.rs	-	verus	keep	r-w1-core	The invitation of a due item goes only after the index let the item go, except in a disposal (unindex_run)	design	active
+verification/verus/unindex_run/proof.rs	unindex_run	verus	keep	r-w1-core	The invitation of a due item goes only after the index let the item go, except in a disposal (unindex_run)	design	active

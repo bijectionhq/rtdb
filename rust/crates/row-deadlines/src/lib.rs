@@ -18,6 +18,7 @@ pub use ended_copies::{StandingWakes, StoredIndex, Unreached};
 mod lost_page;
 mod stored;
 mod page_sweep;
+mod sweep_run;
 pub use page_sweep::PageSweep;
 mod store;
 pub use store::{DeadlineStore, EventTimer, NamedSlot, TimerId, TimerNames};

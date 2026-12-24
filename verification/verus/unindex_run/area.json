@@ -1,0 +1,91 @@
+{
+  "summary": "How one attempt takes a due item off its subject's index. The invitation, by which a runner finds the item, goes only after the index let the item go. Disposal alone takes it back first. Nobody hears that an item was removed after a lost swap.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_queue.rs"
+  ],
+  "required_functions": {
+    "proof::unindex_run::begin": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+    "proof::unindex_run::UnindexRun::on": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+    "proof::unindex_run::UnindexRun::step": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+    "proof::laws::an_arm_that_won_keeps_its_invitation": "verification/verus/unindex_run/laws.rs",
+    "proof::laws::an_invitation_goes_after_the_index": "verification/verus/unindex_run/laws.rs",
+    "proof::laws::only_a_disposal_uninvites_first": "verification/verus/unindex_run/laws.rs"
+  },
+  "controls": {
+    "the_invitation_goes_first": {
+      "defect": "Somebody arms the erase again at that moment. The index holds it, no runner finds it, and the erase waits for a repair.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "find": "Next::Ask(Act::Store(index), UnindexRun { disposing, stage: Stage::Storing { clean: false } })",
+          "replace": "Next::Ask(Act::Uninvite(index), UnindexRun { disposing, stage: Stage::Uninviting })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_store_counts_as_removed": {
+      "defect": "The item is indexed as somebody armed it, and the caller hears that it is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "find": "(Stage::Storing { .. }, Told::Moved) => Next::Done(Err(Unfinished::Moved))",
+          "replace": "(Stage::Storing { .. }, Told::Moved) => Next::Done(Ok(Cleared::Gone))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rearmed_item_counts_as_gone": {
+      "defect": "An arm met the claim while the act ran, and what it reported is never acted on.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "find": "(Stage::Reading, Told::Rearmed) => Next::Done(Ok(Cleared::Rearmed))",
+          "replace": "(Stage::Reading, Told::Rearmed) => Next::Done(Ok(Cleared::Gone))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_invitation_is_left": {
+      "defect": "The item is off the index, and its invitation fires it for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "find": "                Next::Ask(Act::Clean(item), UnindexRun { disposing, stage: Stage::Cleaning })",
+          "replace": "                Next::Done(Ok(Cleared::Removed(item)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
