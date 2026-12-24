@@ -522,13 +522,13 @@ message UnitBindingRef {
   // bytes of Unix milliseconds and 10 bytes of entropy.
   // A malformed binding reference is refused InvalidRequest before ordering.
   bytes proposed_unit = 4;
-  // Require a live match even on vacancy.
-  bool must_exist = 5;
+  // Require a live match even on vacancy. Required: one that is left out is refused.
+  optional bool must_exist = 5;
   // Adopt the exact unit from this 16-byte descendant database ID. Mutually exclusive with must_exist.
   optional bytes descendant = 6;
   // Attach a descendant-issued unit to this carrier without creating a local binding.
-  // Requires descendant and is mutually exclusive with must_exist.
-  bool attach_only = 7;
+  // Requires descendant and is mutually exclusive with must_exist. Required: one that is left out is refused.
+  optional bool attach_only = 7;
 }
 
 // An exact generation of a caller-assigned protection identity.

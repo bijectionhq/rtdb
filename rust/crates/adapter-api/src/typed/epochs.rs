@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 use tonic::Status;
 
-use crate::{data::v1 as proto, status::invalid_request_status};
+use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
 
 /// A decoded wire [`proto::refusal::EpochMismatch`] refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,7 +145,10 @@ pub fn cut_from_wire(wire: &proto::Cut) -> Result<TimedCut, Status> {
     if wire.position == 0 && wire.time_micros.is_some() {
         return Err(invalid_request_status("a genesis cut carries no timestamp"));
     }
-    let system_time = Timestamp(wire.time_micros.unwrap_or(0));
+    let system_time = match wire.position {
+        0 => Timestamp(0),
+        _ => Timestamp(present("cut.time_micros", wire.time_micros).map_err(field_refused)?),
+    };
     Ok(TimedCut { basis: Cut::new(database_id, wire.position), system_time })
 }
 
@@ -295,6 +298,10 @@ mod tests {
         let mut missing_erasure = wire.clone();
         missing_erasure.observed.as_mut().unwrap().erasure = None;
         assert_eq!(epoch_mismatch_from_wire(&missing_erasure).unwrap_err().code(), tonic::Code::InvalidArgument);
+
+        let mut undated = wire.clone();
+        undated.cut.as_mut().unwrap().time_micros = None;
+        assert_eq!(epoch_mismatch_from_wire(&undated).unwrap_err().message(), "cut.time_micros is missing");
 
         let mut bad_cut = wire;
         bad_cut.cut = Some(proto::Cut {

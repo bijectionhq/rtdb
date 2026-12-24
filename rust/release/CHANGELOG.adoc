@@ -8,7 +8,7 @@ Take these steps in this order.
 Each one names the section or the reason below.
 
 . *Find out whether the step is a reset.*
-It is one if the cell runs a build from before `03a1ee2766`, or if a build with a fold encoder below 9 wrote a database that you want to keep. The new build refuses such a database when it opens, with `rtdb/fold-encoder`.
+It is one if the cell runs a build from before `03a1ee2766`, or if a build with a fold encoder below 10 wrote a database that you want to keep. The new build refuses such a database when it opens, with `rtdb/fold-encoder`.
 Then make a new cell or new databases with this build alone, and stop here: a rolling release does not work, and there is no migration.
 . *Read what changes for callers* before anything is replaced: `statement_timeout`, the SQL answers, the refused request fields, the refused `UPDATE` and `PATCH` of a row that carries an erasure unit outside the typed tables ("Erasure units on native writes"), and the forks for which there is no way back.
 There is no way back to the earlier build once this one has recorded a drop, the disposal of an ended census member, or a pass of an erase.
@@ -142,6 +142,7 @@ A field that was left out used to read as zero, and zero is a valid version, gen
 `SubmitRequest.within` and `PublishRequest.within` are required, and `HistoryWindow` names both its ends (`start` and `end`, numbers 3 to 6; 1 and 2 are reserved). `HistoryWindow::open()` is the window of a write that may land at any time.
 `Retract.from` and `Retract.to` are required, with `ValidTimeBound.unbounded`. `ReactionEdit.Enroll.members` is required, with `every_place`. `ChangesOpen.until` is `through` or `live`, and `SealedChangesRequest.until` is `through` or `terminal`.
 * `CreateRequest.class` and the `mode` of a fork, a restore and a terminal seal are required. `DATABASE_CLASS_DATA` and `LIFECYCLE_MODE_ORDER` have the number 2, and 0 is `UNSPECIFIED`, which is refused.
+* `UnitBindingRef.must_exist` and `UnitBindingRef.attach_only` have presence and are required. An `EpochMismatch` whose cut is above 0 says the time of that cut.
 
 An error (`rtdb.error.v1.Error`) that does not say its effect, or says one that the reader does not know, counts as `MAY_HAVE_APPLIED`. Resolve such a write under its key, and do not send it again under another one.
 
@@ -492,6 +493,8 @@ A database of any earlier build is refused at its opening.
 * The commit that refuses the earlier form of the fork list, the archive index and the staged payload custody when a database opens: the fold encoder is 8.
 A database of any earlier build is refused at its opening.
 * The commit that gives presence to the settled events, the held copies and the issuers of fences: the fold encoder is 9.
+A database of any earlier build is refused at its opening.
+* The commit that always writes the two flags of a stored binding: the fold encoder is 10.
 A database of any earlier build is refused at its opening.
 
 === `PATCH` with records of different fields, or two records of one row

@@ -264,8 +264,8 @@ mod tests {
             place: b"singleton".as_slice().into(),
             subject: vec![4; 32].into(),
             proposed_unit: unit.bytes().into(),
-            must_exist: true,
-            attach_only: false,
+            must_exist: Some(true),
+            attach_only: Some(false),
             descendant: None,
         };
         let decoded = binding_refs(std::slice::from_ref(&binding)).unwrap();

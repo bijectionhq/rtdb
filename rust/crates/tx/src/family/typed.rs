@@ -721,9 +721,9 @@ fn binding_ref(binding: &rtdb_typed::erase::binding::BindingRef) -> proto::mutat
     proto::mutation::BindingRef {
         place: Some(binding.place.clone()), subject: Some(binding.subject.to_vec()),
         proposed_unit: Some(binding.intent.unit().bytes()),
-        must_exist: matches!(binding.intent, rtdb_typed::erase::binding::BindingIntent::Existing(_)).then_some(true),
+        must_exist: matches!(binding.intent, rtdb_typed::erase::binding::BindingIntent::Existing(_)).into(),
         descendant: binding.intent.descendant().map(|id| id.0.to_vec()),
-        attach_only: binding.intent.attach_only().then_some(true),
+        attach_only: Some(binding.intent.attach_only()),
     }
 }
 
@@ -735,9 +735,9 @@ fn binding_refs_of(bindings: Vec<proto::mutation::BindingRef>) -> Result<Vec<rtd
         Ok::<_, rtdb_value::error::Anomaly>(BindingRef {
             place: required(binding.place, "a binding place")?,
             subject: array(required(binding.subject, "a binding subject")?, "binding subject")?,
-            intent: BindingIntent::from_unit(unit, binding.must_exist.unwrap_or(false),
+            intent: BindingIntent::from_unit(unit, required(binding.must_exist, "whether a binding must exist")?,
                 binding.descendant.map(|id| array(id, "a binding descendant").map(rtdb_value::coord::DatabaseId)).transpose()?,
-                binding.attach_only.unwrap_or(false),
+                required(binding.attach_only, "whether a binding only attaches")?,
             ).ok_or_else(|| invalid("A binding reference has incompatible intent fields"))?,
         })
     }).collect()
@@ -2087,6 +2087,13 @@ mod tests {
             let mut encoded = mutation(&op);
             assert_eq!(mutation_of(encoded.clone()).unwrap(), op);
             let Some(proto::mutation::Kind::PutBound(bound)) = encoded.kind.as_mut() else { unreachable!() };
+            for first in [true, false] {
+                let mut silent = bound.clone();
+                let flags = &mut silent.bindings[0];
+                if first { flags.must_exist = None } else { flags.attach_only = None }
+                let silent = proto::Mutation { kind: Some(proto::mutation::Kind::PutBound(silent)) };
+                assert_eq!(mutation_of(silent).unwrap_err().code, invalid("").code, "a lost flag is not read as false");
+            }
             bound.bindings[0].proposed_unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
             assert_eq!(mutation_of(encoded).unwrap_err().code, invalid("").code);
 

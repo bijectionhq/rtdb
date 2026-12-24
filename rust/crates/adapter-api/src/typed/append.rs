@@ -13,7 +13,7 @@ use rtdb_typed::{
 use tonic::Status;
 
 use super::{rows::{SubmitBatch, SubmitRow}, submit_rows, submit_rows_columnar};
-use crate::{data::v1 as proto, status::invalid_request_status};
+use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, told::field::present};
 
 fn permit(digest: &[u8]) -> Result<(), Status> {
     require(digest.len() == 32, "adapter permit digest must be 32 bytes")
@@ -135,8 +135,8 @@ fn mutations(
 fn ordered_bindings(bindings: &[proto::UnitBindingRef], mutation_index: u32) -> Result<(), Status> {
     if bindings.iter().any(|binding| {
         let has_descendant = binding.descendant.is_some();
-        (binding.must_exist && has_descendant) || (binding.attach_only && !has_descendant)
-            || (binding.must_exist && binding.attach_only)
+        let (must_exist, attach_only) = (binding.must_exist == Some(true), binding.attach_only == Some(true));
+        (must_exist && has_descendant) || (attach_only && !has_descendant) || (must_exist && attach_only)
     }) {
         let reason = proto::refusal::Reason::InvalidMutation(proto::refusal::InvalidMutation { mutation_index });
         let refusal = proto::Refusal::new(reason, proto::RefusalEffect::NotApplied);
@@ -565,9 +565,9 @@ pub fn binding_ref_from_wire(binding: &proto::UnitBindingRef) -> Result<BindingR
         subject: binding.subject.as_ref().try_into().map_err(|_| invalid())?,
         intent: BindingIntent::from_unit(
             BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?,
-            binding.must_exist,
+            present("binding.must_exist", binding.must_exist).map_err(field_refused)?,
             binding.descendant.as_deref().map(|id| rtdb_value::coord::DatabaseId::from_slice(id).ok_or_else(invalid)).transpose()?,
-            binding.attach_only,
+            present("binding.attach_only", binding.attach_only).map_err(field_refused)?,
         ).ok_or_else(invalid)?,
     })
 }
@@ -577,9 +577,9 @@ pub fn binding_ref_to_wire(binding: &BindingRef) -> proto::UnitBindingRef {
         place: Bytes::copy_from_slice(&binding.place),
         subject: Bytes::copy_from_slice(&binding.subject),
         proposed_unit: binding.intent.unit().bytes().into(),
-        must_exist: matches!(binding.intent, BindingIntent::Existing(_)),
+        must_exist: Some(matches!(binding.intent, BindingIntent::Existing(_))),
         descendant: binding.intent.descendant().map(|id| Bytes::copy_from_slice(&id.0)),
-        attach_only: binding.intent.attach_only(),
+        attach_only: Some(binding.intent.attach_only()),
     }
 }
 
@@ -609,11 +609,15 @@ mod tests {
                 place: Bytes::from_static(b"place"),
                 subject: Bytes::from_static(&[4; 32]),
                 proposed_unit: dated.bytes().into(),
-                must_exist,
+                must_exist: Some(must_exist),
                 descendant,
-                attach_only,
+                attach_only: Some(attach_only),
             };
             assert_eq!(binding_ref_from_wire(&reference).unwrap().intent.unit(), dated);
+            let silent = proto::UnitBindingRef { must_exist: None, ..reference.clone() };
+            assert_eq!(binding_ref_from_wire(&silent).unwrap_err().message(), "binding.must_exist is missing");
+            let silent = proto::UnitBindingRef { attach_only: None, ..reference.clone() };
+            assert_eq!(binding_ref_from_wire(&silent).unwrap_err().message(), "binding.attach_only is missing");
             reference.proposed_unit = undated.clone().into();
             let refusal = binding_ref_from_wire(&reference).unwrap_err();
             assert_eq!(refusal.code(), tonic::Code::InvalidArgument);

@@ -26,7 +26,8 @@ use vstd::prelude::*;
 /// Encoder 7 wrote the fork list, the archive index and the custody of a staged payload without the lengths of their lists.
 /// Encoder 8 wrote the settled events and corrections, the held copies, the enrollment of a fence ledger, the kind of a fence
 /// stamp and the issuer of a fence so that a zero there and a field that is lost were the same bytes.
-pub const FOLD_ENCODER: u64 = 9;
+/// Encoder 9 left out of a stored binding that it must exist, and that it only attaches, where that was not so.
+pub const FOLD_ENCODER: u64 = 10;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
