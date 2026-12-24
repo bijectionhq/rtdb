@@ -1,0 +1,105 @@
+{
+  "summary": "What becomes of an erase whose issuer ended, before the ledger and the progress go: its receipt, a wait, or a record that the content is destroyed and which lines have no proof. The disposal pass reads the facts. A legal hold and content that may be left are never ended by time, and every other wait ends at the legal deadline at the latest.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/collection/last_word.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::word::word": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::word::waits": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::laws::a_hold_keeps_the_ledger": "verification/verus/erase_last_word/laws.rs",
+    "proof::laws::the_deadline_ends_the_wait": "verification/verus/erase_last_word/laws.rs",
+    "proof::laws::a_relative_does_not_keep_a_hopeless_wait": "verification/verus/erase_last_word/laws.rs",
+    "proof::laws::unproven_means_destroyed": "verification/verus/erase_last_word/laws.rs",
+    "proof::laws::no_erase_loses_its_ledger_without_a_word": "verification/verus/erase_last_word/laws.rs"
+  },
+  "controls": {
+    "a_hold_is_ended_by_the_deadline": {
+      "defect": "Past the legal deadline a customer is told that the content is destroyed although a legal hold keeps it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "    if asked.held || !asked.destroyed { return Word::Wait; }\n",
+          "replace": "    if (asked.held && !asked.late) || !asked.destroyed { return Word::Wait; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "content_that_is_left_counts_as_destroyed": {
+      "defect": "The record is stored while objects or keys of the ended database are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "    if asked.held || !asked.destroyed { return Word::Wait; }\n",
+          "replace": "    if asked.held { return Word::Wait; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_line_of_a_living_relative_is_given_up": {
+      "defect": "A relative lives on, and no audit says that its files are clean, yet the content is told as destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "    if asked.read && (asked.needs_pass || asked.open_elsewhere) { return Word::Wait; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wait_that_can_never_end": {
+      "defect": "A line that waits for the ended issuer itself keeps the erase pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "if asked.needs_issuer || asked.needs_pass || asked.late { Word::Unproven }",
+          "replace": "if asked.needs_pass || asked.late { Word::Unproven }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ledger_goes_under_an_erase_that_waits": {
+      "defect": "One erase that waits is passed over, and the ledger goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "find": "if matches!(words[at], Word::Wait) { return true; }",
+          "replace": "if matches!(words[at], Word::Wait) { return at == 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+          "function": "waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

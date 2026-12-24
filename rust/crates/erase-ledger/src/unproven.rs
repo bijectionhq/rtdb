@@ -1,0 +1,70 @@
+//! The last word on an erase of an ended issuer whose receipt can not be made ([`UnprovenErase`]).
+//!
+//! It stands beside the receipts ([`crate::purge_archive`]) and outlives the issuer as they do. The first one that is stored
+//! stays. A published receipt goes before it, so nobody who was shown a receipt is told later that there is no proof.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rtdb_log::terminal_register::{cas, component, read};
+use rtdb_store::register::{RegisterStore, unsettled};
+use rtdb_typed::{held_losses::HeldLosses, purge::MissingLine};
+use rtdb_value::{coord::{DatabaseId, TimedCut}, error::{Anomaly, Code, FaultKind, Kind, Result}, timestamp::Timestamp};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+const UNPROVEN_ERASE: Code = Code::new("rtdb.erasure/unproven-erase", Kind::Fault(FaultKind::CorruptObject));
+
+/// What is kept of an erase that was carried out and can not be proved.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnprovenErase {
+    pub erased: TimedCut,
+    pub requested_at: Option<Timestamp>,
+    pub target: Timestamp,
+    pub erase_by: Timestamp,
+    pub erase_ordinals: BTreeSet<u32>,
+    pub held_losses: BTreeMap<u32, HeldLosses>,
+    /// Never empty.
+    pub missing: BTreeSet<MissingLine>,
+}
+
+impl UnprovenErase {
+    fn check(&self, issuer: Uuid, position: u64) -> Result<()> {
+        if self.erased.basis.database_id() != DatabaseId::from_uuid(issuer).0 || self.erased.basis.position() != position
+            || self.missing.is_empty()
+        {
+            return Err(Anomaly::from_code(UNPROVEN_ERASE, "The record of an unproven erase names another erase or no missing line"));
+        }
+        Ok(())
+    }
+}
+
+/// Passive access to the records. Each is written once.
+pub struct UnprovenErases<'a> {
+    registers: &'a RegisterStore,
+    domain: &'a str,
+}
+
+impl<'a> UnprovenErases<'a> {
+    pub(crate) fn new(registers: &'a RegisterStore, domain: &'a str) -> Self { Self { registers, domain } }
+
+    fn key(&self, issuer: Uuid, position: u64) -> Result<String> {
+        component("domain", self.domain)?;
+        Ok(format!("erase-unproven/{}/{}/{position:016x}", self.domain, issuer.simple()))
+    }
+
+    pub async fn read(&self, issuer: Uuid, position: u64) -> Result<Option<UnprovenErase>> {
+        let Some(record) = read::<UnprovenErase>(self.registers, &self.key(issuer, position)?).await? else { return Ok(None) };
+        record.value.check(issuer, position)?;
+        Ok(Some(record.value))
+    }
+
+    /// Stores `erase` where nothing stands. A record that stands already stays as it is.
+    pub async fn record(&self, issuer: Uuid, position: u64, erase: &UnprovenErase) -> Result<()> {
+        erase.check(issuer, position)?;
+        let key = self.key(issuer, position)?;
+        if cas(self.registers, &key, None, erase).await?.applied().is_some() || self.read(issuer, position).await?.is_some() {
+            return Ok(());
+        }
+        Err(unsettled(&key))
+    }
+}

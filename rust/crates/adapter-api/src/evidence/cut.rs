@@ -92,6 +92,20 @@ impl ReplyVerifier<'_> {
         self.answer_cut(&pending.evidence)
     }
 
+    /// Verifies the answer that `erasure` was carried out and can not be proved, and gives it with the database that issued the
+    /// erase, judged as in [`Self::pending_erase`]. An answer that names no missing line is refused. It proves only that the pool
+    /// said so: the caller must not count the erase as purged.
+    pub fn unproven_erase<'p>(
+        &self, reply: &'p proto::EraseStatusReply, erasure: &[u8], pool: &str, slot: &PoolSignerSlot,
+    ) -> Result<(&'p proto::EraseUnproven, [u8; 16])> {
+        let Some(proto::erase_status_reply::Outcome::Unproven(unproven)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
+        if unproven.missing.is_empty() { return Err(Invalid::Malformed.anomaly()); }
+        let issuer = self.erase_issuer(reply, required(&unproven.erased)?, erasure)?;
+        answer::verify_unproven(unproven, &self.database, erasure, self.origin(pool), slot)?;
+        self.answer_cut(&unproven.evidence)?;
+        Ok((unproven, issuer))
+    }
+
     /// Verifies the receipt of `erasure`, whose purge is complete, and answers it with the database that issued the erase. The pool
     /// signer of `pool` in this cell sealed the receipt. Where its issuer is not this database, signed births show that it is an
     /// ancestor whose history this one began with. Another name is never taken on the node's word.

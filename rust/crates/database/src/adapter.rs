@@ -61,14 +61,14 @@ impl DatabaseHandle {
         let asked = |ordinals: &std::collections::BTreeSet<u32>| ordinal.is_none_or(|ordinal| ordinals.contains(&ordinal));
         let lost = |losses: &std::collections::BTreeMap<u32, HeldLosses>| ordinal.and_then(|ordinal| losses.get(&ordinal).cloned());
         let (state, held_losses) = match records.kept(position).await? {
-            Some(KeptErase::Receipt(receipt)) if asked(&receipt.erase_ordinals) => (receipt.state, lost(&receipt.held_losses)),
+            Some(KeptErase::Receipt(last) | KeptErase::Unproven(last)) if asked(&last.erase_ordinals) => (last.state, lost(&last.held_losses)),
             Some(KeptErase::Entry(entry)) if asked(&entry.entry().erase_ordinals) => {
                 let erased = rtdb_value::coord::Cut::new(issuer.0, position);
                 // No pin of this head is one that the issuer took.
                 let state = match Self::live_erase_status(&site, &records, erased, |_| 0).await {
                     // The entry can go between the two reads. What is left then speaks for the erase.
                     Err(error) => match records.kept(position).await? {
-                        Some(KeptErase::Receipt(receipt)) => receipt.state,
+                        Some(KeptErase::Receipt(last) | KeptErase::Unproven(last)) => last.state,
                         Some(KeptErase::Entry(_)) => return Err(error),
                         None => return Ok(None),
                     },
@@ -76,7 +76,7 @@ impl DatabaseHandle {
                 };
                 (state, lost(&entry.entry().held_losses))
             }
-            Some(KeptErase::Receipt(_) | KeptErase::Entry(_)) | None => return Ok(None),
+            Some(KeptErase::Receipt(_) | KeptErase::Unproven(_) | KeptErase::Entry(_)) | None => return Ok(None),
         };
         Ok(self.writes.births_from(issuer).await?.map(|births| InheritedErase { state, held_losses, births }))
     }

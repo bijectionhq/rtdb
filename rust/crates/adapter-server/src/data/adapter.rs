@@ -1526,6 +1526,20 @@ impl WriteCall {
                 })?;
                 EraseStatus::Pending(pending)
             }
+            rtdb_typed::purge::ErasureState::Unproven { erased, requested_at, target, erase_by, missing } => {
+                let mut unproven = proto::EraseUnproven {
+                    erased: Some(cut(erased)), target_micros: target.0, erase_by_micros: erase_by.0,
+                    missing: missing.into_iter().map(missing_line_to_wire).collect(),
+                    requested_micros: requested_at.map(|at| at.0),
+                    evidence: Some(self.answer_evidence(read_at).await?),
+                };
+                pool_statement(&self.principal, |origin, signer| {
+                    rtdb_adapter_api::evidence::answer::seal_unproven(
+                        &mut unproven, &request.database.0, &rtdb_typed::submit::erasure_id(position, ordinal), origin, signer,
+                    )
+                })?;
+                EraseStatus::Unproven(unproven)
+            }
             rtdb_typed::purge::ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence } => {
                 let mut receipt = typed_wire::purge::to_wire(&rtdb_typed::purge::PurgeOutcome {
                     erasure: rtdb_typed::submit::erasure_id(position, ordinal), erased, requested_at, observed, target, erase_by, evidence,
@@ -1837,6 +1851,28 @@ fn standing_holds_to_wire(standing: rtdb_database::standing_holds::StandingHolds
     }) }).collect();
     holds.dedup();
     proto::EraseHolds { holds, more: standing.more }
+}
+
+fn missing_line_to_wire(line: rtdb_typed::purge::MissingLine) -> proto::erase_unproven::Line {
+    use proto::erase_unproven::{Line, line::Kind};
+    use rtdb_typed::purge::MissingLine;
+    let of = |kind: Kind, database| Line { kind: kind as i32, database_id: Some(to_wire(database)), region: None };
+    let whole = |kind: Kind| Line { kind: kind as i32, database_id: None, region: None };
+    match line {
+        MissingLine::Files { database } => of(Kind::Files, database),
+        MissingLine::Root { database } => of(Kind::Root, database),
+        MissingLine::Search { database } => of(Kind::Search, database),
+        MissingLine::Rewrite { database } => of(Kind::Rewrite, database),
+        MissingLine::Disposal { database } => of(Kind::Disposal, database),
+        MissingLine::Log { database } => of(Kind::Log, database),
+        MissingLine::Images { database } => of(Kind::Images, database),
+        MissingLine::Audit => whole(Kind::Audit),
+        MissingLine::Routers => whole(Kind::Routers),
+        MissingLine::Recovery => whole(Kind::Recovery),
+        MissingLine::Resolutions => whole(Kind::Resolutions),
+        MissingLine::LostRegion { region } => Line { kind: Kind::LostRegion as i32, database_id: None, region: Some(region) },
+        MissingLine::Undated => whole(Kind::Undated),
+    }
 }
 
 fn held_losses_to_wire(losses: rtdb_typed::held_losses::HeldLosses) -> proto::HeldLosses {

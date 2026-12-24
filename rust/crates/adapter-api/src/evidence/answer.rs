@@ -25,6 +25,7 @@ use crate::{cell::v1 as cell, data::v1 as proto};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     PendingErase,
+    UnprovenErase,
     PinRegister,
     GlobalGenerations,
     PoolWatch,
@@ -34,6 +35,7 @@ impl Kind {
     const fn name(self) -> &'static [u8] {
         match self {
             Self::PendingErase => b"pending-erase",
+            Self::UnprovenErase => b"unproven-erase",
             Self::PinRegister => b"pin-register",
             Self::GlobalGenerations => b"global-generations",
             Self::PoolWatch => b"pool-watch",
@@ -110,6 +112,13 @@ fn pending(database: &[u8], erasure: &[u8], pending: &proto::ErasePending) -> St
     }
 }
 
+fn unproven(database: &[u8], erasure: &[u8], unproven: &proto::EraseUnproven) -> Stated {
+    let answer = proto::EraseUnproven { evidence: unproven.evidence.as_ref().map(unsealed), ..unproven.clone() };
+    Stated {
+        kind: Kind::UnprovenErase, subject: digest([database, erasure]), content: digest([answer.encode_to_vec().as_slice()]),
+    }
+}
+
 fn register(
     database: &[u8], accounts: &[proto::PinAccount], register: &proto::PinRegister, evidence: &proto::AnswerEvidence,
 ) -> Stated {
@@ -177,6 +186,23 @@ pub(super) fn verify_pending(
     pending(database, erasure, answer).verify(&evidence.seal, origin, slot)
 }
 
+/// Signs `answer`, which says that `erasure` was carried out and which lines of its receipt have no proof. It already carries its
+/// cut's evidence.
+pub fn seal_unproven(
+    answer: &mut proto::EraseUnproven, database: &[u8], erasure: &[u8], origin: Origin<'_>, signer: &PoolSigner,
+) -> Result<()> {
+    let seal = unproven(database, erasure, answer).sign(origin, signer)?;
+    answer.evidence.as_mut().ok_or_else(|| Invalid::Malformed.anomaly())?.seal = seal;
+    Ok(())
+}
+
+pub(super) fn verify_unproven(
+    answer: &proto::EraseUnproven, database: &[u8], erasure: &[u8], origin: Origin<'_>, slot: &PoolSignerSlot,
+) -> Result<()> {
+    let evidence = answer.evidence.as_ref().ok_or_else(|| Invalid::Malformed.anomaly())?;
+    unproven(database, erasure, answer).verify(&evidence.seal, origin, slot)
+}
+
 /// Signs the register of `database` as answered to `accounts`, with `evidence` of the cut it was counted at.
 pub fn seal_register(
     evidence: &mut proto::AnswerEvidence, answer: &proto::PinRegister, database: &[u8], accounts: &[proto::PinAccount],
@@ -239,6 +265,29 @@ mod tests {
         let mut moved = answer.clone();
         moved.evidence.as_mut().unwrap().cut.as_mut().unwrap().position = 6;
         assert!(verify_pending(&moved, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "the statement binds its cut");
+    }
+
+    #[test]
+    fn an_unproven_statement_binds_its_missing_lines_and_never_opens_as_pending() {
+        use proto::erase_unproven::{Line, line::Kind as Missing};
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let slot = signer.slot();
+        let cut = proto::Cut { database_id: Bytes::from_static(&[6; 16]), position: 5, time_micros: Some(50) };
+        let line = |kind: Missing| Line { kind: kind as i32, ..Default::default() };
+        let mut answer = proto::EraseUnproven {
+            erased: Some(cut.clone()), erase_by_micros: 9, target_micros: 8, missing: vec![line(Missing::Audit), line(Missing::Routers)],
+            evidence: Some(proto::AnswerEvidence { cut: Some(cut), ..Default::default() }), ..Default::default()
+        };
+        seal_unproven(&mut answer, &[6; 16], &[1; 16], ORIGIN, &signer).unwrap();
+        verify_unproven(&answer, &[6; 16], &[1; 16], ORIGIN, &slot).unwrap();
+
+        let fewer = proto::EraseUnproven { missing: vec![line(Missing::Audit)], ..answer.clone() };
+        assert!(verify_unproven(&fewer, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "nobody takes a missing line away");
+        assert!(verify_unproven(&answer, &[6; 16], &[2; 16], ORIGIN, &slot).is_err(), "another erase");
+        let pending = proto::ErasePending {
+            erased: answer.erased.clone(), erase_by_micros: 9, target_micros: 8, evidence: answer.evidence.clone(), ..Default::default()
+        };
+        assert!(verify_pending(&pending, &[6; 16], &[1; 16], ORIGIN, &slot).is_err());
     }
 
     #[test]

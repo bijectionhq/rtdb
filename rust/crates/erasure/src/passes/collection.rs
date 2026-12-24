@@ -74,6 +74,7 @@ mod history_floor;
 pub use history_floor::HistoryWriter;
 mod erase_retirement;
 mod disposed_log;
+mod last_word;
 pub(super) mod disposal_evidence;
 
 
@@ -3327,7 +3328,7 @@ impl Reclamation<'_> {
             // A writer can have got its claim since the question above and before the mark.
             if self.leaves_lost_remains(db_id).await? { return Ok((collected, remaining)); }
         }
-        let swept = self.sweep_disposed(&mut family, db_id).await?;
+        let swept = self.sweep_disposed(&mut family, db_id, log).await?;
         collected.deleted += swept.deleted;
         if !swept.incidents.is_empty() {
             return Err(super::erasure::ErasureIncident::failure(&swept.incidents));
@@ -3664,7 +3665,7 @@ impl Reclamation<'_> {
         Ok(found)
     }
 
-    async fn sweep_disposed(&self, family: &mut Reachability<'_>, db_id: Uuid) -> Result<Swept> {
+    async fn sweep_disposed(&self, family: &mut Reachability<'_>, db_id: Uuid, log: Option<&DatabaseLog>) -> Result<Swept> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         // A descendant can read the erase ledger, the progress and the patches through the lineage's live fork edges. A birth
@@ -3679,6 +3680,9 @@ impl Reclamation<'_> {
             let stored = disposal_evidence::patches(store, self.storage.domain_name(), db_id).await?;
             self.unread_patches(family, db_id, stored).await?.read
         };
+        // The ledger and the progress are all that a receipt can be made from, so each erase gets its last word before they go.
+        // One that waits keeps both, and everything else is swept meanwhile, since its end is part of the evidence.
+        ledger_kept |= self.erases_wait(db_id, log, ledger_kept).await?;
         if !ledger_kept { ending::close(store, db_id, EndMark::Erases).await?; }
         let inventory = disposal_evidence::inventory(store, self.storage.domain_name(), db_id).await?;
         // Read after inventory. Only collect_orphans may release a leased swap claim.
@@ -3944,26 +3948,7 @@ impl Reclamation<'_> {
         }
         if tombstone.ending() == DisposalEnd::DeclaredLoss {
             // The lineage record is the last thing that leads to the lost log, so it stays until that log is destroyed.
-            let settled = match log {
-                Some(log) => match log.head().await {
-                    Ok(head) => {
-                        let lost = rtdb_log::lost_end::LostEnd::checked(db_id, &head.value)?;
-                        let lost = self.read_loss(db_id, log.surviving(&head, lost).await)?;
-                        if !self.retire_lost_log(log, lost).await? {
-                            None
-                        } else {
-                            match collection.lost_log(log, &head).await? {
-                                LostLog::Settled(deadline) => Some((lost.end(), deadline)),
-                                LostLog::Unnamed | LostLog::Held => None,
-                            }
-                        }
-                    }
-                    Err(logkeeper_contract::Refusal::NotFound) => None,
-                    Err(error) => return Err(rtdb_log::log_error(error)),
-                },
-                None => None,
-            };
-            let Some((end, log_deadline)) = settled else {
+            let Some((end, log_deadline)) = self.lost_log_settled(db_id, log).await? else {
                 return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
             };
             collection.prepare_declared_loss_completion(db_id, end, log_deadline).await?;

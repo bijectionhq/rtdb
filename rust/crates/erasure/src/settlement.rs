@@ -9,11 +9,12 @@
 
 pub(crate) mod lost_regions;
 mod member_log;
+mod missing;
 mod source_region;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_erase_ledger::{erase_ledger::{self, Entry, MaskingMarks, PunctureLeft}, purge_archive::{ArchivedPurge, PurgeArchive}, retirement};
+use rtdb_erase_ledger::{erase_ledger::{self, Entry, MaskingMarks, PunctureLeft}, purge_archive::{ArchivedPurge, PurgeArchive}, retirement, unproven::UnprovenErase};
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, LogReview, MemberDischarge, PurgeFacts, Retirement};
@@ -55,6 +56,8 @@ pub struct RetiredErase {
 pub enum KeptErase {
     /// The published receipt. It outlives the issuer, with its ledger and its keys.
     Receipt(RetiredErase),
+    /// The issuer ended without the evidence for a receipt, and the record names each line that is missing.
+    Unproven(RetiredErase),
     /// The entry of its ledger, which stays while a relative reads it.
     Entry(Box<CommittedErase>),
 }
@@ -107,19 +110,31 @@ impl<'a> ErasureRecords<'a> {
     }
 
     /// What a relative of the issuer can still say of the erase at `position`. `None` where no erase was committed there, and where
-    /// the disposal of the issuer took the entry before a receipt was published. The receipt is asked first, because the ledger
+    /// the disposal of the issuer took the entry without a last word. The receipt is asked first, because the ledger
     /// ends with its issuer. It does not say whether the entry was retired.
     pub async fn kept(&self, position: u64) -> Result<Option<KeptErase>> {
-        if let Some(receipt) = self.receipt(position).await? { return Ok(Some(KeptErase::Receipt(receipt))); }
+        if let Some(last) = self.last_word(position).await? { return Ok(Some(last)); }
         match self.committed(position).await {
             Ok(entry) => Ok(entry.map(|entry| KeptErase::Entry(Box::new(entry)))),
-            // An entry can go once its receipt is published, so the receipt is asked again before anything is concluded.
-            Err(error) => match self.receipt(position).await? {
-                Some(receipt) => Ok(Some(KeptErase::Receipt(receipt))),
+            // An entry can go once the last word on its erase is stored, so that is asked again before anything is concluded.
+            Err(error) => match self.last_word(position).await? {
+                Some(last) => Ok(Some(last)),
                 None if crate::storage::ledger_sweep_begun(self.store, self.issuer).await? => Ok(None),
                 None => Err(error),
             },
         }
+    }
+
+    /// The published receipt of the erase at `position`, or the record that it can not be proved. Both outlive the ledger.
+    async fn last_word(&self, position: u64) -> Result<Option<KeptErase>> {
+        if let Some(receipt) = self.receipt(position).await? { return Ok(Some(KeptErase::Receipt(receipt))); }
+        let Some(marks) = self.marks else { return Ok(None) };
+        Ok(marks.unproven().read(self.issuer, position).await?.map(|record| {
+            let UnprovenErase { erased, requested_at, target, erase_by, erase_ordinals, held_losses, missing } = record;
+            KeptErase::Unproven(RetiredErase {
+                state: ErasureState::Unproven { erased, requested_at, target, erase_by, missing }, erase_ordinals, held_losses,
+            })
+        }))
     }
 
     async fn receipt(&self, position: u64) -> Result<Option<RetiredErase>> {

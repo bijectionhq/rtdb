@@ -40,6 +40,8 @@ pub struct EraseAnswer {
 pub enum EraseStatus {
     /// Masked, with the physical purge still owed.
     Pending(proto::ErasePending),
+    /// Destroyed, and the receipt can not be made.
+    Unproven(proto::EraseUnproven),
     Purged(proto::PurgeReceipt),
     Retired(proto::PurgeReceipt),
 }

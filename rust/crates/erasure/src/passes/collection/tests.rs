@@ -3365,7 +3365,7 @@ mod erase_retirement {
             CollectionRecords::new(store).write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: 9 }).await.unwrap();
             let reclamation = cell.reclamation(DATABASE);
             let mut family = super::super::Reachability::of(&reclamation, DATABASE).await.unwrap();
-            let swept = reclamation.sweep_disposed(&mut family, DATABASE).await.unwrap();
+            let swept = reclamation.sweep_disposed(&mut family, DATABASE, None).await.unwrap();
             let left = erase_ledger::stored_positions(store, DOMAIN, DATABASE).await.unwrap();
             if early {
                 assert!(!swept.gone);
@@ -3389,6 +3389,13 @@ mod erase_retirement {
         publish_erase(ledger, &writer, position, &[[position as u8; 32]], Default::default()).await;
         keys.publish().await.unwrap();
         tag.release_all().await.unwrap();
+    }
+
+    /// Stores that the erase at `position` can not be proved, so that the disposal of its issuer waits for it no longer.
+    async fn give_up_proof(cell: &Fixture, issuer: Uuid, position: u64) {
+        let records = crate::settlement::ErasureRecords::new(&cell.store, DOMAIN, issuer, cell.erasure.masking_marks());
+        let committed = records.committed(position).await.unwrap().unwrap();
+        records.record_unproven(&committed, [rtdb_typed::purge::MissingLine::Audit].into()).await.unwrap();
     }
 
     async fn lose_entry(cell: &Fixture, issuer: Uuid, position: u64) {
@@ -3560,9 +3567,10 @@ mod erase_retirement {
             if linked { lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap(); }
             let records = CollectionRecords::new(store);
             records.write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: 9 }).await.unwrap();
+            give_up_proof(&cell, DATABASE, 4).await;
             let reclamation = cell.reclamation(DATABASE);
             let mut family = super::super::Reachability::of(&reclamation, DATABASE).await.unwrap();
-            let swept = reclamation.sweep_disposed(&mut family, DATABASE).await.unwrap();
+            let swept = reclamation.sweep_disposed(&mut family, DATABASE, None).await.unwrap();
             assert!(!linked || !swept.gone);
 
             let patch = ObjectKey::new(format!("~objects/{}/late-patch", DATABASE.simple())).unwrap();
@@ -3578,6 +3586,47 @@ mod erase_retirement {
         }
     }
 
+    /// The issuer ended before a pass covered it, so its erase can never be proved. The ledger goes only once a record says which
+    /// line has no proof, and a relative reads that record afterwards. While the loss waits for a decision about legal holds,
+    /// the erase stays pending, however late it is.
+    #[tokio::test]
+    async fn the_ledger_of_an_ended_issuer_goes_only_after_the_last_word_on_its_erase() {
+        use crate::settlement::{ErasureRecords, KeptErase};
+        use rtdb_typed::purge::{ErasureState, MissingLine};
+
+        for held in [false, true] {
+            let (cell, ledger, writer) = retirement_fixture();
+            let store = cell.store.as_ref();
+            lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+            ledger.write(&writer, OwedEntry {
+                held_losses: Default::default(), requested_at: None, after: None, erase_ordinals: [0].into(), position: 4, t_e: ERASED, erase_by: ERASE_BY,
+                erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![DATABASE],
+                inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
+            }).await.unwrap();
+            ledger.publish_and_mark(4, None, rtdb_erase_ledger::erase_ledger::Issued { held_losses: &Default::default(), requested_at: None, time: ERASED, ordinals: &[0].into(), units: &[], resolves: &[], rows_owed: false, part_of: None, rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
+            let ending = if held { DisposalEnd::DeclaredLoss } else { DisposalEnd::Unborn };
+            CollectionRecords::new(store).write_tombstone(DATABASE, None, ending).await.unwrap();
+            witness_from(&cell.world, ERASE_BY.0 + 1);
+
+            let reclamation = cell.reclamation(DATABASE);
+            let mut family = super::super::Reachability::of(&reclamation, DATABASE).await.unwrap();
+            for _ in 0..3 { reclamation.sweep_disposed(&mut family, DATABASE, None).await.unwrap(); }
+            let left = erase_ledger::stored_positions(store, DOMAIN, DATABASE).await.unwrap();
+            let kept = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks()).kept(4).await.unwrap().unwrap();
+            if held {
+                assert_eq!(left, [4], "no deadline ends a hold");
+                assert!(matches!(kept, KeptErase::Entry(_)));
+                continue;
+            }
+            assert_eq!(left, Vec::<u64>::new());
+            let KeptErase::Unproven(last) = kept else { panic!("neither pending nor purged") };
+            assert_eq!(last.erase_ordinals, [0].into());
+            let ErasureState::Unproven { erased, erase_by, missing, .. } = last.state else { panic!("the record says so") };
+            assert_eq!((erased.basis.position(), erase_by), (4, ERASE_BY));
+            assert!(missing.contains(&MissingLine::Files { database: DatabaseId::from_uuid(DATABASE) }), "{missing:?}");
+        }
+    }
+
     /// The sweep stopped after the first entry. The next pass finds a shorter ledger under the mark, and it goes on.
     #[tokio::test]
     async fn a_disposal_that_stopped_inside_the_ledger_finishes_without_an_incident() {
@@ -3586,6 +3635,7 @@ mod erase_retirement {
         lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
         for position in [4, 8] { erase_at(&cell, &ledger, DATABASE, position).await; }
         CollectionRecords::new(store).write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: 9 }).await.unwrap();
+        for position in [4, 8] { give_up_proof(&cell, DATABASE, position).await; }
         assert!(lineage::close_to_children(store, DATABASE).await.unwrap());
         lose_entry(&cell, DATABASE, 4).await;
 
@@ -3593,7 +3643,7 @@ mod erase_retirement {
         assert_eq!((active.listed.to_vec(), active.short.is_none()), (vec![8], true));
         let reclamation = cell.reclamation(DATABASE);
         let mut family = super::super::Reachability::of(&reclamation, DATABASE).await.unwrap();
-        for _ in 0..2 { reclamation.sweep_disposed(&mut family, DATABASE).await.unwrap(); }
+        for _ in 0..2 { reclamation.sweep_disposed(&mut family, DATABASE, None).await.unwrap(); }
         assert_eq!(erase_ledger::stored_positions(store, DOMAIN, DATABASE).await.unwrap(), Vec::<u64>::new());
 
         // The id is spent before the admission is forgotten, and the mark still counts two entries.

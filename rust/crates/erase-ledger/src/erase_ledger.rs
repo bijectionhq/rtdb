@@ -345,6 +345,10 @@ impl MaskingMarks {
         super::purge_archive::PurgeArchive::new(self.registers.objects(), &self.domain, store.recovery_bucket().map(str::to_owned))
     }
 
+    pub fn unproven(&self) -> super::unproven::UnprovenErases<'_> {
+        super::unproven::UnprovenErases::new(self.registers.objects(), &self.domain)
+    }
+
     /// `db`'s mark as read within [`L_KEY`], else read afresh: what a descendant reads of an ancestor's masking.
     pub async fn leased(&self, db: Uuid) -> Result<MaskingMark> {
         if rtdb_effects::buggify!("erase_ledger.mask.bypass_lease_cache", 120_000) {

@@ -1684,7 +1684,7 @@ impl HostedDatabase {
         let state = self.handle.erase_status(erased, &head).await?;
         let holds = match &state {
             rtdb_typed::purge::ErasureState::Pending { .. } => Some(self.handle.standing_holds(position, &head).await),
-            rtdb_typed::purge::ErasureState::Purged { .. } => None,
+            rtdb_typed::purge::ErasureState::Purged { .. } | rtdb_typed::purge::ErasureState::Unproven { .. } => None,
         };
         Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, held_losses, holds, read_at: current, births: Vec::new() }))
     }

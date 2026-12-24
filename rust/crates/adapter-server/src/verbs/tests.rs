@@ -3003,6 +3003,16 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
         lost_regions: Vec::new(),
         key_home: 0,
     };
+    let unproven = proto::EraseUnproven {
+        erased: Some(cut(10)), target_micros: 86_400_000_051, erase_by_micros: 1_051,
+        missing: vec![proto::erase_unproven::Line { kind: proto::erase_unproven::line::Kind::Audit as i32, ..Default::default() }],
+        ..Default::default()
+    };
+    backend.erase_status = answer(EraseStatus::Unproven(unproven.clone()));
+    let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
+    assert_eq!((reply.held_losses.as_ref(), reply.holds.as_ref()), (Some(&losses), None));
+    assert_eq!(reply.outcome, Some(Outcome::Unproven(unproven)), "neither pending nor purged");
+
     backend.erase_status = answer(EraseStatus::Purged(receipt.clone()));
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
     assert_eq!(reply.held_losses.as_ref(), Some(&losses), "every status answers what the holds lost");

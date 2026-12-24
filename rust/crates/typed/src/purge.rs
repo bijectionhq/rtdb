@@ -29,6 +29,42 @@ pub enum ErasureState {
         erased: Cut, requested_at: Option<Timestamp>, observed: Timestamp, target: Timestamp, erase_by: Timestamp,
         evidence: PurgeEvidence,
     },
+    /// The issuer ended, everything that RTDB kept of it is destroyed, and the receipt can not be made: `missing` names each
+    /// line whose evidence did not come, and it never will. It is no purge receipt, and it is final.
+    Unproven {
+        erased: Cut, requested_at: Option<Timestamp>, target: Timestamp, erase_by: Timestamp, missing: BTreeSet<MissingLine>,
+    },
+}
+
+/// One line of a purge receipt whose evidence did not come before the records of the ended issuer went.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum MissingLine {
+    /// No erase pass covered the files of `database`.
+    Files { database: DatabaseId },
+    /// `database` published a root over files of an older mask, and no audit passed over it.
+    Root { database: DatabaseId },
+    /// The files of `database` were not searched by unit.
+    Search { database: DatabaseId },
+    /// `database` was claimed for a rewrite, or its staging still held the units, and nothing recorded that it was done.
+    Rewrite { database: DatabaseId },
+    /// The settled disposal of `database` was not recorded for the erase.
+    Disposal { database: DatabaseId },
+    /// The frames of the log of `database` were not recorded as destroyed.
+    Log { database: DatabaseId },
+    /// The catalog images and uploads of `database` were not recorded as retired.
+    Images { database: DatabaseId },
+    /// No audit under the family's mask passed last.
+    Audit,
+    /// A learned router that the erase reached was not recorded as retired.
+    Routers,
+    /// The recovery region was not confirmed to hold the punctures.
+    Recovery,
+    /// An erase that names rows in place of this one did not settle.
+    Resolutions,
+    /// The lost region that the family was imported from, whose storage nobody stated destroyed.
+    LostRegion { region: String },
+    /// Every line has its evidence, and one of them has no recorded time.
+    Undated,
 }
 
 /// One surface RTDB keeps copies of an erased version on.

@@ -91,6 +91,17 @@
     },
     {
       "paths": [
+        "rust/crates/erasure/src/passes/collection/last_word.rs"
+      ],
+      "require": {
+        "an erase of an ended issuer is judged only after a receipt that could be published was": "if records\\.has_last_word\\(position\\)\\.await\\? \\{ return Ok\\(None\\); \\}\\s*let Some\\(committed\\) = records\\.committed\\(position\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*Ok\\(if records\\.publish_settled\\(&committed\\)\\.await\\? \\{ None \\} else \\{ Some\\(committed\\) \\}\\)",
+        "the wait for a decision about a loss counts as a hold, and so does an ending that is not recorded": "Some\\(ended\\) => CollectionRecords::new\\(store\\)\\.loss_waits\\(&ended\\)\\.await\\?,\\s*None => true,\\s*\\};\\s*let gone = !held && self\\.nothing_left_to_read\\(issuer, log\\)\\.await\\?;",
+        "nothing is concluded before the content is gone, and the record names what was missing then": "if held \\|\\| !gone \\{ return Ok\\(Word::Wait\\); \\}\\s*let missing = records\\.missing_lines\\(committed\\)\\.await\\?;[\\s\\S]*?for database in others \\{ destroyed &= ledger\\.disposal_settled\\(database\\)\\.await\\?\\.is_some\\(\\); \\}[\\s\\S]*?if said == Word::Unproven \\{ records\\.record_unproven\\(committed, missing\\)\\.await\\?; \\}\\s*Ok\\(said\\)",
+        "content is gone once no object is stored and the last lease on a key of the log is past": "if !disposal_evidence::inventory\\(store, self\\.storage\\.domain_name\\(\\), issuer\\)\\.await\\?\\.objects_and_claims\\.is_empty\\(\\) \\{ return Ok\\(false\\); \\}[\\s\\S]*?Ok\\(leased_until\\.judge\\(self\\.time\\.witness_scope\\(\\)\\.await\\?\\) == DeadlineVerdict::Past\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/reclaim-ledger/src/collection/loss_holds.rs"
       ],
       "require": {
@@ -104,7 +115,7 @@
       ],
       "require": {
         "a disposal asks for the closing of the claims before it reads one": "async fn record_disposal\\([^{]*\\{\\s*let records = CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\);\\s*records\\.close_claims\\(db_id, ending, false\\)\\.await\\?;\\s*if !records\\.has_final_retirement\\(db_id\\)\\.await\\? \\{[\\s\\S]*?let mut retired = self\\.ended_reach\\(db_id\\)\\.await\\?;",
-        "the erases of a disposed database end once nothing is linked to it and nobody reads a patch of it, and before the sweep lists anything": "let linked = self\\.has_lineage_holds\\(db_id\\)\\.await\\? \\|\\| !lineage::close_to_children\\(store, db_id\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let mut ledger_kept = linked \\|\\| \\{\\s+let stored = disposal_evidence::patches\\(store, self\\.storage\\.domain_name\\(\\), db_id\\)\\.await\\?;\\s+self\\.unread_patches\\(family, db_id, stored\\)\\.await\\?\\.read\\s+\\};\\s+if !ledger_kept \\{ ending::close\\(store, db_id, EndMark::Erases\\)\\.await\\?; \\}\\s+let inventory = disposal_evidence::inventory\\(store, self\\.storage\\.domain_name\\(\\), db_id\\)\\.await\\?;[\\s\\S]*?let outstanding = collection\\.claims\\(db_id\\)\\.await\\?;",
+        "the erases of a disposed database end once nothing is linked to it and nobody reads a patch of it, and before the sweep lists anything": "let linked = self\\.has_lineage_holds\\(db_id\\)\\.await\\? \\|\\| !lineage::close_to_children\\(store, db_id\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let mut ledger_kept = linked \\|\\| \\{\\s+let stored = disposal_evidence::patches\\(store, self\\.storage\\.domain_name\\(\\), db_id\\)\\.await\\?;\\s+self\\.unread_patches\\(family, db_id, stored\\)\\.await\\?\\.read\\s+\\};\\s*(?://[^\\n]*\\n\\s*)*ledger_kept \\|= self\\.erases_wait\\(db_id, log, ledger_kept\\)\\.await\\?;\\s+if !ledger_kept \\{ ending::close\\(store, db_id, EndMark::Erases\\)\\.await\\?; \\}\\s+let inventory = disposal_evidence::inventory\\(store, self\\.storage\\.domain_name\\(\\), db_id\\)\\.await\\?;[\\s\\S]*?let outstanding = collection\\.claims\\(db_id\\)\\.await\\?;",
         "a patch with a reader counts as read, and so does one that cannot be judged": "async fn unread_patches\\([\\s\\S]*?match family\\.erase_reader\\(issuer, &patch\\)\\.await \\{\\s+Ok\\(Reader::Found\\(_\\)\\) => \\{ found\\.read = true; \\}\\s+Ok\\(Reader::Absent\\(_\\)\\) => \\{ found\\.unread\\.insert\\(patch\\); \\}\\s+Err\\(error\\) => \\{[\\s\\S]*?found\\.read = true;\\s+\\}"
       }
     },

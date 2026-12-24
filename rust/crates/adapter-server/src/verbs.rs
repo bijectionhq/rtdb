@@ -1061,6 +1061,7 @@ where
             (held_losses, holds, issuer_lineage) = (answer.held_losses, answer.holds, answer.issuer_lineage);
             match answer.status {
                 EraseStatus::Pending(pending) => Outcome::Pending(pending),
+                EraseStatus::Unproven(unproven) => Outcome::Unproven(unproven),
                 EraseStatus::Purged(receipt) => Outcome::Purged(receipt),
                 EraseStatus::Retired(receipt) => Outcome::Retired(receipt),
             }

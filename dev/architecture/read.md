@@ -1903,6 +1903,7 @@ An answer that is not a commit carries a signed cut, which tells the caller whic
 | --- | --- | --- |
 | Ordinary read, including a receipt lookup | `ReadRequest.signed_cut` | `ReadPage.signed_cut` |
 | Pending erase status | always | `ErasePending.evidence`: cut, signed cut, pool statement |
+| Status of an erase that can not be proved | always | `EraseUnproven.evidence`: cut, signed cut, pool statement of its own kind |
 | Pin register | always | `ReadPinRegisterReply.evidence`: cut, signed cut, pool statement |
 | Named generations | always | the frame at the cut under its Exact seal, and the pool statement in `seal` |
 

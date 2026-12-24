@@ -353,6 +353,57 @@ message ErasePending {
   optional sint64 requested_micros = 7;
 }
 
+// The erase was carried out and its proof can not be made. The database that issued it ended, everything that RTDB kept of it
+// is destroyed, and the records that a receipt is made from went without the evidence of the lines in missing. The answer is
+// final. It is no purge receipt, and a client must not count the erase as proved.
+message EraseUnproven {
+  // One line of a receipt whose evidence did not come.
+  message Line {
+    enum Kind {
+      KIND_UNSPECIFIED = 0;
+      // No erase pass covered the files of the database.
+      FILES = 1;
+      // The database published a root over files of an older mask, and no audit passed over it.
+      ROOT = 2;
+      // The files of the database were not searched by unit.
+      SEARCH = 3;
+      // Nothing recorded that the claimed rewrite of the database was done.
+      REWRITE = 4;
+      // The settled disposal of the database was not recorded for the erase.
+      DISPOSAL = 5;
+      // The frames of the database's log were not recorded as destroyed.
+      LOG = 6;
+      // The catalog images and uploads of the database were not recorded as retired.
+      IMAGES = 7;
+      // No audit under the family's mask passed last.
+      AUDIT = 8;
+      // A learned router that the erase reached was not recorded as retired.
+      ROUTERS = 9;
+      // The recovery region was not confirmed to hold the punctures.
+      RECOVERY = 10;
+      // An erase that names rows in place of this one did not settle.
+      RESOLUTIONS = 11;
+      // Nobody stated that the storage of the lost region is destroyed.
+      LOST_REGION = 12;
+      // Every line has its evidence, and one has no recorded time.
+      UNDATED = 13;
+    }
+    Kind kind = 1;
+    // 16 bytes. Present for FILES through IMAGES.
+    optional bytes database_id = 2;
+    // Present for LOST_REGION alone.
+    optional string region = 3;
+  }
+  Cut erased = 1;
+  sint64 erase_by_micros = 2;
+  sint64 target_micros = 3;
+  // Never empty.
+  repeated Line missing = 4;
+  // The committed cut this status was read at, and who read it.
+  AnswerEvidence evidence = 5;
+  optional sint64 requested_micros = 6;
+}
+
 message EraseStatusReply {
   bytes database_id = 100;
   oneof outcome {
@@ -360,8 +411,9 @@ message EraseStatusReply {
     PurgeReceipt purged = 2;
     Refusal refusal = 3;
     PurgeReceipt retired = 4;
+    EraseUnproven unproven = 8;
   }
-  // What the erase took from the legal holds. Beside pending, purged and retired alike, and the same at every read: the
+  // What the erase took from the legal holds. Beside pending, purged, retired and unproven alike, and the same at every read: the
   // erase's own decision fixed it. Absent beside a refusal, and where the erase counted nothing.
   // It is no part of the pending statement nor of the receipt's seal.
   HeldLosses held_losses = 5;

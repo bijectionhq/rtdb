@@ -10242,3 +10242,11 @@ verification/verus/bind_run/laws.rs	-	verus	keep	r-w1-core	A birth is told only 
 verification/verus/bind_run/laws.rs	bind_run	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
 verification/verus/bind_run/proof.rs	-	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
 verification/verus/bind_run/proof.rs	bind_run	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
+rust/crates/erasure/src/passes/collection/last_word.rs	erase_last_word	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
+rust/crates/erasure/src/passes/collection/last_word/word.rs	erase_last_word	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
+verification/verus/erase_last_word/area.json	-	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
+verification/verus/erase_last_word/area.json	erase_last_word	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
+verification/verus/erase_last_word/laws.rs	-	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
+verification/verus/erase_last_word/laws.rs	erase_last_word	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
+verification/verus/erase_last_word/proof.rs	-	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active
+verification/verus/erase_last_word/proof.rs	erase_last_word	verus	keep	r-w1-core	the last word on an erase whose issuer ended, before its ledger goes (erase_last_word)	design	active

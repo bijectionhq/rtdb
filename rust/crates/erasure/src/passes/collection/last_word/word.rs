@@ -1,0 +1,83 @@
+//! What becomes of the records of an erase whose issuer ended, before its ledger may go.
+//!
+//! Verus area `erase_last_word`.
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What a disposal pass read of one erase of the ended issuer.
+#[derive(Clone, Copy)]
+pub(super) struct Asked {
+    /// Every line of the receipt is settled, and the receipt is published.
+    pub(super) proved: bool,
+    /// A legal hold applies to what the issuer left, or nobody ruled on it yet.
+    pub(super) held: bool,
+    /// Nothing that the issuer stored is left but the records of its erases, its log can not be read, and every other database
+    /// that an open line names has gone too.
+    pub(super) destroyed: bool,
+    /// A relative can still read the ledger, so the family goes on.
+    pub(super) read: bool,
+    /// A line is open that waits for the issuer itself. Its records go before its disposal settles, so it never comes.
+    pub(super) needs_issuer: bool,
+    /// A line is open that only a pass over the family could settle. None runs any more without a root of the issuer.
+    pub(super) needs_pass: bool,
+    /// A line is open that says something of more than the issuer's own remains, and a review, a statement of an operator or
+    /// another erase can still settle it.
+    pub(super) open_elsewhere: bool,
+    /// The legal deadline of the erase is past by the keepers' time.
+    pub(super) late: bool,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Word {
+    /// The receipt says it.
+    Proved,
+    /// The records stay, and the next pass asks again.
+    Wait,
+    /// Destroyed, and not provable: the record names the lines that are missing.
+    Unproven,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Everything is gone. Where relatives live on, no open line leaves a doubt about what they store.
+pub(crate) open spec fn all_gone(asked: Asked) -> bool {
+    !asked.held && asked.destroyed && (asked.read ==> !asked.needs_pass && !asked.open_elsewhere)
+}
+
+/// A line never comes, or the law gives no more time for it.
+pub(crate) open spec fn no_proof_comes(asked: Asked) -> bool { asked.needs_issuer || asked.needs_pass || asked.late }
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Proved <==> asked.proved,
+    out is Unproven <==> !asked.proved && all_gone(asked) && no_proof_comes(asked),
+))]
+pub(super) fn word(asked: Asked) -> Word {
+    if asked.proved { return Word::Proved; }
+    if asked.held || !asked.destroyed { return Word::Wait; }
+    if asked.read && (asked.needs_pass || asked.open_elsewhere) { return Word::Wait; }
+    if asked.needs_issuer || asked.needs_pass || asked.late { Word::Unproven } else { Word::Wait }
+}
+
+/// Whether the ledger has to stay for one of the erases.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> exists|at: int| 0 <= at < words@.len() && #[trigger] words@[at] is Wait,
+))]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(super) fn waits(words: &[Word]) -> bool {
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant at <= words@.len(), forall|before: int| 0 <= before < at ==> !(#[trigger] words@[before] is Wait),
+        decreases words@.len() - at,
+    ))]
+    while at < words.len() {
+        if matches!(words[at], Word::Wait) { return true; }
+        at += 1;
+    }
+    false
+}
