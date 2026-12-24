@@ -1310,10 +1310,10 @@ class LogShellTests(ShellCase):
         )
 
     def test_a_sealed_terminal_head_alone_cannot_witness_disposal(self):
-        empty = "EndWitness::Drop(Head::End { end, cause: EndCause::Terminal { memo, .. }, last_masking, .. }) if memo.is_empty() => {"
+        decided = "decided: !memo.is_empty()"
         self.check_rejected_replacements(
-            "terminal-disposal", "disposal checks a terminal end and requires the recorded drop for a nonempty memo",
-            empty, (empty.replace(" if memo.is_empty()", ""),),
+            "terminal-disposal", "a memo and a split are shown as a decision, and only an own head counts",
+            decided, ("decided: false",),
         )
 
     def test_terminal_disposal_cannot_substitute_the_local_clock_for_keeper_time(self):
@@ -1339,7 +1339,7 @@ class LogShellTests(ShellCase):
             "Duration::from_secs(evidence.retain_for)", ("Duration::from_secs(0)",),
         )
         self.check_rejected_replacements(
-            "terminal-disposal", "disposal checks a terminal end and requires the recorded drop for a nonempty memo",
+            "terminal-disposal", "a recorded drop is compared with the decision of the head and keeps its retention time",
             "retain_until: dropped.retain_until()", ("retain_until: request.retain_until",),
         )
 

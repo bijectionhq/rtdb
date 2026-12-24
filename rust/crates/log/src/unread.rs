@@ -1,13 +1,14 @@
 //! What an ended log still answers for generations that no stored root or sealed pack certifies.
 
 use logkeeper_contract::{BoxFuture, Checkpoint, DbRef, EndCause, Head, Lsn, Member, Predecessor, Refusal, SegmentGenesis, SegmentId, SegmentRef};
+use rtdb_effects::plan::drive;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     DatabaseLog, HistoryHolding, HistoryRead, HistoryRelease, SegmentRetirementProbe,
     database_scope::{SegmentKeepers, keeper_release::{Owing, header_issued_ms, predecessor_issued_by_ms}},
     log_error,
-    ended::{EndKind, LogEnded},
+    ended::LogEnded,
     lost_end::GivenUp,
 };
 
@@ -15,9 +16,11 @@ pub(crate) mod accounting;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod asked;
 mod descent;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod walk;
 
 pub use asked::Asked;
-use asked::split_asked;
+use walk::{GivenEnd, HeadEnd, SegmentAccount};
 
 /// The observation that proves a range can never be read again. A keeper or key home that does not answer proves nothing,
 /// and neither does a quorum of keepers that hold nothing: a silent member can still hold the frames and return.
@@ -37,14 +40,13 @@ pub struct DestroyedStore {
     pub statement: String,
 }
 
-/// The inclusive range `[from, through]`, which the named segment held, or could have held where no opened segment says
-/// which one did.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct UnreadableRange {
-    pub from: u64,
-    pub through: u64,
-    pub evidence: UnreadableEvidence,
-}
+/// A range that can never be read again.
+pub type UnreadableRange = walk::UnreadableRange<UnreadableEvidence>;
+
+/// What [`DatabaseLog::account_uncovered`] says of the positions that it was asked for.
+pub type UncoveredHistory = walk::UncoveredHistory<UnreadableEvidence>;
+
+type Extent = walk::Extent<SegmentRef, UnreadableEvidence>;
 
 /// The operator's permanent records of keeper stores that no longer exist.
 pub trait DestroyedStores: Send + Sync {
@@ -61,31 +63,6 @@ pub struct NoneDestroyed;
 impl DestroyedStores for NoneDestroyed {
     fn statement<'a>(&'a self, _: &'a Member) -> BoxFuture<'a, Result<Option<String>>> { Box::pin(async { Ok(None) }) }
     fn answered(&self, _: &logkeeper_contract::Member, _: &str) {}
-}
-
-/// Every position that was asked for, once each. Only [`DatabaseLog::account_uncovered`] makes one.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct UncoveredHistory {
-    unreadable: Vec<UnreadableRange>,
-    not_asked: Vec<(u64, u64)>,
-    owes_erase: bool,
-    last_segment_opens: bool,
-}
-
-impl UncoveredHistory {
-    pub fn unreadable(&self) -> &[UnreadableRange] { &self.unreadable }
-
-    /// The parts of the given ranges that [`Asked`] left out. Nothing is known about them.
-    pub fn not_asked(&self) -> &[(u64, u64)] { &self.not_asked }
-
-    /// Whether an opened generation may hold an erase that was never published. It lies after the last published one, and
-    /// the log has a masking record at or after it. An opening does not say which records erase, so a later record that
-    /// masks for another reason also counts.
-    pub fn owes_erase(&self) -> bool { self.owes_erase }
-
-    /// Whether an asked position of the last segment opened now. Then it was only out of reach when the disposal tried to
-    /// certify it, and the next pass can.
-    pub fn last_segment_opens(&self) -> bool { self.last_segment_opens }
 }
 
 /// A segment that is neither opened nor proven unreadable, and what would settle it.
@@ -113,18 +90,34 @@ pub enum Accounting {
     Undecided(UndecidedSegment),
 }
 
-/// The first position of the last segment that `head`, an End, names.
-fn last_segment_from(head: &Head) -> Option<u64> {
+/// The end that `head` names, when it is one.
+fn head_end(head: &Head) -> Option<HeadEnd> {
     match head {
-        Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Some(last.base.0),
-        _ => None,
+        Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } =>
+            Some(HeadEnd { end: end.0, last_from: Some(last.base.0) }),
+        Head::End { end, .. } => Some(HeadEnd { end: end.0, last_from: None }),
+        Head::Hot { .. } | Head::Cold(_) => None,
     }
+}
+
+/// The positions of `segment` from its base through `end`.
+fn held_through(segment: SegmentRef, end: Lsn) -> Extent {
+    Extent::Segment { base: segment.genesis.base.0, end: end.0, segment }
 }
 
 /// Why a walk stopped before the end of its ranges.
 enum Stop {
     Undecided(UndecidedSegment),
     Failed(Anomaly),
+}
+
+impl From<walk::Refusal> for Stop {
+    fn from(refusal: walk::Refusal) -> Self {
+        Self::Failed(log_error(match refusal {
+            walk::Refusal::OtherEnd | walk::Refusal::BadRange => Refusal::InvalidBasis,
+            walk::Refusal::Stuck | walk::Refusal::Stray => Refusal::Corrupted,
+        }))
+    }
 }
 
 impl From<Anomaly> for Stop {
@@ -166,14 +159,6 @@ struct LostSegment {
     base: Lsn,
     end: Lsn,
     evidence: UnreadableEvidence,
-}
-
-/// What holds one position of the log.
-enum Extent {
-    Segment { segment: SegmentRef, end: Lsn },
-    /// Every segment that could hold the position is proven unreadable, one by one.
-    Unreadable { through: Lsn, evidence: Vec<UnreadableEvidence> },
-    BeforeOwn { through: Lsn },
 }
 
 /// What the keepers on record for one segment say about it.
@@ -221,54 +206,27 @@ impl DatabaseLog {
     ) -> std::result::Result<UncoveredHistory, Stop> {
         let head = self.head().await.map_err(log_error)?;
         self.check_head(&head.value).map_err(log_error)?;
-        if ended.db() != self.database() || ended.kind() != EndKind::Dropped || !matches!(&head.value, Head::End { .. })
-            || head.value.recorded() != ended.end()
-        {
-            return Err(log_error(Refusal::InvalidBasis).into());
-        }
-        let last_masking = ended.last_masking();
-        let mut history = UncoveredHistory::default();
-        let last_from = last_segment_from(&head.value);
-        let (needed, left_out) = split_asked(asked, ranges, last_from);
-        history.not_asked = left_out;
-        for (from, last) in needed {
-            if from == 0 || from > last || last > ended.end().0 { return Err(log_error(Refusal::InvalidBasis).into()); }
-            let mut at = from;
-            loop {
-                let through = match self.uncovered_extent(&head.value, Lsn(at), destroyed).await? {
-                    Extent::BeforeOwn { through } => through.0,
-                    Extent::Unreadable { through, evidence } => {
-                        let through = through.0.min(last);
-                        history.unreadable.extend(evidence.into_iter().map(|evidence| UnreadableRange { from: at, through, evidence }));
-                        through
-                    }
-                    Extent::Segment { segment, end } => {
-                        let owes = |at: Lsn, version: u64| accounting::may_owe_erase(at.0, last_masking.0, version, erased_through);
-                        let proven = history.unreadable.len();
-                        let through = self.account_segment(&segment, end, at, last, owes, destroyed, &mut history).await?;
-                        // An unreadable rest that starts at `at` means that nothing of the segment opened.
-                        history.last_segment_opens |= last_from == Some(segment.genesis.base.0)
-                            && history.unreadable.get(proven).is_none_or(|rest| rest.from > at);
-                        through
-                    }
-                };
-                match accounting::walked(at, through, last) {
-                    accounting::Walked::Stuck => return Err(log_error(Refusal::Corrupted).into()),
-                    accounting::Walked::Whole => break,
-                    accounting::Walked::Next(next) => at = next,
-                }
+        let given = GivenEnd { database: ended.db().as_u128(), kind: ended.kind(), end: ended.end().0 };
+        let first = walk::begin(self.database().as_u128(), given, head_end(&head.value), ranges, asked);
+        let (head, last_masking) = (&head.value, ended.last_masking().0);
+        let owes = |at: Lsn, version: u64| accounting::may_owe_erase(at.0, last_masking, version, erased_through);
+        let read = |ask: walk::Ask<SegmentRef>| async move {
+            match ask {
+                walk::Ask::Holder { at } => self.uncovered_extent(head, Lsn(at), destroyed).await.map(walk::Told::Holder),
+                walk::Ask::Account { segment, end, from, last } =>
+                    self.account_segment(&segment, Lsn(end), from, last, owes, destroyed).await.map(walk::Told::Account),
             }
-        }
-        Ok(history)
+        };
+        Ok(drive(first, read).await??)
     }
 
-    /// Opens the batches of one sealed segment from `from` and returns the last position accounted for.
-    #[allow(clippy::too_many_arguments)]
+    /// Opens the batches of one sealed segment from `from` to `last`, or to its `end` where that comes first.
     async fn account_segment(
         &self, segment: &SegmentRef, end: Lsn, from: u64, last: u64, owes: impl Fn(Lsn, u64) -> bool,
-        destroyed: &dyn DestroyedStores, history: &mut UncoveredHistory,
-    ) -> std::result::Result<u64, Stop> {
+        destroyed: &dyn DestroyedStores,
+    ) -> std::result::Result<SegmentAccount<UnreadableEvidence>, Stop> {
         let last = last.min(end.0);
+        let mut owes_erase = false;
         let mut at = from;
         while at <= last {
             let batch = match self.retained_frame_batch(segment, Lsn(at), Some(end)).await {
@@ -287,8 +245,7 @@ impl DatabaseLog {
                         };
                         self.stored_nowhere(&named, at, destroyed).await?
                     };
-                    history.unreadable.push(UnreadableRange { from: at, through: last, evidence });
-                    return Ok(last);
+                    return Ok(SegmentAccount { through: last, unread: Some((at, evidence)), owes_erase });
                 }
             };
             let seal = batch.witness().seal.ok_or_else(|| log_error(Refusal::Corrupted))?;
@@ -299,13 +256,13 @@ impl DatabaseLog {
                 let position = Lsn(seal.previous_last.0 + 1 + offset as u64);
                 frame.verify(batch.witness(), position)?;
                 let version = frame.opening.header.coordinates()?.version(position)?;
-                history.owes_erase |= position.0 >= at && position.0 <= last && owes(position, version.0);
+                owes_erase |= position.0 >= at && position.0 <= last && owes(position, version.0);
             }
             let through = seal.last.0.min(last);
-            let Some(next) = through.checked_add(1) else { return Ok(through) };
+            let Some(next) = through.checked_add(1) else { break };
             at = next;
         }
-        Ok(last)
+        Ok(SegmentAccount { through: last, unread: None, owes_erase })
     }
 
     /// Descends from the checked end to what holds `at`. Unlike [`DatabaseLog::segment_holding_from`], it passes through
@@ -325,19 +282,19 @@ impl DatabaseLog {
         loop {
             let (segment, end) = match below {
                 Below::Segment { segment, end } => (segment, end),
-                Below::BeforeOwn { through } => return Ok(Extent::BeforeOwn { through }),
+                Below::BeforeOwn { through } => return Ok(Extent::BeforeOwn { through: through.0 }),
                 Below::Lost(lost) if at >= lost.base =>
-                    return Ok(Extent::Unreadable { through: lost.end, evidence: vec![lost.evidence] }),
+                    return Ok(Extent::Unreadable { through: lost.end.0, evidence: vec![lost.evidence] }),
                 Below::Lost(lost) => {
                     walked.push(lost.id);
                     match self.below_lost(lost, at, &walked, destroyed).await? {
-                        Extent::Segment { segment, end } => (segment, end),
+                        Extent::Segment { segment, end, .. } => (segment, Lsn(end)),
                         extent => return Ok(extent),
                     }
                 }
             };
             match descent::descend(above.map(|above| above.0), segment.genesis.base.0, end.0, at.0) {
-                descent::Descent::Holds => return Ok(Extent::Segment { segment, end }),
+                descent::Descent::Holds => return Ok(held_through(segment, end)),
                 descent::Descent::Broken => return Err(log_error(Refusal::Corrupted).into()),
                 descent::Descent::Older => walked.push(segment.id),
             }
@@ -391,7 +348,7 @@ impl DatabaseLog {
             }
         }
         if let Some((segment, end)) = newest.filter(|(_, end)| at <= *end) {
-            return Ok(Extent::Segment { segment, end });
+            return Ok(held_through(segment, end));
         }
         let through = Lsn(lost.base.0.checked_sub(1).ok_or_else(|| log_error(Refusal::Corrupted))?);
         let mut evidence = Vec::with_capacity(closed.len());
@@ -407,7 +364,7 @@ impl DatabaseLog {
         }
         // The ledger took over whatever else lay here, or it was never this log's own. The lost segment held the only link.
         if evidence.is_empty() { evidence.push(lost.evidence); }
-        Ok(Extent::Unreadable { through, evidence })
+        Ok(Extent::Unreadable { through: through.0, evidence })
     }
 
     /// Opens a segment on record. It has a successor, so a fence recorded its end, and its last seal is there.
@@ -576,6 +533,7 @@ fn settled_members(
 mod tests {
     use super::*;
     use crate::{HistoryLoss, HistoryLossEvidence};
+    use super::asked::split_asked;
 
     fn member(id: u128) -> Member {
         Member {
