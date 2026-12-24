@@ -228,15 +228,24 @@ pub fn doubt_after(held: bool, effect: OutcomeEffect) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|reason: StopReason| #[trigger] call_requires(told, (reason,)),
     ensures
-        exists|reason: StopReason| #[trigger] call_ensures(told, (reason,), out.0)
-            && (reason is Cancelled <==> stop is Cancel || stop is NodeStop)
-            && (reason is DeadlineExceeded <==> stop is CallDeadline),
+        stop is StatementTime ==> call_ensures(told, (StopReason::StatementTimeout,), out.0),
+        stop is CallDeadline ==> call_ensures(told, (StopReason::DeadlineExceeded,), out.0),
+        stop is Cancel || stop is NodeStop ==> call_ensures(told, (StopReason::Cancelled,), out.0),
         out.1 is MayHaveApplied <==> write is MaybeHeld || write is Committed,
 ))]
 pub fn told_end<E, F: FnOnce(StopReason) -> E>(stop: Stop, write: WriteState, told: F) -> (E, OutcomeEffect) {
     let Ending { reason, effect } = ended(stop, write);
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost teller = told; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(teller == told);
+        match stop {
+            Stop::StatementTime => { assert(reason == StopReason::StatementTimeout); }
+            Stop::CallDeadline => { assert(reason == StopReason::DeadlineExceeded); }
+            Stop::Cancel | Stop::NodeStop => { assert(reason == StopReason::Cancelled); }
+        }
+    }
     let said = told(reason);
     #[cfg(verus_keep_ghost)]
     proof! { assert(call_ensures(teller, (reason,), said)); }

@@ -459,6 +459,28 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_deadline_is_told_as_a_cancellation": {
+      "defect": "A call that its deadline ended is told that it was cancelled.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "let Ending { reason, effect } = ended(stop, write);",
+          "replace": "let Ending { effect, .. } = ended(stop, write);\n    let reason = StopReason::Cancelled;"
+        },
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "        match stop {\n            Stop::StatementTime => { assert(reason == StopReason::StatementTimeout); }\n            Stop::CallDeadline => { assert(reason == StopReason::DeadlineExceeded); }\n            Stop::Cancel | Stop::NodeStop => { assert(reason == StopReason::Cancelled); }\n        }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/reading.rs",
+          "function": "told_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
