@@ -1278,6 +1278,9 @@ impl PoolHeads {
     /// [`super::acts::AbandonedUnborn::Occupied`]; if an earlier discard or cleanup already fenced the slot unborn,
     /// answers [`super::acts::AbandonedUnborn::Retired`]. Unknown or transient failures propagate so no reference is
     /// ever released without durable proof.
+    ///
+    /// The head slot is one per storage domain (Logkeeper's `head_key` leaves the pool out), so the fence proves that no pool
+    /// of the domain has a head for `db`, and none ever gets one.
     pub async fn retire_abandoned_unborn(&self, db: Db) -> Result<super::acts::AbandonedUnborn> {
         use sha2::{Digest as _, Sha256};
 

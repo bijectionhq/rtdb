@@ -783,11 +783,21 @@ impl RegisterDisposer<'_> {
     /// the cell-scope binding then stays. How `db` ended is recorded for good before the binding goes, so a crash between
     /// the two leaves the binding, and the repeat finds the same record. The record keeps who may hear the end, which is read
     /// before the attach of a fork ends.
+    ///
+    /// A fence says that nothing is born under `db` in the storage domain of `pool`, and no more. A birth that a pool of another
+    /// domain reserved goes on there. Its record holds the audience of the database, so it stays for the timer of that pool.
     async fn dispose_registers(
         &self, cell: &Cell, pool: &Pool, db: Db, selected_predecessor: Option<u64>,
         end: Option<(DatabaseEnd, EndedAt)>,
     ) -> Result<()> {
         let records = self.0.control_records();
+        if end.is_none()
+            && let Some(birth) = records.named(cell, db).await?.map(|record| record.value)
+            && let Some(reserved) = birth.fork_reservation_pool.or_else(|| birth.provisioned.map(|reserved| reserved.pool))
+            && reserved != *pool
+        {
+            return self.forget_disposed_dues(pool, db).await;
+        }
         let admitted = records.ended_audience(cell, db).await?;
         let prefix = rtdb_cell_records::records::ControlFamily::NameIndex.prefix(cell.as_str(), &[&db.to_string()])?;
         let mut after: Option<String> = None;
@@ -1203,49 +1213,57 @@ async fn register_disposal_accepts_a_retired_unborn_head_slot() {
         }
     }
 
-    let registers = DueStore::in_memory();
-    let cell = Cell::new("c");
-    let pool = Pool::new("p");
-    let db = Db(uuid::Uuid::from_u128(9));
-    let name = "abandoned-orders";
-    let records = registers.control_records();
-    records.index_name(&cell, db, &pool, name).await.unwrap();
-    records.claim_route(&cell, name, &pool, db, true).await.unwrap();
-    records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
-    let owner = RetryId::new("alice", b"monday");
-    records.create_named(&cell, db, &NamedRecord {
-        provisioned: Some(Provisioned {
-            owner: owner.clone(), request: "aa".into(), pool: pool.clone(), stale_work_bound_micros: None, held_until_micros: Some(7),
-        }),
-        ..NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
-    }).await.unwrap();
-    let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
-    registers.timers().arm(&disposal, "node").await.unwrap();
-    let node = NodeId::new("n");
-    let requester = DisposalRequester { pool: &pool, node: &node };
-    let key = claimed(&registers, &disposal, &node).await.marker.key();
-    let request = logkeeper_contract::RetireUnborn {
-        child: logkeeper_contract::DbRef {
-            cell: logkeeper_contract::CellId::new(cell.as_str()).unwrap(),
-            pool: logkeeper_testkit::test_pool(pool.as_str()),
-            db: logkeeper_contract::DbId(db.0.as_u128()),
-        },
-        feed_key: logkeeper_contract::FeedKey::new(b"abandoned".to_vec()).unwrap(),
-        reservation: [1; 32],
-        decision: [2; 32],
-    };
-    let receipt = logkeeper_contract::UnbornFenceReceipt::decode(&request.receipt().bytes()).unwrap();
+    for reserved in [Pool::new("p"), Pool::new("q")] {
+        let registers = DueStore::in_memory();
+        let cell = Cell::new("c");
+        let pool = Pool::new("p");
+        let db = Db(uuid::Uuid::from_u128(9));
+        let name = "abandoned-orders";
+        let records = registers.control_records();
+        records.index_name(&cell, db, &reserved, name).await.unwrap();
+        records.claim_route(&cell, name, &reserved, db, true).await.unwrap();
+        records.put_name(&reserved, name, None, &NameRecord::bound(db)).await.unwrap();
+        let owner = RetryId::new("alice", b"monday");
+        records.create_named(&cell, db, &NamedRecord {
+            provisioned: Some(Provisioned {
+                owner: owner.clone(), request: "aa".into(), pool: reserved.clone(), stale_work_bound_micros: None, held_until_micros: Some(7),
+            }),
+            ..NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        }).await.unwrap();
+        let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+        registers.timers().arm(&disposal, "node").await.unwrap();
+        let node = NodeId::new("n");
+        let requester = DisposalRequester { pool: &pool, node: &node };
+        let key = claimed(&registers, &disposal, &node).await.marker.key();
+        let request = logkeeper_contract::RetireUnborn {
+            child: logkeeper_contract::DbRef {
+                cell: logkeeper_contract::CellId::new(cell.as_str()).unwrap(),
+                pool: logkeeper_testkit::test_pool(pool.as_str()),
+                db: logkeeper_contract::DbId(db.0.as_u128()),
+            },
+            feed_key: logkeeper_contract::FeedKey::new(b"abandoned".to_vec()).unwrap(),
+            reservation: [1; 32],
+            decision: [2; 32],
+        };
+        let receipt = logkeeper_contract::UnbornFenceReceipt::decode(&request.receipt().bytes()).unwrap();
 
-    RegisterDisposer(&registers)
-        .fire_register_disposal(&cell, &requester, &EveryOwner, &UnbornHead(receipt), 0, &key)
-        .await
-        .unwrap();
-    assert!(records.named(&cell, db).await.unwrap().is_none());
-    assert!(records.name(&pool, name).await.unwrap().is_none());
-    assert!(records.read_named_route(&cell, name).await.unwrap().is_none());
-    let unborn = records.unborn_birth(&cell, db).await.unwrap().expect("the caller of the birth can still learn its end");
-    assert!(unborn.was_ordered_by(db, &owner, "aa"));
-    assert!(records.ended(&cell, db).await.unwrap().is_none(), "no database ended");
+        RegisterDisposer(&registers)
+            .fire_register_disposal(&cell, &requester, &EveryOwner, &UnbornHead(receipt), 0, &key)
+            .await
+            .unwrap();
+        if reserved != pool {
+            assert!(records.named(&cell, db).await.unwrap().is_some(), "the birth that the other pool reserved keeps its record");
+            assert!(records.unborn_birth(&cell, db).await.unwrap().is_none());
+            assert!(records.name(&reserved, name).await.unwrap().is_some());
+            continue;
+        }
+        assert!(records.named(&cell, db).await.unwrap().is_none());
+        assert!(records.name(&pool, name).await.unwrap().is_none());
+        assert!(records.read_named_route(&cell, name).await.unwrap().is_none());
+        let unborn = records.unborn_birth(&cell, db).await.unwrap().expect("the caller of the birth can still learn its end");
+        assert!(unborn.was_ordered_by(db, &owner, "aa"));
+        assert!(records.ended(&cell, db).await.unwrap().is_none(), "no database ended");
+    }
 }
 
 #[cfg(test)]

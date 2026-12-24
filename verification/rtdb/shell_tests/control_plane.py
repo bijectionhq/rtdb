@@ -3154,6 +3154,8 @@ class ControlPlaneShellTests(ShellCase):
              "records.record_end(cell, db, &rtdb_cell_records::records::EndedDatabase::of(db, birth, end, at, access)).await?;", ""),
             ("disposal records an unborn end for its caller before the birth record goes",
              "records.record_unborn(cell, db, &unborn).await?;", ""),
+            ("an unborn end keeps the birth record that another pool reserved",
+             "            && reserved != *pool\n", "            && false\n"),
             ("the kept end holds a digest of the birth key and no name", "birth_key: [u8; 32],", "birth_key: Vec<u8>,"),
             ("the first recorded end of a database stands", "self.ended_databases().create(&key, ended)", "self.ended_databases().put(&key, ended)"),
             ("a disposed end is told only to a grant that names the id and its birth key",
