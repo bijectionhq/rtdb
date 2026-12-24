@@ -1018,7 +1018,7 @@ class ProtocolsShellTests(ShellCase):
             ("the fresh head authenticates each link or a sealed local checkpoint",
              "continuation_of(&prior.genesis, None, Some(self.verifier.as_ref()))", "continuation_of(&prior.genesis, None, None)"),
             ("the fresh head authenticates each link or a sealed local checkpoint",
-             "end < at || end > segment.genesis.last_allowed", "end > segment.genesis.last_allowed"),
+             "!frame_step::closed_over(at.0, end.0, segment.genesis.last_allowed.0)", "false"),
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",
              "self.keep_parked_exact(db, head.version.0, &exact).await?,", "(),"),
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",

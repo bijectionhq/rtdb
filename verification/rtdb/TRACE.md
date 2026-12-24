@@ -1064,6 +1064,7 @@ The table says what is registered. A run record says what passed.
 | [`forwarded_part`](../verus/forwarded_part/area.json) | 4 | 3 | `rust/crates/tx/src/transact/peer/part.rs` |
 | [`frame_bound`](../verus/frame_bound/area.json) | 12 | 8 | `rust/crates/erasure/src/passes/erasure/frame_bound.rs` |
 | [`frame_keys`](../verus/frame_keys/area.json) | 6 | 6 | `rust/crates/typed/src/count_contributors/ascent.rs` |
+| [`frame_lookup`](../verus/frame_lookup/area.json) | 5 | 7 | `rust/crates/log/src/segment_log/frame_step.rs` |
 | [`fresh_cut`](../verus/fresh_cut/area.json) | 14 | 14 | `rust/crates/database/src/view_cache/turns.rs`, `rust/crates/log/src/fresh/joining.rs`, `rust/crates/writer/src/pipeline/fresh/confirm_step.rs` |
 | [`fresh_observation`](../verus/fresh_observation/area.json) | 6 | 6 | `rust/crates/adapter-api/src/evidence/observation.rs`, `rust/crates/value/src/timestamp.rs` |
 | [`gathered_parts`](../verus/gathered_parts/area.json) | 3 | 2 | `rust/crates/tx/src/publication/gathered.rs` |
@@ -1501,6 +1502,7 @@ The table says what is registered. A run record says what passed.
 | [`value_line`](../verus/value_line/area.json) | 28 | 16 | `rust/crates/fold-persisted/src/history/value_line.rs` |
 | [`variance_places`](../verus/variance_places/area.json) | 3 | 4 | `rust/crates/query-operators/src/variance_places.rs` |
 | [`varint`](../verus/varint/area.json) | 29 | 18 | `rust/crates/value/src/varint.rs` |
+| [`version_search`](../verus/version_search/area.json) | 5 | 5 | `rust/crates/log/src/search_window.rs` |
 | [`view_overlay`](../verus/view_overlay/area.json) | 23 | 13 | `rust/crates/unit-store/src/page_view/overlay.rs` |
 | [`visible_slices`](../verus/visible_slices/area.json) | 56 | 40 | `rust/crates/catalog/src/cold_manifest/standing.rs`, `rust/crates/fold-persisted/src/persisted/visible/gather.rs`, `rust/crates/fold-persisted/src/persisted/visible/start.rs`, `rust/crates/index/src/derive/coverage.rs`, `rust/crates/index/src/derive/timeline.rs`, `rust/crates/typed/src/changes/prior_slices.rs`, `rust/crates/typed/src/changes/window_step.rs`, `rust/crates/value/src/time/event_order.rs` |
 | [`visit_step`](../verus/visit_step/area.json) | 9 | 9 | `rust/crates/cell/src/residency/visit_step.rs` |

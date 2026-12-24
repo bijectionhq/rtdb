@@ -14,7 +14,7 @@ use rtdb_history::{
 use rtdb_history::frame_facts::VerifiedOpening;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}};
 use uuid::Uuid;
-use super::{charge, nomination_step::{Gap, Told, told}, packet};
+use super::{charge, frame_step, nomination_step::{Gap, Told, told}, packet};
 
 type EncodeContinuing<'a> = &'a (dyn Fn([u8; 32]) -> Result<FrameHeader> + Sync);
 type EncodeGenesis<'a> = &'a (dyn Fn([u8; 32], Option<FilterDigest>) -> Result<FrameHeader> + Sync);
@@ -306,9 +306,11 @@ impl crate::DatabaseLog {
         loop {
             match self.open_frame_point(segment, at, segment_end).await {
                 Ok(batch) => return Ok(crate::HistoryRead::Held(batch)),
-                Err(FrameBatchError::Keeper(refusal)) if segment_end.is_none()
-                    && matches!(&refusal, Refusal::NotFound | Refusal::Trimmed { .. })
-                    && !matches!(&refusal, Refusal::Trimmed { base } if *base > at)
+                Err(FrameBatchError::Keeper(refusal)) if frame_step::asks_again(segment_end.is_some(), match &refusal {
+                    Refusal::NotFound => frame_step::Withheld::Missing,
+                    Refusal::Trimmed { base } => frame_step::Withheld::Trimmed(base.0),
+                    _ => frame_step::Withheld::Other,
+                }, at.0)
                     && backoff.pause(self.monotonic.as_ref()).await => {}
                 Err(FrameBatchError::Keeper(refusal)) => {
                     return self.classify_unpinned_frame_batch_refusal(segment, at, segment_end, refusal)
@@ -418,7 +420,7 @@ impl crate::DatabaseLog {
                 let mut current = SegmentRef::new(genesis);
                 let mut visited = std::collections::HashSet::new();
                 loop {
-                    if current.genesis.base <= at || current.id == segment.id {
+                    if !frame_step::lies_above(current.id == segment.id, current.genesis.base.0, at.0) {
                         return Err(tombstoned.clone());
                     }
                     if !visited.insert(current.id) { return Err(Refusal::Corrupted); }
@@ -457,7 +459,7 @@ impl crate::DatabaseLog {
             }
             Head::End { .. } => return Err(tombstoned.clone()),
         };
-        if end < at || end > segment.genesis.last_allowed { return Err(tombstoned.clone()); }
+        if !frame_step::closed_over(at.0, end.0, segment.genesis.last_allowed.0) { return Err(tombstoned.clone()); }
         self.classify_segment_read_refusal(segment, at, Some(end), tombstoned).await
     }
 
@@ -489,9 +491,11 @@ impl crate::DatabaseLog {
         -> std::result::Result<AcceptedPage, FrameBatchError>
     {
         let page = self.segments.read(segment, at, limit).await.map_err(FrameBatchError::Keeper)?;
-        if page.segment != segment.id || page.from != at { return Err(invalid().into()); }
-        if page.committed < at { return Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound)); }
-        Ok(page)
+        match frame_step::page(page.segment == segment.id, page.from.0, page.committed.0, at.0) {
+            frame_step::Page::Holds => Ok(page),
+            frame_step::Page::NotYet => Err(FrameBatchError::Keeper(logkeeper_contract::Refusal::NotFound)),
+            frame_step::Page::Foreign => Err(invalid().into()),
+        }
     }
 
     async fn open_frame_batch(&self, segment: &SegmentRef, at: Lsn, end: Option<Lsn>)

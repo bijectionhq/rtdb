@@ -92,6 +92,7 @@ pub mod memory;
 
 pub mod seal_pack;
 
+mod search_window;
 pub mod sealed_frame;
 
 pub mod writer_seal;

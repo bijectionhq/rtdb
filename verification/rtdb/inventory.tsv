@@ -11074,3 +11074,19 @@ verification/verus/feed_admission/laws.rs	-	verus	keep	r-w1-core	A feed register
 verification/verus/feed_admission/laws.rs	feed_admission	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
 verification/verus/feed_admission/proof.rs	-	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
 verification/verus/feed_admission/proof.rs	feed_admission	verus	keep	r-w1-core	A feed registers only what it can serve [rtdb-adapter-server]	design	active
+rust/crates/log/src/segment_log/frame_step.rs	frame_lookup	verus	keep	r-w1-core	Where one frame of the log is looked for	design	active
+rust/crates/log/src/segment_log/commitment.rs	frame_lookup	verus	keep	r-w1-core	Where one frame of the log is looked for	design	active
+verification/verus/frame_lookup/area.json	-	verus	keep	r-w1-core	Where one frame of the log is looked for	design	active
+verification/verus/frame_lookup/area.json	frame_lookup	verus	keep	r-w1-core	Where one frame of the log is looked for	design	active
+verification/verus/frame_lookup/laws.rs	-	verus	keep	r-w1-core	Where one frame of the log is looked for	design	active
+verification/verus/frame_lookup/laws.rs	frame_lookup	verus	keep	r-w1-core	Where one frame of the log is looked for	design	active
+verification/verus/frame_lookup/proof.rs	-	verus	keep	r-w1-core	Where one frame of the log is looked for	design	active
+verification/verus/frame_lookup/proof.rs	frame_lookup	verus	keep	r-w1-core	Where one frame of the log is looked for	design	active
+rust/crates/log/src/search_window.rs	version_search	verus	keep	r-w1-core	The search for the frame of a version	design	active
+rust/crates/log/src/sealed_frame.rs	version_search	verus	keep	r-w1-core	The search for the frame of a version	design	active
+verification/verus/version_search/area.json	-	verus	keep	r-w1-core	The search for the frame of a version	design	active
+verification/verus/version_search/area.json	version_search	verus	keep	r-w1-core	The search for the frame of a version	design	active
+verification/verus/version_search/laws.rs	-	verus	keep	r-w1-core	The search for the frame of a version	design	active
+verification/verus/version_search/laws.rs	version_search	verus	keep	r-w1-core	The search for the frame of a version	design	active
+verification/verus/version_search/proof.rs	-	verus	keep	r-w1-core	The search for the frame of a version	design	active
+verification/verus/version_search/proof.rs	version_search	verus	keep	r-w1-core	The search for the frame of a version	design	active

@@ -1,0 +1,107 @@
+{
+  "summary": "The binary search for the frame that holds a version. Each frame that is read rules out only the positions on its wrong side, and the search ends (Window). So the frame of a version that the range holds is found, whatever older frames were released (the_frame_of_a_version_is_found).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/sealed_frame.rs"
+  ],
+  "required_functions": {
+    "proof::search_window::Window::new": "rust/crates/log/src/search_window.rs",
+    "proof::search_window::Window::middle": "rust/crates/log/src/search_window.rs",
+    "proof::search_window::Window::above": "rust/crates/log/src/search_window.rs",
+    "proof::search_window::Window::below": "rust/crates/log/src/search_window.rs",
+    "proof::laws::the_frame_of_a_version_is_found": "verification/verus/version_search/laws.rs"
+  },
+  "controls": {
+    "position_zero_is_searched": {
+      "defect": "A search may begin at a position that no log has.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/search_window.rs",
+          "find": "if first == 0 { None } else { Some(Self { low: first, high: last }) }",
+          "replace": "Some(Self { low: first, high: last })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/search_window.rs",
+          "function": "Window::new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_position_is_not_read": {
+      "defect": "The search ends with one position left.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/search_window.rs",
+          "find": "if self.low > self.high { None }",
+          "replace": "if self.low >= self.high { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/search_window.rs",
+          "function": "Window::middle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_is_read_again": {
+      "defect": "The position that was read stays in the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/search_window.rs",
+          "find": "Some(Self { low: at + 1, high: self.high })",
+          "replace": "Some(Self { low: at, high: self.high })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/search_window.rs",
+          "function": "Window::above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_neighbour_is_passed_over": {
+      "defect": "The position below the one that was read is ruled out too.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/search_window.rs",
+          "find": "high: at.saturating_sub(1) }",
+          "replace": "high: at.saturating_sub(2) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/search_window.rs",
+          "function": "Window::below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_version_is_taken": {
+      "defect": "The first readable frame is taken for the version.",
+      "mutate": [
+        {
+          "file": "verification/verus/version_search/laws.rs",
+          "find": "if found == version { return Some(at); }",
+          "replace": "if found <= version { return Some(at); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/version_search/laws.rs",
+          "function": "the_frame_of_a_version_is_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

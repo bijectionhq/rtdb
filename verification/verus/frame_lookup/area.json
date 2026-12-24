@@ -1,0 +1,141 @@
+{
+  "summary": "Where one frame of the log is looked for. The rows of a page prove something only if it is a page of the segment and position that was asked for and its quorum committed that position (page). A reader asks again for an acknowledged frame only while its segment is open and nothing trimmed the position (asks_again, a_trimmed_frame_is_not_waited_for). A stale stand finds the end of its segment only in the segments above it (lies_above), and only an end that holds the position within the limit of the segment counts (closed_over).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/segment_log/commitment.rs"
+  ],
+  "required_functions": {
+    "proof::frame_step::page": "rust/crates/log/src/segment_log/frame_step.rs",
+    "proof::frame_step::asks_again": "rust/crates/log/src/segment_log/frame_step.rs",
+    "proof::frame_step::lies_above": "rust/crates/log/src/segment_log/frame_step.rs",
+    "proof::frame_step::closed_over": "rust/crates/log/src/segment_log/frame_step.rs",
+    "proof::laws::a_trimmed_frame_is_not_waited_for": "verification/verus/frame_lookup/laws.rs"
+  },
+  "controls": {
+    "an_uncommitted_row_counts": {
+      "defect": "The rows of an uncommitted position count.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "} else if committed < at {\n        Page::NotYet",
+          "replace": "} else if committed < at {\n        Page::Holds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_of_another_segment_counts": {
+      "defect": "A page of another segment is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if !same_segment || from != at {",
+          "replace": "if from != at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_waits_for_an_ended_segment": {
+      "defect": "A reader waits for a commit in an ended segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "    if ended { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "asks_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_waits_under_a_trim": {
+      "defect": "A reader waits for a trimmed position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "Withheld::Trimmed(base) => base <= at,\n        Withheld::Other => false,\n    }\n}\n\n/// Whether a segment",
+          "replace": "Withheld::Trimmed(base) => true,\n        Withheld::Other => false,\n    }\n}\n\n/// Whether a segment"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "asks_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_installed_segment_lies_above_itself": {
+      "defect": "The installed segment counts as one above itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "{ !is_sought && at < base }",
+          "replace": "{ at < base }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "lies_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_below_the_position_counts": {
+      "defect": "An end below the position closes the segment over it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "{ at <= end && end <= last_allowed }",
+          "replace": "{ end <= last_allowed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "closed_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_missing_frame_is_waited_for": {
+      "defect": "A trimmed position is asked for like a missing one.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_lookup/laws.rs",
+          "find": "asks_again(ended, Withheld::Trimmed(base), at)\n",
+          "replace": "asks_again(ended, Withheld::Missing, at)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_lookup/laws.rs",
+          "function": "a_trimmed_frame_is_not_waited_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

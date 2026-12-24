@@ -225,6 +225,7 @@ mod cover;
 use cover::advance_cover;
 mod drop_step;
 mod entry;
+mod frame_step;
 pub use entry::Entry;
 mod nomination_step;
 mod packet;
