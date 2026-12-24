@@ -1,0 +1,143 @@
+{
+  "summary": "The discard of a reserved fork. Its claim stands in the disposition, over a birth record that names exactly its fork, before it fences the id or ends what was born under it. The caller hears only of an end that this discard made and that is recorded. A fork that an attach has is refused, and one that expired gets no birth record. A retry goes on from the claim or the record.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/birth.rs"
+  ],
+  "required_functions": {
+    "proof::discard_run::begin": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+    "proof::discard_run::DiscardRun::on": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+    "proof::discard_run::DiscardRun::step": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+    "proof::laws::an_attached_fork_is_refused": "verification/verus/discard_run/laws.rs",
+    "proof::laws::a_fork_that_ends_itself_gets_no_birth_record": "verification/verus/discard_run/laws.rs",
+    "proof::laws::an_end_is_recorded_before_it_is_told": "verification/verus/discard_run/laws.rs",
+    "proof::laws::a_failure_stops_the_discard": "verification/verus/discard_run/laws.rs"
+  },
+  "controls": {
+    "an_id_is_fenced_without_a_claim_over_its_record": {
+      "defect": "The discard goes on although the birth record names another fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "            (Stage::Naming(_) | Stage::Seeing | Stage::Ending, Told::Another) =>",
+          "replace": "            (Stage::Naming(Found::Mine(claim)), Told::Another) => Next::Ask(Act::Retire(claim), DiscardRun { stage: Stage::Retiring }),\n            (Stage::Naming(_) | Stage::Seeing | Stage::Ending, Told::Another) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attached_fork_is_discarded": {
+      "defect": "The discard claims a fork that an attach has.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "                Found::Attached => Next::Done(Err(Undone::Attached)),",
+          "replace": "                Found::Attached => Next::Ask(Act::Claim, DiscardRun { stage: Stage::Claiming }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_fork_gets_a_birth_record": {
+      "defect": "The discard writes a birth record for a fork whose expiry is not finished.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "                if ends_itself { return Next::Done(Err(Undone::EndsItself)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_spent_id_is_claimed": {
+      "defect": "The discard claims an id that is over for every fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "                if spent { return Next::Done(Err(Undone::Spent)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_is_dropped_twice": {
+      "defect": "The head has an End, and the discard drops it again instead of checking whose End it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "Next::Ask(Act::Judge(claim, head), DiscardRun { stage: Stage::Ending }),",
+          "replace": "Next::Ask(Act::Drop(claim, head), DiscardRun { stage: Stage::Ending }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_is_told_before_its_record": {
+      "defect": "The caller hears of the drop before the disposition holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "            (Stage::Ending, Told::Ended(claim, end)) => Next::Ask(Act::Record(claim, end), DiscardRun { stage: Stage::Recording }),",
+          "replace": "            (Stage::Ending, Told::Ended(_, end)) => Next::Done(Ok(end)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_record_is_told_as_done": {
+      "defect": "The id was fenced, and the discard answers without a record of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "find": "            (Stage::Arming, Told::Armed(Some(claim), end)) => Next::Ask(Act::Record(claim, end), DiscardRun { stage: Stage::Recording }),",
+          "replace": "            (Stage::Arming, Told::Armed(Some(_), end)) => Next::Ask(Act::Tidy(end), DiscardRun { stage: Stage::Tidying }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,167 @@
+{
+  "summary": "The expiry of a reserved fork. The timer, an attach and a discard compete for the disposition of the fork, and the timer asks for an End only after the disposition says that the fork expired. So whoever was told \"attached\" has a fork that no expiry ends, and whoever was refused has one that was given up or has ended, in every order of the timer, two attempts at the attach and a discard, with a stop after each step. An attach that goes on is ended only where it cannot place its fork any more. The model follows the shipped `may_follow` and `attach_step`.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/terminal.rs",
+    "rust/crates/cell-records/src/records/fork.rs"
+  ],
+  "required_functions": {
+    "proof::expire_run::begin": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
+    "proof::expire_run::ExpireRun::on": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
+    "proof::expire_run::ExpireRun::step": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
+    "proof::fork_step::may_follow": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::fork_step::attach_step": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::laws::put": "verification/verus/expire_run/laws.rs",
+    "proof::laws::end": "verification/verus/expire_run/laws.rs",
+    "proof::laws::carry_out": "verification/verus/expire_run/laws.rs",
+    "proof::laws::timer_steps": "verification/verus/expire_run/laws.rs",
+    "proof::laws::attach_steps": "verification/verus/expire_run/laws.rs",
+    "proof::laws::discard_steps": "verification/verus/expire_run/laws.rs",
+    "proof::laws::the_timer_and_an_attach_have_one_winner": "verification/verus/expire_run/laws.rs",
+    "proof::laws::an_expiry_leaves_an_attach_that_goes_on": "verification/verus/expire_run/laws.rs"
+  },
+  "controls": {
+    "the_timer_ends_before_its_expiry_stands": {
+      "defect": "The timer met another disposition and ends the fork all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
+          "find": "            (Stage::Taking, Told::Moved) => Next::Ask(Act::Look, ExpireRun { stage: Stage::Looking }),",
+          "replace": "            (Stage::Taking, Told::Moved) => Next::Ask(Act::End, ExpireRun { stage: Stage::Ending }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attach_that_goes_on_expires": {
+      "defect": "The timer reads that an attach holds its name, and ends the fork as an expired one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
+          "find": "                Found::Attaching => Next::Ask(Act::EndUnplaced, ExpireRun { stage: Stage::Unplacing }),",
+          "replace": "                Found::Attaching => Next::Ask(Act::End, ExpireRun { stage: Stage::Ending }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_race_for_a_claim_ends_the_fork": {
+      "defect": "The attach moved on while the timer wrote its expiry over the claim, and the timer goes on as if it had landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
+          "find": "            (Stage::Taking | Stage::TakingFrom, Told::Taken) =>",
+          "replace": "            (Stage::TakingFrom, Told::Moved) => Next::Ask(Act::End, ExpireRun { stage: Stage::Ending }),\n            (Stage::Taking | Stage::TakingFrom, Told::Taken) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_that_was_left_is_told_as_ended": {
+      "defect": "The timer left the fork as it stands and says that it ended it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
+          "find": "            (Stage::Ending | Stage::Unplacing, Told::Left) => Next::Done(Ok(false)),",
+          "replace": "            (Stage::Ending | Stage::Unplacing, Told::Left) => Next::Done(Ok(true)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/expire_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_register_is_written_without_the_compare": {
+      "defect": "A write of the disposition lands over one that was never read.",
+      "mutate": [
+        {
+          "file": "verification/verus/expire_run/laws.rs",
+          "find": "    if !held || !may_follow(world.phase, next, true) { return false; }",
+          "replace": "    if !may_follow(world.phase, next, true) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/expire_run/laws.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_register_takes_any_successor": {
+      "defect": "An expiry lands over an attach that goes on.",
+      "mutate": [
+        {
+          "file": "verification/verus/expire_run/laws.rs",
+          "find": "    if !held || !may_follow(world.phase, next, true) { return false; }",
+          "replace": "    if !held { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/expire_run/laws.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_published_fork_is_ended": {
+      "defect": "An End lands on a head that was published.",
+      "mutate": [
+        {
+          "file": "verification/verus/expire_run/laws.rs",
+          "find": "    if world.published { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/expire_run/laws.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_fork_is_published": {
+      "defect": "An attach publishes a fork whose head has an End.",
+      "mutate": [
+        {
+          "file": "verification/verus/expire_run/laws.rs",
+          "find": "            if world.ended { return Attach::Told { attached: false }; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/expire_run/laws.rs",
+          "function": "attach_steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

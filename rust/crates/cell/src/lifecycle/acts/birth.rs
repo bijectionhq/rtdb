@@ -5,7 +5,7 @@ use std::time::Duration;
 use rtdb_effects::plan::drive;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_store::register::Db;
-use rtdb_store::register::CasOutcome;
+use rtdb_store::register::{CasOutcome, Tagged};
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result};
 use rtdb_database::attached::TenantAccess;
@@ -27,6 +27,7 @@ use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Standing, StandingEvent, TerminalDecision};
 use rtdb_head_look::told_end::{EndKind, read_end};
 use super::bind_run::{self, Unborn};
+use super::discard_run::{self, Undone};
 use super::verbs::{ended, quarantined_during};
 
 pub(super) fn birth_conflict(db: Db) -> Anomaly {
@@ -661,154 +662,172 @@ impl LifecycleActs {
         discarded
     }
 
+    /// The caller holds the turn of `child`. [`discard_run`] says what comes next.
     pub(super) async fn discard_under_turn(
         &self,
         child: Db,
         order: ForkDiscard,
         target: &ForkDiscardTarget,
     ) -> Result<LifecycleOutcome> {
-        let conflict = || {
-            Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, format!("{child}: the disposal names another fork reservation"))
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.discard_act(child, order, target, act).await.unwrap_or_else(discard_run::Told::Failed))
         };
-        let expected_feed_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
-        let expected_source = ForkSource { parent: target.parent, cut: target.cut };
-        let named = NamedRecord {
-            feed_key: expected_feed_key.clone(),
-            fork_source: Some(expected_source),
-            fork_reservation_pool: Some(self.pool.clone()),
-            // The discard may come before any birth. An earlier preparation's record keeps its statement.
-            ..NamedRecord::at_birth(None, None)
-        };
-        // The disposal of a fork that ended may have deleted its birth record, and the attach that ended may be forgotten too.
-        // No timer would end a birth record that is written now.
-        let observed = self.records.fork_disposition(&self.pool, child).await?;
-        let ends_itself = matches!(&observed, Some(state) if matches!(state.value, ForkDisposition::Ended { .. } | ForkDisposition::Expired));
-        if ends_itself || observed.is_none() {
-            if self.heads.fork_id_spent(child).await? || self.heads.database_end(child).await?.is_some() {
-                // The caller learns from the evidence whether this was its fork (`fork_step::over_fork`).
-                return Err(fork_id_spent(child));
-            }
-            if ends_itself {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISPOSITION_MOVED, format!("The end of the fork {child} has not finished; retry")));
-            }
-        }
-        match self.records.create_named(&self.cell, child, &named).await? {
-            CasOutcome::Applied(_) => {}
-            CasOutcome::Conflict => {
-                let recorded = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
-                if recorded.as_ref().is_none_or(|record| {
-                    record.feed_key != expected_feed_key || record.fork_source != Some(expected_source)
-                        || record.fork_reservation_pool != named.fork_reservation_pool
-                }) {
-                    return Err(conflict());
-                }
-            }
-        }
+        let Ok(end) = drive(discard_run::begin(), port).await;
+        let fence = end.map_err(|why| undiscarded(child, why))?;
+        Ok(LifecycleOutcome::ForkDiscarded { child, pool: self.pool.clone(), fence })
+    }
 
-        let prior = match observed.as_ref().map(|tagged| &tagged.value) {
-            Some(ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }) => {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ATTACH_SELECTED, "Attach owns the reserved fork"));
-            }
-            Some(ForkDisposition::Discarded { order: recorded, target: original, fence })
-                if *recorded == order && original == target => {
-                if matches!(fence, ForkDiscardFence::Unborn(_)) {
-                    self.heads.arm_unborn_disposal(child).await?;
+    /// Carries out one act of a discard. An error says nothing of whether a write landed.
+    async fn discard_act(
+        &self, child: Db, order: ForkDiscard, target: &ForkDiscardTarget,
+        act: discard_run::Act<Tagged<ForkDisposition>, DiscardedHead, ForkDiscardFence>,
+    ) -> Result<discard_run::Told<Tagged<ForkDisposition>, DiscardedHead, ForkDiscardFence, Anomaly>> {
+        use discard_run::{Act, Found, Told};
+        let expected_feed_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
+        Ok(match act {
+            Act::Look => Told::Found(match self.records.fork_disposition(&self.pool, child).await? {
+                None => Found::Free,
+                Some(state) => match &state.value {
+                    ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => Found::Attached,
+                    ForkDisposition::Ended { .. } | ForkDisposition::Expired => Found::EndsItself,
+                    ForkDisposition::Discarded { order: recorded, target: original, fence }
+                        if *recorded == order && original == target =>
+                        Found::Finished { end: fence.clone(), fenced: matches!(fence, ForkDiscardFence::Unborn(_)) },
+                    ForkDisposition::Discarding { order: recorded, target: original }
+                        if *recorded == order && original == target => Found::Mine(state),
+                    ForkDisposition::Discarded { .. } | ForkDisposition::Discarding { .. } => Found::Another,
+                },
+            }),
+            // The disposal of a fork that ended may have deleted its birth record, and the attach that ended may be forgotten
+            // too. No timer would end a birth record that is written now.
+            Act::AskSpent =>
+                Told::Spent(self.heads.fork_id_spent(child).await? || self.heads.database_end(child).await?.is_some()),
+            Act::Name => {
+                let expected_source = ForkSource { parent: target.parent, cut: target.cut };
+                let named = NamedRecord {
+                    feed_key: expected_feed_key.clone(),
+                    fork_source: Some(expected_source),
+                    fork_reservation_pool: Some(self.pool.clone()),
+                    // The discard may come before any birth. An earlier preparation's record keeps its statement.
+                    ..NamedRecord::at_birth(None, None)
+                };
+                if self.records.create_named(&self.cell, child, &named).await? == CasOutcome::Conflict {
+                    let recorded = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
+                    if recorded.as_ref().is_none_or(|record| {
+                        record.feed_key != expected_feed_key || record.fork_source != Some(expected_source)
+                            || record.fork_reservation_pool != named.fork_reservation_pool
+                    }) {
+                        return Ok(Told::Another);
+                    }
                 }
-                self.heads.run_hygiene(child).await?;
-                return Ok(LifecycleOutcome::ForkDiscarded {
-                    child,
-                    pool: self.pool.clone(),
-                    fence: fence.clone(),
-                });
+                Told::Named
             }
-            Some(ForkDisposition::Discarding { order: recorded, target: original })
-                if *recorded == order && original == target => {
-                observed.clone()
-            }
-            Some(ForkDisposition::Ended { .. } | ForkDisposition::Expired | ForkDisposition::Discarded { .. } | ForkDisposition::Discarding { .. }) => {
-                return Err(conflict());
-            }
-            None => {
+            Act::Claim => {
                 let claim = ForkDisposition::Discarding { order, target: target.clone() };
                 match self.records.put_fork_disposition(&self.pool, child, None, &claim).await? {
-                    CasOutcome::Applied(tag) => Some(rtdb_store::register::Tagged { value: claim, tag }),
-                    CasOutcome::Conflict => {
-                        return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
-                    }
+                    CasOutcome::Applied(tag) => Told::Claimed(Tagged { value: claim, tag }),
+                    CasOutcome::Conflict => Told::Moved,
                 }
             }
-        };
-
-        let fence = match self.heads.retire_unborn(child, order, &expected_feed_key).await? {
-            RetireOutcome::Unborn(bytes) => ForkDiscardFence::Unborn(bytes),
-            RetireOutcome::Occupied => {
-                let prior_birth = self.heads.verify_discard_birth(child, target).await?;
-                let (version, lsn, current) = self.heads.read_standing(child).await?;
+            Act::Retire(claim) => match self.heads.retire_unborn(child, order, &expected_feed_key).await? {
+                RetireOutcome::Unborn(bytes) => Told::Fenced(claim, ForkDiscardFence::Unborn(bytes)),
+                RetireOutcome::Occupied => Told::Occupied(claim),
+            },
+            Act::See(claim) => {
+                let birth = self.heads.verify_discard_birth(child, target).await?;
+                let (version, lsn, standing) = self.heads.read_standing(child).await?;
+                match standing {
+                    Standing::Ended(TerminalDecision::Dropped { end_position }) =>
+                        Told::HasEnd(claim, DiscardedHead { birth, version, position: end_position, standing }),
+                    Standing::Ended(_) => Told::Another,
+                    Standing::Live { .. } => Told::Lives(claim, DiscardedHead { birth, version, position: lsn, standing }),
+                }
+            }
+            Act::Judge(claim, head) => {
+                if self.heads.selected_drop(child, head.version).await? != discard_evidence(order, target) {
+                    return Ok(Told::Another);
+                }
+                discarded(claim, head.birth, head.version, head.position)
+            }
+            Act::Drop(claim, DiscardedHead { birth, version, position, standing }) => {
                 let dropped_set = self.heads.derive(child, Disposition::Ended(EndDisposition::Dropped)).await?;
-                let (end_version, end_position) = match current {
-                    Standing::Ended(TerminalDecision::Dropped { end_position }) => {
-                        let original = self.heads.selected_drop(child, version).await?;
-                        if original != (DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) }) {
-                            return Err(conflict());
-                        }
-                        (version, end_position)
-                    }
-                    Standing::Ended(_) => return Err(conflict()),
-                    Standing::Live { .. } => {
-                        let decision = TerminalDecision::Dropped { end_position: lsn };
-                        current.step(StandingEvent::End(decision.clone())).map_err(|r| r.into_anomaly())?;
-                        let standing = self.heads.derive(child, self.standing_disposition(child)).await?;
-                        let plan = SealPlan::for_drop(
-                            &standing,
-                            dropped_set,
-                            SealOp::Drop {
-                                expected_version: version,
-                                standing: current,
-                                evidence: DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) },
-                            },
-                            version + 1,
-                        );
-                        let tenancy = self.residency.tenancy(child);
-                        match self.execute_seal_plan_locked(child, &tenancy, plan, Vec::new()).await? {
-                            SealOutcome::Sealed { version: v, lsn: pos, .. } => (v, pos),
-                            SealOutcome::Equivocated(_) => return Err(quarantined_during("fork discard")),
-                        }
-                    }
-                };
-                let birth = match prior_birth {
-                    VerifiedDiscardBirth::Sealed(bytes) => DiscardedBirth::Sealed(bytes),
-                    VerifiedDiscardBirth::Unsealed { root_lsn } if Lsn(end_position) == root_lsn => {
-                        DiscardedBirth::EndedBeforeSeal
-                    }
-                    VerifiedDiscardBirth::Unsealed { .. } => return Err(conflict()),
-                };
-                ForkDiscardFence::Born {
-                    head_version: end_version,
-                    position: end_position,
-                    unreadable_by_micros: 0,
-                    birth,
+                standing.step(StandingEvent::End(TerminalDecision::Dropped { end_position: position })).map_err(|r| r.into_anomaly())?;
+                let standing_set = self.heads.derive(child, self.standing_disposition(child)).await?;
+                let plan = SealPlan::for_drop(
+                    &standing_set,
+                    dropped_set,
+                    SealOp::Drop { expected_version: version, standing, evidence: discard_evidence(order, target) },
+                    version + 1,
+                );
+                let tenancy = self.residency.tenancy(child);
+                match self.execute_seal_plan_locked(child, &tenancy, plan, Vec::new()).await? {
+                    SealOutcome::Sealed { version, lsn, .. } => discarded(claim, birth, version, lsn),
+                    SealOutcome::Equivocated(_) => return Err(quarantined_during("fork discard")),
                 }
             }
-        };
-
-        if matches!(fence, ForkDiscardFence::Unborn(_)) {
-            self.heads.arm_unborn_disposal(child).await?;
-        }
-        let finished = ForkDisposition::Discarded { order, target: target.clone(), fence: fence.clone() };
-        match self.records.put_fork_disposition(&self.pool, child, prior.as_ref(), &finished).await? {
-            CasOutcome::Applied(_) => {}
-            CasOutcome::Conflict => {
-                let latest = self.records.fork_disposition(&self.pool, child).await?.map(|t| t.value);
-                if latest != Some(finished) {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
+            Act::Arm(claim, fence) => {
+                self.heads.arm_unborn_disposal(child).await?;
+                Told::Armed(claim, fence)
+            }
+            Act::Record(claim, fence) => {
+                let finished = ForkDisposition::Discarded { order, target: target.clone(), fence: fence.clone() };
+                match self.records.put_fork_disposition(&self.pool, child, Some(&claim), &finished).await? {
+                    CasOutcome::Applied(_) => Told::Recorded(fence),
+                    CasOutcome::Conflict => {
+                        let latest = self.records.fork_disposition(&self.pool, child).await?.map(|t| t.value);
+                        if latest == Some(finished) { Told::Recorded(fence) } else { Told::Moved }
+                    }
                 }
             }
-        }
-        self.heads.run_hygiene(child).await?;
-        Ok(LifecycleOutcome::ForkDiscarded {
-            child,
-            pool: self.pool.clone(),
-            fence,
+            Act::Tidy(fence) => {
+                self.heads.run_hygiene(child).await?;
+                Told::Tidied(fence)
+            }
         })
+    }
+}
+
+/// The head of a fork that its discard ends or ended, with the verified birth under it.
+struct DiscardedHead {
+    birth: VerifiedDiscardBirth,
+    version: u64,
+    /// The end of the log, or the position of the End that stands.
+    position: u64,
+    standing: Standing,
+}
+
+fn discard_evidence(order: ForkDiscard, target: &ForkDiscardTarget) -> DropEvidence {
+    DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) }
+}
+
+/// The fence of a born fork that ended at `position`. An unsigned birth ended before its writer sealed anything, or it is not
+/// the fork that was verified.
+fn discarded<P>(
+    claim: P, birth: VerifiedDiscardBirth, head_version: u64, position: u64,
+) -> discard_run::Told<P, DiscardedHead, ForkDiscardFence, Anomaly> {
+    let birth = match birth {
+        VerifiedDiscardBirth::Sealed(bytes) => DiscardedBirth::Sealed(bytes),
+        VerifiedDiscardBirth::Unsealed { root_lsn } if Lsn(position) == root_lsn => DiscardedBirth::EndedBeforeSeal,
+        VerifiedDiscardBirth::Unsealed { .. } => return discard_run::Told::Another,
+    };
+    discard_run::Told::Ended(claim, ForkDiscardFence::Born { head_version, position, unreadable_by_micros: 0, birth })
+}
+
+/// What a caller hears of a discard that did not finish.
+fn undiscarded(child: Db, why: Undone<Anomaly>) -> Anomaly {
+    use rtdb_cell_records::errors::{ACT_OUTCOME, FORK_ATTACH_SELECTED, FORK_DISPOSITION_MOVED};
+    match why {
+        // The caller learns from the evidence whether this was its fork (`fork_step::over_fork`).
+        Undone::Spent => fork_id_spent(child),
+        Undone::EndsItself => Anomaly::from_code(FORK_DISPOSITION_MOVED, format!("The end of the fork {child} has not finished; retry")),
+        Undone::Attached => Anomaly::from_code(FORK_ATTACH_SELECTED, "Attach owns the reserved fork"),
+        Undone::Another => Anomaly::from_code(
+            rtdb_log::errors::FORK_DISPOSITION, format!("{child}: the disposal names another fork reservation"),
+        ),
+        Undone::Moved => Anomaly::from_code(
+            FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry"),
+        ),
+        Undone::Unsettled => Anomaly::from_code(ACT_OUTCOME, format!("{child}: whether the fork was discarded is unknown; retry")),
+        Undone::Failed(error) => error,
     }
 }

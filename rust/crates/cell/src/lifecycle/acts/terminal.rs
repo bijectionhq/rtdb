@@ -5,7 +5,7 @@ use std::time::Duration;
 use rtdb_effects::plan::drive;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
-use rtdb_store::register::CasOutcome;
+use rtdb_store::register::{CasOutcome, Tagged};
 use rtdb_value::counter::next_u64;
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
@@ -15,13 +15,13 @@ use crate::decide::LossEvidence;
 use rtdb_cell_due::due::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim};
 use rtdb_cell_records::name::DatabaseName;
-use rtdb_cell_records::records::{DropRecord, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
+use rtdb_cell_records::records::{DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
 use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;
 use super::clear_run::{self, Act, Told, Unfinished};
-use super::{drop_run, loss_run};
+use super::{drop_run, expire_run, loss_run};
 use super::verbs::{over, quarantined_during};
 
 /// The incident that a clearance ends, and the standing that marks it.
@@ -770,33 +770,49 @@ impl LifecycleActs {
     /// Discard in the reservation pool even if preparation stopped before writing Named.
     /// An attach that holds its name no longer expires. Every control process finishes one that its client left, from what
     /// the claim records (`ControlPlane::recover_attaches`), so this timer has nothing more to wait for.
+    /// It answers whether it ended the fork ([`expire_run`]).
     pub async fn expire_fork(&self, db: Db) -> Result<bool> {
-        match self.records.put_fork_disposition(&self.pool, db, None, &ForkDisposition::Expired).await? {
-            CasOutcome::Applied(_) => {}
-            CasOutcome::Conflict => {
-                let prior = self.records.fork_disposition(&self.pool, db).await?
-                    .ok_or_else(|| terminal_unsettled(db))?;
-                match prior.value.clone() {
-                    ForkDisposition::Attached { .. } | ForkDisposition::Ended { .. } | ForkDisposition::Discarded { .. } => return Ok(false),
-                    // An attach that does not hold its name yet has moved nothing.
-                    ForkDisposition::Claimed { .. } => {
-                        let ended = self.records.put_fork_disposition(&self.pool, db, Some(&prior), &ForkDisposition::Expired).await?;
-                        if ended == CasOutcome::Conflict { return Err(terminal_unsettled(db)); }
-                    }
-                    ForkDisposition::Attaching { .. } => {
-                        let tenancy = self.residency.tenancy(db);
-                        let _turn = tenancy.lock_turn().await;
-                        return self.end_unplaceable_fork_locked(db, &tenancy).await;
-                    }
-                    ForkDisposition::Discarding { order, target } => {
-                        self.discard_fork(db, order, target).await?;
-                        return Ok(true);
-                    }
-                    ForkDisposition::Expired => {}
-                }
+        let done = drive(expire_run::begin(), |act| self.expiry_act(db, act)).await?;
+        done.map_err(|expire_run::Unsettled| terminal_unsettled(db))
+    }
+
+    async fn expiry_act(
+        &self, db: Db, act: expire_run::Act<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget)>,
+    ) -> Result<expire_run::Told<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget)>> {
+        use expire_run::{Act, Found, Told};
+        Ok(match act {
+            Act::Take => self.write_expiry(db, None).await?,
+            Act::TakeFrom(claim) => self.write_expiry(db, Some(&claim)).await?,
+            Act::Look => Told::Found(match self.records.fork_disposition(&self.pool, db).await? {
+                None => Found::Missing,
+                Some(prior) => match &prior.value {
+                    ForkDisposition::Claimed { .. } => Found::Claimed(prior),
+                    ForkDisposition::Attaching { .. } => Found::Attaching,
+                    ForkDisposition::Expired => Found::Expired,
+                    ForkDisposition::Discarding { order, target } => Found::Discarding((*order, target.clone())),
+                    ForkDisposition::Attached { .. } | ForkDisposition::Ended { .. } | ForkDisposition::Discarded { .. } => Found::Over,
+                },
+            }),
+            Act::End => if self.end_unbound(db).await? == UnboundEnd::Ended { Told::Ended } else { Told::Left },
+            Act::EndUnplaced => {
+                let tenancy = self.residency.tenancy(db);
+                let _turn = tenancy.lock_turn().await;
+                if self.end_unplaceable_fork_locked(db, &tenancy).await? { Told::Ended } else { Told::Left }
             }
-        }
-        Ok(self.end_unbound(db).await? == UnboundEnd::Ended)
+            Act::Discard((order, target)) => {
+                self.discard_fork(db, order, target).await?;
+                Told::Ended
+            }
+        })
+    }
+
+    async fn write_expiry(
+        &self, db: Db, over: Option<&Tagged<ForkDisposition>>,
+    ) -> Result<expire_run::Told<Tagged<ForkDisposition>, (ForkDiscard, ForkDiscardTarget)>> {
+        Ok(match self.records.put_fork_disposition(&self.pool, db, over, &ForkDisposition::Expired).await? {
+            CasOutcome::Applied(_) => expire_run::Told::Taken,
+            CasOutcome::Conflict => expire_run::Told::Moved,
+        })
     }
 
     /// Ends a quarantined fork whose attach chose another pool before the fork left this one, and answers whether it has

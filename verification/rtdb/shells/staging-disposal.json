@@ -118,7 +118,7 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "the unsealed fork witness takes the inherited source cut": "VerifiedDiscardBirth::Unsealed \\{ root_lsn \\} if Lsn\\(end_position\\) == root_lsn => \\{\\s+DiscardedBirth::EndedBeforeSeal\\s+\\}\\s+VerifiedDiscardBirth::Unsealed \\{ \\.\\. \\} => return Err\\(conflict\\(\\)\\),",
+        "the unsealed fork witness takes the inherited source cut": "VerifiedDiscardBirth::Unsealed\\s+\\{\\s+root_lsn\\s+\\}\\s+if\\s+Lsn\\(position\\)\\s+==\\s+root_lsn\\s+=>\\s+DiscardedBirth::EndedBeforeSeal,\\s+VerifiedDiscardBirth::Unsealed\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+return\\s+discard_run::Told::Another,",
         "discard reclaims on the named reservation feed key": "let\\s+expected_feed_key\\s*=\\s*rtdb_log::feed_key::at_birth\\(&target\\.feed_key,\\s*child\\.0\\);[\\s\\S]*?self\\.heads\\.retire_unborn\\(child,\\s*order,\\s*&expected_feed_key\\)\\.await\\?"
       }
     },

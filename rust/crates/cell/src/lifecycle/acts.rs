@@ -603,7 +603,9 @@ impl MoveFenceTarget {
 mod bind_run;
 mod birth;
 mod clear_run;
+mod discard_run;
 mod drop_run;
+mod expire_run;
 mod loss_run;
 mod movement;
 mod parking;

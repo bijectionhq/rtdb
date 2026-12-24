@@ -1326,7 +1326,24 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fork-discard-fence", "a discard writes no birth record for a fork that already ended",
-            "if ends_itself || observed.is_none() {", ("if ends_itself {", "if observed.is_none() {", "if false {"),
+            "|| self.heads.database_end(child).await?.is_some()),", ("|| false),",),
+        )
+        self.check_rejected_replacements(
+            "fork-discard-fence", "a discard writes no birth record for a fork that already ended",
+            "ForkDisposition::Ended { .. } | ForkDisposition::Expired => Found::EndsItself,",
+            ("ForkDisposition::Ended { .. } | ForkDisposition::Expired => Found::Free,",),
+        )
+        self.check_rejected_replacements(
+            "fork-discard-fence", "a discard ends a fork only under its own order and target",
+            "if self.heads.selected_drop(child, head.version).await? != discard_evidence(order, target) {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "fork-discard-fence", "a discard records its end over its own claim",
+            "if latest == Some(finished) { Told::Recorded(fence) }", ("if true { Told::Recorded(fence) }",),
+        )
+        self.check_rejected_replacements(
+            "fork-discard-fence", "an expiry is written over nothing or over the claim that was read",
+            "ForkDisposition::Attaching { .. } => Found::Attaching,", ("ForkDisposition::Attaching { .. } => Found::Claimed(prior),",),
         )
         self.check_rejected_replacements(
             "fork-filter-opening", "fork filter lookup requires feed or current child read authority",
@@ -4912,8 +4929,8 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "staging-disposal", "the unsealed fork witness takes the inherited source cut",
-            "if Lsn(end_position) == root_lsn",
-            ("if end_position == target.cut.position", "if true"),
+            "if Lsn(position) == root_lsn",
+            ("if position == target.cut.position", "if true"),
         )
 
     def test_pool_adoption_keeps_inherited_versions_distinct_from_positions(self):

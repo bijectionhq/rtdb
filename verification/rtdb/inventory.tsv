@@ -10371,3 +10371,21 @@ verification/verus/record_frame/laws.rs	record_frame	verus	keep	r-w1-core	A plai
 verification/verus/record_frame/proof.rs	-	verus	keep	r-w1-core	A plaintext record is read in its own format alone (record_frame)	design	active
 verification/verus/record_frame/proof.rs	record_frame	verus	keep	r-w1-core	A plaintext record is read in its own format alone (record_frame)	design	active
 rust/crates/unit-store/src/passthrough.rs	record_frame	verus	keep	r-w1-core	A plaintext record is read in its own format alone (record_frame)	design	active
+rust/crates/cell/src/lifecycle/acts/expire_run.rs	expire_run	verus	keep	r-w1-core	An expiry and an attach of a reserved fork have one winner, and both hear of it (expire_run)	design	active
+rust/crates/cell/src/lifecycle/acts/terminal.rs	expire_run	verus	keep	r-w1-core	An expiry and an attach of a reserved fork have one winner, and both hear of it (expire_run)	design	active
+rust/crates/cell-records/src/records/fork_step.rs	expire_run	verus	keep	r-w1-core	An expiry and an attach of a reserved fork have one winner, and both hear of it (expire_run)	design	active
+rust/crates/cell-records/src/records/fork.rs	expire_run	verus	keep	r-w1-core	An expiry and an attach of a reserved fork have one winner, and both hear of it (expire_run)	design	active
+verification/verus/expire_run/area.json	-	verus	keep	r-w1-core	An expiry and an attach of a reserved fork have one winner, and both hear of it (expire_run)	design	active
+verification/verus/expire_run/area.json	expire_run	verus	keep	r-w1-core	An expiry and an attach of a reserved fork have one winner, and both hear of it (expire_run)	design	active
+verification/verus/expire_run/laws.rs	-	verus	keep	r-w1-core	An expiry and an attach of a reserved fork have one winner, and both hear of it (expire_run)	design	active
+verification/verus/expire_run/laws.rs	expire_run	verus	keep	r-w1-core	An expiry and an attach of a reserved fork have one winner, and both hear of it (expire_run)	design	active
+verification/verus/expire_run/proof.rs	-	verus	keep	r-w1-core	An expiry and an attach of a reserved fork have one winner, and both hear of it (expire_run)	design	active
+verification/verus/expire_run/proof.rs	expire_run	verus	keep	r-w1-core	An expiry and an attach of a reserved fork have one winner, and both hear of it (expire_run)	design	active
+rust/crates/cell/src/lifecycle/acts/discard_run.rs	discard_run	verus	keep	r-w1-core	A discard claims its fork before it ends it, and tells only an end that is recorded (discard_run)	design	active
+rust/crates/cell/src/lifecycle/acts/birth.rs	discard_run	verus	keep	r-w1-core	A discard claims its fork before it ends it, and tells only an end that is recorded (discard_run)	design	active
+verification/verus/discard_run/area.json	-	verus	keep	r-w1-core	A discard claims its fork before it ends it, and tells only an end that is recorded (discard_run)	design	active
+verification/verus/discard_run/area.json	discard_run	verus	keep	r-w1-core	A discard claims its fork before it ends it, and tells only an end that is recorded (discard_run)	design	active
+verification/verus/discard_run/laws.rs	-	verus	keep	r-w1-core	A discard claims its fork before it ends it, and tells only an end that is recorded (discard_run)	design	active
+verification/verus/discard_run/laws.rs	discard_run	verus	keep	r-w1-core	A discard claims its fork before it ends it, and tells only an end that is recorded (discard_run)	design	active
+verification/verus/discard_run/proof.rs	-	verus	keep	r-w1-core	A discard claims its fork before it ends it, and tells only an end that is recorded (discard_run)	design	active
+verification/verus/discard_run/proof.rs	discard_run	verus	keep	r-w1-core	A discard claims its fork before it ends it, and tells only an end that is recorded (discard_run)	design	active
