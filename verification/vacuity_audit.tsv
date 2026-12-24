@@ -153,6 +153,7 @@ control	rust/crates/value/src/time/log_cutoff.rs	owed	TimedLogCutoff::before Tim
 control	rust/crates/value/src/time/origin_bytes.rs	owed	encode		No negative control breaks the promise yet.
 control	rust/crates/value/src/time/position_bytes.rs	owed	encode		No negative control breaks the promise yet.
 control	rust/crates/value/src/varint.rs	owed	split split_u128		No negative control breaks the promise yet.
+control	rust/crates/wire/src/error_codec/table.rs	owed	limit_of move_cause_of overload_of refused_limit_of remedy_told row_of stock_of		No negative control breaks the promise yet.
 control	rust/crates/writer/src/pipeline/writer/publication_turn.rs	owed	TurnLine::new		No negative control breaks the promise yet.
 control	rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	owed	Serving::replayed		No negative control breaks the promise yet.
 control	rust/crates/writer/src/pipeline/writer/stages/answer.rs	owed	Answer::into_receipt		No negative control breaks the promise yet.

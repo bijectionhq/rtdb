@@ -380,7 +380,7 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
         Reason::GenerationBelowFloor(_) => Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::GenerationBelowFloor).code(), "Generation closed"),
         Reason::LimitExceeded(limit) => match proto::refusal::LimitKind::try_from(limit.kind) {
             Ok(class) if class != proto::refusal::LimitKind::Unspecified => {
-                let code = class.native().map_or(crate::protocol::errors::LIMIT_EXCEEDED,
+                let code = rtdb_wire::error_codec::table::refused_limit_of(limit.kind).map_or(crate::protocol::errors::LIMIT_EXCEEDED,
                     |native| Kind::Incorrect(IncorrectKind::LimitExceeded(native)).code());
                 Anomaly::from_code(code, format!("The pool refused limit {class:?}"))
             }

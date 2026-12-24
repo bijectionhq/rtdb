@@ -328,7 +328,8 @@ message ReservationStockExhausted {
 message ErrorDiagnostics {
   // Present only when a producer diagnosed a delay; used only as a backoff floor on Later.
   optional google.protobuf.Duration retry_after = 1;
-  // Whether the refused operation may already have applied.
+  // Whether the refused operation may already have applied. A reader takes a missing or unknown effect for
+  // MAY_HAVE_APPLIED: only NOT_APPLIED says that nothing was written.
   OutcomeEffect effect = 2;
   optional LimitKind limit = 3;
 }

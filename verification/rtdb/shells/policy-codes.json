@@ -34,11 +34,11 @@
     },
     {
       "paths": [
-        "rust/crates/wire/src/error_codec.rs"
+        "rust/crates/wire/src/error_codec/table.rs"
       ],
       "require": {
-        "the encoder carries each refusal leaf as its own error kind": "Kind::Forbidden\\(ForbiddenKind::NoStableActor\\) => ErrorKind::ForbiddenNoStableActor,\\s*Kind::Forbidden\\(ForbiddenKind::ConfigurationDrift\\) => ErrorKind::ForbiddenConfigurationDrift,",
-        "the decoder restores each refusal leaf from its error kind": "ErrorKind::ForbiddenNoStableActor => Kind::Forbidden\\(ForbiddenKind::NoStableActor\\),\\s*ErrorKind::ForbiddenConfigurationDrift => Kind::Forbidden\\(ForbiddenKind::ConfigurationDrift\\),"
+        "the encoder carries each refusal leaf as its own error kind": "ForbiddenKind::NoStableActor => 188,\\s*ForbiddenKind::ConfigurationDrift => 189,",
+        "the decoder restores each refusal leaf from its error kind": "188 => Row::Plain\\(Kind::Forbidden\\(ForbiddenKind::NoStableActor\\)\\),\\s*189 => Row::Plain\\(Kind::Forbidden\\(ForbiddenKind::ConfigurationDrift\\)\\),"
       }
     },
     {

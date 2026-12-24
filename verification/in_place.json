@@ -287,6 +287,7 @@
         "rtdb_value::error::Anomaly::with_context": "rust/crates/value/src/error.rs",
         "rtdb_value::error::code::Code::is": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
+        "rtdb_value::error::cure::Remedy::repeat": "rust/crates/value/src/error/cure.rs",
         "rtdb_value::error::diagnostics::Diagnostics::mark_prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
         "rtdb_value::error::diagnostics::Diagnostics::prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
         "rtdb_value::error::kind::AnomalyCategory::leaves_unjudged": "rust/crates/value/src/error/kind.rs",

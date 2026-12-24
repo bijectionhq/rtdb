@@ -3,17 +3,17 @@
 use rtdb_history::history_pin::{earliest_until, latest_until};
 use rtdb_value::error::{
     Anomaly, AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, HeldScope, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    InterruptedKind, Overload, PoolNeed, PoolWork, PublicationMoveCause, Remedy as NativeRemedy, Repeat as NativeRepeat, ReservationStock, RouteRefusal, UnavailableKind,
+    InterruptedKind, PoolNeed, PoolWork, Remedy, RouteRefusal, UnavailableKind,
 };
+use rtdb_wire::error_codec::table::{self, RemedyForm};
 
 use crate::data::v1 as proto;
 use proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
         Busy, CapacityExceeded, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
-        OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
+        Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
         Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale, ReservationStockExhausted,
-        reservation_stock_exhausted::Stock as WireReservationStock,
     },
 };
 
@@ -30,77 +30,9 @@ impl proto::refusal::InvalidPredicateDetail {
     }
 }
 
-impl From<AnomalyLimit> for LimitKind {
-    fn from(class: AnomalyLimit) -> Self {
-        match class {
-            AnomalyLimit::MemoryBudget => Self::MemoryBudget,
-            AnomalyLimit::Configuration => Self::Configuration,
-            AnomalyLimit::Program => Self::Program,
-            AnomalyLimit::MessageSize => Self::MessageSize,
-            AnomalyLimit::RequestSize => Self::RequestSize,
-            AnomalyLimit::QuerySpill => Self::QuerySpill,
-            AnomalyLimit::BatchSize => Self::BatchSize,
-            AnomalyLimit::KeySize => Self::KeySize,
-            AnomalyLimit::RowCount => Self::RowCount,
-            AnomalyLimit::RecordSize => Self::RecordSize,
-            AnomalyLimit::RowDeadlines => Self::RowDeadlines,
-            AnomalyLimit::SeriesBytes => Self::SeriesBytes,
-            AnomalyLimit::PinRead => Self::PinRead,
-            AnomalyLimit::PinDurable => Self::PinDurable,
-            AnomalyLimit::PinSystem => Self::PinSystem,
-            AnomalyLimit::PinAccount => Self::PinAccount,
-        }
-    }
-}
-
-impl LimitKind {
-    /// Protocol-only bounds have no corresponding native budget.
-    pub fn native(self) -> Option<AnomalyLimit> {
-        Some(match self {
-            Self::MemoryBudget => AnomalyLimit::MemoryBudget,
-            Self::Configuration => AnomalyLimit::Configuration,
-            Self::Program => AnomalyLimit::Program,
-            Self::MessageSize => AnomalyLimit::MessageSize,
-            Self::RequestSize => AnomalyLimit::RequestSize,
-            Self::QuerySpill => AnomalyLimit::QuerySpill,
-            Self::BatchSize => AnomalyLimit::BatchSize,
-            Self::KeySize => AnomalyLimit::KeySize,
-            Self::RowCount => AnomalyLimit::RowCount,
-            Self::RecordSize => AnomalyLimit::RecordSize,
-            Self::RowDeadlines => AnomalyLimit::RowDeadlines,
-            Self::SeriesBytes => AnomalyLimit::SeriesBytes,
-            Self::PinRead => AnomalyLimit::PinRead,
-            Self::PinDurable => AnomalyLimit::PinDurable,
-            Self::PinSystem => AnomalyLimit::PinSystem,
-            Self::PinAccount => AnomalyLimit::PinAccount,
-            Self::Unspecified | Self::Deadlines | Self::PageBytes | Self::WatchFrameBytes
-            | Self::CapabilityChainBytes | Self::PageSize | Self::FeedKeyBytes | Self::CallerLabelBytes
-            | Self::FeedIntervals | Self::SplitChildren | Self::ReadRequestBytes => return None,
-        })
-    }
-}
-
-fn overload_dimension(dimension: Overload) -> OverloadDimension {
-    match dimension {
-        Overload::AwakeState => OverloadDimension::AwakeState,
-        Overload::WakesInFlight => OverloadDimension::WakesInFlight,
-        Overload::Forks => OverloadDimension::Forks,
-        Overload::Connections => OverloadDimension::Connections,
-        Overload::ShareStreams => OverloadDimension::ShareStreams,
-        Overload::ShareBytes => OverloadDimension::ShareBytes,
-        Overload::UnpublishedBytes => OverloadDimension::UnpublishedBytes,
-        Overload::CompactionBacklog => OverloadDimension::CompactionBacklog,
-        Overload::IoLane => OverloadDimension::IoLane,
-        Overload::Erase => OverloadDimension::Erase,
-        Overload::Pins => OverloadDimension::Pins,
-        Overload::WatchSessionBytes => OverloadDimension::WatchSessionBytes,
-        Overload::ChangeFeedBytes => OverloadDimension::ChangeFeedBytes,
-    }
-}
-
 pub fn busy_refusal(kind: BusyKind, code: &str) -> Reason {
     match kind {
-        BusyKind::Overloaded(dimension) => Reason::Overloaded(Overloaded { dimension: overload_dimension(dimension).into() }),
+        BusyKind::Overloaded(dimension) => Reason::Overloaded(Overloaded { dimension: table::overload_number(dimension) }),
         BusyKind::SpanBusy => Reason::SpanBusy(Empty {}),
         BusyKind::NoBirthPool => Reason::NoBirthPool(Empty {}),
         BusyKind::StagingExhausted => Reason::StagingExhausted(Empty {}),
@@ -248,22 +180,10 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             ..CapacityExceeded::default()
         }),
         Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)) => Reason::ReservationStockExhausted(ReservationStockExhausted {
-            stock: match exhaustion.stock {
-                ReservationStock::Count => WireReservationStock::Count,
-                ReservationStock::LeaseTime => WireReservationStock::LeaseTime,
-            }.into(),
+            stock: table::stock_number(exhaustion.stock),
         }),
-        Kind::Conflict(ConflictKind::PublicationMoved { cause }) => {
-            use proto::refusal::publication_moved::Cause;
-            Reason::PublicationMoved(proto::refusal::PublicationMoved {
-                cause: match cause {
-                    PublicationMoveCause::Manifest => Cause::Manifest,
-                    PublicationMoveCause::Root => Cause::Root,
-                    PublicationMoveCause::Placement => Cause::Placement,
-                    PublicationMoveCause::Lease => Cause::Lease,
-                }.into(),
-            })
-        }
+        Kind::Conflict(ConflictKind::PublicationMoved { cause }) =>
+            Reason::PublicationMoved(proto::refusal::PublicationMoved { cause: table::move_cause_number(cause) }),
         Kind::Incorrect(IncorrectKind::PublicationWrongDatabase) => Reason::PublicationWrongDatabase(Empty {}),
         Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity) => Reason::FounderAuthorityIntegrity(Empty {}),
         Kind::Incorrect(IncorrectKind::NotAFounder) => Reason::NotAFounder(Empty {}),
@@ -337,7 +257,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             feed_item: None,
         }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => Reason::LimitExceeded(LimitExceeded {
-            kind: LimitKind::from(class).into(), limit: None, feed_item: None,
+            kind: table::refused_limit_number(class), limit: None, feed_item: None,
         }),
         Kind::Incorrect(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy) }),
         Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => {
@@ -374,31 +294,10 @@ fn wire_pool_need(need: PoolNeed) -> proto::refusal::PoolNotEmpty {
     }
 }
 
-fn wire_remedy(remedy: NativeRemedy) -> proto::refusal::Remedy {
-    use proto::refusal::remedy;
-    let told = |cause: remedy::Cause| proto::refusal::Remedy { cause: cause.into(), ..Default::default() };
-    let remedied = match remedy {
-        NativeRemedy::PinEndTooEarly { earliest } =>
-            proto::refusal::Remedy { earliest_until_micros: Some(earliest.0), ..told(remedy::Cause::PinEndTooEarly) },
-        NativeRemedy::PinSettled => told(remedy::Cause::PinSettled),
-        NativeRemedy::PageTokenExpired => told(remedy::Cause::PageTokenExpired),
-        NativeRemedy::CutPastHead { greatest } => proto::refusal::Remedy { greatest_position: greatest, ..told(remedy::Cause::CutPastHead) },
-        NativeRemedy::RestorePastHead { greatest } =>
-            proto::refusal::Remedy { greatest_position: Some(greatest), ..told(remedy::Cause::RestorePastHead) },
-        NativeRemedy::CutBeforeFloor { floor } => proto::refusal::Remedy { least_position: Some(floor), ..told(remedy::Cause::CutBeforeFloor) },
-        NativeRemedy::HoldDecisionOutdated => told(remedy::Cause::HoldDecisionOutdated),
-        NativeRemedy::KeyFromFuture => told(remedy::Cause::KeyFromFuture),
-        NativeRemedy::CursorUnusable => told(remedy::Cause::CursorUnusable),
-        NativeRemedy::RetentionTooLong { greatest_seconds } =>
-            proto::refusal::Remedy { greatest_retain_seconds: Some(greatest_seconds), ..told(remedy::Cause::RetentionTooLong) },
-        NativeRemedy::PredecessorMoved => told(remedy::Cause::PredecessorMoved),
-        NativeRemedy::BoundLowered => told(remedy::Cause::BoundLowered),
-    };
-    let repeat = match remedy.repeat() {
-        NativeRepeat::AsItIs => remedy::Repeat::AsItIs,
-        NativeRepeat::WithOtherValues => remedy::Repeat::WithOtherValues,
-    };
-    proto::refusal::Remedy { repeat: repeat.into(), ..remedied }
+fn wire_remedy(remedy: Remedy) -> proto::refusal::Remedy {
+    let RemedyForm { repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds } =
+        table::remedy_form(remedy);
+    proto::refusal::Remedy { repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds }
 }
 
 fn serving_scope(held: &HeldScope) -> ServingScope {
@@ -471,7 +370,8 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::error::{Code, HeldSuspension, MovedHead, UnsupportedKind};
+    use proto::refusal::{OverloadDimension, reservation_stock_exhausted::Stock as WireReservationStock};
+    use rtdb_value::error::{Code, HeldSuspension, MovedHead, Overload, ReservationStock, UnsupportedKind};
 
     fn held_scope(database: [u8; 16]) -> HeldScope { HeldScope { database, writer_epoch: 9, pool: "p".into(), cell: "c".into() } }
 
@@ -528,9 +428,11 @@ mod tests {
             AnomalyLimit::MessageSize, AnomalyLimit::RequestSize, AnomalyLimit::QuerySpill, AnomalyLimit::KeySize,
             AnomalyLimit::RowCount, AnomalyLimit::RecordSize, AnomalyLimit::BatchSize, AnomalyLimit::RowDeadlines, AnomalyLimit::SeriesBytes,
             AnomalyLimit::PinRead, AnomalyLimit::PinDurable, AnomalyLimit::PinSystem, AnomalyLimit::PinAccount] {
-            assert_eq!(LimitKind::from(class).native(), Some(class));
+            let number = table::refused_limit_number(class);
+            assert_eq!(table::refused_limit_of(number), Some(class));
+            assert_eq!(format!("{:?}", LimitKind::try_from(number).unwrap()), format!("{class:?}"), "the table and the schema give one name");
             match reason(Kind::Incorrect(IncorrectKind::LimitExceeded(class))) {
-                Reason::LimitExceeded(bound) => assert_eq!(bound.kind().native(), Some(class)),
+                Reason::LimitExceeded(bound) => assert_eq!(table::refused_limit_of(bound.kind), Some(class)),
                 Reason::CapacityExceeded(capacity) => assert!(capacity.pin_class != 0 || !capacity.pin_account.is_empty()),
                 other => panic!("Lost {class:?} in {other:?}"),
             }
@@ -648,7 +550,7 @@ mod tests {
         let raced = Anomaly::from_code(Code::new("rtdb/head-moved", Kind::Conflict(ConflictKind::HeadMoved)), "another seal won");
         assert_eq!(anomaly_refusal(&raced), None);
         assert!(matches!(reason_for_anomaly(&raced), Reason::Busy(busy) if busy.code == "rtdb/head-moved"));
-        let outdated = raced.with_remedy(NativeRemedy::HoldDecisionOutdated);
+        let outdated = raced.with_remedy(Remedy::HoldDecisionOutdated);
         assert!(matches!(reason_for_anomaly(&outdated), Reason::InvalidRequest(request) if request.remedy.is_some()));
     }
 
@@ -785,24 +687,24 @@ mod tests {
         };
         assert_eq!(told(&refusal), None);
         for (remedy, repeat, cause, greatest, least) in [
-            (NativeRemedy::PinSettled, Repeat::AsItIs, Cause::PinSettled, None, None),
-            (NativeRemedy::PageTokenExpired, Repeat::WithOtherValues, Cause::PageTokenExpired, None, None),
-            (NativeRemedy::CutPastHead { greatest: None }, Repeat::AsItIs, Cause::CutPastHead, None, None),
-            (NativeRemedy::CutPastHead { greatest: Some(8) }, Repeat::AsItIs, Cause::CutPastHead, Some(8), None),
-            (NativeRemedy::RestorePastHead { greatest: 8 }, Repeat::WithOtherValues, Cause::RestorePastHead, Some(8), None),
-            (NativeRemedy::HoldDecisionOutdated, Repeat::WithOtherValues, Cause::HoldDecisionOutdated, None, None),
-            (NativeRemedy::CutBeforeFloor { floor: 9 }, Repeat::WithOtherValues, Cause::CutBeforeFloor, None, Some(9)),
-            (NativeRemedy::KeyFromFuture, Repeat::AsItIs, Cause::KeyFromFuture, None, None),
-            (NativeRemedy::CursorUnusable, Repeat::WithOtherValues, Cause::CursorUnusable, None, None),
-            (NativeRemedy::PredecessorMoved, Repeat::AsItIs, Cause::PredecessorMoved, None, None),
-            (NativeRemedy::BoundLowered, Repeat::WithOtherValues, Cause::BoundLowered, None, None),
+            (Remedy::PinSettled, Repeat::AsItIs, Cause::PinSettled, None, None),
+            (Remedy::PageTokenExpired, Repeat::WithOtherValues, Cause::PageTokenExpired, None, None),
+            (Remedy::CutPastHead { greatest: None }, Repeat::AsItIs, Cause::CutPastHead, None, None),
+            (Remedy::CutPastHead { greatest: Some(8) }, Repeat::AsItIs, Cause::CutPastHead, Some(8), None),
+            (Remedy::RestorePastHead { greatest: 8 }, Repeat::WithOtherValues, Cause::RestorePastHead, Some(8), None),
+            (Remedy::HoldDecisionOutdated, Repeat::WithOtherValues, Cause::HoldDecisionOutdated, None, None),
+            (Remedy::CutBeforeFloor { floor: 9 }, Repeat::WithOtherValues, Cause::CutBeforeFloor, None, Some(9)),
+            (Remedy::KeyFromFuture, Repeat::AsItIs, Cause::KeyFromFuture, None, None),
+            (Remedy::CursorUnusable, Repeat::WithOtherValues, Cause::CursorUnusable, None, None),
+            (Remedy::PredecessorMoved, Repeat::AsItIs, Cause::PredecessorMoved, None, None),
+            (Remedy::BoundLowered, Repeat::WithOtherValues, Cause::BoundLowered, None, None),
         ] {
             assert_eq!(told(&refusal.clone().with_remedy(remedy)), Some(proto::refusal::Remedy {
                 repeat: repeat.into(), cause: cause.into(),
                 greatest_position: greatest, least_position: least, ..Default::default()
             }));
         }
-        assert_eq!(told(&refusal.with_remedy(NativeRemedy::RetentionTooLong { greatest_seconds: 60 })), Some(proto::refusal::Remedy {
+        assert_eq!(told(&refusal.with_remedy(Remedy::RetentionTooLong { greatest_seconds: 60 })), Some(proto::refusal::Remedy {
             repeat: Repeat::WithOtherValues.into(), cause: Cause::RetentionTooLong.into(), greatest_retain_seconds: Some(60),
             ..Default::default()
         }));

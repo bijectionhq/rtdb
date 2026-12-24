@@ -1,0 +1,470 @@
+{
+  "summary": "What a refusal says after it has crossed the wire. One table of rtdb-wire gives the number of each error kind, effect, limit, overloaded dimension, stock, cause of a move and remedy, and what each number is read as, for rtdb.error.v1.Error and for rtdb.data.v1.Refusal. What was written is what is read, with every value of the kind. An effect that is missing or unknown is never read as not applied, a missing number is never read as the first case, and a kind without its value is no kind.",
+  "caller_sources": [
+    "rust/crates/wire/src/error_codec.rs",
+    "rust/crates/adapter-api/src/status/anomaly.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "table",
+    "--verify-module",
+    "cure",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::table::effect_number": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::effect_told": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::limit_number": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::limit_of": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::refused_limit_number": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::refused_limit_of": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::overload_number": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::overload_of": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::stock_number": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::stock_of": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::move_cause_number": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::move_cause_of": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::kind_number": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::row_of": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::copied": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::kind_form": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::route_form": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::kind_of": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::remedy_form": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::remedy_told": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::cure::Remedy::repeat": "rust/crates/value/src/error/cure.rs",
+    "proof::laws::a_kind_crosses": "verification/verus/error_table/laws.rs",
+    "proof::laws::an_effect_crosses": "verification/verus/error_table/laws.rs",
+    "proof::laws::an_unsaid_effect_is_unknown": "verification/verus/error_table/laws.rs",
+    "proof::laws::a_remedy_crosses": "verification/verus/error_table/laws.rs",
+    "proof::laws::one_number_names_one_kind": "verification/verus/error_table/laws.rs",
+    "proof::laws::an_unknown_number_is_no_kind": "verification/verus/error_table/laws.rs",
+    "proof::laws::a_missing_number_names_nothing": "verification/verus/error_table/laws.rs",
+    "proof::laws::a_refused_limit_crosses": "verification/verus/error_table/laws.rs"
+  },
+  "controls": {
+    "an_unsaid_effect_is_not_applied": {
+      "defect": "An error without its effect is told as not applied, so a client sends a write that was made again under a new key.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        Some(1) => OutcomeEffect::NotApplied,\n        _ => OutcomeEffect::MayHaveApplied,",
+          "replace": "        Some(2) => OutcomeEffect::MayHaveApplied,\n        _ => OutcomeEffect::NotApplied,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "effect_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_limit_is_the_first": {
+      "defect": "A limit that is missing or unknown is read as the memory budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        17 => Some(LimitKind::SeriesBytes),\n        _ => None,",
+          "replace": "        17 => Some(LimitKind::SeriesBytes),\n        _ => Some(LimitKind::MemoryBudget),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "a_missing_number_names_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_kind_is_the_first": {
+      "defect": "An error without a kind is read as an invalid request.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        _ => Row::Unknown,",
+          "replace": "        _ => Row::Plain(Kind::Incorrect(IncorrectKind::Invalid)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "a_missing_number_names_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_dimensions_are_swapped": {
+      "defect": "The streams of a share are written with the number of its bytes, and the bytes with that of the streams.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        Overload::ShareStreams => 5,\n        Overload::ShareBytes => 6,",
+          "replace": "        Overload::ShareStreams => 6,\n        Overload::ShareBytes => 5,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "overload_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_kinds_have_one_number": {
+      "defect": "A configuration that drifted is written as a caller without a stable actor.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "            ForbiddenKind::ConfigurationDrift => 189,",
+          "replace": "            ForbiddenKind::ConfigurationDrift => 188,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "kind_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_is_left_out": {
+      "defect": "The writer leaves out the position of a receipt that cannot be compared, so the reader takes the error for a fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Kind::Conflict(ConflictKind::RetryUnverifiable { position }) => Some(*position),",
+          "replace": "Kind::Conflict(ConflictKind::RetryUnverifiable { .. }) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "kind_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cap_and_a_position_are_swapped": {
+      "defect": "A staging that a restore undid is written with its cap as the position and its position as the cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Some(Release { position: *position, cap: Some(*cap), released_bytes",
+          "replace": "Some(Release { position: *cap, cap: Some(*position), released_bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "kind_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_redirect_is_left_out": {
+      "defect": "A refusal that names the node to ask is written without it.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Some(node) => RouteForm::NotHere { redirect: node.clone() },",
+          "replace": "Some(_) => RouteForm::NotHere { redirect: String::new() },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "route_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_unit_is_empty": {
+      "defect": "An erased refusal without its unit is read as one for the empty unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Row::Unit => Some(Kind::Conflict(ConflictKind::Erased { unit: erased_unit? })),",
+          "replace": "Row::Unit => Some(Kind::Conflict(ConflictKind::Erased { unit: match erased_unit { Some(unit) => unit, None => Vec::new() } })),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "kind_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_names_no_pool": {
+      "defect": "A move without its pool is read as a move to the pool with the empty name.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "                if pool.is_empty() { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "kind_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_is_read_from_its_neighbour": {
+      "defect": "The floor of a cut is read from the field of the greatest position.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        6 => match told.least_position {",
+          "replace": "        6 => match told.greatest_position {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "remedy_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_from_the_future_needs_a_new_one": {
+      "defect": "A key that is ahead of the clock is told as one to replace, although an earlier attempt can stand under it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/cure.rs",
+          "find": "            Self::PinSettled | Self::CutPastHead { .. } | Self::KeyFromFuture | Self::PredecessorMoved => Repeat::AsItIs,",
+          "replace": "            Self::KeyFromFuture => Repeat::WithOtherValues,\n            Self::PinSettled | Self::CutPastHead { .. } | Self::PredecessorMoved => Repeat::AsItIs,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/cure.rs",
+          "function": "repeat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_are_lost": {
+      "defect": "The unit of an erased refusal is written without its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "    out.extend_from_slice(bytes);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "copied",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "two_limits_are_swapped": {
+      "defect": "The limit of a key is written with the number of the rows, and the rows with that of a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        LimitKind::KeySize => 8,\n        LimitKind::RowCount => 9,",
+          "replace": "        LimitKind::KeySize => 9,\n        LimitKind::RowCount => 8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "limit_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_takes_the_number_of_an_error": {
+      "defect": "A refusal writes the memory budget with the number that an error has for it, which in a refusal is the row deadlines or nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        LimitKind::MemoryBudget => 15,",
+          "replace": "        LimitKind::MemoryBudget => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "refused_limit_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_stocks_are_swapped": {
+      "defect": "The count of a stock is written as its lease time.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        ReservationStock::Count => 1,\n        ReservationStock::LeaseTime => 2,",
+          "replace": "        ReservationStock::Count => 2,\n        ReservationStock::LeaseTime => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "stock_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_causes_have_one_number": {
+      "defect": "A lease that moved is written as a placement that moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        PublicationMoveCause::Lease => 4,",
+          "replace": "        PublicationMoveCause::Lease => 3,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "move_cause_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_doubt_is_written_as_none": {
+      "defect": "An attempt that may have applied is written as not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        OutcomeEffect::MayHaveApplied => 2,",
+          "replace": "        OutcomeEffect::MayHaveApplied => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "effect_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_promises_nothing_of_the_effect": {
+      "defect": "The reader of the effect promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out is NotApplied <==> effect == Some(1i32),\n))]\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "an_effect_crosses",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "an_unsaid_effect_is_unknown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_writer_promises_nothing_of_the_kind": {
+      "defect": "The writer of a kind promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.says(*kind)))]\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "a_kind_crosses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_promises_nothing_of_the_remedy": {
+      "defect": "The writer of a remedy promises only whether the same request can be sent again.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "    remedy_told(out) == Some(remedy),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "a_remedy_crosses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_limit_promises_nothing": {
+      "defect": "The writer of a refused limit promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures refused_limit_of(out) == Some(limit)))]\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "a_refused_limit_crosses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_number_of_a_kind_promises_nothing": {
+      "defect": "The number of a kind promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures names(row_of(out), *kind)))]\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "one_number_names_one_kind",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "kind_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_promises_nothing_of_the_kind": {
+      "defect": "The reader of a kind says nothing of what it can invent.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        ||| form.says(kind)\n        ||| row_of(form.number) is Overload",
+          "replace": "        ||| true\n        ||| row_of(form.number) is Overload"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "an_unknown_number_is_no_kind",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

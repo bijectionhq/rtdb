@@ -26,8 +26,10 @@ use same_kind::{a_clone_is_of_one_kind, one_kind};
 use facts::ROOT_VERSION;
 pub use facts::{CurrentLineage, HeldScope, HeldSuspension, MovedHead, UndoneBy};
 pub use pool_need::{PoolNeed, PoolWork};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cure;
 mod remedy;
-pub use remedy::{Remedy, Repeat};
+pub use cure::{Remedy, Repeat};
 pub use kind::{
     AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind,
     LimitKind, NotFoundKind, Overload, PublicationMoveCause, ReservationStock, ReservationStockExhaustion,
