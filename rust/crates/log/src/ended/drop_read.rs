@@ -93,14 +93,20 @@ pub open spec fn shows<T>(head: HeadShown, record: Option<Recorded<T>>, dropped:
     }
 }
 
+/// `end` is what `head` and `record` together show.
+pub open spec fn told<T>(head: HeadShown, record: Option<Recorded<T>>, end: Result<Dropped<T>, NotDropped>) -> bool {
+    match end {
+        Ok(dropped) => shows(head, record, dropped),
+        Err(_) => forall|dropped: Dropped<T>| !(#[trigger] shows(head, record, dropped)),
+    }
+}
+
+/// The head of a decision or of a split, which only a record can explain.
+pub open spec fn needs_record(shown: Shown) -> bool { !plain(shown) && !(shown is Neither) }
+
 /// The terminal register of `database` said `record`, compared with the head at hand. It has no definition, so whatever is
 /// proved holds for every register.
 pub uninterp spec fn on_record<T>(database: u128, record: Option<Recorded<T>>) -> bool;
-
-/// `record` is what the decision may rest on: nothing for a head that needs no record, or what the register said.
-pub open spec fn known<T>(database: u128, head: HeadShown, record: Option<Recorded<T>>) -> bool {
-    if plain(head.shown) || head.shown is Neither { record is None } else { on_record(database, record) }
-}
 
 impl<T> Law<TerminalDrop, Option<Recorded<T>>, Result<Dropped<T>, NotDropped>> for DropRead {
     type Goal = DropRead;
@@ -108,15 +114,16 @@ impl<T> Law<TerminalDrop, Option<Recorded<T>>, Result<Dropped<T>, NotDropped>> f
     open spec fn goal(&self) -> DropRead { *self }
 
     open spec fn awaits(&self, request: TerminalDrop) -> bool {
-        request.database == self.database && !plain(self.head.shown) && !(self.head.shown is Neither)
+        request.database == self.database && needs_record(self.head.shown)
     }
 
     open spec fn answers(request: TerminalDrop, answer: Option<Recorded<T>>) -> bool { on_record(request.database, answer) }
 
     open spec fn meets(goal: DropRead, end: Result<Dropped<T>, NotDropped>) -> bool {
-        exists|record: Option<Recorded<T>>| #[trigger] known(goal.database, goal.head, record) && match end {
-            Ok(dropped) => shows(goal.head, record, dropped),
-            Err(_) => forall|dropped: Dropped<T>| !shows(goal.head, record, dropped),
+        if needs_record(goal.head.shown) {
+            exists|record: Option<Recorded<T>>| #[trigger] on_record(goal.database, record) && told(goal.head, record, end)
+        } else {
+            told(goal.head, None, end)
         }
     }
 
@@ -127,10 +134,7 @@ impl<T> Law<TerminalDrop, Option<Recorded<T>>, Result<Dropped<T>, NotDropped>> f
 
 /// Judges `head` with the drop on record, when one is.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        Ok(dropped) => shows(head, record, dropped),
-        Err(_) => forall|dropped: Dropped<T>| !shows(head, record, dropped),
-    },
+    ensures told(head, record, out),
 ))]
 pub fn judged<T>(head: HeadShown, record: Option<Recorded<T>>) -> Result<Dropped<T>, NotDropped> {
     if !head.own { return Err(NotDropped::OtherDatabase); }
@@ -160,28 +164,19 @@ pub struct DropRead {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         leads::<TerminalDrop, Option<Recorded<T>>, Result<Dropped<T>, NotDropped>, DropRead>(out, DropRead { database, head }),
-        out is Ask <==> !plain(head.shown) && !(head.shown is Neither),
+        out is Ask <==> needs_record(head.shown),
 ))]
 pub fn begin<T>(database: u128, head: HeadShown) -> Next<TerminalDrop, DropRead, Result<Dropped<T>, NotDropped>> {
     match head.shown {
         Shown::Terminal { decided: true, .. } | Shown::Split { .. } =>
             Next::Ask(TerminalDrop { database }, DropRead { database, head }),
-        Shown::Terminal { decided: false, .. } | Shown::Neither => {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(known(database, head, None::<Recorded<T>>)); }
-            Next::Done(judged(head, None))
-        }
+        Shown::Terminal { decided: false, .. } | Shown::Neither => Next::Done(judged(head, None)),
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> Plan<TerminalDrop, Option<Recorded<T>>, Result<Dropped<T>, NotDropped>> for DropRead {
     fn step(self, answer: Option<Recorded<T>>) -> Next<TerminalDrop, Self, Result<Dropped<T>, NotDropped>> {
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(on_record(self.database, answer) && !plain(self.head.shown) && !(self.head.shown is Neither)
-                ==> known(self.database, self.head, answer));
-        }
         Next::Done(judged(self.head, answer))
     }
 }

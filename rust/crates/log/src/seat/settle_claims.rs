@@ -33,7 +33,6 @@ pub enum Disagrees {
 }
 
 /// Waits for the settlement of `claims[turn]`.
-#[derive(Clone, Copy)]
 pub struct SettleClaims<'a, C> {
     claims: &'a [C],
     turn: usize,
@@ -71,6 +70,33 @@ pub open spec fn as_judged(why: Disagrees) -> Judged {
     }
 }
 
+/// Some claim was judged as `why` says.
+pub open spec fn disagrees<C>(goal: Goal<C>, why: Disagrees) -> bool {
+    exists|i: int| 0 <= i < goal.claims.len() && #[trigger] judged_so(goal.claims[i], goal.seen, as_judged(why))
+}
+
+/// What a true settlement of the claim `turn` adds to what is known of the claims before it.
+proof fn one_more<C>(goal: Goal<C>, turn: int, settled: Settled, judged: Judged)
+    requires
+        0 <= turn < goal.claims.len(),
+        settles(goal.claims[turn], settled),
+        judged == judge_spec(settled.acknowledged, settled.last, goal.seen, settled.found),
+        agree_below(goal, turn),
+    ensures
+        judged is Agrees ==> agree_below(goal, turn + 1),
+        judged is Contradicts ==> disagrees(goal, Disagrees::Contradicts),
+        judged is Fenced ==> disagrees(goal, Disagrees::Fenced),
+        judged is Unsettled ==> disagrees(goal, Disagrees::Unsettled),
+{
+    assert(judged_so(goal.claims[turn], goal.seen, judged));
+    match judged {
+        Judged::Agrees => {}
+        Judged::Contradicts => assert(judged_so(goal.claims[turn], goal.seen, as_judged(Disagrees::Contradicts))),
+        Judged::Fenced => assert(judged_so(goal.claims[turn], goal.seen, as_judged(Disagrees::Fenced))),
+        Judged::Unsettled => assert(judged_so(goal.claims[turn], goal.seen, as_judged(Disagrees::Unsettled))),
+    }
+}
+
 impl<'a, C> SettleClaims<'a, C> {
     #[verifier::type_invariant]
     closed spec fn at_a_claim(self) -> bool { self.turn < self.claims@.len() && self.claims@.len() <= usize::MAX }
@@ -91,8 +117,7 @@ impl<'a, C: Copy> Law<C, Settled, Result<(), Disagrees>> for SettleClaims<'a, C>
     open spec fn meets(goal: Goal<C>, end: Result<(), Disagrees>) -> bool {
         match end {
             Ok(()) => agree_below(goal, goal.claims.len() as int),
-            Err(why) => exists|i: int| 0 <= i < goal.claims.len()
-                && judged_so(#[trigger] goal.claims[i], goal.seen, as_judged(why)),
+            Err(why) => disagrees(goal, why),
         }
     }
 
@@ -122,14 +147,15 @@ pub fn begin<'a, C: Copy>(claims: &'a [C], seen: Seen) -> Step<'a, C> { from(cla
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a, C: Copy> Plan<C, Settled, Result<(), Disagrees>> for SettleClaims<'a, C> {
     fn step(self, answer: Settled) -> Step<'a, C> {
+        let judged = judge(answer.acknowledged, answer.last, self.seen, answer.found);
         #[cfg(verus_keep_ghost)]
         proof! {
             use_type_invariant(&self);
-            let claim = self.claims@[self.turn as int];
-            assert(settles(claim, answer) ==> judged_so(claim, self.seen,
-                judge_spec(answer.acknowledged, answer.last, self.seen, answer.found)));
+            let goal = Goal { claims: self.claims@, seen: self.seen };
+            let turn = self.turn as int;
+            if settles(goal.claims[turn], answer) && agree_below(goal, turn) { one_more(goal, turn, answer, judged); }
         }
-        match judge(answer.acknowledged, answer.last, self.seen, answer.found) {
+        match judged {
             Judged::Agrees => from(self.claims, self.turn + 1, self.seen),
             Judged::Contradicts => Next::Done(Err(Disagrees::Contradicts)),
             Judged::Fenced => Next::Done(Err(Disagrees::Fenced)),
