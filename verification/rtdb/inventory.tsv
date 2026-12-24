@@ -8868,3 +8868,10 @@ verification/verus/time_order/laws.rs	-	verus	keep	r-w1-core	Dates, local timest
 verification/verus/time_order/laws.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
 verification/verus/time_order/proof.rs	-	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
 verification/verus/time_order/proof.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
+rust/crates/history/src/basis/restored_at.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/area.json	-	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/area.json	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/laws.rs	-	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/laws.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/proof.rs	-	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active
+verification/verus/restored_at/proof.rs	restored_at	verus	keep	r-w1-core	Restore in place (RESTORE-CUT): the frame of a restore and the fold of its record agree on the time that it goes back to (restored_at)	design	active

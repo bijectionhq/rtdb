@@ -2702,7 +2702,7 @@ class HistoryShellTests(ShellCase):
             ("puncture names the unit at the frame's address", "Ok(Some(_)) => {}", "Ok(Some(_)) => return Ok(()),"),
             ("restored control fields bind the shared restore cap time",
              "rtdb_history::lineage::restore::restore_cap_time_micros(restored.cap, restored.scope_change.as_ref())", "Some(restored.cap)"),
-            ("one restore cap time function", "(cap_micros != i64::MIN).then_some(cap_micros)", "Some(cap_micros)"),
+            ("one restore cap time function", "crate::basis::restored_at::cap_time(cap_micros, scope_change.map(|scope| scope.cut_time_micros))", "Some(cap_micros)"),
         ):
             self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
 

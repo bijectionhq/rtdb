@@ -1,0 +1,108 @@
+{
+  "summary": "The time that a restore goes back to. The frame of the restore signs it and the fold of its record keeps it, and both take it from one rule: a scoped restore goes back to the time of the cut that survived, any other to the cap of its record.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/restore.rs",
+    "rust/crates/history/src/lineage/restore.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::restored_at::cap_time": "rust/crates/history/src/basis/restored_at.rs",
+    "proof::restored_at::restored": "rust/crates/history/src/basis/restored_at.rs",
+    "proof::laws::the_fold_keeps_the_restore_that_the_frame_signs": "verification/verus/restored_at/laws.rs",
+    "proof::laws::a_scope_without_a_time_keeps_no_time": "verification/verus/restored_at/laws.rs"
+  },
+  "controls": {
+    "a_scoped_restore_goes_back_to_its_cap": {
+      "defect": "A scoped restore signs the cap of its record instead of the time of the cut that survived.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "find": "        Some(cut) => cut,\n        None if",
+          "replace": "        Some(_) => Some(cap),\n        None if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "function": "cap_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cap_without_a_time_is_signed": {
+      "defect": "A restore without a time signs the least time as if it were one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "find": "None if cap == i64::MIN => None,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "function": "cap_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_fold_keeps_the_cap_of_the_record": {
+      "defect": "The fold keeps the cap of a scoped restore, which its frame does not sign.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "find": "match cap_time(cap.0, scoped)",
+          "replace": "match cap_time(cap.0, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_fold_starts_the_undone_span_at_its_marker": {
+      "defect": "The fold undoes nothing: the span starts where it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "find": "RestoreMark { position, cap, at }",
+          "replace": "RestoreMark { position: at, cap, at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_says_which_time_the_fold_keeps": {
+      "defect": "The contract of the fold leaves out the time of a scoped restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/restored_at.rs",
+          "find": "out.cap.0 == match goes_back_to(cap.0, scoped)",
+          "replace": "scoped is None ==> out.cap.0 == match goes_back_to(cap.0, scoped)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_at/laws.rs",
+          "function": "the_fold_keeps_the_restore_that_the_frame_signs",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/restored_at/laws.rs",
+          "function": "a_scope_without_a_time_keeps_no_time",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

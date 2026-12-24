@@ -19,6 +19,7 @@ pub(crate) mod interval;
 pub mod marker_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod reverse;
+pub mod restored_at;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod selection;
 mod time_search;
