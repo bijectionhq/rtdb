@@ -71,7 +71,7 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
     let (at, root) = parent.retained_root(None).await.unwrap();
     cell.child(DATABASE, at, root).await;
 
-    lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }, None).await.unwrap();
+    lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
     let key = rtdb_fold_persisted::durable_roots::root_key(SIBLING, logkeeper_contract::Lsn(at), 1, [0; 32], b"fixture").unwrap();
     cell.plant(&key, bytes::Bytes::from_static(b"bad independent root")).await;
 
@@ -5217,8 +5217,8 @@ async fn a_collection_pass_refuses_only_an_interrupted_birth_whose_root_nothing_
     assert_eq!(lineage::birth_root_reference(store, DATABASE, SIBLING).await.unwrap(), Some((at, root)));
     assert_eq!(lineage::birth_root_reference(store, DATABASE, OTHER).await.unwrap(), None);
     let birth = lineage::Birth::fork(at, None, None);
-    lineage::record_child(store, DATABASE, SIBLING, birth, None).await.unwrap();
-    let late = lineage::record_child(store, DATABASE, OTHER, birth, None).await.unwrap_err();
+    lineage::record_child(store, DATABASE, SIBLING, birth, None, lineage::BornOn::default()).await.unwrap();
+    let late = lineage::record_child(store, DATABASE, OTHER, birth, None, lineage::BornOn::default()).await.unwrap_err();
     assert_eq!(late.code, rtdb_lineage::errors::LINEAGE_UNLINKED);
 }
 
@@ -5591,8 +5591,8 @@ async fn collection_prunes_expired_birth_edges_and_disjoint_loser_references_wit
     lineage::reference_birth_root(store, OTHER, won_elsewhere, at, root).await.unwrap();
     lineage::reference_birth_root(store, DATABASE, won_here, at, root).await.unwrap();
     let birth = lineage::Birth::fork(at, None, None);
-    lineage::record_child(store, OTHER, won_elsewhere, birth, None).await.unwrap();
-    lineage::record_child(store, DATABASE, won_here, birth, None).await.unwrap();
+    lineage::record_child(store, OTHER, won_elsewhere, birth, None, lineage::BornOn::default()).await.unwrap();
+    lineage::record_child(store, DATABASE, won_here, birth, None, lineage::BornOn::default()).await.unwrap();
 
     cell.at(6_000);
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement)

@@ -70,7 +70,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Index section, vector router | `rtdbix` 5, `RTDBROUTER` 1 | `index` `section.rs`, `router.rs` |
 | Sealed frames, sealed records | `RTDBF` 1, `RTDBR` 1 | `seal` `frames.rs`, `record.rs` |
 | Keyring, pool lineage key, key bucket | 3, `RLP1`, `rtdb/key/v1` and `rtdb/key-destroyed/v1` | `keys` |
-| Lineage manifest, historical edges, fork root | 8, 3, 2 | `lineage` `lineage.rs`, `custody.rs` |
+| Lineage manifest, historical edges, fork root | 9, 3, 2 | `lineage` `lineage.rs`, `custody.rs` |
 | Fence slot, fence lease, lost mark, owed erase, disposal | 5, 2, 1, 4, 3 | `lineage` |
 | Family birth, replaced region, destroyed region | 3, 2, 2 | `lineage` `lineage_secrets.rs` |
 | Root register | 7 | `reclaim-ledger` `collection.rs`, before the codec runs |

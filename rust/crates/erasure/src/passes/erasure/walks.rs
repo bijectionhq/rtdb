@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, root_ref}, durable_roots::{self, ColdRoot}, history::StagingPageReader};
 use rtdb_erase_ledger::{erase_ledger, settled::Joined};
-use rtdb_lineage::lineage::{self, Birth};
+use rtdb_lineage::lineage::{self, Inherits, NamedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Lsn, error::Result, unit_digest::UnitDigest};
 use uuid::Uuid;
@@ -27,45 +27,29 @@ use crate::{ErasureStorage, passes::{collection::current_roots_unbounded, collec
 
 type Roots = BTreeSet<(u64, [u8; 32])>;
 
-/// The published root a database was born on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Source {
-    owner: Uuid,
-    at: u64,
-    /// Unread once the birth object is gone or not yet written.
-    digest: Option<[u8; 32]>,
+/// The rows that `child` was born with, as its register says once the birth is admitted. The register takes one birth and never
+/// another, and it outlives the birth object and the parent.
+async fn source(store: &UnitStore, child: Uuid) -> Result<Inherits> {
+    Ok(lineage::lineage(store, child).await?.born_of.map_or(Inherits::Unstated, |parent| parent.born_on.source))
 }
 
-impl Source {
-    /// The root whose catalog `child` was born reading, or that its own was projected from. `None` where nothing
-    /// records one, as before the manifest names a parent.
-    async fn of(store: &UnitStore, child: Uuid) -> Result<Option<Self>> {
-        let Some(parent) = lineage::lineage(store, child).await?.born_of else { return Ok(None) };
-        let birth = durable_roots::birth_object(store, child).await?.map(|image| image.decode()).transpose()?;
-        Ok(match birth {
-            Some(ColdRoot::Fork(fork)) if fork.filtered.is_some() => {
-                Some(Self { owner: fork.parent, at: fork.at, digest: Some(fork.root) })
-            }
-            Some(ColdRoot::Fork(fork)) => {
-                Some(Self { owner: fork.catalog_owner(), at: fork.at, digest: Some(fork.catalog_root().digest) })
-            }
-            Some(_) => None,
-            None => match parent.birth {
-                Birth::Fork { at, as_of: None } => Some(Self { owner: parent.database, at, digest: None }),
-                _ => None,
-            },
-        })
+/// Whether a database born with these rows holds and will publish none that the erase covers.
+fn proven(source: Inherits, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>) -> bool {
+    match source {
+        Inherits::Unstated => false,
+        Inherits::Nothing => true,
+        Inherits::Root(root) => clean(root, walks, owed),
     }
+}
 
-    /// Whether one of the walks of the owner proves this root. `owed` holds the owed roots of each database.
-    fn clean(&self, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>) -> bool {
-        walks.get(&self.owner).into_iter().flatten().any(|walk| {
-            let held = self.digest.is_some_and(|digest| walk.held.contains(&(self.at, digest)));
-            let owed: Vec<_> = owed.get(&self.owner).into_iter().flatten()
-                .map(|root| OwedRoot { at: root.0, known: walk.knew.contains(root) }).collect();
-            starts_clean(held || tells_later(&owed, self.at), walk.newest, held, self.at)
-        })
-    }
+/// Whether one of the walks of the owner proves `root`. `owed` holds the owed roots of each database.
+fn clean(root: NamedRoot, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>) -> bool {
+    walks.get(&root.owner).into_iter().flatten().any(|walk| {
+        let held = walk.held.contains(&(root.at, root.digest));
+        let owed: Vec<_> = owed.get(&root.owner).into_iter().flatten()
+            .map(|root| OwedRoot { at: root.0, known: walk.knew.contains(root) }).collect();
+        starts_clean(held || tells_later(&owed, root.at), walk.newest, held, root.at)
+    })
 }
 
 /// Databases of a scope no pass has walked, judged by the roots they were born on.
@@ -111,20 +95,20 @@ impl Joins {
     async fn of(store: &UnitStore, databases: impl Iterator<Item = Uuid>, evidence: &EraseEvidence) -> Result<Self> {
         let mut joined = BTreeMap::new();
         for database in databases {
-            joined.insert(database, Source::of(store, database).await?);
+            joined.insert(database, source(store, database).await?);
         }
         Ok(Self { answers: evidence.to_answer(), ..Self::judge(joined, &evidence.walks, &evidence.owed_roots) })
     }
 
     /// A database born clean proves its own roots up to one it owes, so its forks are judged after it.
     fn judge(
-        mut joined: BTreeMap<Uuid, Option<Source>>, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>,
+        mut joined: BTreeMap<Uuid, Inherits>, walks: &BTreeMap<Uuid, BTreeSet<Walk>>, owed: &BTreeMap<Uuid, Roots>,
     ) -> Self {
         let mut walks = walks.clone();
         let mut clean = BTreeSet::new();
         loop {
             let proven: Vec<Uuid> = joined.iter()
-                .filter(|(_, source)| source.is_some_and(|source| source.clean(&walks, owed)))
+                .filter(|(_, source)| proven(**source, &walks, owed))
                 .map(|(database, _)| *database).collect();
             if proven.is_empty() { break; }
             for database in proven {
@@ -280,14 +264,14 @@ mod tests {
     const CHILD: Uuid = Uuid::from_u128(2);
     const GRANDCHILD: Uuid = Uuid::from_u128(3);
 
-    fn born(owner: Uuid, at: u64, digest: u8) -> Option<Source> { Some(Source { owner, at, digest: Some([digest; 32]) }) }
+    fn born(owner: Uuid, at: u64, digest: u8) -> Inherits { Inherits::Root(NamedRoot { owner, at, digest: [digest; 32] }) }
 
     fn walked() -> BTreeMap<Uuid, BTreeSet<Walk>> {
         let walk = Walk { newest: Some(9), held: BTreeSet::from([(9, [9; 32]), (4, [4; 32])]), ..Walk::default() };
         BTreeMap::from([(PARENT, BTreeSet::from([walk]))])
     }
 
-    fn judge(joined: BTreeMap<Uuid, Option<Source>>) -> Joins { Joins::judge(joined, &walked(), &BTreeMap::new()) }
+    fn judge(joined: BTreeMap<Uuid, Inherits>) -> Joins { Joins::judge(joined, &walked(), &BTreeMap::new()) }
 
     /// A job was only armed for root 11, whose files were written before the erase. Each root from there on names them.
     #[test]
@@ -324,10 +308,29 @@ mod tests {
         assert_eq!(judge(joined), Joins { unproven: BTreeSet::from([CHILD, GRANDCHILD]), ..Joins::default() });
     }
 
+    /// Unrun. The register alone answers: no birth object is stored, as after the successor's first own root, and the lost
+    /// database is gone. The successor and a fork as of a time are judged by the digest of the root that they were born with.
+    #[tokio::test]
+    async fn a_successor_and_a_capped_fork_are_judged_by_the_root_that_their_registers_name() {
+        use rtdb_lineage::lineage::{Birth, BornOn};
+
+        let store = rtdb_unit_store::memory::units();
+        let on = |owner, at, digest: u8| {
+            let root = NamedRoot { owner, at, digest: [digest; 32] };
+            BornOn { source: Inherits::Root(root), borrowed: Some(root) }
+        };
+        lineage::record_loss(&store, PARENT, CHILD, 12, None, on(PARENT, 4, 4)).await.unwrap();
+        lineage::record_child(&store, PARENT, GRANDCHILD, Birth::fork(9, Some(7), None), None, on(PARENT, 3, 4)).await.unwrap();
+        let joined = BTreeMap::from([
+            (CHILD, source(&store, CHILD).await.unwrap()), (GRANDCHILD, source(&store, GRANDCHILD).await.unwrap()),
+        ]);
+        assert_eq!(judge(joined), Joins { clean: BTreeSet::from([CHILD]), unproven: BTreeSet::from([GRANDCHILD]), ..Joins::default() });
+        assert_eq!(source(&store, PARENT).await.unwrap(), Inherits::Unstated);
+    }
+
     #[test]
-    fn a_birth_without_a_readable_source_is_never_proven() {
-        assert_eq!(judge(BTreeMap::from([(CHILD, None)])).unproven, BTreeSet::from([CHILD]));
-        let unread = Some(Source { owner: PARENT, at: 9, digest: None });
-        assert_eq!(judge(BTreeMap::from([(CHILD, unread)])).unproven, BTreeSet::from([CHILD]));
+    fn a_birth_that_states_no_rows_is_never_proven_and_one_that_has_none_always_is() {
+        assert_eq!(judge(BTreeMap::from([(CHILD, Inherits::Nothing)])).clean, BTreeSet::from([CHILD]));
+        assert_eq!(judge(BTreeMap::from([(CHILD, Inherits::Unstated)])).unproven, BTreeSet::from([CHILD]));
     }
 }

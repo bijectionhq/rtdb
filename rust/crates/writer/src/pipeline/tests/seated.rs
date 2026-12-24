@@ -2485,7 +2485,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     assert_eq!(archive.birth().await.unwrap(), None);
     assert!(archive.cut(Lsn(later)).await.unwrap().is_some());
 
-    lineage::record_child(store, CHILD, Uuid::from_u128(71), lineage::Birth::Fork { at: later, as_of: None }, None).await.unwrap();
+    lineage::record_child(store, CHILD, Uuid::from_u128(71), lineage::Birth::Fork { at: later, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
     let current = child.head().await.unwrap();
     let end = Next::End(logkeeper_contract::Ending::Terminal { expected_end: Lsn(later), memo: bytes::Bytes::new() });
     let ended = child.heads.seal(logkeeper_contract::SealEnvelope::new(&child.db, current.version, end)).await.unwrap().into_head();

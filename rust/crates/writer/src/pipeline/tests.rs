@@ -5258,7 +5258,7 @@ async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
     lineage::withdraw_edge(store, DATABASE, pending).await.unwrap();
     reclamation.release_lost(witness).await.unwrap();
     let birth = lineage::Birth::fork(at, None, None);
-    assert_eq!(lineage::record_child(store, DATABASE, pending, birth, None).await.unwrap_err().code, LINEAGE_UNLINKED);
+    assert_eq!(lineage::record_child(store, DATABASE, pending, birth, None, lineage::BornOn::default()).await.unwrap_err().code, LINEAGE_UNLINKED);
     let owed = lineage::owed_erase::OwedErase::flagged(store, CHILD).await.unwrap();
     assert!(matches!(owed.as_slice(), [owed] if owed.database == DATABASE
         && matches!(owed.unreadable.as_slice(), [range] if range.from == at + 1

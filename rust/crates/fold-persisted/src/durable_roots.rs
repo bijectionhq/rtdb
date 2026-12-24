@@ -24,6 +24,7 @@
 //! it was born under in place of a source checkpoint, which the replacement Cell never holds, and the replacement's own
 //! catalog at the certified cut, which its aligned stream continues ([`ImportedRoot`]).
 
+use rtdb_lineage::lineage::{BornOn, Inherits, NamedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod fetch;
 mod birth_step;
@@ -1744,6 +1745,9 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// it names no parent in this storage domain, so no lineage manifest records it, and its catalog is its own.
 /// An in-Cell successor of a replacement that never flushed reads that replacement's imported catalog, which its birth
 /// root reference keeps, however many such successors lie between.
+/// The child's own manifest records the root that it is born on, with its digest ([`BornOn`]). It takes one and never another, so
+/// an attempt that comes later with another root is refused. That attempt has written its own reference by then, and every reader
+/// of a reference takes the root from the manifest once the birth is admitted.
 /// A child that borrows a catalog is admitted in three steps: its reference, then a check that the catalog was still kept
 /// when the reference became durable, then its parent in its own manifest. The manifest is one register, so a birth is
 /// either admitted or refused for good ([`rtdb_lineage::lineage::refuse_birth`]), and the birth object follows admission.
@@ -1785,6 +1789,9 @@ pub async fn put_birth_root(
     let t_birth_hi = witnessed.map(|witness| witness.upper());
     record_birth(store, child, &root).await?;
     let borrowed = borrowed_catalog(child, &root);
+    let born_on = BornOn {
+        source: inherits(&root), borrowed: borrowed.map(|(owner, at, digest)| NamedRoot { owner, at, digest }),
+    };
     if let Some((owner, at, digest)) = borrowed {
         rtdb_lineage::lineage::reference_birth_root(store, owner, child, at, digest).await?;
         // What kept the catalog until now may have let it go before the reference was durable: a fork edge that its timer
@@ -1801,10 +1808,10 @@ pub async fn put_birth_root(
     let admitted = match birth {
         Birth::Founder => Ok(()),
         Birth::Successor { lost, .. } => {
-            rtdb_lineage::lineage::record_loss(store, lost, child, version.0, t_birth_hi).await
+            rtdb_lineage::lineage::record_loss(store, lost, child, version.0, t_birth_hi, born_on).await
         }
         Birth::Fork { parent, fork } => {
-            rtdb_lineage::lineage::record_child(store, parent, child, fork.manifest_birth(version), t_birth_hi).await
+            rtdb_lineage::lineage::record_child(store, parent, child, fork.manifest_birth(version), t_birth_hi, born_on).await
         }
     };
     if let Err(error) = admitted {
@@ -1872,6 +1879,23 @@ fn borrowed_catalog(child: Uuid, root: &ColdRoot) -> Option<(Uuid, u64, [u8; 32]
         ColdRoot::Fork(fork) if fork.shared.is_some() => Some((fork.parent, fork.at, fork.root)),
         ColdRoot::Imported(imported) if imported.owner != child => Some((imported.owner, 0, imported.root_publish.root)),
         ColdRoot::Fork(_) | ColdRoot::Imported(_) | ColdRoot::Empty { .. } | ColdRoot::Root(_) => None,
+    }
+}
+
+/// The rows that a child born on `root` has from its first moment. A filtered catalog was projected from the parent's root.
+fn inherits(root: &ColdRoot) -> Inherits {
+    match root {
+        ColdRoot::Fork(fork) if fork.filtered.is_some() => {
+            Inherits::Root(NamedRoot { owner: fork.parent, at: fork.at, digest: fork.root })
+        }
+        ColdRoot::Fork(fork) => {
+            Inherits::Root(NamedRoot { owner: fork.catalog_owner(), at: fork.at, digest: fork.catalog_root().digest })
+        }
+        ColdRoot::Imported(imported) => {
+            Inherits::Root(NamedRoot { owner: imported.owner, at: 0, digest: imported.root_publish.root })
+        }
+        ColdRoot::Empty { .. } => Inherits::Nothing,
+        ColdRoot::Root(_) => Inherits::Unstated,
     }
 }
 
@@ -2085,7 +2109,7 @@ pub(crate) mod tests {
 
         let store = rtdb_unit_store::memory::units();
         let [parent, lost] = [1, 2].map(Uuid::from_u128);
-        lineage::record_child(&store, parent, lost, Birth::Fork { at: 5, as_of: Some(11) }, None).await.unwrap();
+        lineage::record_child(&store, parent, lost, Birth::Fork { at: 5, as_of: Some(11) }, None, lineage::BornOn::default()).await.unwrap();
         assert_eq!(inherited_loss_version(&store, lost).await.unwrap(), Version(5));
     }
 
