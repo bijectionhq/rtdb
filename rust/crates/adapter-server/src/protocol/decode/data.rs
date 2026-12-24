@@ -3,6 +3,7 @@
 use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::{Arc, LazyLock}, time::Duration};
 
 use bytes::{Buf, Bytes};
+use super::order_step::{ArchiveAsk, ArchiveFault, FeedAsk, FeedFault, archive_fault, feed_fault};
 use prost::{Message, Name};
 use rtdb_adapter_api::evidence::retired_wire::{Walked, check_request_choices, check_request_fields};
 use rtdb_adapter_api::carried::{self, FeedForm, PinForm, SealedForm};
@@ -490,20 +491,30 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
     fn try_from(open: &proto::ChangesOpen) -> std::result::Result<Self, Status> {
         let database = database(&open.database_id)?;
         let event = open.event_pages.as_ref().and_then(|options| options.after.clone());
-        if let Some(after) = &event {
-            require(open.after != 0 && after.event_key.len() == 32, "invalid event cursor")?;
-        }
         let FeedForm { after: position, until, pin_id, cursor_pin_id } = carried::feed(open);
         let through = limit_of("changes_open.until", until).map_err(field_refused)?;
-        require(through.is_none_or(|through| position < through), "a bounded change feed ends after its opening cursor")?;
-        require_pair(open.cursor_account.is_some(), Bound::Needs, open.cursor_pin_id.is_some(), "a cursor account requires cursor enrollment")?;
-        require_pair(open.pin_id.is_some(), Bound::Excludes, open.cursor_pin_id.is_some(), "a change feed binds at most one pin")?;
         let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
-        require_pair(owner_scope.is_some(), Bound::Excludes, open.cursor_pin_id.is_some(), "an owner feed uses an already admitted named pin")?;
-        // Each of them continues an earlier feed, and an owner feed names no head at its opening.
-        require_pair(open.holds_nothing, Bound::Excludes, event.is_some(), "a reader who holds nothing resumes no event")?;
-        require_pair(open.holds_nothing, Bound::Excludes, open.cursor_pin_id.is_some(), "a reader who holds nothing enrolls no cursor")?;
-        require_pair(open.holds_nothing, Bound::Excludes, owner_scope.is_some(), "an owner feed takes no reader who holds nothing")?;
+        let ask = FeedAsk {
+            after: position,
+            through,
+            within: event.is_some(),
+            event_formed: event.as_ref().is_some_and(|after| after.event_key.len() == 32),
+            enrolls: cursor_pin_id.is_some(),
+            accounted: open.cursor_account.is_some(),
+            pinned: pin_id.is_some(),
+            of_owner: owner_scope.is_some(),
+            holds_nothing: open.holds_nothing,
+        };
+        if let Some(fault) = feed_fault(ask) {
+            return Err(invalid_request_status(match fault {
+                FeedFault::Event => "invalid event cursor",
+                FeedFault::EndsBeforeStart => "a bounded change feed ends after its opening cursor",
+                FeedFault::AccountWithoutPin => "a cursor account requires cursor enrollment",
+                FeedFault::TwoPins => "a change feed binds at most one pin",
+                FeedFault::OwnerEnrolls => "an owner feed uses an already admitted named pin",
+                FeedFault::NothingToContinue => "a reader who holds nothing resumes no event, enrolls no cursor and opens no owner feed",
+            }));
+        }
         Ok(Self {
             name: open.database.clone(),
             database,
@@ -832,14 +843,24 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
         let database = database(&request.database_id)?;
         let SealedForm { after, until, pin_id, writer_epoch } = carried::sealed_changes(&request);
         let through = limit_of("sealed_changes.until", until).map_err(field_refused)?;
-        require(through.is_none_or(|through| after <= through),
-            "adapter sealed changes cursor is above the requested cut")?;
         let interests = SealedInterests::decode(&request.interests)?;
         let owner_scope = request.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
-        require_pair(owner_scope.is_some(), Bound::Excludes, writer_epoch.is_some(), "an owner archive has no writer epoch")?;
-        require_pair(owner_scope.is_some(), Bound::Excludes, interests.is_indexed(), "an owner archive selects rows in one table")?;
-        require(request.expected_registry_digest.as_ref().is_none_or(|digest| interests.is_indexed() && digest.len() == 32),
-            "a registry digest names an indexed selection and is 32 bytes")?;
+        let ask = ArchiveAsk {
+            after,
+            through,
+            of_owner: owner_scope.is_some(),
+            at_epoch: writer_epoch.is_some(),
+            indexed: interests.is_indexed(),
+            digest: request.expected_registry_digest.as_ref().map(|digest| digest.len()),
+        };
+        if let Some(fault) = archive_fault(ask) {
+            return Err(invalid_request_status(match fault {
+                ArchiveFault::EndsBeforeStart => "adapter sealed changes cursor is above the requested cut",
+                ArchiveFault::OwnerAtEpoch => "an owner archive has no writer epoch",
+                ArchiveFault::OwnerIndexed => "an owner archive selects rows in one table",
+                ArchiveFault::Digest => "a registry digest names an indexed selection and is 32 bytes",
+            }));
+        }
         let expected_registry_digest = request.expected_registry_digest.map(|digest| {
             let mut array = [0; 32];
             array.copy_from_slice(digest.as_ref());

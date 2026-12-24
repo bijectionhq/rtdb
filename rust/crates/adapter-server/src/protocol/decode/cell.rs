@@ -19,6 +19,7 @@ use rtdb_value::{coord::{DatabaseId, TerminalCut, Version}, error::Anomaly, id::
 use rtdb_wire::told::{cut::{Named, NamedForm, named_of}, field::{Refused, present}, reach::limit_of};
 use tonic::Status;
 
+use super::order_step::{Audience, Fired, audience, ends_a_parent, fired, splits};
 use crate::protocol::proto;
 use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, retry_key};
 
@@ -547,14 +548,18 @@ impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
     fn try_from(request: proto::FiredDeadlinesRequest) -> Result<Self, Status> {
         use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE, valid_role};
         require(!request.pool.is_empty(), "a fired deadline page names its pool")?;
-        let table = match (request.table, request.table_prefix, request.one_per_database) {
-            (Some(table), None, false) => Some(FiredDeadlineTable::Exact(due_table(Some(table))?)),
-            (None, Some(prefix), false) => {
+        let narrowed = !request.purpose.is_empty() || !request.row_key_prefix.is_empty();
+        let table = match fired(request.table.is_some(), request.table_prefix.is_some(), request.one_per_database, narrowed) {
+            Fired::Table => Some(FiredDeadlineTable::Exact(due_table(request.table)?)),
+            Fired::Prefix => {
+                let prefix = request.table_prefix.unwrap_or_default();
                 require(rtdb_typed::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix")?;
                 Some(FiredDeadlineTable::Prefix(TableRef::new(prefix.schema, prefix.name)))
             }
-            (None, None, true) => None,
-            _ => return Err(invalid_request_status("a fired deadline page names one table, one table prefix or one due per database")),
+            Fired::OnePerDatabase => None,
+            Fired::Unformed => return Err(invalid_request_status(
+                "a fired deadline page names one table, one table prefix or one due per database, which takes no purpose or row key prefix",
+            )),
         };
         let selection = match table {
             Some(table) => {
@@ -562,11 +567,7 @@ impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
                 require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
                 DecodedFiredSelection::Rows { table, purpose: request.purpose, row_key_prefix: request.row_key_prefix }
             }
-            None => {
-                require(request.purpose.is_empty() && request.row_key_prefix.is_empty(),
-                    "one fired deadline per database takes no purpose or row key prefix")?;
-                DecodedFiredSelection::OnePerDatabase
-            }
+            None => DecodedFiredSelection::OnePerDatabase,
         };
         let limit = admit_page_limit(request.limit, DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE,
             "invalid fired deadline page size")?;
@@ -819,7 +820,7 @@ impl DecodedFork {
         let cut = request.parent_cut.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires a parent cut"))?;
         let parent = Db(uuid::Uuid::from_bytes(decode_database_id(parent.unwrap_or_default())?.0));
         require(parent != child, "adapter fork requires a distinct child")?;
-        require(cut.position > 0 && cut.time_micros.is_some(), "adapter fork requires an exact timed parent cut")?;
+        require(ends_a_parent(cut.position, cut.time_micros.is_some()), "adapter fork requires an exact timed parent cut")?;
         let filter = limit_of("fork.inherits", inherits).map_err(field_refused)?;
         let filter = filter.map(|filter| decode_fork_filter(&filter.entries)).transpose()?;
         let purpose = match proto::ForkPurpose::try_from(request.purpose) {
@@ -902,21 +903,25 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
             .map_err(Malformed)?;
         let name = request.name.as_deref().map(DatabaseName::parse).transpose()
             .map_err(|error| Invalid { database: child, error })?;
-        require_pair(request.tenant_disposition.is_some(), Bound::Excludes, request.fresh_tenant_disposition.is_some(),
-            "inherited and fresh tenant dispositions are mutually exclusive").map_err(Malformed)?;
+        let named = audience(
+            request.tenant_disposition.is_some(), request.fresh_tenant_disposition.is_some(), request.fresh_publication_consent.is_some(),
+        );
         let invalid = |error| Invalid { database: child, error };
         let ceilings = explicit_ceilings(request.fresh_tenant_disposition.as_ref().or(request.tenant_disposition.as_ref()))
             .map_err(invalid)?;
-        let audience = match (request.fresh_tenant_disposition, request.fresh_publication_consent) {
-            (Some(fresh), Some(consent)) => {
-                let audience = tenant_disposition(Some(fresh)).map_err(invalid)?
+        let audience = match named {
+            Audience::Fresh => {
+                let consent = request.fresh_publication_consent.unwrap_or_default();
+                let audience = tenant_disposition(request.fresh_tenant_disposition).map_err(invalid)?
                     .ok_or_else(|| Malformed(invalid_request_status("a fresh tenant disposition requires an audience")))?;
                 AttachAudience::Fresh { audience, consent: PublicationConsent {
                     subject_public_key: consent.subject_public_key.to_vec(), signed_statement: consent.signed_statement.to_vec(),
                 } }
             }
-            (None, None) => AttachAudience::Inherited(tenant_disposition(request.tenant_disposition).map_err(invalid)?),
-            (Some(_), None) | (None, Some(_)) => return Err(Malformed(invalid_request_status(
+            Audience::Inherited => AttachAudience::Inherited(tenant_disposition(request.tenant_disposition).map_err(invalid)?),
+            Audience::TwoNamed => return Err(Malformed(invalid_request_status(
+                "inherited and fresh tenant dispositions are mutually exclusive"))),
+            Audience::Unpaired => return Err(Malformed(invalid_request_status(
                 "a fresh tenant disposition and its publication consent are given together"))),
         };
         Ok(Self {
@@ -1084,15 +1089,14 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
                 (successor, Vec::new(), None)
             }
             Some(Cause::Split(split)) => {
-                require(cut.position > 0 && cut.time_micros.is_some(), "adapter split requires a positive cut and its recorded time")
+                require(ends_a_parent(cut.position, cut.time_micros.is_some()), "adapter split requires a positive cut and its recorded time")
                     .map_err(Malformed)?;
                 let split_source = split.source.as_ref().map(|source| {
                     let database = reserved_uuid(&source.database_id)?;
-                    require(source.position > 0 && source.time_micros.is_some(), "adapter split source requires a positive cut and its recorded time")?;
+                    require(ends_a_parent(source.position, source.time_micros.is_some()), "adapter split source requires a positive cut and its recorded time")?;
                     Ok(TerminalSource { database, cut: TerminalCut { position: source.position, time_micros: source.time_micros } })
                 }).transpose().map_err(Malformed)?;
-                let min_children = if split_source.is_some() { 1 } else { 2 };
-                require(split.children.len() >= min_children, "adapter split has an invalid number of children").map_err(Malformed)?;
+                require(splits(split.children.len(), split_source.is_some()), "adapter split has an invalid number of children").map_err(Malformed)?;
                 let limit = logkeeper_contract::MAX_SPLIT_SUCCESSORS;
                 require_at_most(split.children.len(), limit, proto::refusal::LimitKind::SplitChildren, "adapter split has an invalid number of children").map_err(Malformed)?;
                 let mut ids = BTreeSet::new();

@@ -11294,3 +11294,12 @@ verification/verus/shipped_copy/laws.rs	-	verus	keep	r-w1-core	What stands in th
 verification/verus/shipped_copy/laws.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
 verification/verus/shipped_copy/proof.rs	-	verus	keep	r-w1-core	What stands in the recovery history	design	active
 verification/verus/shipped_copy/proof.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
+rust/crates/adapter-server/src/protocol/decode/order_step.rs	order_form	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/decode/data.rs	order_form	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/decode/cell.rs	order_form	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
+verification/verus/order_form/area.json	-	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
+verification/verus/order_form/area.json	order_form	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
+verification/verus/order_form/laws.rs	-	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
+verification/verus/order_form/laws.rs	order_form	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
+verification/verus/order_form/proof.rs	-	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active
+verification/verus/order_form/proof.rs	order_form	verus	keep	r-w1-core	Fields that contradict each other make no order [rtdb-adapter-server]	design	active

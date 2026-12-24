@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/protocol/decode/data.rs"
       ],
       "require": {
-        "OP1 a scoped archive refuses a writer epoch": "require_pair\\(owner_scope\\.is_some\\(\\), Bound::Excludes, writer_epoch\\.is_some\\(\\),\\ \"an\\ owner\\ archive\\ has\\ no\\ writer\\ epoch\"\\)\\?;"
+        "OP1 a scoped archive refuses a writer epoch": "of_owner: owner_scope\\.is_some\\(\\),\\s*at_epoch: writer_epoch\\.is_some\\(\\),(?s:.*?)if let Some\\(fault\\) = archive_fault\\(ask\\) \\{\\s*return Err\\("
       }
     },
     {

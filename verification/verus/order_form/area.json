@@ -1,0 +1,231 @@
+{
+  "summary": "Which fields of a request go together: how a change feed opens, how a read of sealed changes is bounded, what a page of fired deadlines lists, whom an attached fork is for, and what ends a parent. A request whose fields contradict each other makes no order, and no field of it is dropped.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/decode/data.rs",
+    "rust/crates/adapter-server/src/protocol/decode/cell.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::order_step::feed_fault": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::order_step::archive_fault": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::order_step::fired": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::order_step::audience": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::order_step::ends_a_parent": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::order_step::splits": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+    "proof::laws::an_open_feed_has_one_pin": "verification/verus/order_form/laws.rs",
+    "proof::laws::who_holds_nothing_starts_whole": "verification/verus/order_form/laws.rs",
+    "proof::laws::an_owner_archive_names_no_epoch": "verification/verus/order_form/laws.rs",
+    "proof::laws::a_fired_page_names_one_selection": "verification/verus/order_form/laws.rs",
+    "proof::laws::no_audience_is_new_without_consent": "verification/verus/order_form/laws.rs"
+  },
+  "controls": {
+    "a_feed_ends_at_its_start": {
+      "defect": "A feed that ends at its opening cursor opens, and it never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if ask.after >= through { return",
+          "replace": "if ask.after > through { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "feed_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_goes_on_within_no_commit": {
+      "defect": "A feed goes on within the commit at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if ask.within && (ask.after == 0 || !ask.event_formed) {",
+          "replace": "if ask.within && !ask.event_formed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "feed_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owner_feed_enrolls_its_cursor": {
+      "defect": "A feed of one owner makes its cursor a pin, which nothing settles.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "    if ask.of_owner && ask.enrolls { return Some(FeedFault::OwnerEnrolls); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "feed_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "who_holds_nothing_goes_on": {
+      "defect": "A reader that holds nothing goes on within a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if ask.holds_nothing && (ask.within || ask.enrolls || ask.of_owner) {",
+          "replace": "if ask.holds_nothing && (ask.enrolls || ask.of_owner) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "feed_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owner_archive_at_an_epoch": {
+      "defect": "An archive of one owner takes a writer epoch and drops it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "    if ask.of_owner && ask.at_epoch { return Some(ArchiveFault::OwnerAtEpoch); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "archive_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_digest_without_an_index": {
+      "defect": "A registry digest beside a selection without an index is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if !ask.indexed || bytes != 32 {",
+          "replace": "if bytes != 32 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "archive_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_due_per_database_drops_its_purpose": {
+      "defect": "A page of one due per database drops the purpose that it names.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if narrowed { Fired::Unformed } else { Fired::OnePerDatabase }",
+          "replace": "Fired::OnePerDatabase"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "fired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_prefix_beside_a_table_is_dropped": {
+      "defect": "A table prefix beside a table is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "        (true, false, false) => Fired::Table,",
+          "replace": "        (true, _, false) => Fired::Table,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "fired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fresh_audience_without_consent": {
+      "defect": "A fork gets a new audience without the consent of the client.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "    if fresh != consent { return Audience::Unpaired; }",
+          "replace": "    if !fresh && consent { return Audience::Unpaired; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_audiences_are_one": {
+      "defect": "Of two audiences the new one is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "if inherited { Audience::TwoNamed } else { Audience::Fresh }",
+          "replace": "Audience::Fresh"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "audience",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_parent_ends": {
+      "defect": "A database without a commit is the parent of a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "bool) -> bool { position > 0 && timed }",
+          "replace": "bool) -> bool { timed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "ends_a_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_child_is_a_split": {
+      "defect": "A database is split into one child.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "find": "    children >= 2 || (children == 1 && of_split)\n}",
+          "replace": "    children >= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/order_step.rs",
+          "function": "splits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
