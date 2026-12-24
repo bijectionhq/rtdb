@@ -170,8 +170,7 @@ impl ColdTierSettings {
 }
 
 /// `domainStorage.eraseRetirement`: authoritative window bounds for a domain whose producers mint a new unit for each
-/// incarnation. Unset by default. Leave it unset until a prover has judged `EnabledRetirement::authorize` and the contracts that
-/// it names.
+/// incarnation. Unset by default, and a start that sets it is refused while a condition of `EnabledRetirement` is open.
 ///
 /// The units of a retired erase stay refused in every database of the family. A fork cut before the erase, or a database
 /// restored to a cut before it, may have to read a page first and then refuses the first write that names such a unit as
@@ -336,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn startup_takes_erase_retirement_only_with_both_producers() {
+    fn startup_refuses_erase_retirement_with_and_without_its_producers() {
         let engine = |yaml: &str| {
             let value = super::super::yaml::parse_yaml(yaml).unwrap();
             super::super::NodeConfiguration::from_engine(value, std::time::UNIX_EPOCH)
@@ -348,9 +347,13 @@ mod tests {
         };
         assert_eq!(engine("{}").unwrap().domain_storage.erase_retirement, None);
         assert_eq!(engine("domainStorage: {eraseRetirement: null}").unwrap().domain_storage.erase_retirement, None);
-        let both = configured("typed.family-subject-scan, typed.unit-binding-adoption").unwrap();
-        assert!(both.domain_storage.erase_retirement.unwrap().authorize().is_ok());
-        for producers in ["", "typed.family-subject-scan", "typed.unit-binding-adoption"] {
+        // Both producers are not enough while a condition is open, and the refusal names what is.
+        let both = "typed.family-subject-scan, typed.unit-binding-adoption";
+        let refused = configured(both).unwrap_err().to_string();
+        for open in ["windows are over", "restores are refused", "recovery image", "only declared"] {
+            assert!(refused.contains(open), "{refused}");
+        }
+        for producers in ["", "typed.family-subject-scan", "typed.unit-binding-adoption", both] {
             let refused = configured(producers).unwrap_err();
             assert_eq!(refused.code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
         }

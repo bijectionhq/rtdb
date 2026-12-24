@@ -11923,8 +11923,7 @@ async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
         },
     };
     let second = Duration::from_secs(1);
-    let producers = ["typed.family-subject-scan".into(), "typed.unit-binding-adoption".into()].into();
-    let enabled = EnabledRetirement::authorize(Windows { witness: second, decision: second, skew: second }, &producers).unwrap();
+    let enabled = EnabledRetirement::for_test(Windows { witness: second, decision: second, skew: second });
     let late = entry.inflight().unwrap().duration() + 10 * second;
     cell.reach(entry.t_e.0 + i64::try_from(late.as_micros()).unwrap());
     let now = cell.keeper_time(DATABASE).witness().await.unwrap();

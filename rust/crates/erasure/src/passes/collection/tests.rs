@@ -3008,10 +3008,9 @@ mod erase_retirement {
         let registers = rtdb_log::terminal_register::Registers::in_memory();
         let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
         let marks = MaskingMarks::new(registers, DOMAIN.into(), clock);
-        let enabled = EnabledRetirement::authorize(
+        let enabled = EnabledRetirement::for_test(
             Windows { witness: Duration::from_secs(120), decision: Duration::from_secs(10), skew: Duration::from_secs(1) },
-            &["typed.family-subject-scan".into(), "typed.unit-binding-adoption".into()].into(),
-        ).unwrap();
+        );
         cell.erasure = cell.erasure.with_masking_marks(Some(marks.clone())).with_retirement_windows(Some(enabled));
         let ledger = EraseLedger::new(Arc::clone(&store), store.as_ref().clone(), DOMAIN.into(), DATABASE, Some(marks));
         let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), DATABASE, 1);

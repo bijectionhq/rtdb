@@ -129,12 +129,11 @@ impl Windows {
 ///   somebody reads it.
 /// - The rights and the guards of a write are judged before it is told of a unit (shells `erased-units`, `staged-publication`).
 ///
-/// One thing is open. A recovery image is judged by its own closures alone (`birth_closures`), never by the runs. An image from
-/// before a retired erase doesn't know of it. So whoever lets the erase of a family retire must bring that evidence to the image
-/// first.
+/// A recovery image is judged by its own closures alone (`birth_closures`), never by the runs. An image from before a retired erase
+/// doesn't know of it. So whoever lets the erase of a family retire must bring that evidence to the image first.
 ///
-/// `domainStorage.eraseRetirement` is unset by default, and it stays unset until a prover has judged `authorize` and the
-/// contracts named here.
+/// Four of these are open (`OPEN_CONDITIONS`). Until each one is closed nothing gets this authority, and a start whose
+/// configuration sets `domainStorage.eraseRetirement` is refused.
 ///
 /// ```compile_fail,E0616
 /// fn windows(enabled: rtdb_erase_ledger::retirement::EnabledRetirement) { let _ = enabled.0; }
@@ -142,14 +141,31 @@ impl Windows {
 #[derive(Clone, Copy, Debug)]
 pub struct EnabledRetirement(Windows);
 
+/// What has to be closed before an erase may retire. A row leaves by the commit that closes it, and by nothing else.
+const OPEN_CONDITIONS: &[&str] = &[
+    "that the receipt is settled and the witness, decision and skew windows are over is not proved yet",
+    "that older cursors, guards and restores are refused is not proved yet",
+    "a recovery image is judged by its own closures and never by the runs of closed units",
+    "the producers are only declared in the configuration, and nothing checks what they do",
+];
+
 impl EnabledRetirement {
     pub fn authorize(windows: Windows, producers: &BTreeSet<String>) -> Result<Self> {
         if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption") {
             return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED,
                 "Erase retirement requires both family subject scan and unit binding adoption producers"));
         }
-        Ok(Self(windows))
+        match OPEN_CONDITIONS {
+            [] => Ok(Self(windows)),
+            open => Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, format!(
+                "Erase retirement is not available yet. Remove domainStorage.eraseRetirement from the configuration. Still open: {}",
+                open.join("; ")))),
+        }
     }
+
+    /// The authority for a test of the retirement itself, which [`Self::authorize`] does not give yet.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test(windows: Windows) -> Self { Self(windows) }
 
     pub fn windows(self) -> Windows { self.0 }
 }

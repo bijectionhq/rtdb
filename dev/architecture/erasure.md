@@ -359,7 +359,7 @@ A missing checkpoint or an unreadable suffix gives no authority to initialize a 
 
 ### The setting that shortens a ledger
 
-`domainStorage.eraseRetirement` is off unless the configuration sets it. No deployment sets it until a prover has judged `EnabledRetirement::authorize` and the contracts that it names.
+`domainStorage.eraseRetirement` is off, and it can't be switched on yet: a start whose configuration sets it is refused, and the refusal names the conditions that are open (`OPEN_CONDITIONS` in `rtdb_erase_ledger::retirement`). A condition leaves that list only by the commit that closes it. The rest of this section says what holds then.
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
 Retirement is opt-in and `EnabledRetirement::authorize` issues its authority only when the policy declares both `typed.family-subject-scan` and `typed.unit-binding-adoption` in `producers`.
 Startup returns `rtdb/format-unsupported` when either capability is missing.
