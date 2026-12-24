@@ -35,7 +35,8 @@ use crate::{
 pub use super::joined_page::PartnerStored;
 use super::{
     byte_sums::{sum_bytes, times},
-    joined_page::{JoinedPage, page},
+    joined_buckets::bucket_page,
+    joined_page::JoinedPage,
     text_top_k::{ExactTextStep, MaintainedExactTextTopK, TextRowAnalysis},
     top_k::{
         ExactVectorCounter, PriorRowState, RankedIndexVersion, RankedRowChange, RankedRowKey, RefillReason, ranked_index_bytes,
@@ -1165,7 +1166,7 @@ impl<T: Clone + PartialEq> MaintainedRankedJoinState<Arc<T>> {
     }
 }
 
-/// Deterministic joined output calculation by [`page`], matching `rtdb_typed::query::equijoin::page`
+/// Deterministic joined output calculation by [`bucket_page`], matching `rtdb_typed::query::equijoin::page`
 /// and Bijection `ranked_join.rs` (`Inner`, `Left`, `Semi`, `Anti`, `omitted`, `has_more`).
 pub fn compute_joined_pairs<R: Clone>(
     mode: Mode,
@@ -1174,15 +1175,9 @@ pub fn compute_joined_pairs<R: Clone>(
     partners_by_key: &BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
 ) -> Result<ComputedJoinOutput<R>, RefillReason> {
     // A left row without a join key has no partners.
-    let partners = |left: usize| partners_by_key.get(left_visible_keys.get(left)?.as_ref()?);
-    let JoinedPage { pairs, omitted, has_more } = page(
-        mode, pair_limit, left_visible_keys.len(),
-        |left| partners(left).is_some_and(|bucket| !bucket.is_empty()),
-        |left, most| {
-            let bucket = partners(left);
-            (bucket.into_iter().flat_map(BTreeMap::values).take(most).collect(), bucket.is_some_and(|bucket| bucket.len() > most))
-        },
-    ).ok_or(RefillReason::InvalidSeed)?;
+    let buckets: Vec<_> = left_visible_keys.iter().map(|key| partners_by_key.get(key.as_ref()?)).collect();
+    let JoinedPage { pairs, omitted, has_more } =
+        bucket_page(mode, pair_limit, &buckets).ok_or(RefillReason::InvalidSeed)?;
     let pairs = pairs.into_iter().map(|(left, right)| (left, right.cloned())).collect();
     Ok(ComputedJoinOutput { pairs, omitted, has_more })
 }

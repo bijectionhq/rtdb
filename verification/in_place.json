@@ -3158,6 +3158,9 @@
         "rtdb_typed::maintained::failed_pairs::FailedPairs::judge": "rust/crates/typed/src/maintained/failed_pairs.rs",
         "rtdb_typed::maintained::failed_pairs::FailedPairs::none": "rust/crates/typed/src/maintained/failed_pairs.rs",
         "rtdb_typed::maintained::failed_pairs::FailedPairs::settled": "rust/crates/typed/src/maintained/failed_pairs.rs",
+        "rtdb_typed::maintained::joined_buckets::bucket_page": "rust/crates/typed/src/maintained/joined_buckets.rs",
+        "rtdb_typed::maintained::joined_buckets::first_partners": "rust/crates/typed/src/maintained/joined_buckets.rs",
+        "rtdb_typed::maintained::joined_buckets::has_partner": "rust/crates/typed/src/maintained/joined_buckets.rs",
         "rtdb_typed::maintained::joined_page::a_full_page": "rust/crates/typed/src/maintained/joined_page.rs",
         "rtdb_typed::maintained::joined_page::a_join_grows_at_its_end": "rust/crates/typed/src/maintained/joined_page.rs",
         "rtdb_typed::maintained::joined_page::one_more_left": "rust/crates/typed/src/maintained/joined_page.rs",
@@ -3622,6 +3625,12 @@
           "file": "rust/crates/typed/src/judge/held_account.rs",
           "find": "if standing.len() > 0 { Err(standing) } else { Ok(unfound) }",
           "replace": "Ok(unfound)"
+        },
+        "a_full_page_says_more_where_the_bucket_ends": {
+          "function": "rtdb_typed::maintained::joined_buckets::first_partners",
+          "file": "rust/crates/typed/src/maintained/joined_buckets.rs",
+          "find": "    (found, bucket.len() > most)\n",
+          "replace": "    (found, bucket.len() >= most)\n"
         }
       }
     }
