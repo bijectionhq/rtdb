@@ -850,6 +850,7 @@ The table says what is registered. A run record says what passed.
 | [`blob_lease`](../verus/blob_lease/area.json) | 3 | 2 | `rust/crates/blob/src/read_lease/verdict.rs` |
 | [`block_dates`](../verus/block_dates/area.json) | 10 | 5 | `rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs` |
 | [`block_entry`](../verus/block_entry/area.json) | 5 | 3 | `rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs` |
+| [`bound_account`](../verus/bound_account/area.json) | 36 | 9 | `rust/crates/typed/src/bound/account.rs`, `rust/crates/typed/src/bound/pool.rs`, `rust/crates/value/src/tally.rs` |
 | [`bound_cutoff`](../verus/bound_cutoff/area.json) | 14 | 9 | `rust/crates/query-operators/src/sort/bound_cutoff.rs` |
 | [`bound_tie`](../verus/bound_tie/area.json) | 4 | 5 | `rust/crates/query-scan/src/bound_tie.rs` |
 | [`buffer_layout`](../verus/buffer_layout/area.json) | 7 | 5 | `rust/crates/format/src/ipc/buffer_layout.rs` |

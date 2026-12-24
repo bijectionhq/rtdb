@@ -27,6 +27,8 @@
 //!   refunds have paid the debt back and freed room. A debt lapses the lease of every block at the cut ([`BlockRow::lapse`]), so a
 //!   refund's headroom is never spent locally while the debt stands: it is spent only once re-lent, and the lend pays the debt first.
 //!
+//! The rows and every movement of one block are in [`super::account`], under contract. This file has what goes over all owners.
+//!
 //! Time is the commit's history time in microseconds, which every replay of the commit judges at again: a lease decision is a
 //! pure function of the rows and the commit.
 
@@ -34,115 +36,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::byte_reader::Reader;
 
-use super::pool;
-
-/// How long a lent headroom may be spent past the commit that lent it, in history-time microseconds.
-pub const LEASE_MICROS: i64 = 30_000_000;
-
-/// An owner's block of a bound, as its row holds it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BlockRow {
-    /// What the owner's committed rows hold of the bounded quantity. Committed data: it never expires.
-    pub spent: u64,
-    /// What the owner may still spend without asking the parent, while its lease lives.
-    pub headroom: u64,
-    /// The history time the headroom may be spent until, exclusive.
-    pub lease_until: i64,
-    /// The bound's maximum when the headroom was lent: a lowering below it makes the headroom unspendable until it is re-lent.
-    pub lent_under: u64,
-}
-
-/// What a spend lacks: the amount above the block's live headroom.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Short {
-    pub missing: u64,
-}
-
-impl BlockRow {
-    /// What the block holds in all, spent or not: the parent's account of it.
-    pub const fn granted(&self) -> u64 { self.spent.saturating_add(self.headroom) }
-
-    /// The headroom spendable at `now` under the bound's current `max`: nothing past the lease, nothing lent under a higher maximum.
-    pub const fn live_headroom(&self, max: u64, now: i64) -> u64 {
-        if now < self.lease_until && self.lent_under <= max { self.headroom } else { 0 }
-    }
-
-    /// Ends the lease at `now`: the headroom the block holds, and any a refund later returns to it, is not spendable until the
-    /// parent lends again, which pays the parent's debt back first.
-    pub fn lapse(&mut self, now: i64) { self.lease_until = self.lease_until.min(now); }
-
-    /// A signed spend of `delta` at `now` under `max`. A positive delta is the block's own bounded add: headroom into spent, asking
-    /// nobody; [`Short`] says what the parent must lend first. A negative delta is a refund or a credit and is never refused: it
-    /// moves spent back into headroom (no more than was spent), lapsed lease or not.
-    pub fn spend(&self, delta: i64, max: u64, now: i64) -> Result<Self, Short> {
-        if delta <= 0 {
-            let (spent, headroom) = pool::refunded(self.spent, self.headroom, delta.unsigned_abs());
-            return Ok(Self { spent, headroom, ..*self });
-        }
-        match pool::charged(self.spent, self.headroom, self.live_headroom(max, now), delta.unsigned_abs()) {
-            Ok((spent, headroom)) => Ok(Self { spent, headroom, ..*self }),
-            Err(missing) => Err(Short { missing }),
-        }
-    }
-}
-
-/// How a bound admits charges.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Mode {
-    /// Blocks may hold leased headroom.
-    #[default]
-    Lending,
-    /// All blocks hold spent amounts only. The parent orders every charge and credit.
-    Exact,
-}
-
-/// The parent of a bound, as its row holds it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct BoundRow {
-    pub mode: Mode,
-    pub max: u64,
-    /// What the parent can lend now.
-    pub free: u64,
-    /// What the blocks hold above the maximum (a lowering, or a spend owed by a writer the bound is above), until folds pay it back.
-    pub debt: u64,
-    /// Each owner's outstanding block, `spent + headroom` as the last movement left it.
-    pub blocks: BTreeMap<u64, u64>,
-    /// Negative stock beyond a full refund, by owner. No lease can spend it twice.
-    pub credits: BTreeMap<u64, u64>,
-}
-
-/// What a parent holds at one cut. The identity is the conservation law of an escrowed bound.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Accounts {
-    pub max: u64,
-    /// Every owner's block, spent or not.
-    pub blocks: u64,
-    pub free: u64,
-    pub debt: u64,
-}
-
-impl Accounts {
-    /// `Σ(spent + headroom) + free == max + debt`: nothing is orphaned and nothing is counted twice, at every cut.
-    pub fn conserved(&self) -> bool {
-        pool::conserved(self.max, self.blocks, self.free, self.debt)
-    }
-}
-
-/// The proof of a refusal: every block was folded back at one cut, and the spend does not fit what is free.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Refused {
-    pub max: u64,
-    /// What every owner has spent, after the reclaim: all of what the blocks hold.
-    pub spent: u64,
-    /// What the refused spend asked for.
-    pub delta: u64,
-}
-
-impl Refused {
-    /// The one fit/full bit (R45) a writer cleared for the bound may learn: `true` when the bound has no room for any positive
-    /// spend, `false` when it has room, only less than this spend asked for.
-    pub const fn full(&self) -> bool { self.spent >= self.max }
-}
+pub use super::account::{Accounts, BlockRow, BoundRow, LEASE_MICROS, Mode, Refused, Short};
+use super::{account::refusal, pool};
 
 /// What a spend does that does not fit once every other owner's headroom is folded back at one cut (SHARD-v2 R59 with R45).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,15 +50,6 @@ pub enum OnFull {
 }
 
 impl BoundRow {
-    /// The parent of a bound never lent: all of `max` is free.
-    pub fn new(max: u64) -> Self { Self { max, free: max, ..Self::default() } }
-
-    /// The parent's account at this cut.
-    pub fn accounts(&self) -> Option<Accounts> {
-        let blocks = super::exposure::granted(&self.blocks)?;
-        Some(Accounts { max: self.max, blocks, free: self.free, debt: self.debt })
-    }
-
     /// Whether the account may be deleted, where `blocks` are the blocks that were read and `leased` says that a lease still
     /// counts on their headroom. An absent account gives every later answer that this one would give.
     pub fn emptied(&self, blocks: &BTreeMap<u64, BlockRow>, leased: bool) -> bool {
@@ -172,78 +58,8 @@ impl BoundRow {
         pool::emptied(self.max, accounts.blocks, headroom, self.free, self.debt, !self.credits.is_empty(), leased)
     }
 
-    /// The signed row sum is gross spent less unapplied credits.
-    pub fn exposure(&self, spent: u64) -> Option<i128> {
-        super::exposure::net(spent, &self.credits)
-    }
-
-    /// What `owner`'s block holds in the parent's account.
-    pub fn granted(&self, owner: u64) -> u64 { self.blocks.get(&owner).copied().unwrap_or(0) }
-
-    /// Whether `block` of `owner` has a row under this parent. `None` where the two contradict each other.
-    pub fn stores(&self, owner: u64, block: &BlockRow) -> Option<bool> {
-        pool::stored(block.spent, block.headroom, self.granted(owner))
-    }
-
     /// The owners holding a block, every one of which a reclaim reads.
     pub fn owners(&self) -> impl Iterator<Item = u64> + '_ { self.blocks.keys().copied() }
-
-    /// Sets the bound to `max` (a redefine). Raising it pays the debt first and frees the rest. Lowering it takes what it can from
-    /// `free` and records the remainder as debt, which every later fold pays back before it frees anything.
-    pub fn set_max(&mut self, max: u64) {
-        (self.free, self.debt) = pool::resized(self.max, self.free, self.debt, max);
-        self.max = max;
-    }
-
-    /// An amount back in the parent: it pays the debt first, then is free.
-    pub(super) fn returned(&mut self, amount: u64) {
-        (self.free, self.debt) = pool::returned(self.free, self.debt, amount);
-    }
-
-    /// Folds `owner`'s headroom back (a fold-back at lease end, a reclaim, a handoff): the block keeps what it spent, which never
-    /// expires, and the parent takes the rest. Returns what went back.
-    pub fn fold(&mut self, owner: u64, block: &mut BlockRow) -> u64 {
-        let back = block.headroom;
-        block.headroom = 0;
-        self.debit(owner, back);
-        self.returned(back);
-        back
-    }
-
-    fn debit(&mut self, owner: u64, amount: u64) {
-        if let Some(granted) = self.blocks.get_mut(&owner) {
-            *granted = granted.saturating_sub(amount);
-            if *granted == 0 {
-                self.blocks.remove(&owner);
-            }
-        }
-    }
-
-    fn credit(&mut self, owner: u64, amount: u64) {
-        if amount > 0 {
-            *self.blocks.entry(owner).or_insert(0) += amount;
-        }
-    }
-
-    /// Lends `owner` at least `need` at `now`: half of what is free, never less than `need`. Its own headroom is folded back first,
-    /// so what it holds after is one fresh lease under the current maximum. `None` when what is free after that fold cannot cover
-    /// `need`, and then nothing moves.
-    pub fn lend(&mut self, owner: u64, block: &mut BlockRow, need: u64, now: i64) -> Option<u64> {
-        if self.mode != Mode::Lending {
-            return None;
-        }
-        let (mut parent, mut held) = (self.clone(), *block);
-        parent.fold(owner, &mut held);
-        let amount = pool::lent(parent.free, need)?;
-        parent.free -= amount;
-        parent.credit(owner, amount);
-        held.headroom = amount;
-        held.lease_until = now.saturating_add(LEASE_MICROS);
-        held.lent_under = parent.max;
-        *self = parent;
-        *block = held;
-        Some(amount)
-    }
 
     /// The reclaim at one cut: every other owner's headroom folded back, expired or not. `others` must be every owner the parent
     /// lists but `owner`; an owner missing from it leaves the reclaim incomplete ([`Missing`]), and nothing is refused on it.
@@ -274,42 +90,6 @@ impl BoundRow {
         }
         self.mode = Mode::Exact;
         Ok(())
-    }
-
-    /// Credits pay the parent first. Reopen after a credit leaves more than one eighth free.
-    fn credit_exact(&mut self, owner: u64, block: &mut BlockRow, credit: u64) {
-        let returned = credit.min(block.spent);
-        block.spent -= returned;
-        self.debit(owner, returned);
-        self.returned(returned);
-        if returned != 0 {
-            self.reopen_after_credit();
-        }
-    }
-
-    fn reopen_after_credit(&mut self) {
-        if self.debt == 0 && self.free > self.max / 8 {
-            self.mode = Mode::Lending;
-        }
-    }
-
-    /// Commits `owner`'s spend of `add` that the reclaim at one cut could not make room for ([`OnFull::Owe`]): its own headroom
-    /// folded back first, then the spend taken from what is free and the remainder owed as debt, all of it spent at the block.
-    /// Conserved: the block grows by `add`, and `free` falls and `debt` rises by `add` between them. Returns what is owed.
-    pub fn overdraw(&mut self, owner: u64, block: &mut BlockRow, add: u64) -> Option<u64> {
-        let mut candidate = self.clone();
-        let mut after = *block;
-        candidate.fold(owner, &mut after);
-        let before = candidate.debt;
-        (candidate.free, candidate.debt) = pool::taken(candidate.free, before, add)?;
-        let owed = candidate.debt - before;
-        let granted = candidate.granted(owner).checked_add(add)?;
-        candidate.blocks.insert(owner, granted);
-        after.spent = after.spent.checked_add(add)?;
-        if !candidate.accounts()?.conserved() { return None; }
-        *self = candidate;
-        *block = after;
-        Some(owed)
     }
 }
 
@@ -418,11 +198,6 @@ fn past_full(
             Judged::Owed { bound: parent, block, others }
         }
     }
-}
-
-fn refusal(parent: &BoundRow, block: &BlockRow, delta: u64) -> Option<Refused> {
-    let spent = parent.accounts()?.blocks.checked_sub(block.headroom)?;
-    Some(Refused { max: parent.max, spent, delta })
 }
 
 /// The parent row's `blocks` column: a version byte, then each owner and its outstanding block, both little-endian `u64`.

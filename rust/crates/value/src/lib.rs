@@ -120,6 +120,8 @@ pub mod lex_native;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod lookup;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod tally;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod text_lookup;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod text_order;

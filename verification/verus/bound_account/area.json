@@ -1,0 +1,203 @@
+{
+  "summary": "The account of an escrowed bound: its parent, one owner's block, and every movement between the two. What the blocks hold and what is free are the maximum and the debt after every movement of a sound account, a spend is refused only where it does not fit (BOUND-ACCOUNT-1), and a loan that is folded back leaves no trace (BOUND-ACCOUNT-2). The amounts by owner rest on one fact of a tally: a change of one key changes the total by just that much.",
+  "caller_sources": [
+    "rust/crates/typed/src/bound/ledger.rs",
+    "rust/crates/typed/src/judge/bounds.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::account::BlockRow::granted": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BlockRow::live_headroom": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BlockRow::lapse": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BlockRow::spend": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::Accounts::conserved": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::Refused::full": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::clone": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::new": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::accounts": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::exposure": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::granted": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::stores": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::set_max": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::take_back": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::fold": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::lend": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::credit_exact": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::reopen_after_credit": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::overdraw": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::a_sum_is_the_total": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::lease_from": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::refusal": "rust/crates/typed/src/bound/account.rs",
+    "proof::tally::numbers_are_orderly": "rust/crates/value/src/tally.rs",
+    "proof::tally::one_leaves_the_listing": "rust/crates/value/src/tally.rs",
+    "proof::tally::one_leaves_the_sum": "rust/crates/value/src/tally.rs",
+    "proof::tally::listings_agree": "rust/crates/value/src/tally.rs",
+    "proof::tally::any_listing_totals": "rust/crates/value/src/tally.rs",
+    "proof::tally::nothing_totals_nothing": "rust/crates/value/src/tally.rs",
+    "proof::tally::a_key_leaves": "rust/crates/value/src/tally.rs",
+    "proof::tally::a_key_is_set": "rust/crates/value/src/tally.rs",
+    "proof::tally::held_at": "rust/crates/value/src/tally.rs",
+    "proof::tally::give": "rust/crates/value/src/tally.rs",
+    "proof::tally::take": "rust/crates/value/src/tally.rs",
+    "proof::pool::size": "rust/crates/typed/src/bound/pool.rs",
+    "proof::laws::a_refused_spend_does_not_fit": "verification/verus/bound_account/laws.rs",
+    "proof::laws::a_loan_folds_back": "verification/verus/bound_account/laws.rs"
+  },
+  "controls": {
+    "a_lapsed_lease_still_lives": {
+      "defect": "A block that lapses at the cut of a debt may still spend its headroom at that moment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "{ self.lease_until = now; }",
+          "replace": "{ self.lease_until = now + 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "lapse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loan_forgets_its_maximum": {
+      "defect": "A block does not note the maximum that its headroom was lent under, so a later lowering does not reach it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "        held.lent_under = parent.max;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "lend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fold_tells_nobody": {
+      "defect": "A block gives its headroom up, and the parent does not take it back.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "        self.take_back(owner, back);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "fold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_credit_past_what_was_spent": {
+      "defect": "A credit above what the owner spent frees room that nobody gave back.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "self.take_back(owner, returned);",
+          "replace": "self.take_back(owner, credit);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "credit_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overdraft_is_not_weighed": {
+      "defect": "A debt is recorded without the check that what the blocks hold can still be written.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "        if !candidate.accounts()?.conserved() { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "overdraw",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_reopens_too_early": {
+      "defect": "An exact bound lends again when just one eighth is free.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "self.free > self.max / 8 {\n            self.mode",
+          "replace": "self.free >= self.max / 8 {\n            self.mode"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "reopen_after_credit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_counts_own_headroom": {
+      "defect": "A refusal says that the asker has spent the headroom that it only holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": ".checked_sub(block.headroom)?",
+          "replace": ".checked_sub(0)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gift_of_nothing_lists_a_key": {
+      "defect": "An owner who is given nothing is listed with 0, and a list with a 0 cannot be read back.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tally.rs",
+          "find": "    if amount == 0 { return; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tally.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_key_stays": {
+      "defect": "An owner who is left with nothing stays listed with 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/tally.rs",
+          "find": "if held <= amount {",
+          "replace": "if held < amount {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/tally.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

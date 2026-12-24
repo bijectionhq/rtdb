@@ -7,12 +7,12 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
     /// `room` is the maximum less what the blocks hold. The parent has it free, or owes it, and never both.
-    pub(crate) open spec fn holds(room: int, free: u64, debt: u64) -> bool {
+    pub open spec fn holds(room: int, free: u64, debt: u64) -> bool {
         &&& free == 0 || debt == 0
         &&& free - debt == room
     }
 
-    pub(crate) open spec fn conserves(max: u64, blocks: u64, free: u64, debt: u64) -> bool {
+    pub open spec fn conserves(max: u64, blocks: u64, free: u64, debt: u64) -> bool {
         holds(max - blocks, free, debt)
     }
 }
@@ -75,6 +75,12 @@ pub(super) fn resized(max: u64, free: u64, debt: u64, next: u64) -> (u64, u64) {
 pub(super) fn lent(free: u64, need: u64) -> Option<u64> {
     if free < need { return None; }
     Some(if need < free / 2 { free / 2 } else { need })
+}
+
+/// How much a signed change moves, whichever way.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures delta < 0 ==> out == -delta, delta >= 0 ==> out == delta))]
+pub(super) fn size(delta: i64) -> u64 {
+    if delta >= 0 { delta as u64 } else { (-(delta + 1)) as u64 + 1 }
 }
 
 /// A block's spent amount and headroom after `back` returns. Only what was spent can return.

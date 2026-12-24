@@ -30,6 +30,7 @@
 //! own commit. The ledger therefore holds exactly the quantity of the rows up to that key. It refuses nothing until a define declares
 //! the bound, and that define is refused while any row is uncounted.
 
+mod account;
 pub(crate) mod exposure;
 pub mod ledger;
 mod pool;

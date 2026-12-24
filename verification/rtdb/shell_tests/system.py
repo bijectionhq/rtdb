@@ -285,7 +285,7 @@ class SystemShellTests(ShellCase):
         for law, original, mutants in (
             (conserve, "pool::conserved(self.max, self.blocks, self.free, self.debt)",
              ("true", "pool::conserved(self.max, self.blocks, self.free, 0)")),
-            (conserve, "super::exposure::granted(&self.blocks)?",
+            (conserve, "exposure::granted(&self.blocks)",
              ("self.blocks.len() as u64",)),
             (spent, "let back = block.headroom;\n        block.headroom = 0;",
              ("let back = block.granted();\n        block.headroom = 0;\n        block.spent = 0;",)),
@@ -295,8 +295,8 @@ class SystemShellTests(ShellCase):
             (complete, "if missing.is_empty() { Ok(back) } else { Err(Missing { owners: missing }) }", ("Ok(back)",)),
             (refund, "if delta <= 0 {\n            let (spent, headroom) = pool::refunded(",
              ("if delta < 0 {\n            let (spent, headroom) = pool::refunded(", "if false {\n            let (spent, headroom) = pool::refunded(")),
-            (lower, "(self.free, self.debt) = pool::resized(self.max, self.free, self.debt, max);", ("",)),
-            (debt, "(self.free, self.debt) = pool::returned(self.free, self.debt, amount);", ("self.free += amount;",)),
+            (lower, "let (free, debt) = pool::resized(self.max, self.free, self.debt, max);", ("",)),
+            (debt, "let (free, debt) = pool::returned(self.free, self.debt, amount);", ("self.free += amount;",)),
             (half, "let amount = pool::lent(parent.free, need)?;",
              ("let amount = parent.free;", "let amount = pool::lent(parent.free, parent.free)?;")),
         ):

@@ -8979,3 +8979,16 @@ verification/verus/clear_run/laws.rs	-	verus	keep	r-w1-core	A quarantine is clea
 verification/verus/clear_run/laws.rs	clear_run	verus	keep	r-w1-core	A quarantine is cleared only over the head that was read again after the held batch's exact successor stood, and a late clearance takes no other incident's mark (clear_run)	design	active
 verification/verus/clear_run/proof.rs	-	verus	keep	r-w1-core	A quarantine is cleared only over the head that was read again after the held batch's exact successor stood, and a late clearance takes no other incident's mark (clear_run)	design	active
 verification/verus/clear_run/proof.rs	clear_run	verus	keep	r-w1-core	A quarantine is cleared only over the head that was read again after the held batch's exact successor stood, and a late clearance takes no other incident's mark (clear_run)	design	active
+rust/crates/value/src/algebra/fold.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
+rust/crates/value/src/tally.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
+rust/crates/typed/src/bound/exposure.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
+rust/crates/typed/src/bound/pool.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
+rust/crates/typed/src/bound/account.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
+rust/crates/typed/src/bound/ledger.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	inferred	active
+rust/crates/typed/src/judge/bounds.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	inferred	active
+verification/verus/bound_account/area.json	-	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
+verification/verus/bound_account/area.json	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
+verification/verus/bound_account/laws.rs	-	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
+verification/verus/bound_account/laws.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
+verification/verus/bound_account/proof.rs	-	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
+verification/verus/bound_account/proof.rs	bound_account	verus	keep	r-w1-core	The conserved account of an escrowed bound (SHARD-v2 R59) (bound_account)	design	active
