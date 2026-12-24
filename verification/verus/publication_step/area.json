@@ -1,0 +1,172 @@
+{
+  "summary": "What the writer may let go, admit and tell for a staged publication. A failure is told as final only when nothing can have been applied, a staged payload goes only when the installed root of its writer or a later one does not name it, and a lease that is over is in the log before anybody is told.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/publication.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::publication_step::nothing_applied": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::publication_step::lets_payload_go": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::publication_step::may_lease": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::publication_step::within_longest": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::publication_step::lapse": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::laws::an_open_outcome_is_told_as_open": "verification/verus/publication_step/laws.rs",
+    "proof::laws::a_named_payload_stays": "verification/verus/publication_step/laws.rs",
+    "proof::laws::a_recorded_lapse_stays": "verification/verus/publication_step/laws.rs"
+  },
+  "controls": {
+    "a_marked_failure_is_final": {
+      "defect": "A failure after an earlier use that may stand is told as if nothing was applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "-> bool { !marked && !lost }",
+          "replace": "-> bool { !lost }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "function": "nothing_applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_named_payload_goes": {
+      "defect": "The key of a payload that the root names is retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "-> bool { epoch <= through && !named }",
+          "replace": "-> bool { epoch <= through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "function": "lets_payload_go",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lapsed_lease_is_admitted": {
+      "defect": "A stage gets a lease that may be over already.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "{ live && within_longest(until, earliest) }",
+          "replace": "{ within_longest(until, earliest) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "function": "may_lease",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lease_has_no_longest": {
+      "defect": "Near the end of the time range every lease is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "earliest > i64::MAX - LONGEST_LEASE || until",
+          "replace": "earliest <= i64::MAX - LONGEST_LEASE && until"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "function": "within_longest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lease_lives_at_its_end": {
+      "defect": "A lease still counts at the very time that it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "    if at < cutoff {\n",
+          "replace": "    if at <= cutoff {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "function": "lapse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_call_a_lost_send_final": {
+      "defect": "Code and contract tell a send whose outcome is lost as final.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "out == (!marked && !lost)",
+          "replace": "out == !marked"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "-> bool { !marked && !lost }",
+          "replace": "-> bool { !marked }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_step/laws.rs",
+          "function": "an_open_outcome_is_told_as_open",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_take_a_later_claim": {
+      "defect": "Code and contract let the payload of a later writer go.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "out == (epoch <= through && !named)",
+          "replace": "out == !named"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "-> bool { epoch <= through && !named }",
+          "replace": "-> bool { !named }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_step/laws.rs",
+          "function": "a_named_payload_stays",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_call_every_lapse_recorded": {
+      "defect": "Code and contract say that the log holds every lapse.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "at >= cutoff && ordered >= cutoff,",
+          "replace": "at >= cutoff,"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "} else if ordered < cutoff {",
+          "replace": "} else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_step/laws.rs",
+          "function": "a_recorded_lapse_stays",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

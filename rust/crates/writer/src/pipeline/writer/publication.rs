@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
 
 use super::super::{flush::Publication, receipt_evidence::{ReceiptsNow, Recorded}};
+use super::publication_step::{Lapse, lapse, lets_payload_go, may_lease, nothing_applied, within_longest};
 use super::publish_run::{self, Ask, Decided, Refusal, Told};
 use super::{Anomaly, ConflictKind, DecisionVisibility, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
 
@@ -46,7 +47,7 @@ pub(super) async fn retire_unheld_payloads(
             held = Some(root.protected_payloads(&reader).await?);
         }
         for payload in page {
-            if payload.epoch > epoch || held.as_ref().is_some_and(|held| held.contains(&payload.address)) {
+            if !lets_payload_go(payload.epoch, epoch, held.as_ref().is_none_or(|held| held.contains(&payload.address))) {
                 continue;
             }
             if payload.seal.lineage != lineage {
@@ -191,8 +192,6 @@ impl AllocatedPageStore for PublicationPages {
     }
 }
 
-const MAX_LEASE_MICROS: i64 = 30_000_000;
-
 /// Passive: what every step of one Publish reads.
 struct PublishCall<'a> {
     admission: PublicationAdmission,
@@ -249,7 +248,7 @@ impl WriterCore {
         let body = if let Some(lease) = body.stage_lease() {
             let until = match lease { StageLease::Requested { until } | StageLease::Admitted { until, .. } => until };
             let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
-            if !rtdb_value::lapse::before(until, witnessed.witnessed_upper()) || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS) {
+            if !may_lease(rtdb_value::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.lower().0) {
                 return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                     "A stage lease must expire after the keeper witness and within thirty seconds"));
             }
@@ -659,7 +658,7 @@ impl WriterCore {
                 if let Some(cutoff) = lease_cutoff {
                     self.require_live_publication_time(at, cutoff).await?;
                 }
-                if lease_until.is_some_and(|until| until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS)) {
+                if lease_until.is_some_and(|until| !within_longest(until.0, witnessed.lower().0)) {
                     return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                         "A stage lease exceeds thirty seconds at the ordered decision"));
                 }
@@ -677,11 +676,10 @@ impl WriterCore {
     }
 
     pub(super) async fn require_live_publication_time(&mut self, at: Timestamp, cutoff: Timestamp) -> Result<()> {
-        if at < cutoff {
-            return Ok(());
-        }
         let meta = &self.durable_transactions()?.head().meta;
-        if meta.publication_order_time() < cutoff {
+        let lapse = lapse(at.0, cutoff.0, meta.publication_order_time().0);
+        if let Lapse::Live = lapse { return Ok(()); }
+        if let Lapse::Unrecorded = lapse {
             let root = meta.staging_root().clone();
             let clock = StagingRootEdit::new(root.clone(), root).at_stage_decision(at, None)?;
             let epoch = self.authority()?;
@@ -695,8 +693,8 @@ impl WriterCore {
 fn heard<T>(result: Result<T>) -> Outcome<T, Anomaly, Anomaly> {
     match result {
         Ok(answer) => Outcome::Done(answer),
-        Err(error) if error.prior_use_unknown() || error.code == crate::errors::WRITE_OUTCOME_UNKNOWN => Outcome::Unknown(error),
-        Err(error) => Outcome::NotDone(error),
+        Err(error) if nothing_applied(error.prior_use_unknown(), error.code == crate::errors::WRITE_OUTCOME_UNKNOWN) => Outcome::NotDone(error),
+        Err(error) => Outcome::Unknown(error),
     }
 }
 

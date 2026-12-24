@@ -6,7 +6,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "a stage lease is admitted at the writer on the keepers' witnessed upper bound and within thirty seconds of their lower bound, never on a wall clock (SHARD-v2 R71)": "let witnessed = self\\.seat\\.phase\\.writer\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.keeper_time\\.witness\\(\\)\\.await\\?;\\s*if !rtdb_value::lapse::before\\(until,\\s*witnessed\\.witnessed_upper\\(\\)\\) \\|\\| until\\.0 > witnessed\\.lower\\(\\)\\.0\\.saturating_add\\(MAX_LEASE_MICROS\\)"
+        "a stage lease is admitted at the writer on the keepers' witnessed upper bound and within thirty seconds of their lower bound, never on a wall clock (SHARD-v2 R71)": "let witnessed = self\\.seat\\.phase\\.writer\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.keeper_time\\.witness\\(\\)\\.await\\?;\\s*if !may_lease\\(rtdb_value::lapse::before\\(until,\\s*witnessed\\.witnessed_upper\\(\\)\\), until\\.0, witnessed\\.lower\\(\\)\\.0\\) \\{"
       }
     },
     {
@@ -63,7 +63,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "lapse requires a committed cut at or above the deadline": "(?s)async fn require_live_publication_time\\(.*?if at < cutoff \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}.*?if meta\\.publication_order_time\\(\\) < cutoff \\{.*?let clock = StagingRootEdit::new\\(root\\.clone\\(\\), root\\)\\.at_stage_decision\\(at, None\\)\\?;.*?self\\.writes\\(\\)\\.append_sections\\(epoch, rtdb_history::Entry::single\\(&clock\\)\\?\\)\\.await\\?;\\s*\\}\\s*Err\\(Anomaly::publication_moved"
+        "lapse requires a committed cut at or above the deadline": "(?s)async fn require_live_publication_time\\(.*?let lapse = lapse\\(at\\.0, cutoff\\.0, meta\\.publication_order_time\\(\\)\\.0\\);\\s*if let Lapse::Live = lapse \\{ return Ok\\(\\(\\)\\); \\}\\s*if let Lapse::Unrecorded = lapse \\{.*?let clock = StagingRootEdit::new\\(root\\.clone\\(\\), root\\)\\.at_stage_decision\\(at, None\\)\\?;.*?self\\.writes\\(\\)\\.append_sections\\(epoch, rtdb_history::Entry::single\\(&clock\\)\\?\\)\\.await\\?;\\s*\\}\\s*Err\\(Anomaly::publication_moved"
       }
     },
     {

@@ -14,6 +14,7 @@ mod leave;
 mod maintenance_authority;
 mod ports;
 mod publication;
+mod publication_step;
 mod publish_run;
 mod commit_run;
 pub(super) mod record_sections;

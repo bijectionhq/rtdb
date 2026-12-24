@@ -2119,12 +2119,13 @@ class WriterShellTests(ShellCase):
         shell = "stage-leases"
         laws = [law for check in json.loads((RULES / f"{shell}.json").read_text())["checks"] for law in check.get("require", {})]
         for prefix, original, mutants in (
-            ("a stage lease is admitted at the writer", "!rtdb_value::lapse::before(until, witnessed.witnessed_upper()) || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS)",
-             ("!rtdb_value::lapse::before(until, WitnessedUpper::from_widened(witnessed.lower()))", "!rtdb_value::lapse::before(until, witnessed.witnessed_upper())")),
+            ("a stage lease is admitted at the writer", "may_lease(rtdb_value::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.lower().0)",
+             ("may_lease(rtdb_value::lapse::before(until, WitnessedUpper::from_widened(witnessed.lower())), until.0, witnessed.lower().0)",
+              "may_lease(rtdb_value::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.upper().0)")),
             ("Stage append rechecks", "self.require_live_publication_time(at, cutoff).await?;",
              ("self.require_live_publication_time(witnessed.upper(), cutoff).await?;", "let _ = cutoff;")),
-            ("lapse requires a committed cut", "if at < cutoff {",
-             ("if at <= cutoff {",)),
+            ("lapse requires a committed cut", "lapse(at.0, cutoff.0, meta.publication_order_time().0)",
+             ("lapse(at.0, cutoff.0, at.0)",)),
             ("lapse requires a committed cut", "self.writes().append_sections(epoch, rtdb_history::Entry::single(&clock)?).await?;",
              ("let _ = clock;",)),
             ("timed Stage replay checks", "self.live.census_mut().advance_moment_time(at);",

@@ -1,0 +1,154 @@
+{
+  "summary": "What a root rests on when it is published. The masking mark is the one of its own database and answers through its frontier, a second publication of a cut repeats the first, and a prepared root goes only over the state that it was prepared for. An object of a derived job is held only by a claim of its writer that lasts as long as the job.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::root_basis::answers_for": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::root_basis::holds_object": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::root_basis::repeats": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::root_basis::still_stands": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::laws::the_mark_of_another_database_says_nothing": "verification/verus/root_basis/laws.rs",
+    "proof::laws::no_erase_below_the_frontier_is_left_out": "verification/verus/root_basis/laws.rs",
+    "proof::laws::a_root_of_an_older_catalog_is_not_published": "verification/verus/root_basis/laws.rs"
+  },
+  "controls": {
+    "a_mark_below_the_frontier_is_enough": {
+      "defect": "A root is published although the mark did not reach its frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "-> bool { same_database && told >= frontier }",
+          "replace": "-> bool { same_database }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "answers_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_claim_of_another_writer_holds": {
+      "defect": "An object counts as held by the claim of another writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "-> bool { claimant == epoch && ends >= until }",
+          "replace": "-> bool { ends >= until }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "holds_object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_fold_repeats_a_root": {
+      "defect": "A root with another fold is taken for the one that the log holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "pub fn repeats(again: Again) -> bool {\n    again.same_object && again.same_fold &&",
+          "replace": "pub fn repeats(again: Again) -> bool {\n    again.same_object &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "repeats",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_goes_over_a_newer_one": {
+      "defect": "A prepared root is published although another one came first.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "    now == prepared && same_predecessor && same_catalog\n}",
+          "replace": "    now == prepared && same_catalog\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "still_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_take_a_foreign_mark": {
+      "defect": "Code and contract take the mark of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "out == (same_database && frontier <= told)",
+          "replace": "out == (frontier <= told)"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "-> bool { same_database && told >= frontier }",
+          "replace": "-> bool { told >= frontier }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_basis/laws.rs",
+          "function": "the_mark_of_another_database_says_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_take_a_low_mark": {
+      "defect": "Code and contract take a mark that ends below the frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "out == (same_database && frontier <= told)",
+          "replace": "out == same_database"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "-> bool { same_database && told >= frontier }",
+          "replace": "-> bool { same_database }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_basis/laws.rs",
+          "function": "no_erase_below_the_frontier_is_left_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_forget_the_catalog": {
+      "defect": "Code and contract publish a root over another catalog.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "(now == prepared && same_predecessor && same_catalog)",
+          "replace": "(now == prepared && same_predecessor)"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "    now == prepared && same_predecessor && same_catalog\n}",
+          "replace": "    now == prepared && same_predecessor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_basis/laws.rs",
+          "function": "a_root_of_an_older_catalog_is_not_published",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

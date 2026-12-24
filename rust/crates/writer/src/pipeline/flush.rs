@@ -19,6 +19,7 @@ use rtdb_effects::plan::{Next, drive, lent};
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
 use self::derived_step::{PlanningRoot, keeps_judgement};
+use self::root_basis::{Again, answers_for, holds_object, repeats, still_stands};
 use self::root_run::{Ask, Named, Refusal, RootRun, Told};
 use self::root_step::{Certificate, certificate, holds_prefix, may_cut, owes_jobs, parks_as_it_is};
 use self::drop_scope::{Boundary, JournalledDrop, JournalledKey, drop_end, drop_through, owed_outside, withheld};
@@ -59,6 +60,7 @@ mod derived_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod drop_scope;
 mod idle_root;
+mod root_basis;
 mod root_run;
 mod root_size;
 mod root_step;
@@ -100,7 +102,7 @@ async fn claimed_to(store: &UnitStore, database: uuid::Uuid, root: &JobRoot, add
     for name in added {
         let key = ObjectKey::new(rtdb_value::object::published_object_key(*name)?)?;
         let held = claims.get(&key).is_some_and(|claims| claims.iter().any(|claim| matches!(
-            claim.claimant, Claimant::WriterEpoch { epoch, expires, .. } if epoch.0 == root.epoch && root.upload_expires <= expires)));
+            claim.claimant, Claimant::WriterEpoch { epoch, expires, .. } if holds_object(epoch.0, expires, root.epoch, root.upload_expires))));
         if !held { return Ok(false); }
     }
     Ok(true)
@@ -259,7 +261,7 @@ impl RootImage {
 
 /// Refuses a root of `database` at `through` whose erases `told` does not answer for.
 pub(super) fn require_told_root(told: ToldThrough, database: rtdb_value::coord::DatabaseId, through: u64) -> Result<()> {
-    if told.database() != database || told.through() < through {
+    if !answers_for(told.database() == database, told.through(), through) {
         return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The masking mark was read for another root"));
     }
     Ok(())
@@ -300,11 +302,14 @@ impl RootBasis {
         let Some(existing) = &self.existing else {
             return image.publish(self.covered, self.told, self.through, &self.meta, chain, reader, history);
         };
-        if existing.root != image.root.digest || existing.fold != image.fold || existing.chain != root_chain(chain, self.through)?
-            || existing.t_through != self.meta.head().system_time || existing.frontier != self.frontier()
-        {
-            return Err(changed_cut());
-        }
+        let again = Again {
+            same_object: existing.root == image.root.digest,
+            same_fold: existing.fold == image.fold,
+            same_chain: existing.chain == root_chain(chain, self.through)?,
+            same_time: existing.t_through == self.meta.head().system_time,
+            same_frontier: existing.frontier == self.frontier(),
+        };
+        if !repeats(again) { return Err(changed_cut()); }
         Ok(existing.clone())
     }
 
@@ -319,9 +324,10 @@ impl RootBasis {
     }
 
     fn matches(&self, state: &Committed) -> Result<bool> {
-        Ok(state.stream.own_lsn(self.frontier())? == self.through
-            && Self::predecessor(state) == self.previous
-            && Arc::ptr_eq(state.transactions.head().catalog(), &self.catalog))
+        Ok(still_stands(
+            state.stream.own_lsn(self.frontier())?.0, self.through.0, Self::predecessor(state) == self.previous,
+            Arc::ptr_eq(state.transactions.head().catalog(), &self.catalog),
+        ))
     }
 }
 
