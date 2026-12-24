@@ -2786,7 +2786,8 @@ mod tests {
             let writer = Seat::leased(&log, &observed, capability, Vec::new(), move || ticks.now().into_std()).unwrap();
             assert!(!writer.accepts_epoch(observed.writer_epoch.0.wrapping_add(1)));
             writer.append(writer.segment().genesis.base, record(), AppendKind::Other, identities(&world)).await.unwrap();
-            clock.sleep(Duration::from_micros(98_500)).await;
+            // A sleep ends on a whole millisecond, which is past the end of both leases.
+            tokio::time::advance(Duration::from_micros(98_500)).await;
             assert!(writer.has_head_lease());
             log.widen_policy_floor(logkeeper_contract::ClockBounds::new(500_000, 1_500_000, 5_000).unwrap());
             assert!(!writer.has_head_lease());
@@ -2819,7 +2820,8 @@ mod tests {
                 let writer = Seat::new(capability, Vec::new(), now).with_lease_clock(lease, Q, || RATE);
                 writer.append(writer.segment().genesis.base, record(), AppendKind::Other, verifier).await.unwrap();
                 assert!(writer.has_head_lease());
-                monotonic.sleep(Duration::from_micros(98_500)).await;
+                // A sleep ends on a whole millisecond, which is past the end of both leases.
+                tokio::time::advance(Duration::from_micros(98_500)).await;
                 assert_eq!(writer.has_head_lease(), leased, "keepers signed {signed_rate} ppm");
             });
         }
@@ -3580,6 +3582,7 @@ mod tests {
         assert!(matches!(child_hot.value, Head::Hot { .. }));
 
         // A later term does not recheck the predecessor.
+        tokio::time::sleep(Duration::from_millis(200)).await;
         let Sealed::Hot { head: next_hot, .. } = Seat::seal_hot(&child_log, &child_hot, None).await.unwrap().unwrap() else {
             panic!("expected later term to skip loss check");
         };
@@ -3703,6 +3706,8 @@ mod tests {
         assert!(seat.matches_observed_head(&log_a, &obs1, 2).is_none(), "active-segment matcher rejects rolled-off S1");
 
         // A -> B -> A placement: node B takes over, then node A wins a brand-new tenure S3 in the same pool.
+        // The keepers take the fence of another holder once the last word of this writer is a quiet window old.
+        tokio::time::sleep(Duration::from_millis(100)).await;
         let Sealed::Hot { head: hot_b, .. } = log_b
             .seal(obs2.head.version, Next::Hot { checkpoint: None, last_allowed: None })
             .await
@@ -3710,6 +3715,7 @@ mod tests {
         else {
             panic!("expected Hot B");
         };
+        tokio::time::sleep(Duration::from_millis(100)).await;
         let Sealed::Hot { head: hot_a3, .. } = log_a
             .seal(hot_b.version, Next::Hot { checkpoint: None, last_allowed: None })
             .await

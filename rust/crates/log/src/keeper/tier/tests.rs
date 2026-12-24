@@ -29,6 +29,10 @@ fn directory(hints: Arc<dyn Objects>, zones: &Zones) -> Arc<KeeperDirectory> {
 
 const Q: Duration = Duration::from_millis(1000);
 
+/// Waits until the keepers take the fence of a successor. A writer that this process still holds signs that fence, one that
+/// was dropped does not, so its last word has to be a full quiet window old (Logkeeper `SegmentReader::relinquish`).
+async fn silence() { tokio::time::sleep(2 * Q).await; }
+
 fn tier(keepers: &MemoryKeepers, cell: &CellId, pool: &PoolId, caller_cell: &CellId) -> LogTier {
     tier_with(keepers, cell, pool, caller_cell, Placement::Static(keepers.members()))
 }
@@ -570,6 +574,7 @@ async fn a_delayed_empty_fence_cannot_cancel_a_retried_private_segment_at_the_sa
     assert_eq!(started.cancel_unstarted().await, Err(Refusal::Busy));
     assert_eq!(log.for_restore(&started).unwrap().head().await.unwrap(), earlier);
     assert_eq!(log.settle_private_rewind().await.unwrap(), Some(cold.value.clone()));
+    silence().await;
     let fence = private.fence_restore(&first).await.unwrap();
     assert!(fence.is_empty());
     fence.cancel_empty().await.unwrap();
@@ -694,7 +699,7 @@ async fn another_node_ends_a_restore_only_when_the_fence_shows_its_segment_empty
         else { panic!("expected a private writer"); };
     writer.send(at, record()).unwrap().await.unwrap();
     drop(writer);
-    tokio::time::advance(Q * 2).await;
+    silence().await;
     for _ in 0..2 {
         let committed = later.end_unrecorded_restore(None).await.unwrap().expect("the record is committed");
         assert_eq!((committed.retry, committed.predecessor_epoch), ([9; 32], epoch));
@@ -727,6 +732,7 @@ async fn a_restore_is_parked_from_the_end_that_its_receipt_keeps() {
         let at = segment.genesis.base;
         writer.send(at, vec![Record::plain(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
         drop(writer);
+        silence().await;
         let fence = private.fence_restore(&segment).await.unwrap();
         let previous = Lsn(at.0 - 1);
         let (end, seal) = private.restored_end(&segment, previous, at, fence.recovered().1).await.unwrap().unwrap();
@@ -909,6 +915,7 @@ async fn many_park_resume_cycles_retain_only_the_current_seal_preparation() {
     let mut hot = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
 
     for cycle in 0u8..32 {
+        silence().await;
         let segment = hot.value.segment().unwrap();
         let fence = log.maintenance.fence(&segment).await.unwrap();
         let (through, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fence).unwrap();
@@ -1004,7 +1011,9 @@ fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
     let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(7));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let hot = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
+    // Only the process that still holds the writer rolls its segment (Logkeeper `Rolled::check`).
+    let Sealed::Hot { head: hot, writer: _writer } =
+        log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else { panic!("a hot seal") };
     let before_raise = log.observe_head().await.unwrap();
     let floor = RestorableFloor { position: 1, time_micros: Some(5) };
     log.raise_restorable_floor(before_raise, floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
@@ -1310,6 +1319,7 @@ fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
 
         writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"row write"), actual)]).unwrap().await.unwrap();
         drop(writer);
+        silence().await;
         let sealed = log.seal_terminal_at(reserved.version, Next::End(Ending::Terminal {
             expected_end: Lsn(1), memo: Bytes::new(),
         }), Bytes::from(serde_json::json!({"predecessor": reserved.version.0}).to_string())).await.unwrap().into_head();
@@ -1360,6 +1370,7 @@ fn a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group() {
             let acknowledged = writer.send(Lsn(1), actual).unwrap()
                 .resolve_verified(&segment, &expected_ack, log.verifier.as_ref()).await.unwrap();
             drop(writer);
+            silence().await;
             let sealed = log.seal_terminal_at(reserved.version, Next::End(Ending::Terminal {
                 expected_end: acknowledged.end(), memo: Bytes::new(),
             }), Bytes::from(serde_json::json!({"predecessor": reserved.version.0}).to_string())).await.unwrap().into_head();
@@ -1867,6 +1878,8 @@ async fn the_votes_of_a_quorum_are_stored_before_the_segment_is_fenced() {
         assert!(kept.votes.check(&segment, &seal, &[], log.verifier.as_ref()).is_some());
         stored.push((segment, seal));
         head = log.head().await.unwrap();
+        drop(seat);
+        silence().await;
     }
     log.seal_hot_decided(&head).await.unwrap();
     for (segment, seal) in stored {
@@ -1900,7 +1913,7 @@ async fn no_seal_but_a_resolution_passes_a_quarantined_head() {
     assert_eq!(log.head().await.unwrap(), cold, "neither the wake nor the restore claim changed the parked head");
 
     let cold = log.compare_control_annex(cold, unmarked()).await.unwrap();
-    let hot = log.seal_hot_decided(&cold).await.unwrap().into_head();
+    let Sealed::Hot { head: hot, writer: _writer } = log.seal_hot_decided(&cold).await.unwrap() else { panic!("a hot seal") };
     let from = hot.value.segment().unwrap().id;
     assert!(!log.quarantined().await.unwrap());
 
@@ -2214,6 +2227,8 @@ async fn a_lost_segment_does_not_write_off_the_older_ones_it_hides() {
         installed.push(writer.segment().id);
         writer.send(Lsn(position), vec![Record::plain(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
         head = hot;
+        drop(writer);
+        silence().await;
     }
     let evidence = serde_json::json!({ "predecessor": head.version.0 }).to_string();
     log.seal_terminal_at(head.version, Next::End(Ending::Terminal { expected_end: Lsn(3), memo: Bytes::new() }), evidence.into())
@@ -2249,6 +2264,8 @@ async fn a_replaced_segment_is_given_up_only_when_each_silent_member_is_named_an
         let Sealed::Hot { head: hot, writer } = log.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
         writer.send(Lsn(position), vec![Record::plain(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
         head = hot;
+        drop(writer);
+        silence().await;
     }
     let hot = head.value.segment().unwrap().genesis;
     let end = hot.replaced_end().unwrap();
@@ -2308,6 +2325,8 @@ async fn giving_up_a_replaced_segment_never_reaches_the_records_of_an_older_one(
             writer.send(Lsn(position), vec![Record::plain(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
         }
         head = hot;
+        drop(writer);
+        silence().await;
     }
     let hot = head.value.segment().unwrap().genesis;
     let end = hot.replaced_end().unwrap();
@@ -2354,6 +2373,7 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
     let (_second_tier, second) = open(&all[3..]);
     let Sealed::Hot { head, writer } = second.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
     drop(writer);
+    silence().await;
 
     let hot = head.value.segment().unwrap().genesis;
     let end = hot.replaced_end().unwrap();
@@ -2422,6 +2442,8 @@ async fn a_loss_of_two_segments_names_its_start_and_is_gone_only_when_both_are()
         let Sealed::Hot { head: hot, writer } = sealer.seal_hot_decided(&head).await.unwrap() else { panic!("a hot seal") };
         writer.send(Lsn(position), vec![Record::plain(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
         head = hot;
+        drop(writer);
+        silence().await;
     }
     let hot = head.value.segment().unwrap().genesis;
     let end = hot.replaced_end().unwrap();
@@ -2548,6 +2570,8 @@ async fn an_ended_log_owes_an_older_segment_that_its_unreachable_successor_hides
         installed.push(writer.segment().id.0);
         writer.send(Lsn(position), vec![Record::plain(Bytes::from_static(b"x"), [0; 32])]).unwrap().await.unwrap();
         head = hot;
+        drop(writer);
+        silence().await;
     }
     let end = Lsn(3);
     let evidence = serde_json::json!({ "predecessor": head.version.0 }).to_string();

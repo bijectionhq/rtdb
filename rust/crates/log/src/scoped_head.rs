@@ -3710,6 +3710,8 @@ mod tests {
         let w2 = w1.reseal(None).await.unwrap();
         let seg2 = w2.segment().clone();
         let hot2 = log_a.head(&db).await.unwrap().unwrap();
+        // The keepers take the fence of another holder once the last word of this writer is a quiet window old.
+        tokio::time::sleep(Duration::from_millis(100)).await;
         let Sealed::Hot { head: hot_b, writer: wb } = log_b
             .seal(SealEnvelope::new(&db, hot2.version, Next::Hot { checkpoint: None, last_allowed: None }))
             .await

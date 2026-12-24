@@ -360,7 +360,9 @@ mod tests {
         assert!(RetryIdentity::decode_ledger_bytes(&[0x01; 16]).is_err());
         assert!(RetryIdentity::decode_ledger_bytes(&[0x7f; 32]).is_err());
         assert!(RetryIdentity::decode_ledger_bytes(&[0x80; 23]).is_err());
-        assert!(RetryIdentity::decode_ledger_bytes(&[0x80; 24]).is_err());
+        let mut zero_nonce = [0; 24];
+        zero_nonce[0] = 0x80;
+        assert!(RetryIdentity::decode_ledger_bytes(&zero_nonce).is_err());
         assert!(RetryIdentity::decode_ledger_bytes(&[0xff; 16]).is_err());
         assert!(RetryIdentity::horizon_of_ledger_bytes(&[0x01; 16]).is_err());
     }

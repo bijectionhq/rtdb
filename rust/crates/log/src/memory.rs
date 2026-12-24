@@ -947,11 +947,12 @@ mod held_read_tests {
         assert!(started.elapsed() < Duration::from_millis(u64::from(MAX_ADVANCE_HOLD_MS)), "an unowned stream is not held");
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn simulated_owner_reads_distinguish_missing_view_from_foreign_scope() {
+    #[test]
+    fn simulated_owner_reads_distinguish_missing_view_from_foreign_scope() {
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
         let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        det.block_on(async {
         let cell = CellId::new("cell").unwrap();
         let pool = logkeeper_testkit::test_pool("pool");
         let (keepers, ports) = in_process_simulated(
@@ -969,6 +970,7 @@ mod held_read_tests {
         assert!(keepers.stop(member.keeper));
         keepers.start(member.keeper, KeeperMedia::Fresh, Skew::NONE).unwrap();
         assert!(keepers.checkpoint_turn(&member, SimWalCut::AfterDirectorySync).is_none());
+        });
     }
 
     #[tokio::test]

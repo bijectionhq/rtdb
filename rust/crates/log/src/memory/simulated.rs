@@ -828,12 +828,13 @@ impl KeeperPort for SimulatedKeeperPort {
     }
 }
 
-#[tokio::test]
-async fn simulated_member_delivery_requires_the_certified_zone() {
+#[test]
+fn simulated_member_delivery_requires_the_certified_zone() {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
     let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
     let effects = det.effects();
+    det.block_on(async {
     let cell = super::KeeperCell::simulated(
         std::time::Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
         effects.monotonic().clone(), effects.entropy().clone(),
@@ -847,6 +848,7 @@ async fn simulated_member_delivery_requires_the_certified_zone() {
     let request = SegRequest::Witness { cell: sim.cell.clone(), nonce: [1; 32] };
     assert!(matches!(port.call_member(&wrong, request.clone()).await, Err(PortError::Unreachable)));
     assert!(port.call_member(&members[0], request).await.is_ok());
+    });
 }
 
 #[test]

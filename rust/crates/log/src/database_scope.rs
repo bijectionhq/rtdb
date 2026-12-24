@@ -3154,6 +3154,8 @@ mod history_holding_tests {
         let s1 = first.value.segment().unwrap();
         w1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [0; 32])])
             .unwrap().await.unwrap();
+        // The keepers take the fence of another holder once the last word of this writer is a quiet window old.
+        tokio::time::sleep(Duration::from_millis(100)).await;
         let Sealed::Hot { head: second, writer: _w2 } = log_q.heads.seal(
             SealEnvelope::new(&log_q.db, first.version, Next::Move { to: log_q.db.pool.clone() }),
         ).await.unwrap() else { unreachable!() };
@@ -3494,6 +3496,8 @@ mod history_holding_tests {
         let Sealed::Hot { head: hot, writer: _ } = log_no_port.heads.seal(
             SealEnvelope::new(&log_no_port.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
+        // The keepers take the fence of another holder once the last word of this writer is a quiet window old.
+        tokio::time::sleep(Duration::from_millis(100)).await;
         let _ended = log_no_port.heads.seal(
             SealEnvelope::new(
                 &log_no_port.db,

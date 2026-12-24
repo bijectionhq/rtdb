@@ -2379,6 +2379,7 @@ mod tests {
         let issuer = Uuid::from_u128(114);
         let (_, sealing) = sealing_handle(&units, issuer).await;
         let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
+        MaskingMarkRegisters::new(marks.registers.objects()).open_masking_mark("test", Db(issuer)).await.unwrap();
         let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, Some(marks));
         let docs = TableRef::new("public", "docs");
         let cbor = |tag: &[u8], value: &dyn Fn(&mut Vec<u8>)| { let mut bytes = tag.to_vec(); value(&mut bytes); Bytes::from(bytes) };

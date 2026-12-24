@@ -467,18 +467,19 @@ fn published_read(expected: Option<&ExpectedObject>) -> ObjectRead<'_> {
 mod tests {
     use super::*;
 
+    fn object(sequence: u64) -> publication::PhysicalObject {
+        publication::PhysicalObject {
+            name: Some(PhysicalObjectName { database_id: Uuid::from_u128(0x00000000_0000_4000_8000_000000000001), sequence }.history_name().into()),
+            sealed: rtdb_catalog::sealed_under(Some((UnitSeal {
+                lineage: rtdb_keys::names::LineageId([1; 16]), keyring: [2; 16], object: 1,
+            }, 1))),
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn cross_ring_cleanup_tracks_only_sections_dropped_at_each_successor() {
-        let section = |sequence| publication::IndexSection {
-            object: Some(publication::PhysicalObject {
-                name: Some(PhysicalObjectName { database_id: Uuid::from_u128(0x00000000_0000_4000_8000_000000000001), sequence }.history_name().into()),
-                sealed: rtdb_catalog::sealed_under(Some((UnitSeal {
-                    lineage: rtdb_keys::names::LineageId([1; 16]), keyring: [2; 16], object: 1,
-                }, 1))),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
+        let section = |sequence| publication::IndexSection { object: Some(object(sequence)), ..Default::default() };
         let keys = |sections| SectionKeys::of(&publication::File { sections, ..Default::default() });
         let base = keys(vec![section(1), section(2)]).unwrap();
         let first = keys(vec![section(2), section(3)]).unwrap();
@@ -503,7 +504,7 @@ mod tests {
 
     #[test]
     fn a_metadata_patch_encodes_only_the_replacing_file_and_refuses_missing_metadata() {
-        let file = publication::File { metadata: Some(publication::PhysicalObject::default()), ..publication::File::default() };
+        let file = publication::File { metadata: Some(object(1)), ..publication::File::default() };
         let key = ObjectKey::new("data/test/patches/p/0000000000000001-x.meta").unwrap();
         let overlay = BTreeMap::from([(1, PatchPage {
             patch: ObjectKey::new("data/test/patches/p/0000000000000001-y.pages").unwrap(),
