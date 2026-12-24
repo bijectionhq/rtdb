@@ -601,6 +601,16 @@ An erase that already has its receipt is not told, because that receipt found ev
 The law is `RTDB.Erase.PendingRoot`, with a control for each question and for each way in which the files arrive, and `RTDB.Erase.DroppedRoot` for a takeover between two readings.
 A publication the opened root already holds owes nothing, so most failovers run no job for this.
 
+**The search by unit needs a root past the erase.**
+The audit does not trust the unit index: it reads the files of the issuer's roots by unit and fails on a row that no ledger entry names.
+Only a root at or past the erase can show such a miss, and the pass that runs right after the erase finds none, since the next root comes with the next flush.
+That pass is neither passed nor failed (`EraseOutcome::unsearched`). Its rewrite counts, and the due of the erase stays without counting as a failure.
+The first audit that passes and that read such a root records `EraseProgress::Searched`. The receipt, the review of a published receipt and through it the record of settled erases ask for that fact (`EraseEvidence::owes_search`, verified `searched_step::search_owed`).
+A resolution entry of a fork and the last entry of an erase in parts are asked at their own positions. The settled disposal of the issuer ends the search, since no file is left.
+Near the deadline a search that is still owed pages like any other open erase.
+A page whose key is destroyed counts as clean. So the fact says that no reader opens a missed row, and not that the row is absent.
+A receipt or a record of settled erases from before this rule proves nothing about the search. An installation that has some is reset.
+
 The writerless boundary root does not wait for a family erase to be resolved, because it has no writer to resolve it.
 Its files keep the database's own versions that carry such a unit (`LineageErasures::before_resolution`), and every reader hides them by the family mask.
 Whoever writes next resolves the erase and names them: the database's own writer if the loss is refused, the successor's writer if it is declared.

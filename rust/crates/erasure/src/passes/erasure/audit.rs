@@ -27,6 +27,7 @@ use crate::ErasureStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords};
 #[cfg(any(test, feature = "test-support"))]
 use super::plan::family;
+use super::searched_step;
 use rtdb_erase_ledger::erase_ledger;
 use unnamed_step::CarryingRow;
 
@@ -58,6 +59,8 @@ impl AuditedRoots {
 /// What reading one object for an erase's subjects found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Read {
+    /// No reader opens a subject in the object. A page whose key is destroyed counts as clean too, so this never says that the
+    /// row is absent from the stored bytes.
     Clean,
     Holds,
     /// The pass's page budget ran out before the object was read.
@@ -89,9 +92,14 @@ pub(super) struct ContentAudit<'a> {
     held: BTreeSet<String>,
     record: Option<AuditRecord<'a>>,
     budget: Budget,
+    /// The newest root of the issuer, at or past the erase, whose files the search by unit was asked over. It counts only once
+    /// the audit passed, which it does not while a file stayed unread.
+    searched: Option<u64>,
 }
 
 impl<'a> ContentAudit<'a> {
+    pub(super) fn searched(&self) -> Option<u64> { self.searched }
+
     fn settle(&mut self, name: String, holds: bool, pages: usize) -> Read {
         self.budget.spend(pages);
         if holds {
@@ -384,7 +392,7 @@ impl<'a> ErasureAudit<'a> {
         ContentAudit {
             subjects, closed_units, dependencies: super::plan::ReceiptDependencies::of(subjects), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
             clean, pending: BTreeSet::new(), held: BTreeSet::new(), record,
-            budget: Budget::of(self.storage.options().erase_audit_pages),
+            budget: Budget::of(self.storage.options().erase_audit_pages), searched: None,
         }
     }
 
@@ -555,11 +563,11 @@ impl<'a> ErasureAudit<'a> {
         ledgers: &mut ReadLedgers<'_>,
     ) -> Result<BTreeSet<(TableRef, String)>> {
         let mut missed = BTreeSet::new();
-        if !unnamed_step::answers_for_rows(erased.closed_units.len(), erased.rows_owed) { return Ok(missed); }
+        if !searched_step::answers_for_rows(erased.closed_units.len(), erased.rows_owed) { return Ok(missed); }
         let head = self.storage.open_head(catalog)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
         let basis = head.head().basis;
-        if basis.database_id() != erased.issuer.into_bytes() || !unnamed_step::is_asked(basis.version().0, erased.position) {
+        if basis.database_id() != erased.issuer.into_bytes() || !searched_step::is_asked(basis.version().0, erased.position) {
             return Ok(missed);
         }
         for entry in catalog.table_catalog().entries() {
@@ -575,6 +583,7 @@ impl<'a> ErasureAudit<'a> {
                 }
             }
         }
+        content.searched = searched_step::read_through(content.searched, basis.version().0, erased.position);
         Ok(missed)
     }
 

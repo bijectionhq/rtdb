@@ -1,4 +1,4 @@
-use crate::unnamed_step::{self, missed, CarryingRow};
+use crate::{searched_step, unnamed_step::{self, missed, CarryingRow}};
 use vstd::prelude::*;
 
 verus! {
@@ -33,7 +33,7 @@ fn every_file_that_may_carry_the_unit_is_read(attached: bool) {
 fn the_first_root_past_the_erase_is_asked(covers: u64, erased_at: u64)
     requires covers >= erased_at,
 {
-    let asked = unnamed_step::is_asked(covers, erased_at);
+    let asked = searched_step::is_asked(covers, erased_at);
     assert(asked);
 }
 
@@ -42,8 +42,37 @@ fn the_first_root_past_the_erase_is_asked(covers: u64, erased_at: u64)
 fn the_last_entry_answers_for_the_rows(units: usize)
     requires units > 0,
 {
-    let (first, last) = (unnamed_step::answers_for_rows(units, true), unnamed_step::answers_for_rows(units, false));
+    let (first, last) = (searched_step::answers_for_rows(units, true), searched_step::answers_for_rows(units, false));
     assert(!first && last);
+}
+
+/// UNNAMED-6: an erase that answers for its rows, and whose issuer still stands, owes nothing only where an audit that passed
+/// read a root at or past it. The receipt, its review and the due item ask this.
+fn no_receipt_without_a_search_past_the_erase(units: usize, erased_at: u64, searched: Option<u64>)
+    requires units > 0,
+{
+    let owed = searched_step::search_owed(units, false, erased_at, searched, false);
+    assert(!owed ==> searched is Some && searched->0 >= erased_at);
+}
+
+/// UNNAMED-7: the usual first pass, which finds only roots from before the erase, leaves the search owed.
+fn a_pass_over_older_roots_leaves_the_search_owed(units: usize, first: u64, second: u64, erased_at: u64)
+    requires units > 0, first < erased_at, second < erased_at,
+{
+    let read = searched_step::read_through(None, first, erased_at);
+    let read = searched_step::read_through(read, second, erased_at);
+    let owed = searched_step::search_owed(units, false, erased_at, read, false);
+    assert(owed);
+}
+
+/// UNNAMED-8: one root at or past the erase ends it, whatever older or newer roots the same audit read around it.
+fn one_root_past_the_erase_ends_the_search(units: usize, before: Option<u64>, past: u64, after: u64, erased_at: u64)
+    requires past >= erased_at, before matches Some(newest) ==> newest >= erased_at,
+{
+    let read = searched_step::read_through(before, past, erased_at);
+    let read = searched_step::read_through(read, after, erased_at);
+    let owed = searched_step::search_owed(units, false, erased_at, read, false);
+    assert(!owed);
 }
 
 }

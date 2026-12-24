@@ -4356,10 +4356,9 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "the pool-level erase job wakes no database and runs no follow-up (SHARD-v2 R52, R53)",
-            "self.databases.collection().run_erasures(&self.databases.opener().parked_floor(), &time, db.0).await.map(drop)",
-            (("self.databases.collection().run_erasures(&self.databases.opener().parked_floor(), &time, db.0).await?;\n"
-              "        self.acts.wake(db, false, SeatKind::Erasure).await.map(drop)"), ("self.databases.collection().run_erasures(&self.databases.opener().parked_floor(), &time, db.0).await?;\n"
-              "        self.retire_routers(db).await"),))
+            "let erased = collector.run_erasures(db.0).await",
+            ("self.acts.wake(db, false, SeatKind::Erasure).await?;\n        let erased = collector.run_erasures(db.0).await",
+             "self.retire_routers(db).await?;\n        let erased = collector.run_erasures(db.0).await"))
         self.check_forbidden_replacements(
             shell, "no erase-job helper reaches the issuer's writer for a follow-up: the follow-up's own due does (SHARD-v2 R52, R53)",
             "    async fn fire_after_erase(&self, issuer: Db, after: &AfterErase) -> Result<FireOutcome> {",
@@ -5081,7 +5080,9 @@ class ControlPlaneShellTests(ShellCase):
             ("each floor CAS attempt refuses a raise against an ended head",
              "ended: matches!(head.value, Head::End { .. }),", ("ended: false,",)),
             ("an erase timer runs the erase pass regardless of lifecycle",
-             "self.work.erase(db).await?;", ("if !held { self.work.erase(db).await?; }",)),
+             "Ok(if self.work.erase(db).await? { FireOutcome::Done } else { FireOutcome::NotYet })",
+             ("if !held { self.work.erase(db).await?; }\n                Ok(FireOutcome::Done)",
+              "self.work.erase(db).await?;\n                Ok(FireOutcome::Done)")),
             ("a collect timer runs the collection pass regardless of lifecycle",
              "let collected = self.work.collect(db).await?;",
              ("let HeadFireState::Hot = self.classify_head(db).await? else { return Ok(FireOutcome::Superseded) };\n"

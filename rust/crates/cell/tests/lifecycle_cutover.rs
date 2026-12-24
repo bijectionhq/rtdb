@@ -1524,6 +1524,8 @@ struct RecordingPoolWork {
     scope_left: Mutex<Option<rtdb_cell::peer::HoldCloseOutcome>>,
     /// Whether staging of the erase's family still holds an erased unit or an unretired payload key (SHARD-v2 R53).
     staging_held: Mutex<bool>,
+    /// Whether the erase job still waits for a root past the erase.
+    unsearched: Mutex<bool>,
     /// Whether fork staging collection still owes unfenced physical obligations (`LogicallyClosed`).
     fork_staging_pending: Mutex<bool>,
     disposal_under_way: Mutex<std::collections::BTreeSet<Db>>,
@@ -1556,12 +1558,12 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("held_copies:{db}"));
         Ok(true)
     }
-    async fn erase(&self, db: Db) -> Result<()> {
+    async fn erase(&self, db: Db) -> Result<bool> {
         self.ops.lock().push(format!("erase:{db}"));
         if *self.staging_held.lock() {
             return Err(Anomaly::from_code(rtdb_erasure::errors::ERASE_STAGING_HELD, "staging still holds an erased unit"));
         }
-        Ok(())
+        Ok(!*self.unsearched.lock())
     }
     async fn resume_archive(&self, db: Db, position: u64, turn: u64) -> Result<rtdb_erasure::ArchiveVisit> {
         self.ops.lock().push(format!("archive:{db}:{position}:{turn}"));
@@ -1742,7 +1744,8 @@ async fn hold_close_wakes_only_its_issuer_and_retries_unreachable_home() {
 
 /// SHARD-v2 R53 (unrun): while staging holds an erased unit or an unretired payload key, the erase job fails retryably
 /// (`erase-staging-held`), so the erase due stays armed and fires the pass again, waking no database; once staging clears the
-/// same due runs the pass to its end and is done.
+/// same due runs the pass to its end and is done. A pass that found no root past the erase to search keeps the due as well, and
+/// counts as no failure.
 #[tokio::test]
 async fn an_erase_job_held_by_staging_fires_again_and_settles_once_staging_clears() {
     use rtdb_cell_due::due::DuePurpose;
@@ -1762,8 +1765,11 @@ async fn an_erase_job_held_by_staging_fires_again_and_settles_once_staging_clear
     assert!(heads.wakes.lock().is_empty(), "the held erase job wakes no database");
 
     *work.staging_held.lock() = false;
+    *work.unsearched.lock() = true;
+    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::NotYet, "the next root is still to be searched");
+    *work.unsearched.lock() = false;
     assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::Done, "the pass settles once staging cleared");
-    assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("erase:")).count(), 4);
+    assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("erase:")).count(), 5);
 }
 
 #[tokio::test]

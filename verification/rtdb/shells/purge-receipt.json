@@ -119,7 +119,8 @@
     {
       "paths": ["rust/crates/erasure/src/settlement.rs"],
       "require": {
-        "a receipt waits for every owed root": "(?s)!evidence\\.covered\\.contains_key\\(&self\\.issuer\\) \\|\\| !evidence\\.recovery_settled\\(\\)\\s*(?://[^\\n]*\\s*)*\\|\\| evidence\\.owes_a_root\\(\\)\\s*\\{\\s*return Ok\\(Settlement::Pending\\);"
+        "a receipt waits for every owed root": "(?s)!evidence\\.covered\\.contains_key\\(&self\\.issuer\\) \\|\\| !evidence\\.recovery_settled\\(\\)\\s*(?://[^\\n]*\\s*)*\\|\\| evidence\\.owes_a_root\\(\\)\\s*\\{\\s*return Ok\\(Settlement::Pending\\);",
+        "a receipt waits for the search by unit over a root past the erase": "if evidence\\.owes_search\\(self\\.issuer, position, entry\\) \\{ return Ok\\(Settlement::Pending\\); \\}"
       }
     },
   {

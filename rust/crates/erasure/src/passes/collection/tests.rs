@@ -3048,6 +3048,7 @@ mod erase_retirement {
         let original = EraseProgressRecords::new(&cell.store, DOMAIN).evidence(DATABASE, position).await.unwrap().keyrings_digest();
         for fact in [
             EraseProgress::Covered { db: DATABASE.into_bytes(), through: position },
+            EraseProgress::Searched { through: position },
             EraseProgress::Settled {
                 at_micros: Some(25), family_mask_digest: historical.evidence.family_mask_digest, answers: BTreeSet::new(),
             },
@@ -3185,6 +3186,9 @@ mod erase_retirement {
         ] {
             EraseProgressRecords::new(&found, DOMAIN).write(CHILD, 5, &fact).await.unwrap();
         }
+        keys.publish().await.unwrap();
+        assert!(matches!(state().await, ErasureState::Pending { .. }), "no root at or past the entry was searched by unit");
+        EraseProgressRecords::new(&found, DOMAIN).write(CHILD, 5, &EraseProgress::Searched { through: 5 }).await.unwrap();
         keys.publish().await.unwrap();
         let ErasureState::Purged { observed, .. } = state().await else { panic!("every entry that names its rows settled") };
         assert_eq!(observed, Timestamp(late + 1), "the receipt is dated by the last of them");

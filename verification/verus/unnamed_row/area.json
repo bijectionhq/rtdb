@@ -1,21 +1,28 @@
 {
-  "summary": "Which stored row of a closed unit the unit index missed: one that stands in the history of the issuer and that no ledger entry names. The audit of an erase reads every file that may hold one and does not pass while one is stored. Which rows a file holds, and what the ledger names, stay with the caller.",
+  "summary": "Which stored row of a closed unit the unit index missed: one that stands in the history of the issuer and that no ledger entry names. The audit of an erase reads every file that may hold one and does not pass while one is stored. Only a root at or past the erase is asked, and the search stays owed until an audit that passed has read one. Which rows a file holds, what the ledger names and which roots the audit read stay with the caller.",
   "caller_sources": [
-    "rust/crates/erasure/src/passes/erasure/audit.rs"
+    "rust/crates/erasure/src/passes/erasure.rs",
+    "rust/crates/erasure/src/passes/erasure/audit.rs",
+    "rust/crates/erasure/src/progress.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::unnamed_step::answers_for_rows": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+    "proof::searched_step::answers_for_rows": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "proof::unnamed_step::is_read": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
     "proof::unnamed_step::any_missed": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
     "proof::laws::a_row_that_the_index_missed_is_found": "verification/verus/unnamed_row/laws.rs",
     "proof::laws::a_named_or_foreign_row_is_no_miss": "verification/verus/unnamed_row/laws.rs",
     "proof::laws::every_file_that_may_carry_the_unit_is_read": "verification/verus/unnamed_row/laws.rs",
     "proof::laws::the_last_entry_answers_for_the_rows": "verification/verus/unnamed_row/laws.rs",
-    "proof::unnamed_step::is_asked": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
-    "proof::laws::the_first_root_past_the_erase_is_asked": "verification/verus/unnamed_row/laws.rs"
+    "proof::searched_step::is_asked": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::laws::the_first_root_past_the_erase_is_asked": "verification/verus/unnamed_row/laws.rs",
+    "proof::searched_step::read_through": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::searched_step::search_owed": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::laws::no_receipt_without_a_search_past_the_erase": "verification/verus/unnamed_row/laws.rs",
+    "proof::laws::a_pass_over_older_roots_leaves_the_search_owed": "verification/verus/unnamed_row/laws.rs",
+    "proof::laws::one_root_past_the_erase_ends_the_search": "verification/verus/unnamed_row/laws.rs"
   },
   "controls": {
     "an_unnamed_row_passes": {
@@ -90,14 +97,14 @@
       "defect": "The audit fails an erase whose later entries have yet to name its rows.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "find": "{ units > 0 && !rows_owed }",
           "replace": "{ units > 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "function": "answers_for_rows",
           "category": "postcondition not satisfied"
         }
@@ -107,15 +114,66 @@
       "defect": "The root that ends with the erase itself passes without a look at its rows.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "find": "{ covers >= erased_at }",
           "replace": "{ covers > erased_at }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "function": "is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_root_counts_as_searched": {
+      "defect": "The pass right after the erase reads only roots from before it and counts as the search.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "    if !is_asked(covers, erased_at) { return before; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "read_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_without_a_search_gets_its_receipt": {
+      "defect": "An erase that no audit searched is not owed anything.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "search_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_reading_forgets_the_newest_root": {
+      "defect": "A reading of an older root takes the place of a newer one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "        Some(newest) if newest >= covers => before,\n",
+          "replace": "        Some(newest) if newest < covers => before,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "read_through",
           "category": "postcondition not satisfied"
         }
       ]

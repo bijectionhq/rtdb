@@ -5,7 +5,7 @@
 //! of a closed unit against the whole ledger. One entry has to name it, whichever.
 //!
 //! `verification/verus/unnamed_row` mounts this file. The caller finds the rows, what the issuer's root shows of them and
-//! what its ledgers name.
+//! what its ledgers name. Which entries and which roots are asked is decided in `../searched_step.rs`.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
@@ -30,16 +30,6 @@ pub(super) open spec fn missed(row: CarryingRow) -> bool {
 }
 
 }
-
-/// Whether the entry of an erase answers for every row of its units. One that leaves rows to later entries does not: the
-/// last of those closes the same units and is audited in its place.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (units > 0 && !rows_owed)))]
-pub(super) fn answers_for_rows(units: usize, rows_owed: bool) -> bool { units > 0 && !rows_owed }
-
-/// Whether a root that covers `covers` is asked. The decision named what its own head stored. A root from before it can still
-/// store a row that a merge had dropped by then, and the review of the erase waits until no such root is kept.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (covers >= erased_at)))]
-pub(super) fn is_asked(covers: u64, erased_at: u64) -> bool { covers >= erased_at }
 
 /// Whether the rows of a file are read. `posted` says that the unit index serves its table, `attached` that the audit searches
 /// it by unit already, and `may_carry` that its unit filter admits a closed unit or that it has none.
@@ -81,12 +71,5 @@ mod tests {
         assert!(!any_missed(&[CarryingRow { named: true, ..row }]));
         assert!(!any_missed(&[CarryingRow { shared_through: 6, ..row }]), "another line wrote it after the fork");
         assert!(!any_missed(&[]));
-    }
-
-    #[test]
-    fn an_entry_that_leaves_its_rows_to_later_ones_answers_for_none() {
-        assert!(answers_for_rows(1, false));
-        assert!(is_asked(5, 5) && !is_asked(4, 5), "a root from before the erase is not asked");
-        assert!(!answers_for_rows(1, true) && !answers_for_rows(0, false));
     }
 }

@@ -697,6 +697,8 @@ class ReclamationShellTests(ShellCase):
             ("the audit holds the rows of every root of the issuer against its ledgers",
              "unnamed_files.extend(self.unnamed_files(erased, &catalog, &sources, content, &mut ledgers).await?);", ""),
             ("what the unit index missed counts in the verdict", "audit.unnamed_files = unnamed_files.len();", ""),
+            ("the search by unit names a root only once each of its files was asked",
+             "searched_step::read_through(content.searched, basis.version().0, erased.position)", "Some(erased.position)"),
             ("the erase walk follows historical edges and opens each unsettled member catalog",
              "members.extend(member);", ""),
             ("a disposed member uses a checked protected image",

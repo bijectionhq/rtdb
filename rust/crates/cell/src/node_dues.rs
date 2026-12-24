@@ -100,7 +100,8 @@ fn outlasts(began: Millis, now: Millis, window: std::time::Duration) -> bool {
 #[async_trait]
 pub trait PoolDueWork: Send + Sync {
     /// Pool-level erase job (`Collector::run_erasures`), waking no database.
-    async fn erase(&self, db: Db) -> Result<()>;
+    /// `false` where an erase still waits for the next root of the database, so that the job has to come back.
+    async fn erase(&self, db: Db) -> Result<bool>;
     /// Resume one archived cut without waking a writer.
     async fn resume_archive(&self, issuer: Db, position: u64, turn: u64) -> Result<rtdb_erasure::ArchiveVisit>;
     /// Pool-level file collection pass, driving any writer work an explicit history raise still owes.
@@ -503,9 +504,10 @@ impl PoolDueWork for NodePoolDueWork {
         mover.finish_parked_erases(db).await
     }
 
-    async fn erase(&self, db: Db) -> Result<()> {
+    async fn erase(&self, db: Db) -> Result<bool> {
         let time = KeeperTime::new(&self.log.database(db.0));
-        let erased = self.databases.collection().run_erasures(&self.databases.opener().parked_floor(), &time, db.0).await.map(drop);
+        let collector = self.databases.collection().erase_collector(&self.databases.opener().parked_floor(), &time);
+        let erased = collector.run_erasures(db.0).await.map(|outcomes| outcomes.values().all(|outcome| !outcome.unsearched));
         self.arming_damaged(db, db, erased).await
     }
 
@@ -1278,8 +1280,7 @@ impl DueExecutor for NodeDueExecutor {
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
         match purpose {
             DuePurpose::Erase { .. } => {
-                self.work.erase(db).await?;
-                Ok(FireOutcome::Done)
+                Ok(if self.work.erase(db).await? { FireOutcome::Done } else { FireOutcome::NotYet })
             }
             DuePurpose::AfterErase(after) => self.fire_after_erase(db, after).await,
             DuePurpose::ScopeJob { due, .. } => match due {

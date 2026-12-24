@@ -270,6 +270,8 @@ class ReadShellTests(ShellCase):
              ("", "if !super::joins::all_judged(&evidence.judged(member, &retained.pending)) { return Ok(Err(ImagesHeld::Root)); }")),
             ("a receipt waits for every owed root",
              "|| evidence.owes_a_root()", ("",)),
+            ("a receipt waits for the search by unit over a root past the erase",
+             "if evidence.owes_search(self.issuer, position, entry) { return Ok(Settlement::Pending); }", ("",)),
             ("the purge signature binds the mask digest after the physical settlement",
              "put_bytes(&mut hash, &receipt.family_mask_digest);", ("",)),
             ("the purge signature binds the mask digest after the physical settlement",

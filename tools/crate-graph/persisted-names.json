@@ -11172,6 +11172,7 @@
    "EraseProgress::RootOwed",
    "EraseProgress::RootsJudged",
    "EraseProgress::RouterRetired",
+   "EraseProgress::Searched",
    "EraseProgress::Settled",
    "EraseProgress::SwapIntent",
    "EraseProgress::Swept",

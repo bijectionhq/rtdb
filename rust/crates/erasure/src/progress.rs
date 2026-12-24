@@ -119,6 +119,12 @@ pub enum EraseProgress {
     /// An audit passed over the files that these roots of `db` name, each pending or owed. It opened each of them itself, or a
     /// published root above it.
     RootsJudged { db: [u8; 16], roots: BTreeSet<(u64, [u8; 32])> },
+    /// An audit that passed read, by unit, the files of the issuer's own root at `through`, which is at or past the erase, for
+    /// rows that the unit index missed. Until one did, the erase has no receipt.
+    ///
+    /// It proves that no reader opens such a row in those files. It does not prove that the row is absent: a page whose key was
+    /// destroyed counts as clean.
+    Searched { through: u64 },
     /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
     /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row. It names its pass, so a
     /// second failure is a record of its own. Only a pass that began after it and whose audit passed answers it
@@ -187,6 +193,8 @@ pub struct EraseEvidence {
     pub owed_roots: BTreeMap<Uuid, BTreeSet<(u64, [u8; 32])>>,
     /// The pending and owed roots of each database that an audit passed over.
     pub judged_roots: BTreeMap<Uuid, BTreeSet<(u64, [u8; 32])>>,
+    /// The newest root over which the erase was searched by unit ([`EraseProgress::Searched`]).
+    pub searched: Option<u64>,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
     pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
 }
@@ -234,6 +242,13 @@ impl EraseEvidence {
     pub(crate) fn judged(&self, database: Uuid, roots: &BTreeSet<(u64, [u8; 32])>) -> Vec<bool> {
         let judged = self.judged_roots.get(&database);
         roots.iter().map(|root| judged.is_some_and(|judged| judged.contains(root))).collect()
+    }
+
+    /// Whether the erase at `position` of `issuer` still waits for an audit that reads a root at or past it by unit.
+    pub(crate) fn owes_search(&self, issuer: Uuid, position: u64, entry: &rtdb_erase_ledger::erase_ledger::Entry) -> bool {
+        crate::passes::erasure::searched_step::search_owed(
+            entry.units.len(), entry.rows_owed, position, self.searched, self.disposed.contains_key(issuer.as_bytes()),
+        )
     }
 
     /// Whether a database published a root over files that can lack the erase's mask, which no audit passed over since. A
@@ -670,6 +685,7 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::RootsJudged { db, roots } => {
                     out.judged_roots.entry(Uuid::from_bytes(db)).or_default().extend(roots);
                 }
+                EraseProgress::Searched { through } => { out.searched = out.searched.max(Some(through)); }
                 EraseProgress::AuditFailed { pass, .. } => { out.audits.record_failed(pass); }
             }
         }
@@ -720,6 +736,7 @@ impl<'a> EraseProgressRecords<'a> {
                 | EraseProgress::Walked { .. }
                 | EraseProgress::RootOwed { .. }
                 | EraseProgress::RootsJudged { .. }
+                | EraseProgress::Searched { .. }
                 | EraseProgress::AuditFailed { .. }
                 | EraseProgress::Disposed { .. } => {}
             }
@@ -1191,6 +1208,21 @@ mod tests {
         writer.write(issuer, 7, &EraseProgress::Disposed { db: *child.as_bytes(), end: 5 }).await.unwrap();
         keys.publish().await.unwrap();
         assert!(!reader.evidence(issuer, 7).await.unwrap().owes_a_root());
+    }
+
+    #[tokio::test]
+    async fn the_newest_root_that_was_searched_by_unit_counts() {
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(1);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
+        let reader = EraseProgressRecords::new(units.as_ref(), "test");
+        writer.write(issuer, 7, &EraseProgress::Covered { db: *issuer.as_bytes(), through: 9 }).await.unwrap();
+        keys.publish().await.unwrap();
+        assert_eq!(reader.evidence(issuer, 7).await.unwrap().searched, None, "coverage is no search");
+        for through in [9, 8] { writer.write(issuer, 7, &EraseProgress::Searched { through }).await.unwrap(); }
+        keys.publish().await.unwrap();
+        assert_eq!(reader.evidence(issuer, 7).await.unwrap().searched, Some(9));
     }
 
     #[tokio::test]

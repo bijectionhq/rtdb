@@ -72,7 +72,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "an erase timer runs the erase pass regardless of lifecycle": "DuePurpose::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s*self\\.work\\.erase\\(db\\)\\.await\\?;\\s*Ok\\(FireOutcome::Done\\)\\s*\\}",
+        "an erase timer runs the erase pass regardless of lifecycle": "DuePurpose::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s*Ok\\(if self\\.work\\.erase\\(db\\)\\.await\\? \\{ FireOutcome::Done \\} else \\{ FireOutcome::NotYet \\}\\)\\s*\\}",
         "a collect timer runs the collection pass regardless of lifecycle": "DuePurpose::Collect\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s*let collected = self\\.work\\.collect\\(db\\)\\.await\\?;"
       }
     },

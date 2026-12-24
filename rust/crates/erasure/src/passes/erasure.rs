@@ -34,6 +34,7 @@ pub(crate) mod plan;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod retained;
 mod retractions;
+pub(crate) mod searched_step;
 mod swap;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod unseen;
@@ -573,6 +574,9 @@ pub struct EraseOutcome {
     pub late: Option<Timestamp>,
     /// What the audit after the pass found, where the pass reached a database.
     pub audit: Option<EraseAudit>,
+    /// The issuer has no root at or past the erase yet that an audit read by unit. The erase is neither passed nor failed: the
+    /// work of the pass counts, and a pass over the next root has to follow.
+    pub unsearched: bool,
     /// The files it refused to patch, by data object: the reached pages of each punctured with no successor, whose rows
     /// a patch cannot read.
     pub lost: BTreeMap<ObjectKey, BTreeSet<u32>>,
@@ -1039,6 +1043,9 @@ impl Collector {
     /// is reported under the reason it waits for itself, and under the error of the pass where it has none. An erase that
     /// raised an incident of its own is not reported twice, and never keeps the others from being reported.
     ///
+    /// An erase by unit that no root at or past it was read for is not finished either ([`EraseOutcome::unsearched`]). The pass
+    /// ends well, since only the next root can end the search, and near the deadline it pages. Its due has to stay.
+    ///
     /// A pass that is asked to stop ([`rtdb_effects::act::stops`]) returns after the position it is at. The positions after it
     /// have no outcome then, and its due stays.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
@@ -1062,6 +1069,11 @@ impl Collector {
                 {
                     tracing::warn!(%issuer, position, code = %error.code, "Deferred erase recovery remains outstanding");
                 }
+            }
+        }
+        if let Ok(outcomes) = &result && !prepared {
+            for (&position, _) in outcomes.iter().filter(|(_, outcome)| outcome.unsearched) {
+                self.page_outstanding(issuer, position, crate::errors::ERASE_AUDIT_UNFINISHED.name).await;
             }
         }
         let error = match result {
@@ -1339,6 +1351,12 @@ impl Collector {
                 outcome.audit = Some(audit);
                 audited = roots;
             }
+            let searched = audited.as_ref().and_then(|_| content.searched());
+            if let Some(through) = searched { facts.write(issuer, position, &crate::progress::EraseProgress::Searched { through }).await?; }
+            outcome.unsearched = searched_step::search_owed(closed_units.len(), entry.rows_owed, position, prior.searched.max(searched), false);
+            if outcome.unsearched && matches!(state, PassState::Loaded(_)) {
+                *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
+            }
             if !outcome.lost.is_empty() {
                 *state = PassState::Blocked(entry.erase_by, crate::errors::ERASURE_INCIDENT.name);
             } else if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
@@ -1509,9 +1527,9 @@ impl Collector {
         Ok(false)
     }
 
-    /// Records the settled disposal of `issuer` for each erase of `positions` that waits for a root of it: no pass opens that
-    /// root any more, and a receipt that relatives read would wait for it for good. A family without a birth record has lost
-    /// the key that its records are sealed under, so nothing asks for them.
+    /// Records the settled disposal of `issuer` for each erase of `positions` that waits for a root of it, to be judged or to be
+    /// searched by unit: no pass opens that root any more, and a receipt that relatives read would wait for it for good. A
+    /// family without a birth record has lost the key that its records are sealed under, so nothing asks for them.
     async fn discharge_issuer(&self, issuer: Uuid, positions: impl Iterator<Item = u64>) -> Result<()> {
         let store = self.storage.store().as_ref();
         match rtdb_lineage::lineage_secrets::lineage_of(store, issuer).await {
@@ -1521,7 +1539,11 @@ impl Collector {
         let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
         let mut owing = Vec::new();
         for position in positions {
-            if records.evidence(issuer, position).await?.database_owes_a_root(issuer) { owing.push(position); }
+            let evidence = records.evidence(issuer, position).await?;
+            // An issuer that no pass covered gets no receipt either way, so its search is not asked for.
+            let unsearched = evidence.covered.contains_key(&issuer)
+                && evidence.owes_search(issuer, position, &erase_ledger::entry(store, self.storage.domain_name(), issuer, position).await?);
+            if evidence.database_owes_a_root(issuer) || unsearched { owing.push(position); }
         }
         if owing.is_empty() { return Ok(()); }
         let settled = self.settled_family_disposals(&BTreeSet::from([issuer])).await?;
@@ -1612,6 +1634,8 @@ impl Collector {
         if !evidence.covered.contains_key(&issuer) || !evidence.audits.passed_under(&mask) {
             return Ok(false);
         }
+        let entry = erase_ledger::entry(store, self.storage.domain_name(), issuer, position).await?;
+        if evidence.owes_search(issuer, position, &entry) { return Ok(false); }
         let digest = evidence.keyrings_digest();
         // Neither partial follow nor one stuck member should prevent offering
         // the other work. Each member still checks its own evidence and leases.

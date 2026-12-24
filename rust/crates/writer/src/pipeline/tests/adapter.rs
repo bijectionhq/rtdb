@@ -9802,6 +9802,7 @@ async fn a_receipt_counts_the_row_of_an_untyped_table_that_an_earlier_build_stor
     assert!(receipt.discharged.is_empty(), "the window of the erase is its issuer alone: {receipt:?}");
     assert!(!receipt.passes.is_empty(), "{receipt:?}");
     assert!(receipt.work.patched > 0, "{receipt:?}");
+    assert!(evidence.searched.is_some_and(|through| through >= position), "the pass read a root past the erase");
 }
 
 /// Unrun. A row of a typed table carries a unit that the unit index does not post, as after a fault of the index. The erase of
@@ -9832,6 +9833,40 @@ async fn the_audit_of_an_erase_finds_a_row_that_the_unit_index_missed() {
     assert_eq!(refused.code, rtdb_erasure::errors::ERASE_AUDIT_FAILED);
     let audit = ErasureAudit::over(&cell.passes).audit_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
     assert_eq!(audit, EraseAudit { unnamed_files: 1, ..EraseAudit::default() });
+}
+
+/// Unrun. The usual order: the job runs right after the erase, and the root past the erase comes with a later flush. The first
+/// pass finds no root that could show the miss, so it leaves the search owed, and the pass over the next root fails. Negative
+/// control: where the first pass counts as a search, the erase can be reported purged and nobody reads the row again.
+#[tokio::test]
+async fn an_erase_is_searched_only_over_a_root_past_it() {
+    use rtdb_erasure::{Collector, errors::ERASE_AUDIT_FAILED, progress::EraseProgressRecords, settlement::ErasureRecords};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let row = submission(&cell, &root, 1, vec![], vec![put_value(b"missed", b"secret")]);
+    submit(&mut root, epoch, row).await;
+    flush_with_units(&mut root, &adapter_table().table_ref(), "value", &[(Value::Binary(b"secret".to_vec()), UNIT)]).await;
+    root.forks().retained_root(None).await.unwrap();
+
+    let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    let evidence = async || EraseProgressRecords::new(root.store.as_ref(), &root.options.domain).evidence(DATABASE, position).await.unwrap();
+    for _ in 0..2 {
+        let outcomes = Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+        assert!(outcomes[&position].unsearched, "{outcomes:?}");
+        assert_eq!(evidence().await.searched, None);
+    }
+    let records = ErasureRecords::new(root.store.as_ref(), &root.options.domain, DATABASE, cell.storage.masking_marks());
+    assert!(!records.purge_landed(position).await.unwrap());
+
+    root.forks().retained_root(None).await.unwrap();
+    let refused = Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(refused.code, ERASE_AUDIT_FAILED);
+    let evidence = EraseProgressRecords::new(root.store.as_ref(), &root.options.domain).evidence(DATABASE, position).await.unwrap();
+    assert!(evidence.searched.is_none() && evidence.audits.still_reached());
 }
 
 /// Unrun. A row under two units is named by the erase of the first alone, since the second finds nothing that still shows. Its

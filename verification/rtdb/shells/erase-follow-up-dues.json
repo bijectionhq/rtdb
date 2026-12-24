@@ -44,7 +44,7 @@
         "the due settles on the addressed issuer witness": "evidence\\.retired_routers\\(\\*after\\.database\\.as_bytes\\(\\),\\ rtdb_value::coord::Version\\(after\\.position\\),\\ models\\.iter\\(\\)\\.copied\\(\\)\\)\\.is_none\\(\\)"
       },
       "forbid": {
-        "the pool-level erase job wakes no database and runs no follow-up (SHARD-v2 R52, R53)": "async fn erase\\(&self, db: Db\\) -> Result<\\(\\)> \\{[^}]*?(?:wake|retire_erased_routers|confirm_kept_totals|retire_routers|after_erase)",
+        "the pool-level erase job wakes no database and runs no follow-up (SHARD-v2 R52, R53)": "async fn erase\\(&self, db: Db\\) -> Result<bool> \\{[^}]*?(?:wake|retire_erased_routers|confirm_kept_totals|retire_routers|after_erase)",
         "no erase-job helper reaches the issuer's writer for a follow-up: the follow-up's own due does (SHARD-v2 R52, R53)": "async fn (?:retire_routers|confirm_kept_totals)\\(&self, db: Db\\)"
       }
     },

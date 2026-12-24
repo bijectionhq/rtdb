@@ -331,6 +331,8 @@ impl<'a> ErasureRecords<'a> {
         {
             return Ok(Settlement::Pending);
         }
+        // Once the receipt is there no pass audits the erase again, so it waits for the search by unit itself.
+        if evidence.owes_search(self.issuer, position, entry) { return Ok(Settlement::Pending); }
         let (_, subjects) = erase_ledger::subjects(self.store, self.domain, self.issuer, position).await?;
         let family_mask_digest = erase_ledger::family_mask_digest(self.issuer, units, &subjects);
         if !evidence.audited_under(&family_mask_digest) {
