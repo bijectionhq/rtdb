@@ -21,9 +21,12 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterable, Iterator
+import configparser
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
+import hmac
+import http.client
 import json
 import os
 from pathlib import Path
@@ -34,8 +37,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from threading import Lock
+from threading import Lock, local
+import time
 from typing import Any
+import urllib.parse
 
 
 DEFAULT_REGION = "eu-north-1"
@@ -43,18 +48,12 @@ DEFAULT_BUCKET = "bijection-sccache-227022023689-eu-north-1"
 CACHE_PROFILE = "bijection-sccache"
 DEFAULT_TIMEOUT_SECONDS = 120
 
-_ORIG_SUBPROCESS_RUN = subprocess.run
 _S3_STATE_LOCK = Lock()
-_BOTO3_CLIENTS: dict[str, Any] = {}
-_BOTO3_AVAILABLE: bool | None = None
-_PREFIX_KEYS: dict[tuple[str, str, str], set[str] | None] = {}
+_CONNECTIONS = local()
+_CREDENTIALS: dict[str | None, dict[str, Any]] = {}
 _WARNED: set[str] = set()
-
-
-def clear_runtime_caches() -> None:
-    """Clear in-process S3 client and prefix-listing caches (for tests)."""
-    with _S3_STATE_LOCK:
-        _PREFIX_KEYS.clear()
+_FAILURES = 0
+_ASK_AGAIN = 0.0
 
 
 @dataclass(frozen=True)
@@ -114,10 +113,6 @@ def cache_config() -> CacheConfig | None:
     if not bucket:
         _warn("bucket", f"no AWS profile {CACHE_PROFILE} and no bucket, so results stay on this machine")
         return LOCAL_TIER_ALONE
-    aws_bin = shutil.which("aws")
-    if not aws_bin:
-        _warn("aws", "the aws command is missing, so results stay on this machine")
-        return LOCAL_TIER_ALONE
     region = (
         os.environ.get("BIJECTION_PROOF_CACHE_REGION")
         or os.environ.get("SCCACHE_REGION")
@@ -132,7 +127,7 @@ def cache_config() -> CacheConfig | None:
         bucket=bucket,
         region=region,
         read_write=rw_mode != "READ_ONLY",
-        aws_bin=aws_bin,
+        aws_bin=shutil.which("aws") or "",
         profile=profile,
     )
 
@@ -156,214 +151,147 @@ def _aws_cmd(cfg: CacheConfig, *args: str) -> list[str]:
     return [cfg.aws_bin, *identity, "--region", cfg.region, *args]
 
 
-def _boto3_client(cfg: CacheConfig) -> Any | None:
-    global _BOTO3_AVAILABLE
-    if (
-        not cfg.bucket
-        or subprocess.run is not _ORIG_SUBPROCESS_RUN
-        or os.environ.get("BIJECTION_PROOF_CACHE_USE_AWS_CLI") == "1"
-    ):
-        return None
+def _credentials(cfg: CacheConfig) -> dict[str, str]:
+    """The keys of the cache's identity: its profile, else the environment, else what `aws` finds."""
     with _S3_STATE_LOCK:
-        if _BOTO3_AVAILABLE is False:
-            return None
-        client = _BOTO3_CLIENTS.get(cfg.region)
-        if client is not None:
-            return client
+        known = _CREDENTIALS.get(cfg.profile)
+        if known is not None and known["until"] > time.time():
+            return known["keys"]
+        names = ("aws_access_key_id", "aws_secret_access_key", "aws_session_token")
+        keys: dict[str, str] = {}
+        if cfg.profile:
+            profiles = configparser.RawConfigParser()
+            profiles.read(os.environ.get("AWS_SHARED_CREDENTIALS_FILE") or Path.home() / ".aws/credentials")
+            if profiles.has_section(cfg.profile):
+                keys = {name: profiles.get(cfg.profile, name, fallback="") for name in names}
+        else:
+            keys = {name: os.environ.get(name.upper(), "") for name in names}
+        if not keys.get("aws_access_key_id") or not keys.get("aws_secret_access_key"):
+            if not cfg.aws_bin:
+                raise OSError("no AWS credentials, and the aws command is missing")
+            found = subprocess.run(_aws_cmd(cfg, "configure", "export-credentials", "--format", "process"),
+                                   capture_output=True, text=True, timeout=30, check=False)
+            if found.returncode != 0:
+                raise OSError(f"no AWS credentials: {found.stderr.strip()[-200:]}")
+            answer = json.loads(found.stdout)
+            keys = dict(zip(names, (answer["AccessKeyId"], answer["SecretAccessKey"], answer.get("SessionToken", ""))))
+        # Keys that end are read again long before the shortest session does.
+        _CREDENTIALS[cfg.profile] = {"keys": keys, "until": time.time() + 300}
+        return keys
+
+
+def _signed_headers(cfg: CacheConfig, method: str, host: str, path: str, query: str) -> dict[str, str]:
+    """AWS Signature Version 4. TLS protects the body, so the signature leaves it out."""
+    keys = _credentials(cfg)
+    now = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    headers = {"host": host, "x-amz-content-sha256": "UNSIGNED-PAYLOAD", "x-amz-date": now}
+    if keys["aws_session_token"]:
+        headers["x-amz-security-token"] = keys["aws_session_token"]
+    names = ";".join(headers)
+    request = "\n".join([method, path, query, *(f"{name}:{value}" for name, value in headers.items()), "", names, "UNSIGNED-PAYLOAD"])
+    scope = f"{now[:8]}/{cfg.region}/s3/aws4_request"
+    text = "\n".join(["AWS4-HMAC-SHA256", now, scope, hashlib.sha256(request.encode()).hexdigest()])
+    key = f"AWS4{keys['aws_secret_access_key']}".encode()
+    for part in scope.split("/"):
+        key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+    signature = hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+    credential = f"Credential={keys['aws_access_key_id']}/{scope}"
+    return {**headers, "authorization": f"AWS4-HMAC-SHA256 {credential}, SignedHeaders={names}, Signature={signature}"}
+
+
+def _request(cfg: CacheConfig, method: str, key: str, timeout: int, *, source: Path | None = None,
+             dest: Path | None = None) -> int:
+    """Send one request on this thread's open connection and return the status."""
+    endpoint = urllib.parse.urlsplit(os.environ.get("BIJECTION_PROOF_CACHE_ENDPOINT")
+                                     or f"https://{cfg.bucket}.s3.{cfg.region}.amazonaws.com")
+    path = "/" + urllib.parse.quote(key, safe="/-_.~")
+    for attempt in (0, 1):
+        connection = getattr(_CONNECTIONS, "open", None)
+        reused = connection is not None
+        try:
+            if connection is None:
+                kind = http.client.HTTPConnection if endpoint.scheme == "http" else http.client.HTTPSConnection
+                connection = _CONNECTIONS.open = kind(endpoint.netloc, timeout=10)
+                connection.connect()
+            connection.sock.settimeout(timeout)
+            headers = _signed_headers(cfg, method, endpoint.netloc, path, "")
+            if source is None:
+                connection.request(method, path, headers=headers)
+            else:
+                with source.open("rb") as body:
+                    size = str(os.fstat(body.fileno()).st_size)
+                    connection.request(method, path, body=body, headers={**headers, "content-length": size})
+            response = connection.getresponse()
+            if dest is not None and response.status == 200:
+                with dest.open("wb") as out:
+                    shutil.copyfileobj(response, out, 1 << 20)
+                if dest.stat().st_size != int(response.headers["content-length"]):
+                    raise http.client.IncompleteRead(b"")
+            else:
+                detail = response.read()
+                if response.status >= 300 and response.status != 404:
+                    code = re.search(rb"<Code>([^<]*)</Code>", detail)
+                    raise OSError(f"S3 answered {response.status} {code[1].decode() if code else response.reason}")
+            return response.status
+        except (OSError, http.client.HTTPException):
+            if connection is not None:
+                connection.close()
+            _CONNECTIONS.open = None
+            # S3 closes a connection that was idle. Anything else is an answer.
+            if attempt or not reused:
+                raise
+    raise AssertionError("unreachable")
+
+
+def _ask(cfg: CacheConfig, method: str, key: str, timeout: int, **files: Path) -> int | None:
+    """The status of a request, or None when S3 gave none. Three failures in a row end the asking for a minute."""
+    global _FAILURES, _ASK_AGAIN
+    if not cfg.bucket or time.monotonic() < _ASK_AGAIN:
+        return None
     try:
-        import boto3  # type: ignore[import-not-found]
-        from botocore.config import Config as BotoConfig  # type: ignore[import-not-found]
-    except ImportError:
+        status = _request(cfg, method, key, timeout, **files)
+    except (OSError, ValueError, KeyError, http.client.HTTPException, subprocess.SubprocessError) as error:
+        _warn(method, f"S3 did not take a {method}, so this machine shares less: {error or type(error).__name__}")
         with _S3_STATE_LOCK:
-            _BOTO3_AVAILABLE = False
+            _FAILURES += 1
+            if _FAILURES >= 3:
+                _FAILURES, _ASK_AGAIN = 0, time.monotonic() + 60
         return None
-    try:
-        client = boto3.Session(profile_name=cfg.profile).client(
-            "s3",
-            region_name=cfg.region,
-            config=BotoConfig(
-                connect_timeout=10,
-                read_timeout=30,
-                retries={"max_attempts": 2},
-            ),
-        )
-    except Exception:
-        return None
-    with _S3_STATE_LOCK:
-        _BOTO3_AVAILABLE = True
-        _BOTO3_CLIENTS[cfg.region] = client
-    return client
-
-
-def _key_prefix(key: str) -> str | None:
-    if "/" not in key:
-        return None
-    return key.rsplit("/", 1)[0] + "/"
-
-
-def _prefix_index(cfg: CacheConfig, key: str) -> set[str] | None:
-    """List keys under `key`'s parent prefix once per process to avoid repeated miss round-trips.
-
-    Returns `None` (falling back to direct S3 calls) if the prefix is truncated, listing fails,
-    or `subprocess.run` has been monkeypatched by a test.
-    """
-    if not cfg.bucket or subprocess.run is not _ORIG_SUBPROCESS_RUN:
-        return None
-    prefix = _key_prefix(key)
-    if prefix is None:
-        return None
-    cache_id = (cfg.bucket, cfg.region, prefix)
-    with _S3_STATE_LOCK:
-        if cache_id in _PREFIX_KEYS:
-            return _PREFIX_KEYS[cache_id]
-
-    keys: set[str] | None = None
-    client = _boto3_client(cfg)
-    if client is not None:
-        try:
-            resp = client.list_objects_v2(Bucket=cfg.bucket, Prefix=prefix, MaxKeys=1000)
-            if not resp.get("IsTruncated"):
-                keys = {item["Key"] for item in resp.get("Contents") or () if "Key" in item}
-        except Exception:
-            keys = None
-    else:
-        try:
-            res = subprocess.run(
-                _aws_cmd(
-                    cfg,
-                    "s3api",
-                    "list-objects-v2",
-                    "--bucket",
-                    cfg.bucket,
-                    "--prefix",
-                    prefix,
-                    "--max-keys",
-                    "1000",
-                    "--no-paginate",
-                    "--query",
-                    "{Keys: Contents[].Key, Truncated: IsTruncated}",
-                    "--output",
-                    "json",
-                ),
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-            if res.returncode == 0 and res.stdout.strip():
-                payload = json.loads(res.stdout)
-                if isinstance(payload, dict) and not payload.get("Truncated"):
-                    raw_keys = payload.get("Keys") or []
-                    if isinstance(raw_keys, list):
-                        keys = {str(k) for k in raw_keys if k}
-        except (OSError, ValueError, subprocess.TimeoutExpired):
-            keys = None
-
-    with _S3_STATE_LOCK:
-        _PREFIX_KEYS.setdefault(cache_id, keys)
-        return _PREFIX_KEYS[cache_id]
-
-
-def _record_uploaded_key(cfg: CacheConfig, key: str) -> None:
-    prefix = _key_prefix(key)
-    if not cfg.bucket or prefix is None:
-        return
-    cache_id = (cfg.bucket, cfg.region, prefix)
-    with _S3_STATE_LOCK:
-        existing = _PREFIX_KEYS.get(cache_id)
-        if existing is not None:
-            existing.add(key)
+    _FAILURES = 0
+    return status
 
 
 def _s3_exists(cfg: CacheConfig, key: str) -> bool:
-    if not cfg.bucket:
-        return False
-    indexed = _prefix_index(cfg, key)
-    if indexed is not None:
-        return key in indexed
-    client = _boto3_client(cfg)
-    if client is not None:
-        try:
-            client.head_object(Bucket=cfg.bucket, Key=key)
-            return True
-        except Exception:
-            return False
-    try:
-        res = subprocess.run(
-            _aws_cmd(cfg, "s3api", "head-object", "--bucket", cfg.bucket, "--key", key),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=30,
-            check=False,
-        )
-        return res.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+    return _ask(cfg, "HEAD", key, 30) == 200
 
 
-def _s3_download(
-    cfg: CacheConfig,
-    key: str,
-    dest: Path,
-    timeout: int = DEFAULT_TIMEOUT_SECONDS,
-    *,
-    bypass_index: bool = False,
-) -> bool:
-    if not cfg.bucket:
-        return False
-    if not bypass_index:
-        indexed = _prefix_index(cfg, key)
-        if indexed is not None and key not in indexed:
-            return False
+def _s3_download(cfg: CacheConfig, key: str, dest: Path, timeout: int = DEFAULT_TIMEOUT_SECONDS) -> bool:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    client = _boto3_client(cfg)
-    if client is not None:
-        try:
-            client.download_file(cfg.bucket, key, str(dest))
-            return dest.is_file()
-        except Exception:
-            return False
-    try:
-        res = subprocess.run(
-            _aws_cmd(cfg, "s3", "cp", f"s3://{cfg.bucket}/{key}", str(dest), "--only-show-errors"),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=timeout,
-            check=False,
-        )
-        return res.returncode == 0 and dest.is_file()
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+    return _ask(cfg, "GET", key, timeout, dest=dest) == 200
 
 
 def _s3_upload(cfg: CacheConfig, src: Path, key: str, timeout: int = DEFAULT_TIMEOUT_SECONDS) -> bool:
-    if not cfg.read_write or not src.is_file():
+    return cfg.read_write and src.is_file() and _ask(cfg, "PUT", key, timeout, source=src) == 200
+
+
+def _share(cfg: CacheConfig, key: str) -> bool:
+    """Upload one local entry, and remember it when that failed, so that a later run does it."""
+    if not cfg.read_write:
         return False
-    client = _boto3_client(cfg)
-    if client is not None:
-        try:
-            client.upload_file(str(src), cfg.bucket, key)
-            _record_uploaded_key(cfg, key)
-            return True
-        except Exception as error:
-            _warn("upload", f"an upload failed, so other machines repeat this work: {error}")
-            return False
+    path = local_tier() / key
+    owed = path.with_suffix(".unshared")
+    if _s3_upload(cfg, path, key, timeout=45):
+        owed.unlink(missing_ok=True)
+        return True
     try:
-        res = subprocess.run(
-            _aws_cmd(cfg, "s3", "cp", str(src), f"s3://{cfg.bucket}/{key}", "--only-show-errors"),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-        if res.returncode == 0:
-            _record_uploaded_key(cfg, key)
-            return True
-        _warn("upload", f"an upload failed, so other machines repeat this work: {(res.stderr or '').strip()[-300:]}")
-        return False
-    except (OSError, subprocess.TimeoutExpired) as error:
-        _warn("upload", f"an upload failed, so other machines repeat this work: {error}")
-        return False
+        owed.touch()
+    except OSError:
+        pass
+    return False
+
+
+def _is_owed(cfg: CacheConfig, key: str) -> bool:
+    return cfg.read_write and (local_tier() / key).with_suffix(".unshared").exists()
 
 
 def local_tier() -> Path:
@@ -396,10 +324,10 @@ def _write_local(key: str, data: dict[str, Any]) -> Path | None:
     return path
 
 
-def _fetch_remote(cfg: CacheConfig, key: str, *, bypass_index: bool = False) -> dict[str, Any] | None:
+def _fetch_remote(cfg: CacheConfig, key: str) -> dict[str, Any] | None:
     with tempfile.TemporaryDirectory(prefix="proof-cache-get-") as tmp:
         dest = Path(tmp) / "result.json"
-        return _read_json(dest) if _s3_download(cfg, key, dest, timeout=45, bypass_index=bypass_index) else None
+        return _read_json(dest) if _s3_download(cfg, key, dest, timeout=45) else None
 
 
 def _is_pass(data: dict[str, Any] | None, expected_digests: dict[str, str]) -> bool:
@@ -424,6 +352,8 @@ def get_cached_result(
     s3_key = f"{prefix}/{area_name}/{key}.json"
     data = _read_json(local_tier() / s3_key)
     if _is_pass(data, expected_digests):
+        if _is_owed(cfg, s3_key):
+            _share(cfg, s3_key)
         return data
     data = _fetch_remote(cfg, s3_key)
     if not _is_pass(data, expected_digests):
@@ -438,14 +368,13 @@ def put_cached_result(prefix: str, area_name: str, key: str, result: dict[str, A
     if cfg is None or result.get("status") != "PASS" or result.get("exit_code", 0) != 0:
         return False
     s3_key = f"{prefix}/{area_name}/{key}.json"
-    path = _write_local(s3_key, result)
-    return path is not None and _s3_upload(cfg, path, s3_key, timeout=45)
+    return _write_local(s3_key, result) is not None and _share(cfg, s3_key)
 
 
 def mirror_records(prefix: str, *patterns: str) -> bool:
     """Copy the bucket's results under `prefix` that match a pattern to this machine, for `recorded` to read."""
     cfg = cache_config()
-    if cfg is None or not cfg.bucket:
+    if cfg is None or not cfg.bucket or not cfg.aws_bin:
         return False
     target = local_tier() / "mirror" / prefix
     includes = [argument for pattern in patterns for argument in ("--include", pattern)]
@@ -500,17 +429,18 @@ class CaseRecord:
     def load(self, wanted: set[str]) -> CaseRecord:
         """Read the local tier, and S3 only when a wanted case is missing there.
 
-        A record that already answers from the local tier is taken for uploaded.
+        A record that already answers from the local tier is taken for uploaded,
+        unless its upload failed.
         """
         if self._config is not None:
             self._cases = self._entries(_read_json(local_tier() / self._path))
             if not wanted <= self._cases.keys():
-                remote = self._entries(_fetch_remote(self._config, self._path, bypass_index=True))
+                remote = self._entries(_fetch_remote(self._config, self._path))
                 self._remote = set(remote)
                 if remote.keys() - self._cases.keys():
                     self._cases = {**remote, **self._cases}
                     self._save()
-            else:
+            elif not _is_owed(self._config, self._path):
                 self._remote = set(self._cases)
         return self
 
@@ -535,10 +465,9 @@ class CaseRecord:
         with self._lock:
             if self._cases.keys() <= self._remote:
                 return False
-            remote = self._entries(_fetch_remote(self._config, self._path, bypass_index=True))
+            remote = self._entries(_fetch_remote(self._config, self._path))
             self._cases = {**remote, **self._cases}
-            path = self._save()
-            if path is None or not _s3_upload(self._config, path, self._path, timeout=45):
+            if self._save() is None or not _share(self._config, self._path):
                 return False
             self._remote = set(self._cases)
             return True
