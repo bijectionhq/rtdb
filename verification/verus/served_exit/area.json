@@ -26,6 +26,74 @@
     "proof::laws::an_asked_node_serves_on": "verification/verus/served_exit/laws.rs"
   },
   "controls": {
+    "the_last_exit_is_not_shown_to_the_rule": {
+      "defect": "The rule is asked without the last exit.",
+      "mutate": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "find": "    exit(last, now)\n",
+          "replace": "    exit(None, now)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "function": "the_rule_is_the_one_that_runs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_word_is_from_after_the_break": {
+      "defect": "The last word that the node hears is as old as its question.",
+      "mutate": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "find": "third.on(Told::Took { age: ages[2], failing })",
+          "replace": "third.on(Told::Took { age: failing, failing })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "function": "old_words_keep_the_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_won_exit_is_told_as_unknown": {
+      "defect": "The law's node is told that it won the exit.",
+      "mutate": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "find": "run.on(Told::NotWon)",
+          "replace": "run.on(Told::Won)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "function": "an_unknown_exit_is_not_won",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_break_that_stands_counts_as_over": {
+      "defect": "The law's node is told that the break still stands.",
+      "mutate": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "find": "run.on(Told::Back)",
+          "replace": "run.on(Told::Stands)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "function": "a_log_that_is_back_keeps_its_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_word_from_before_the_break_counts": {
       "defect": "The other node rolled its log before the break, and the node takes that as proof that the keepers work now.",
       "mutate": [

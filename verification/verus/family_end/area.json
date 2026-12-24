@@ -29,6 +29,57 @@
     "proof::laws::a_condemned_family_has_no_member_and_no_import_left": "verification/verus/family_end/laws.rs"
   },
   "controls": {
+    "an_import_window_ends_at_once": {
+      "defect": "The window of an import ends before every image.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "Self { images_end } }",
+          "replace": "Self { images_end: Timestamp(images_end.0 / 2) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_founder_is_told_as_the_last_member": {
+      "defect": "A family names its founder as its last member.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "pub fn last(&self) -> DatabaseId { self.last }",
+          "replace": "pub fn last(&self) -> DatabaseId { self.founder }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_member_is_told_as_the_founder": {
+      "defect": "A family names its last member as its founder.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "pub fn founder(&self) -> DatabaseId { self.founder }",
+          "replace": "pub fn founder(&self) -> DatabaseId { self.last }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "founder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "both_sides_on_the_lower_bound": {
       "defect": "The import and the disposal judge by the same bound, so an import can record its birth after the list and still go on.",
       "mutate": [

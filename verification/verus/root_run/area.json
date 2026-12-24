@@ -19,6 +19,23 @@
     "proof::laws::a_published_root_is_covered_or_owed": "verification/verus/root_run/laws.rs"
   },
   "controls": {
+    "a_stored_root_waits_for_another_answer": {
+      "defect": "A root that is stored already is judged, and the run waits for a preparation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "Next::Ask(Ask::Judge { root }, RootRun { spare: 0, stage: Stage::Judging { stored, root } })",
+          "replace": "Next::Ask(Ask::Judge { root }, RootRun { spare: 0, stage: Stage::Preparing })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "function": "begin_stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_overtaken_root_is_appended": {
       "defect": "A root is appended although an erase entry landed while it was written.",
       "mutate": [

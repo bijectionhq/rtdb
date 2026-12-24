@@ -22,6 +22,23 @@
     "proof::laws::a_due_that_may_go_left_no_erase": "verification/verus/erase_due/laws.rs"
   },
   "controls": {
+    "a_settlement_waits_for_the_end": {
+      "defect": "The run asks for the settlement and waits for the answer about the ended erases.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "find": "Next::Ask(Ask::Settle, FinishRun { stage: Stage::Settling })",
+          "replace": "Next::Ask(Ask::Settle, FinishRun { stage: Stage::Finishing })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_erase_without_its_due": {
       "defect": "The record of an erase goes on to its append before the due is armed.",
       "mutate": [

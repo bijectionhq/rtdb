@@ -19,6 +19,23 @@
     "proof::laws::a_slot_that_leaves_is_not_counted": "verification/verus/given_back/laws.rs"
   },
   "controls": {
+    "a_full_count_goes_on": {
+      "defect": "A new user of a slot is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/slot_users.rs",
+          "find": "if users < usize::MAX { users + 1 } else { users }",
+          "replace": "if users == 0 { users + 1 } else { users }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/slot_users.rs",
+          "function": "entered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_act_stops_in_the_middle": {
       "defect": "An act that has begun ends with its caller, and the writer that it seated stays.",
       "mutate": [

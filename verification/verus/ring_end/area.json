@@ -25,6 +25,23 @@
     "proof::laws::a_kept_keyring_names_what_it_waits_for": "verification/verus/ring_end/laws.rs"
   },
   "controls": {
+    "a_ring_always_has_another_claim": {
+      "defect": "The claims of a ring say that others stand, whatever was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "find": "Self { others, answered }",
+          "replace": "Self { others: others || true, answered }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/ring_end.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "another_upload_has_a_claim": {
       "defect": "The keyring goes while another upload under it has a claim.",
       "mutate": [

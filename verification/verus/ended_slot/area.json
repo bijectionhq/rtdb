@@ -26,6 +26,125 @@
     "proof::laws::a_slice_may_go_after_a_record_asked": "verification/verus/ended_slot/laws.rs"
   },
   "controls": {
+    "a_deadline_armed_after_the_erase_has_ended": {
+      "defect": "The law takes a deadline that was armed after the look.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_slot/laws.rs",
+          "find": "        armed <= now,\n        shows_erased(",
+          "replace": "        shows_erased("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_slot/laws.rs",
+          "function": "none_on_an_erased_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_at_the_time_it_was_shown_ends_nothing": {
+      "defect": "The law no longer asks that the erase came after the version was shown.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_slot/laws.rs",
+          "find": "at < slices@[v].taken->0 && at < now,",
+          "replace": "at < now,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_slot/laws.rs",
+          "function": "an_erase_after_it_was_shown_ends_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_look_starts_at_the_look": {
+      "defect": "A later look asks from its own time, and not from when the deadline was armed.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_slot/laws.rs",
+          "find": "has_ended(armed, later, slices)",
+          "replace": "has_ended(later, later, slices)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_slot/laws.rs",
+          "function": "an_ended_deadline_never_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slice_that_went_changes_the_answer": {
+      "defect": "The answer without the older slices is turned round.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_slot/laws.rs",
+          "find": "    }\n    out\n}",
+          "replace": "    }\n    !out\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_slot/laws.rs",
+          "function": "a_slice_may_go_after_a_record_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_with_an_erase_is_taken_for_one_without": {
+      "defect": "The law speaks of rows whose every version was erased.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_slot/laws.rs",
+          "find": "(#[trigger] slices@[v]).taken is None,",
+          "replace": "(#[trigger] slices@[v]).taken is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_slot/laws.rs",
+          "function": "a_row_without_an_erase_keeps_its_deadlines",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_earlier_of_two_times_is_kept": {
+      "defect": "Of two times the earlier one is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "find": "-> i64 { if one >= other { one } else { other } }",
+          "replace": "-> i64 { if one >= other { other } else { one } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_without_an_erase_has_ended": {
+      "defect": "A deadline that no erase reached counts as ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "find": "        v += 1;\n    }\n    false\n}\n\n",
+          "replace": "        v += 1;\n    }\n    true\n}\n\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/ended_slot.rs",
+          "function": "has_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_time_before_the_erase_counts": {
       "defect": "An erase of an old version ends the deadline of a row that showed it long before the erase.",
       "mutate": [

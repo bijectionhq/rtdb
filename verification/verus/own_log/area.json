@@ -19,6 +19,91 @@
     "proof::laws::an_ended_node_bears_no_log": "verification/verus/own_log/laws.rs"
   },
   "controls": {
+    "a_node_that_runs_counts_as_ended": {
+      "defect": "The node of the law still runs.",
+      "mutate": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "find": "admits(log, true, bare, held, Opens::Empty)",
+          "replace": "admits(log, false, bare, held, Opens::Empty)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "function": "an_ended_node_bears_no_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_is_asked_as_an_end": {
+      "defect": "The rule is asked for a birth where the law speaks of an end.",
+      "mutate": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "find": "admits(log, gone, bare, held, Opens::End)",
+          "replace": "admits(log, gone, bare, held, Opens::Empty)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "function": "only_an_ended_node_s_log_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_head_of_this_node_counts_as_foreign": {
+      "defect": "The head that another database wrote is given as this node's own.",
+      "mutate": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "find": "admits(log, gone, true, Some(false), opens)",
+          "replace": "admits(log, gone, true, Some(true), opens)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "function": "an_own_log_imports_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_served_log_is_asked_as_a_probe": {
+      "defect": "The rule is asked about the log that serves, and not about the probe log.",
+      "mutate": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "find": "admits(OwnLog::Probe, gone, bare, held, Opens::Segment { base, last_allowed })",
+          "replace": "admits(OwnLog::Served, gone, bare, held, Opens::Segment { base, last_allowed })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "function": "a_probe_log_takes_no_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_probe_segment_that_takes_a_record_is_a_roll": {
+      "defect": "The next segment of a probe log has room for a record.",
+      "mutate": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "find": "Opens::Segment { base: 1, last_allowed: 0 }",
+          "replace": "Opens::Segment { base: 1, last_allowed: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "function": "a_probe_log_can_always_roll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_probe_segment_has_room_for_a_record": {
       "defect": "A segment of the probe log can hold one record, and then the log is no longer empty.",
       "mutate": [

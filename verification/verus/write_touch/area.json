@@ -29,6 +29,159 @@
     "proof::laws::a_moved_write_names_its_new_rows": "verification/verus/write_touch/laws.rs"
   },
   "controls": {
+    "the_answer_of_a_reached_row_is_dropped": {
+      "defect": "A read is told that its row was not reached, whatever the write says.",
+      "mutate": [
+        {
+          "file": "verification/verus/write_touch/laws.rs",
+          "find": "no_written_row_is_left_out(writes).reaches_row(&read)",
+          "replace": "no_written_row_is_left_out(writes).reaches_row(&read) && false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/write_touch/laws.rs",
+          "function": "a_row_that_is_not_reached_reads_the_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_write_keeps_its_old_rows": {
+      "defect": "A write that moved names its old rows beside the new one.",
+      "mutate": [
+        {
+          "file": "verification/verus/write_touch/laws.rs",
+          "find": "    moved.forget_rows();\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/write_touch/laws.rs",
+          "function": "a_moved_write_names_its_new_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_table_read_asks_for_one_row": {
+      "defect": "A read of the whole table asks as a read of one row does.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "self.of_the_table().keys()",
+          "replace": "self.of_the_table().row()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "reaches_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reach_hides_the_rows_without_an_order": {
+      "defect": "What a write did to the table leaves out that a row has no order.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "Reach { whole: self.whole, unordered: self.unordered, named }",
+          "replace": "Reach { whole: self.whole, unordered: false, named }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_without_rows_names_one": {
+      "defect": "A read of the whole table takes a write without rows for one with rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "self.reach(!self.rows.is_empty())",
+          "replace": "self.reach(self.rows.is_empty())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "of_the_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_starts_as_one_of_any_row": {
+      "defect": "A write that names no row starts as one that changed any.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "Self { whole: false, unordered: false,",
+          "replace": "Self { whole: true, unordered: false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_named_row_is_denied": {
+      "defect": "A row counts as named iff the write does not hold it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "        self.rows.contains_key(iid)\n    }",
+          "replace": "        !self.rows.contains_key(iid)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ids_of_a_write_are_promised_as_none": {
+      "defect": "The rows that a write names are promised to be none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "out.remaining().unref().to_set() == self.at().dom(),",
+          "replace": "out.remaining().unref().to_set() == Set::<Iid>::empty(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "iids",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_of_any_row_is_forgotten": {
+      "defect": "A write that may have changed any row leaves no trace of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "pub(super) fn everywhere(&mut self) { self.whole = true; }",
+          "replace": "pub(super) fn everywhere(&mut self) {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "function": "everywhere",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_deleted_row_is_left_out": {
       "defect": "A row that the write deleted or erased is not in the touched set.",
       "mutate": [

@@ -28,6 +28,91 @@
     "proof::laws::live_and_rebuild_judge_alike": "verification/verus/deadline_rebuild/laws.rs"
   },
   "controls": {
+    "a_slot_stays_with_versions_that_went": {
+      "defect": "A slot stays as long as the row ever had a version.",
+      "mutate": [
+        {
+          "file": "verification/verus/deadline_rebuild/laws.rs",
+          "find": "if names_row(taken) { slot }",
+          "replace": "if taken.len() > 0 { slot }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/deadline_rebuild/laws.rs",
+          "function": "no_slot_names_a_row_that_is_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuild_reads_a_masked_row_as_written": {
+      "defect": "The rebuild reads the put where the mask redacts it.",
+      "mutate": [
+        {
+          "file": "verification/verus/deadline_rebuild/laws.rs",
+          "find": "EventMask::Redact => EventOp::Redacted,",
+          "replace": "EventMask::Redact => EventOp::Put,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/deadline_rebuild/laws.rs",
+          "function": "live_and_rebuild_judge_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_judgment_leaves_the_shown_row_out": {
+      "defect": "The deadline of an erased row is read back.",
+      "mutate": [
+        {
+          "file": "verification/verus/deadline_rebuild/laws.rs",
+          "find": "if stands(at, entries.row, entries.table) && keeps {",
+          "replace": "if stands(at, entries.row, entries.table) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/deadline_rebuild/laws.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_masked_row_is_judged_as_written": {
+      "defect": "A restore judges a row that an erase took as one that stands.",
+      "mutate": [
+        {
+          "file": "verification/verus/deadline_rebuild/laws.rs",
+          "find": "judged(entries, ShownRow::of_masked(Some(EventOp::Redacted)))",
+          "replace": "judged(entries, ShownRow::of_masked(Some(EventOp::Put)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/deadline_rebuild/laws.rs",
+          "function": "a_restore_brings_back_no_deadline_of_an_erased_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuild_takes_every_row_for_erased": {
+      "defect": "A rebuild judges the row as erased.",
+      "mutate": [
+        {
+          "file": "verification/verus/deadline_rebuild/laws.rs",
+          "find": "judged(entries, shown)",
+          "replace": "judged(entries, ShownRow::Erased)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/deadline_rebuild/laws.rs",
+          "function": "a_rebuild_finds_what_live_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_slot_outlives_the_last_version": {
       "defect": "An erase takes every version of a row and its deadline stays, so the index names the erased row after the purge.",
       "mutate": [

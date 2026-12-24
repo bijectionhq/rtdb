@@ -21,6 +21,91 @@
     "proof::laws::a_promoted_group_keeps_no_fact_beyond_its_head": "verification/verus/replayed_witness/laws.rs"
   },
   "controls": {
+    "the_root_s_head_is_not_replayed": {
+      "defect": "A replay from a root starts at the birth's head.",
+      "mutate": [
+        {
+          "file": "verification/verus/replayed_witness/laws.rs",
+          "find": "a_replay_keeps_no_fact_beyond_its_head(None, root, above)",
+          "replace": "a_replay_keeps_no_fact_beyond_its_head(None, born, above)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replayed_witness/laws.rs",
+          "function": "no_decision_depends_on_what_a_replay_may_miss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_earlier_time_is_kept": {
+      "defect": "Of two times the earlier one is kept.",
+      "mutate": [
+        {
+          "file": "verification/verus/replayed_witness/laws.rs",
+          "find": "{\n    if held >= next { held } else { next }\n}",
+          "replace": "{\n    if held >= next { next } else { held }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replayed_witness/laws.rs",
+          "function": "later_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_takeover_leaves_the_head_out": {
+      "defect": "A takeover asks without the bound of the head.",
+      "mutate": [
+        {
+          "file": "verification/verus/replayed_witness/laws.rs",
+          "find": "    floor(fact, head)\n",
+          "replace": "    floor(fact, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replayed_witness/laws.rs",
+          "function": "a_takeover_forgets_no_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replay_returns_no_head": {
+      "defect": "A replay gives its newest fact and no head that covers it.",
+      "mutate": [
+        {
+          "file": "verification/verus/replayed_witness/laws.rs",
+          "find": "    proof { assert(lows@.take(lows@.len() as int) =~= lows@); }\n    (newest, head)",
+          "replace": "    proof { assert(lows@.take(lows@.len() as int) =~= lows@); }\n    (newest, HeadWitness(None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replayed_witness/laws.rs",
+          "function": "a_replay_keeps_no_fact_beyond_its_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_promoted_group_forgets_the_witness_of_the_replay": {
+      "defect": "The bound that a replay reached does not reach the head of the group.",
+      "mutate": [
+        {
+          "file": "verification/verus/replayed_witness/laws.rs",
+          "find": "    if let Some(lo) = bound.0 { last.witness(lo); }\n",
+          "replace": "    let _ = bound;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/replayed_witness/laws.rs",
+          "function": "a_promoted_group_keeps_no_fact_beyond_its_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_bound_of_the_head_is_left_out": {
       "defect": "A replay from a root above every witness knows no time, although its head does.",
       "mutate": [

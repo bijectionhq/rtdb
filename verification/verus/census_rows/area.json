@@ -18,6 +18,91 @@
     "proof::laws::a_restore_takes_the_slots_of_a_commit": "verification/verus/census_rows/laws.rs"
   },
   "controls": {
+    "an_ended_row_is_not_let_go": {
+      "defect": "The end of a row leaves it where it is.",
+      "mutate": [
+        {
+          "file": "verification/verus/census_rows/laws.rs",
+          "find": "    forget(rows, times, id);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/census_rows/laws.rs",
+          "function": "an_ended_row_leaves_no_time",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_restored_calendar_leaves_a_time_out": {
+      "defect": "A restore enters no time of a row that it holds.",
+      "mutate": [
+        {
+          "file": "verification/verus/census_rows/laws.rs",
+          "find": "schedule(&mut made, id, row);",
+          "replace": "let _ = row;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/census_rows/laws.rs",
+          "function": "a_restored_calendar_is_the_kept_one",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_slot_of_a_commit_is_left_out": {
+      "defect": "A restore reads the slots below the one that the commit named.",
+      "mutate": [
+        {
+          "file": "verification/verus/census_rows/laws.rs",
+          "find": "slots(count, |slot: usize|",
+          "replace": "slots(one, |slot: usize|"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/census_rows/laws.rs",
+          "function": "a_restore_takes_the_slots_of_a_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_replay_leaves_the_row_out": {
+      "defect": "A replay does not hold the row that the commit held.",
+      "mutate": [
+        {
+          "file": "verification/verus/census_rows/laws.rs",
+          "find": "    hold(replayed, replayed_times, id, row);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/census_rows/laws.rs",
+          "function": "a_replay_leaves_what_the_commit_left",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_leaves_no_time_in_the_calendar": {
+      "defect": "A row that changes later does not enter the calendar.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/held.rs",
+          "find": "{ times.enter(time, id); }",
+          "replace": "{ let _ = (time, id); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/census/held.rs",
+          "function": "schedule",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_erased_row_leaves_its_time": {
       "defect": "An erase removes the row and leaves its time in the calendar.",
       "mutate": [

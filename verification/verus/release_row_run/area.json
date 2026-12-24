@@ -20,6 +20,40 @@
     "proof::laws::a_silent_keeper_keeps_the_row": "verification/verus/release_row_run/laws.rs"
   },
   "controls": {
+    "a_written_delete_counts_as_lost": {
+      "defect": "The delete of the law was written.",
+      "mutate": [
+        {
+          "file": "verification/verus/release_row_run/laws.rs",
+          "find": "run.on(Told::Written(false))",
+          "replace": "run.on(Told::Written(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/release_row_run/laws.rs",
+          "function": "a_lost_delete_clears_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_first_read_waits_for_a_delete": {
+      "defect": "The run asks for the row and waits for the answer of a delete.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+          "find": "Next::Ask(Act::Read, ReleaseRowRun { stage: Stage::Reading })",
+          "replace": "Next::Ask(Act::Read, ReleaseRowRun { stage: Stage::Deleting })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_changed_row_is_deleted": {
       "defect": "A keeper still owes, and the row that asks it is gone. Its bytes stay on disk for good.",
       "mutate": [

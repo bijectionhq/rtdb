@@ -20,6 +20,57 @@
     "proof::laws::a_delete_goes_by_a_later_head": "verification/verus/sweep_run/laws.rs"
   },
   "controls": {
+    "a_deleted_name_counts_as_a_lost_move": {
+      "defect": "The move of the law is told of a delete.",
+      "mutate": [
+        {
+          "file": "verification/verus/sweep_run/laws.rs",
+          "find": "run.on(Told::NotNow)",
+          "replace": "run.on(Told::Deleted)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sweep_run/laws.rs",
+          "function": "a_lost_move_deletes_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deleted_name_counts_as_a_head": {
+      "defect": "The second look of the law is told of a delete.",
+      "mutate": [
+        {
+          "file": "verification/verus/sweep_run/laws.rs",
+          "find": "run.on(Told::Head(still, seen))",
+          "replace": "{ let _ = still; run.on(Told::Deleted) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sweep_run/laws.rs",
+          "function": "a_head_that_stands_deletes_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_position_that_was_seen_is_forgotten": {
+      "defect": "The run starts from position 0, and not from the one that the listing saw.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "find": "SweepRun { seen, stage: Stage::Looking }",
+          "replace": "{ let _ = seen; SweepRun { seen: 0, stage: Stage::Looking } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/sweep_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unmoved_head_is_enough": {
       "defect": "A publication that was staged before the listing lands after the delete, and the deadlines that it names have no page.",
       "mutate": [

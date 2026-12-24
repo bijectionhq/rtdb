@@ -17,6 +17,23 @@
     "proof::laws::a_definite_refusal_excludes_every_send": "verification/verus/publish_run/laws.rs"
   },
   "controls": {
+    "a_publication_starts_with_its_cleanup": {
+      "defect": "A run cleans up before it looks for the receipt of an earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "find": "Next::Ask(Ask::Lookup, PublishRun::Looking { terms })",
+          "replace": "Next::Ask(Ask::Retire, PublishRun::Looking { terms })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_failure_to_settle_says_that_nothing_was_applied": {
       "defect": "The writer fails to clean up behind an applied publication, and the caller hears that it was not applied.",
       "mutate": [

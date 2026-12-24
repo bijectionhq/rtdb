@@ -18,6 +18,40 @@
     "proof::laws::a_deleted_hint_leads_to_nothing": "verification/verus/demand_run/laws.rs"
   },
   "controls": {
+    "a_hint_that_is_gone_counts_as_kept": {
+      "defect": "The fence of the law is told that there is no hint.",
+      "mutate": [
+        {
+          "file": "verification/verus/demand_run/laws.rs",
+          "find": "run.on(Told::Moved)",
+          "replace": "run.on(Told::NoHint)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/demand_run/laws.rs",
+          "function": "a_registration_that_won_keeps_its_hint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_first_read_waits_for_the_fence": {
+      "defect": "The run asks for the row and waits for the answer of the fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "find": "Next::Ask(Act::ReadRow, DemandRun { stage: Stage::ReadingRow })",
+          "replace": "Next::Ask(Act::ReadRow, DemandRun { stage: Stage::Fencing })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_hint_goes_without_the_fence": {
       "defect": "A registration stores its segment just after the hint went, and the segment is never collected.",
       "mutate": [

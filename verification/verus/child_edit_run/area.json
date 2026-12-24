@@ -20,6 +20,74 @@
     "proof::laws::an_applied_unlink_left_no_entry": "verification/verus/child_edit_run/laws.rs"
   },
   "controls": {
+    "a_stored_swap_counts_as_unanswered": {
+      "defect": "The swap of the law was stored.",
+      "mutate": [
+        {
+          "file": "verification/verus/child_edit_run/laws.rs",
+          "find": "run.on(Told::Failed(why))",
+          "replace": "{ let _ = why; run.on(Told::Stored(true)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/child_edit_run/laws.rs",
+          "function": "a_swap_without_an_answer_is_no_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_spent_unlink_counts_as_refused": {
+      "defect": "The unlink of the law was spent.",
+      "mutate": [
+        {
+          "file": "verification/verus/child_edit_run/laws.rs",
+          "find": "run.on(Told::Spent(false))",
+          "replace": "run.on(Told::Spent(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/child_edit_run/laws.rs",
+          "function": "a_refused_unlink_removes_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_that_still_joins_is_withdrawn": {
+      "defect": "The child of the law still joins.",
+      "mutate": [
+        {
+          "file": "verification/verus/child_edit_run/laws.rs",
+          "find": "run.on(Told::Joins(false))",
+          "replace": "run.on(Told::Joins(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/child_edit_run/laws.rs",
+          "function": "a_child_that_ended_meanwhile_is_withdrawn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_starts_as_an_unlink": {
+      "defect": "The run does the opposite of the edit that was asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "find": "ChildEditRun { link, stage: Stage::Reading }",
+          "replace": "ChildEditRun { link: !link, stage: Stage::Reading }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/child_edit_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_linked_child_is_not_asked_again": {
       "defect": "The child ends while its entry is written, and the link counts it all the same.",
       "mutate": [

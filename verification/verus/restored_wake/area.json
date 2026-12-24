@@ -31,6 +31,142 @@
     "proof::laws::a_later_loss_stays_owed": "verification/verus/restored_wake/laws.rs"
   },
   "controls": {
+    "a_row_that_was_read_counts_as_unread": {
+      "defect": "A row that a consumer saw counts as one that nobody saw.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "find": "    consumed_yet\n}",
+          "replace": "    !consumed_yet\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "function": "row_is_consumed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_told_as_an_enrollment": {
+      "defect": "The wakes of places and the word to the enrollments change places.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "find": "    (woken, told)\n",
+          "replace": "    (told, woken)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "function": "restore_tells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_was_forgotten_is_not_told": {
+      "defect": "A restore below a retired entry does not tell the enrollments.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "find": "Some((woken, told || forgotten))",
+          "replace": "Some((woken, told))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "function": "restore_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_wakes_leave_the_retired_entries_out": {
+      "defect": "The wakes are taken without the entries that retired.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "find": "restore_ends(rows, pending, cut, judged, read)",
+          "replace": "restore_ends(rows, pending, cut, judged, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "function": "an_accepted_restore_tells_whoever_lost_a_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_is_judged_without_the_retired_entries": {
+      "defect": "A restore is accepted without a look at the entries that retired.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "find": "restore_ends(rows, pending, cut, read, read)",
+          "replace": "restore_ends(rows, pending, cut, None, read)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "function": "an_accepted_restore_has_every_erase_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wake_was_pending_already": {
+      "defect": "The restore of the law had a wake to give.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "find": "restore_tells(rows, false)",
+          "replace": "restore_tells(rows, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "function": "a_restore_without_an_erase_tells_nobody",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rows_of_a_restore_are_left_out": {
+      "defect": "A restore asks nobody about the rows that an erase took.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "find": "tells_enrollments(rows@[row]));\n    }\n    restore_tells(rows, pending)",
+          "replace": "tells_enrollments(rows@[row]));\n    }\n    restore_tells(&Vec::new(), pending)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "function": "a_restore_tells_where_an_erase_took_what_was_seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_statement_settles_the_loss": {
+      "defect": "The loss of the law is settled by its own statement.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "find": "(settles(later, first), settles(later, later))",
+          "replace": "(settles(later, later), settles(later, later))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_wake/laws.rs",
+          "function": "a_later_loss_stays_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_restore_wakes_nobody": {
       "defect": "A restore below an erase leaves the reaction of the place asleep, and what it derived from the erased row stays.",
       "mutate": [

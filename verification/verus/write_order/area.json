@@ -15,6 +15,23 @@
     "proof::laws::parts_are_the_whole": "verification/verus/write_order/laws.rs"
   },
   "controls": {
+    "the_whole_is_read_from_the_middle": {
+      "defect": "The whole is asked from the position that the reader had reached.",
+      "mutate": [
+        {
+          "file": "verification/verus/write_order/laws.rs",
+          "find": "let whole = since(now, events, start);",
+          "replace": "let whole = since(now, events, read);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/write_order/laws.rs",
+          "function": "parts_are_the_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_events_after_the_last_batch_are_left_out": {
       "defect": "The events that came after the last batch are not copied.",
       "mutate": [

@@ -19,6 +19,40 @@
     "proof::laws::only_a_disposal_uninvites_first": "verification/verus/unindex_run/laws.rs"
   },
   "controls": {
+    "an_entry_that_is_gone_counts_as_moved": {
+      "defect": "The store of the law is told that the entry is gone.",
+      "mutate": [
+        {
+          "file": "verification/verus/unindex_run/laws.rs",
+          "find": "run.on(Told::Moved)",
+          "replace": "run.on(Told::Gone)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unindex_run/laws.rs",
+          "function": "an_arm_that_won_keeps_its_invitation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_removal_starts_as_the_other_kind": {
+      "defect": "The run forgets whether the item is disposed of.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "find": "UnindexRun { disposing, stage: Stage::Reading }",
+          "replace": "UnindexRun { disposing: !disposing, stage: Stage::Reading }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_invitation_goes_first": {
       "defect": "Somebody arms the erase again at that moment. The index holds it, no runner finds it, and the erase waits for a repair.",
       "mutate": [

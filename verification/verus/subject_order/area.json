@@ -22,6 +22,23 @@
     "proof::laws::two_positions_compare_by_their_values": "verification/verus/subject_order/laws.rs"
   },
   "controls": {
+    "two_positions_are_always_equal": {
+      "defect": "The comparison of two positions is dropped.",
+      "mutate": [
+        {
+          "file": "verification/verus/subject_order/laws.rs",
+          "find": "    let out = keyset::compare(left.len(), right.len(), step);\n    out\n",
+          "replace": "    let _ = keyset::compare(left.len(), right.len(), step);\n    Ordering::Equal\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/subject_order/laws.rs",
+          "function": "two_positions_compare_by_their_values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_integer_comes_before_itself": {
       "defect": "Two equal integers come before each other, so a page tells the row at its position again.",
       "mutate": [

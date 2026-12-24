@@ -20,6 +20,74 @@
     "proof::laws::a_key_goes_after_the_debt_is_stored": "verification/verus/send_drop_run/laws.rs"
   },
   "controls": {
+    "another_sender_is_told_as_settled": {
+      "defect": "The reconciliation of the law finds the row settled.",
+      "mutate": [
+        {
+          "file": "verification/verus/send_drop_run/laws.rs",
+          "find": "Told::Reconciled { settled: false }",
+          "replace": "Told::Reconciled { settled: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/send_drop_run/laws.rs",
+          "function": "a_refusal_beside_another_sender_withdraws_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_drop_is_told_as_unsettled": {
+      "defect": "The reconciliation of the law finds no earlier drop.",
+      "mutate": [
+        {
+          "file": "verification/verus/send_drop_run/laws.rs",
+          "find": "Told::Reconciled { settled: true }",
+          "replace": "Told::Reconciled { settled: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/send_drop_run/laws.rs",
+          "function": "a_refusal_after_an_earlier_drop_ends_dropped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_database_counts_as_barred": {
+      "defect": "The database of the law is open.",
+      "mutate": [
+        {
+          "file": "verification/verus/send_drop_run/laws.rs",
+          "find": "run.on(Told::Open(false))",
+          "replace": "run.on(Told::Open(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/send_drop_run/laws.rs",
+          "function": "a_barred_database_drops_no_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admission_waits_for_the_drop": {
+      "defect": "The run asks to be admitted and waits for the answer of the drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "Next::Ask(Act::Admit, SendDropRun { stage: Stage::Admitting })",
+          "replace": "Next::Ask(Act::Admit, SendDropRun { stage: Stage::Dropping(None) })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_lease_row_is_not_asked": {
       "defect": "A database whose segments went to a new owner still destroys the key of one, and the owner's records are gone.",
       "mutate": [

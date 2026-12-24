@@ -18,6 +18,23 @@
     "proof::laws::a_told_erase_is_marked_and_leaves_no_publication": "verification/verus/owed_run/laws.rs"
   },
   "controls": {
+    "a_publisher_forgets_that_it_is_watched": {
+      "defect": "A publisher without a seat goes on as one that has it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "find": "OwedRun { at, watched, stage: Stage::Entering }",
+          "replace": "{ let _ = watched; OwedRun { at, watched: false, stage: Stage::Entering } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_mark_below_the_erase_ends_the_publication": {
       "defect": "The publication goes although the mark that was read is below the erase.",
       "mutate": [

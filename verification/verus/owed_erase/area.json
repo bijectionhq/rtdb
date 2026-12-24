@@ -20,6 +20,57 @@
     "proof::laws::the_next_erase_names_the_one_before": "verification/verus/owed_erase/laws.rs"
   },
   "controls": {
+    "the_second_erase_names_the_head_of_the_first": {
+      "defect": "The second record carries the name that stood before the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/owed_erase/laws.rs",
+          "find": "owed.apply(second.at, second.before, second.what);",
+          "replace": "owed.apply(second.at, first.before, second.what);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/owed_erase/laws.rs",
+          "function": "the_next_erase_names_the_one_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_head_without_an_erase_promises_one": {
+      "defect": "A head that owes nothing is promised to hold an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "find": "verus_spec(out => ensures out.held() is None)",
+          "replace": "verus_spec(out => ensures out.held() is Some)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_newest_erase_is_not_told": {
+      "defect": "An erase that is owed is told as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "find": "            Some(erase) => Some(erase),\n            None => None,",
+          "replace": "            Some(_) => None,\n            None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/taint/owed.rs",
+          "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_position_is_folded_twice": {
       "defect": "A record at the position held is folded again, and then names itself as the erase before it.",
       "mutate": [

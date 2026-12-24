@@ -25,6 +25,57 @@
     "proof::laws::the_end_covers_every_claim": "verification/verus/ended_node/laws.rs"
   },
   "controls": {
+    "an_end_hides_that_it_was_given_up": {
+      "defect": "The request to end the served log does not say that its claims were given up.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "find": "    ask(Act::End { log: Which::Served, given_up }, Stage::Ending",
+          "replace": "    ask(Act::End { log: Which::Served, given_up: false }, Stage::Ending"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "function": "end_served",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_probe_log_is_looked_at_first": {
+      "defect": "The probe log is looked at before the log that served.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "find": "pub fn begin(given_up: bool) -> Turn {\n    ask(Act::Look { log: Which::Served }, Stage::Looking { log: Which::Served }, given_up)",
+          "replace": "pub fn begin(given_up: bool) -> Turn {\n    ask(Act::Look { log: Which::Probe }, Stage::Looking { log: Which::Probe }, given_up)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_request_forgets_that_the_log_was_given_up": {
+      "defect": "The stage after a request says that nothing was given up.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "find": "\nfn ask(act: Act, stage: Stage, given_up: bool) -> Turn { Next::Ask(act, SettleNode { stage, given_up }) }",
+          "replace": "\nfn ask(act: Act, stage: Stage, given_up: bool) -> Turn { Next::Ask(act, SettleNode { stage, given_up: false }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/settle_node.rs",
+          "function": "ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_open_claim_is_ended_over": {
       "defect": "A claim can't be decided, and the served log ends all the same.",
       "mutate": [
