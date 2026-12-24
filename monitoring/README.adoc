@@ -488,6 +488,8 @@ This has two limits:
 
 *Today there is no way out by a fork.* A fork takes its first time from the newest root of its parent, also when it is cut below the wrong commit. So it starts in the future as well. Don't fork the database to repair it until a release note says that a fork takes its time from its cut. Do step 1 now, and keep the database and its holds as they are. The other steps are the plan for that release.
 
+*That release will not help every such database.* A database also keeps the newest time that its keepers proved when they acknowledged a write. It goes by this time when it drops old receipts, so a fork takes it over and never lowers it: with a lower one the fork could carry out a retried write a second time. Each new write of the fork takes a time after it. The two wrong clocks that made the commit time leap also move this time ahead, as soon as both of them acknowledge a later write. From then on a fork starts in the future whatever its cut is. So stop the writes at once: each further write can close this way out.
+
 . Stop all writes to the database. Repair the wrong clocks, and replace every keeper that signed a time far ahead: it refuses to sign after its clock is right again. Check that the keepers tell the time: `rtdb_keeper_time_beyond_reach_total` no longer grows and a write to another database succeeds.
 . Find the last commit whose time isn't later than the true time. Its position is the cut.
 . Fork the database at the cut. The birth time of the fork must come from a round of the repaired keepers.
