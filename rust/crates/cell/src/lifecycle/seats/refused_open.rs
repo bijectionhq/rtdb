@@ -10,20 +10,21 @@ use rtdb_value::error::{Code, ConflictKind, FaultKind, InterruptedKind, Kind, No
 
 use super::*;
 
-/// Databases that no writer opens, or whose loss cannot be declared. Counted once when it begins, and again after each
-/// [`TOLD_AGAIN_AFTER`] in which somebody tries.
+/// Databases that no writer opens, whose loss cannot be declared, or whose root gives no fork. Counted once when it begins,
+/// and again after each [`TOLD_AGAIN_AFTER`] in which somebody tries.
 pub const OPEN_REFUSED_TOTAL: &str = "rtdb_open_refused_total";
 
 /// Counts the refusals of every code that [`METRICS`] does not name. The detail of the incident begins with their own code.
 pub const OPEN_REFUSED: Code = Code::new("rtdb/open-refused", Kind::Fault(FaultKind::Internal));
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 9] = [
+pub const METRICS: [(&str, Code); 10] = [
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING), (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::LOSS_UNCOVERED),
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::SEGMENT_FORGOTTEN), (OPEN_REFUSED_TOTAL, rtdb_value::errors::BEHIND_SCHEMA),
     (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::FOLD_ENCODER), (OPEN_REFUSED_TOTAL, rtdb_tx::errors::MULTI_REPLAY),
     (OPEN_REFUSED_TOTAL, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED),
-    (OPEN_REFUSED_TOTAL, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED), (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
+    (OPEN_REFUSED_TOTAL, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
+    (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::INSTALL_REFUSED), (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
 ];
 
 /// How long a refusal that lasts stays untold after it was told. The alert looks back twice as long.
@@ -100,10 +101,19 @@ struct Trying {
     until: Tick,
 }
 
+/// What was refused.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Asked {
+    /// A writer of the database, or the declaration of its loss.
+    Itself,
+    /// A fork of it, which gets no head. The database can have a writer all the while.
+    Fork,
+}
+
 #[derive(Default)]
 struct Refusals {
     /// Until when each refusal counts as told.
-    told: BTreeMap<(Db, &'static str), Tick>,
+    told: BTreeMap<(Db, Asked, &'static str), Tick>,
     trying: BTreeMap<Db, Trying>,
 }
 
@@ -128,7 +138,7 @@ impl RefusedOpens {
                 Some(lasted)
             }
         };
-        refusals.tell(db, refused, lasted, now)
+        refusals.tell(db, Asked::Itself, refused, lasted, now)
     }
 
     /// The incident of a roll that was refused after it took the writer down, as of a refused open. A writer that is still
@@ -148,12 +158,19 @@ impl RefusedOpens {
     /// those of [`METRICS`] that last are told.
     fn declaring(&self, db: Db, refused: &Anomaly, now: Tick) -> Option<Incident> {
         if says(refused) != Says::Lasting || !named(refused) { return None; }
-        self.0.lock().tell(db, refused, None, now)
+        self.0.lock().tell(db, Asked::Itself, refused, None, now)
+    }
+
+    /// The incident of a fork of `parent` that was `refused` because a root cannot be installed. Every other refusal of a
+    /// fork answers its caller.
+    fn forking(&self, parent: Db, refused: &Anomaly, now: Tick) -> Option<Incident> {
+        if refused.code != rtdb_fold_persisted::errors::INSTALL_REFUSED { return None; }
+        self.0.lock().tell(parent, Asked::Fork, refused, None, now)
     }
 
     fn opened(&self, db: Db) {
         let mut refusals = self.0.lock();
-        refusals.told.retain(|(refused, _), _| *refused != db);
+        refusals.told.retain(|(refused, asked, _), _| *refused != db || *asked == Asked::Fork);
         refusals.trying.remove(&db);
     }
 }
@@ -161,12 +178,13 @@ impl RefusedOpens {
 fn named(refused: &Anomaly) -> bool { METRICS.iter().any(|(_, code)| *code == refused.code) }
 
 impl Refusals {
-    fn tell(&mut self, db: Db, refused: &Anomaly, lasted: Option<Duration>, now: Tick) -> Option<Incident> {
+    fn tell(&mut self, db: Db, asked: Asked, refused: &Anomaly, lasted: Option<Duration>, now: Tick) -> Option<Incident> {
         self.told.retain(|_, until| *until > now);
-        let key = (db, refused.code.name);
+        let key = (db, asked, refused.code.name);
         if self.told.contains_key(&key) { return None; }
         self.told.insert(key, now.saturating_add(TOLD_AGAIN_AFTER));
         let mut detail = format!("{refused}. ");
+        if asked == Asked::Fork { detail.push_str("A fork of this database was refused. "); }
         if let Some(at) = refused.context.get(rtdb_tx::replay::REFUSED_RECORD) {
             detail.push_str(&format!("The record at position {at} was refused. "));
         }
@@ -195,6 +213,12 @@ impl Seats {
     /// Tells an operator when a gap or another build refuses to declare `db` lost.
     pub(in crate::lifecycle) fn report_refused_loss(&self, db: Db, refused: &Anomaly) {
         self.tell(self.refused_opens.declaring(db, refused, self.own.monotonic().now()));
+    }
+
+    /// Tells an operator of a fork of `parent` that no repeat of the request makes. The child has no head, so no open of it
+    /// is refused and told.
+    pub(super) fn report_refused_fork(&self, parent: Db, refused: &Anomaly) {
+        self.tell(self.refused_opens.forking(parent, refused, self.own.monotonic().now()));
     }
 
     fn tell(&self, incident: Option<Incident>) {
@@ -339,5 +363,22 @@ mod tests {
         let (opens, now) = start();
         assert!(opens.declaring(DB, &refused(rtdb_cell_records::errors::LOSS_UNCOVERED), now).is_some());
         assert!(opens.declaring(DB, &refused(rtdb_log::errors::NOT_LOST), now).is_none());
+    }
+
+    #[test]
+    fn a_fork_that_the_root_refuses_is_told_of_the_parent_and_a_wrong_request_is_not() {
+        let (opens, now) = start();
+        let broken = refused(rtdb_fold_persisted::errors::INSTALL_REFUSED);
+        let told = opens.forking(DB, &broken, now).expect("a repeat of the fork is refused as well");
+        assert_eq!((told.kind, told.code), (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::INSTALL_REFUSED.name));
+        assert_eq!(told.database, Some(DB.0.to_string()));
+        assert!(told.detail.contains("A fork of this database was refused"));
+        opens.opened(DB);
+        assert!(opens.forking(DB, &broken, now).is_none(), "a writer of the parent does not repair its root");
+        assert!(opens.opening(DB, &broken, now).is_some(), "a parent that no writer opens is another trouble");
+        assert!(opens.forking(DB, &broken, now.saturating_add(TOLD_AGAIN_AFTER)).is_some(), "it still lasts");
+        for code in [rtdb_fold_persisted::errors::FORK_POSITION, rtdb_fold_persisted::errors::FORK_PAST_ROOT, rtdb_log::errors::LOG_UNAVAILABLE] {
+            assert!(opens.forking(DB, &refused(code), now).is_none());
+        }
     }
 }

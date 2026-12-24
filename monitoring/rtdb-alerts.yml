@@ -237,7 +237,7 @@ groups:
         # A refusal that lasts counts once in 30 minutes, so the hour bridges the time between.
         expr: increase(rtdb_open_refused_total{job="rtdb"}[1h]) > 0
         annotations:
-          summary: No writer opens a database, or its loss cannot be declared. Do not reset or drop the database, do not declare a loss because of it, and leave the disks of its keepers as they are. The log line names the database, the reason, the refused record if there is one, and what to do
+          summary: No writer opens a database, or its loss cannot be declared, or its root gives no fork. Do not reset or drop the database, do not declare a loss because of it, and leave the disks of its keepers as they are. The log line names the database, the reason, the refused record if there is one, and what to do
       - alert: RtdbRecoveryShipStalled
         expr: increase(rtdb_recovery_ship_stalled_total{job="rtdb"}[15m]) > 0
         annotations:

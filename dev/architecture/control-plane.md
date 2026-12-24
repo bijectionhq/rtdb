@@ -270,6 +270,7 @@ Only a recovery that got nothing from the keepers leads further (`decide::keeper
 The newest checkpoint must cover everything below that segment. Otherwise an older segment holds acknowledged records that nobody asked about, and the loss is refused (`rtdb.multi/loss-uncovered`).
 That happens after two takeovers in a row that wrote nothing: the empty segment between is gone, and the records lie whole in the segment below it.
 Each refusal of that kind tells an operator (`rtdb_open_refused_total`, `Seats::report_refused_loss`), and so does each refused open (`Seats::report_refused_open`).
+A fork whose root cannot be installed (`rtdb.fold/install-refused`) is told as well, under the name of its parent (`Seats::report_refused_fork`): its child gets no head, so no open of the child would tell it.
 `says` in `seats/refused_open.rs` names the refusals of an open that are not told at once: those that pass by themselves are told after five minutes of failing tries, and those of a database that is due no writer or whose root is damaged are told elsewhere.
 A code that `METRICS` does not name counts under `rtdb/open-refused`, and the log line begins with it. A replay adds the position of the record that it refused (`rtdb_tx::replay::refused_at`).
 A seat reads the way to the records before it seals ([The look before a seal](writer.md#the-look-before-a-seal)), so such a refusal leaves the head as it is.

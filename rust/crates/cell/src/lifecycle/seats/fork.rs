@@ -196,7 +196,8 @@ impl Seats {
         let selection = selection.as_ref();
         let staged = self
             .write_fork_staging(child, |staging| async move {
-                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent, fork.terms).await?;
+                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent, fork.terms).await
+                    .inspect_err(|refused| self.report_refused_fork(parent, refused))?;
                 self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection, staging, fork.terms).await
             })
             .await;
@@ -420,6 +421,7 @@ impl Seats {
         &self, registered: &RegisteredForkBirth,
     ) -> Result<Arc<rtdb_fold_persisted::history::DbHead>> {
         self.databases.opener().reader_state(registered.database()).await?.folded_fork_birth(registered).await
+            .inspect_err(|refused| self.report_refused_fork(Db(registered.fork().parent), refused))
     }
 
     /// Arms the lineage chain's erase jobs over a filtered birth's own files before any head names it: an erase
@@ -918,7 +920,8 @@ impl Seats {
         };
         let from = ForkFrom::Position(cut_position);
         self.write_fork_staging(child, |staging| async move {
-            let cold = self.ordinary_fork_image(parent, child, from, window, selection, staging.clone(), fixed_parent, terms).await?;
+            let cold = self.ordinary_fork_image(parent, child, from, window, selection, staging.clone(), fixed_parent, terms).await
+                .inspect_err(|refused| self.report_refused_fork(parent, refused))?;
             self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?, staging).await
         }).await
     }

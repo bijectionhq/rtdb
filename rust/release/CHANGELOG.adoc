@@ -1264,6 +1264,7 @@ Every refused open counts now, and `RtdbOpenRefused` tells an operator. The log 
 New values of the label `code` are `rtdb/multi-replay`, `rtdb/format-unsupported`, `rtdb/memory-budget-exceeded` and `rtdb/open-refused`, which stands for every code without a value of its own.
 A refusal that passes by itself, such as a moving head, a busy node or keepers without a quorum, counts once it has lasted for five minutes. So the alert can also fire during a long outage of the keepers or the object store.
 Do not reset or drop the database because of it.
+A fork that is refused with `rtdb.fold/install-refused` counts as well, filtered or not, because its root contradicts itself and no repeat helps. The log line names the parent.
 
 === A database that cannot open because of a gap in its log is reported
 
