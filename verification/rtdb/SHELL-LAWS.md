@@ -42,7 +42,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-erasure`](shells/authz-erasure.json) | 21 | 0 | - | `adapter-server`, `auth`, `cell`, `session`, `sql`, `trust` |
 | [`authz-event-custody`](shells/authz-event-custody.json) | 8 | 0 | - | `fold-persisted`, `format`, `maintenance` |
 | [`authz-feed-admission`](shells/authz-feed-admission.json) | 4 | 0 | - | `adapter-server`, `database`, `wire` |
-| [`authz-firing-gate`](shells/authz-firing-gate.json) | 72 | 0 | - | `database`, `fold-persisted`, `host`, `row-deadlines`, `tx`, `writer` |
+| [`authz-firing-gate`](shells/authz-firing-gate.json) | 75 | 0 | - | `database`, `fold-persisted`, `host`, `row-deadlines`, `tx`, `writer` |
 | [`authz-member-actor`](shells/authz-member-actor.json) | 7 | 0 | - | `adapter-api`, `adapter-server`, `crypto`, `rust/proto`, `wire` |
 | [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 13 | 0 | - | `fold-persisted`, `tx` |
 | [`authz-reaction-authority`](shells/authz-reaction-authority.json) | 7 | 1 | - | `auth`, `trust` |
@@ -118,11 +118,11 @@ Every section after this one records what became of an earlier law at the commit
 | [`edep-upper-bound`](shells/edep-upper-bound.json) | 1 | 0 | - | `fold-persisted` |
 | [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 23 | 0 | - | `adapter-api`, `adapter-server`, `rust/proto` |
 | [`edep-xact-share`](shells/edep-xact-share.json) | 6 | 0 | - | `fold-persisted`, `tx` |
-| [`embedded-reservation`](shells/embedded-reservation.json) | 18 | 0 | `positional_form` | `history`, `index`, `tx`, `typed-memory`, `typed`, `value` |
+| [`embedded-reservation`](shells/embedded-reservation.json) | 15 | 0 | `positional_form` | `history`, `index`, `tx`, `typed-memory`, `typed`, `value` |
 | [`erase-follow-up-dues`](shells/erase-follow-up-dues.json) | 19 | 2 | - | `cell-due`, `cell`, `erasure`, `writer` |
 | [`erase-retirement-refused-until-safe`](shells/erase-retirement-refused-until-safe.json) | 1 | 0 | - | `erase-ledger` |
-| [`erase-retirement`](shells/erase-retirement.json) | 31 | 0 | - | `cell-due`, `cell`, `database`, `erase-ledger`, `erasure`, `reclaim-ledger` |
-| [`erase-shards`](shells/erase-shards.json) | 17 | 0 | - | `erasure`, `lineage`, `unit-store` |
+| [`erase-retirement`](shells/erase-retirement.json) | 34 | 0 | - | `cell-due`, `cell`, `database`, `erase-ledger`, `erasure`, `reclaim-ledger` |
+| [`erase-shards`](shells/erase-shards.json) | 18 | 0 | - | `erasure`, `lineage`, `unit-store` |
 | [`erased-units`](shells/erased-units.json) | 76 | 1 | - | `adapter-server`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `tx`, `typed`, `value`, `writer` |
 | [`erasure-removal`](shells/erasure-removal.json) | 89 | 4 | - | `budget`, `catalog`, `cell`, `erase-ledger`, `fold-core`, `fold-persisted`, `format`, `history`, `host`, `maintenance`, `pgwire`, `query-operators`, `tx`, `unit-store`, `writer` |
 | [`error-as-answer`](shells/error-as-answer.json) | 0 | 2 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `erase-ledger`, `erasure`, `host`, `keys`, `lineage`, `log`, `maintenance`, `pool-feed`, `reclaim-ledger`, `reclaim`, `session`, `unit-store`, `writer` |
@@ -295,7 +295,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`primary-row-page`](shells/primary-row-page.json) | 18 | 0 | - | `database`, `fold-persisted`, `typed-memory`, `typed` |
 | [`public-health`](shells/public-health.json) | 4 | 0 | - | `host` |
 | [`publication-pages`](shells/publication-pages.json) | 6 | 0 | - | `adapter-api`, `adapter-server` |
-| [`purge-receipt`](shells/purge-receipt.json) | 35 | 2 | - | `adapter-api`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `writer` |
+| [`purge-receipt`](shells/purge-receipt.json) | 36 | 2 | - | `adapter-api`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `writer` |
 | [`queries-filter`](shells/queries-filter.json) | 8 | 0 | - | `query-scan`, `query`, `session`, `value` |
 | [`quota-backstop`](shells/quota-backstop.json) | 4 | 1 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `tx`, `writer` |
 | [`r60-birth`](shells/r60-birth.json) | 2 | 0 | - | `fold-persisted`, `tx` |
@@ -322,7 +322,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`registered-retained-roots`](shells/registered-retained-roots.json) | 61 | 3 | - | `cell`, `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `typed-memory`, `writer`, every crate |
 | [`registry-discovery-edep`](shells/registry-discovery-edep.json) | 5 | 0 | - | `adapter-server`, `typed` |
 | [`remote-port`](shells/remote-port.json) | 2 | 4 | - | `cell`, `writer` |
-| [`reservation-order`](shells/reservation-order.json) | 96 | 2 | - | `adapter-server`, `cell-records`, `cell`, `database`, `fold-persisted`, `format`, `index-witness`, `tx`, `typed`, `writer` |
+| [`reservation-order`](shells/reservation-order.json) | 88 | 2 | - | `adapter-server`, `cell-records`, `cell`, `database`, `fold-persisted`, `format`, `index-witness`, `tx`, `typed`, `writer` |
 | [`restorable-floor`](shells/restorable-floor.json) | 86 | 2 | - | `cell-records`, `cell`, `erasure`, `fold-persisted`, `history`, `host`, `log`, `reclaim-ledger`, `reclaim`, `tx`, `writer`, every crate |
 | [`restore-chain`](shells/restore-chain.json) | 39 | 0 | - | `adapter-server`, `cell-records`, `cell`, `database`, `fold-persisted`, `history`, `log`, `reclaim-ledger`, `writer` |
 | [`restore-fork-cut-t-regression`](shells/restore-fork-cut-t-regression.json) | 2 | 0 | - | `fold-persisted` |
@@ -414,7 +414,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`terminal-disposal`](shells/terminal-disposal.json) | 37 | 1 | - | `adapter-server`, `cell`, `erasure`, `keys`, `lineage`, `log`, `reclaim`, `writer` |
 | [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 15 | 0 | - | `adapter-server`, `cell-records`, `deploy`, `domain`, `fold-persisted`, `identity` |
 | [`terminal-split`](shells/terminal-split.json) | 13 | 0 | - | `adapter-server`, `cell-records`, `cell`, `fold-persisted`, `log` |
-| [`terminal-successor`](shells/terminal-successor.json) | 69 | 0 | - | `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `writer` |
+| [`terminal-successor`](shells/terminal-successor.json) | 70 | 4 | - | `cell-records`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `writer`, every crate |
 | [`terraform-outputs`](shells/terraform-outputs.json) | 0 | 0 | `terraform_outputs` | `**/terraform` |
 | [`text-labels`](shells/text-labels.json) | 5 | 0 | - | `tx` |
 | [`text-statistics-epoch`](shells/text-statistics-epoch.json) | 74 | 0 | - | `fold-persisted`, `query`, `text-epochs`, `tx`, `typed`, `writer` |

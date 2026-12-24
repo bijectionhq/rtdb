@@ -211,9 +211,10 @@ impl ReservationRegister {
                 let footprint = Footprint::decode_all(&live.footprint).map_err(|_| {
                     Anomaly::from_code(crate::errors::RESERVATION_INVALID, "A live reservation has an invalid footprint")
                 })?;
-                book.restore(sequence, Reservation {
-                    principal: live.principal, footprint, lapse: Timestamp(live.lapse),
-                });
+                let turn = Reservation { principal: live.principal, footprint, lapse: Timestamp(live.lapse) };
+                if !book.restore(sequence, turn) {
+                    return Err(Anomaly::from_code(crate::errors::RESERVATION_INVALID, "A live reservation was ended by a restore"));
+                }
             }
         }
         Ok(book)

@@ -2585,7 +2585,7 @@ verification/rtdb/shells/edep-restore-head-stamp.json	-	shell	keep	r-shard-xact	
 verification/rtdb/shells/edep-upper-bound.json	-	shell	keep	r-w2-fold	D5 scalar maximum has identity, is associative and is monotone [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/edep-wire-cutover.json	-	shell	keep	r-w11-adapter	D5 SubmitRequest retires 26 and carries 27 [RTDB protobuf, rtdb-adapter-api, rtdb-adapter-server]	design	active
 verification/rtdb/shells/edep-xact-share.json	-	shell	keep	r-w2-fold	R123 the Xact author writes a cover only as an optional framed owner share section [rtdb-fold-persisted, rtdb-format, rtdb-tx]	design	active
-verification/rtdb/shells/embedded-reservation.json	-	shell	keep	r-shard-xact	the embedded conflict constructor keeps the deciding attempt identity and its guard footprint, occupied slots and epoch misses bypass ticket admission [rtdb-typed, rtdb-typed-memory, rtdb-tx]	design	active
+verification/rtdb/shells/embedded-reservation.json	-	shell	keep	r-shard-xact	a guard matches its signed dependency, occupied slots and epoch misses bypass ticket admission [rtdb-typed, rtdb-typed-memory, rtdb-tx]	design	active
 verification/rtdb/shells/erase-follow-up-dues.json	-	shell	keep	eg-multi-route	the writer that writes an erase's ledger entry arms each follow-up it owes as a due of the issuer targeted at its owner (SHARD-v2 R52, R53) [rtdb-cell, rtdb-writer]	design	active
 verification/rtdb/shells/erase-home-failover-matrix.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/erase-joined-writes.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
@@ -9767,3 +9767,17 @@ verification/verus/standing_step/laws.rs	-	verus	keep	r-w1-core	Which standing o
 verification/verus/standing_step/laws.rs	standing_step	verus	keep	r-w1-core	Which standing of a database may follow which (standing_step)	design	active
 verification/verus/standing_step/proof.rs	-	verus	keep	r-w1-core	Which standing of a database may follow which (standing_step)	design	active
 verification/verus/standing_step/proof.rs	standing_step	verus	keep	r-w1-core	Which standing of a database may follow which (standing_step)	design	active
+rust/crates/value/src/timestamp.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
+rust/crates/typed/src/reservation/stock.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
+rust/crates/typed/src/reservation/book.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
+rust/crates/fold-persisted/src/history/reservation.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	inferred	active
+rust/crates/typed-memory/src/memory.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	inferred	active
+rust/crates/typed-memory/src/memory/snapshot.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	inferred	active
+rust/crates/typed/src/reservation.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	inferred	active
+rust/crates/writer/src/pipeline/turns.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	inferred	active
+verification/verus/reservation_book/area.json	-	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
+verification/verus/reservation_book/area.json	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
+verification/verus/reservation_book/laws.rs	-	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
+verification/verus/reservation_book/laws.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
+verification/verus/reservation_book/proof.rs	-	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
+verification/verus/reservation_book/proof.rs	reservation_book	verus	keep	r-w1-core	a book of turns grants within its stock, ends a turn once and holds none again that a restore ended (reservation_book)	design	active
