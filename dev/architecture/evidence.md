@@ -144,6 +144,10 @@ The value names the database, the object and the time to which the store was loo
 | `collection::rooted::Rooted` | `Reachability::takes_custody`, `Reclamation::root_custody` and `in_published_roots`, each on a root it read | the root may be dropped later; its retirement record then takes the object | `Reclamation::release_rooted`, which refuses claims on another object |
 | `rtdb_reclaim::Superseded` | `superseded_roots`, from the kernel ranking | proves nothing alone; it names what was ranked | `Superseded::unneeded`, with the readings after the probe |
 
+A register has no such permission yet. `rtdb_store::register::RemovableKey` says only that the family of the record is declared with deletion and that the key lies in that family.
+`RemovableFamily::removable_key` makes it, or `RemovableRoot::removable_key` for the two directories from before the families, and `RegisterStore` deletes by nothing else.
+Why the record goes now is still the word of its owner. `RegisterSpace::delete_tagged` below the store takes any key; the shell `deletion-sites` lists the modules that may call it.
+
 The time is a place in one order of the process (`rtdb_blob::ReadSince`), not a clock.
 A caller can add a reading with `Unneeded::earliest`, which only moves the place back.
 A protection that comes after the readings must admit the object's name first. The close compares the name with the state that the probe saw, so it fails then.

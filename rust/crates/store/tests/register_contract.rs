@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_store::register::{CasOutcome, DeleteOutcome, RegisterStore};
+use rtdb_store::register::{CasOutcome, DeleteOutcome, RegisterStore, RemovableRoot};
 
 #[tokio::test]
 async fn create_and_compare_and_swap_follow_the_observed_tag() {
     let store = RegisterStore::in_memory();
-    let key = "head";
+    const HEADS: RemovableRoot = RemovableRoot::new("heads/");
+    let key = "heads/one";
+    let removable = HEADS.removable_key(key).unwrap();
     let first = Bytes::from_static(b"v1");
     let second = Bytes::from_static(b"v2");
     let third = Bytes::from_static(b"v3");
@@ -22,10 +24,10 @@ async fn create_and_compare_and_swap_follow_the_observed_tag() {
         rtdb_blob::TaggedObject::Changed(value, tag) if value == second && tag == current));
 
     let latest = store.cas(key, Some(&current), third.clone()).await.unwrap().applied().unwrap();
-    assert_eq!(store.delete_tagged(key, &current).await.unwrap(), DeleteOutcome::Conflict);
+    assert_eq!(store.delete_tagged(&removable, &current).await.unwrap(), DeleteOutcome::Conflict);
     assert_eq!(store.get_tagged(key).await.unwrap(), Some((third, latest.clone())));
-    assert_eq!(store.delete_tagged(key, &latest).await.unwrap(), DeleteOutcome::Deleted);
-    assert_eq!(store.delete_tagged(key, &latest).await.unwrap(), DeleteOutcome::Missing);
+    assert_eq!(store.delete_tagged(&removable, &latest).await.unwrap(), DeleteOutcome::Deleted);
+    assert_eq!(store.delete_tagged(&removable, &latest).await.unwrap(), DeleteOutcome::Missing);
     assert_eq!(store.get_tagged(key).await.unwrap(), None);
 }
 

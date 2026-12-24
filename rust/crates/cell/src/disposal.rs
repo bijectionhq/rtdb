@@ -862,12 +862,13 @@ impl RegisterDisposer<'_> {
         let prefix = rtdb_cell_records::records::ControlFamily::TerminalSealEvidence.prefix(cell.as_str(), &[&db.to_string()])?;
         let selected = selected.map(|version| records.terminal_evidence_key(cell, db, version)).transpose()?;
         let evidence = records.terminal_evidence();
+        let removable = rtdb_store::removable_family!(rtdb_cell_records::records::ControlFamily::TerminalSealEvidence.declaration());
         let mut after = None;
         loop {
             let page = evidence.list_page(&prefix, after.as_deref(), REGISTER_DISPOSAL_PAGE_SIZE).await?;
             for key in &page {
                 if selected.as_ref().is_none_or(|selected| selected.as_str() != key) {
-                    records.store().delete(key).await?;
+                    records.store().delete(&removable.removable_key(key)?).await?;
                 }
             }
             if page.len() < REGISTER_DISPOSAL_PAGE_SIZE { return Ok(()); }

@@ -71,6 +71,11 @@ class HistoryShellTests(ShellCase):
     def test_no_deletion_takes_what_a_reader_still_asks_for(self):
         shell = "deletion-sites"
         for law, original, mutant in (
+            ("the register store deletes only by a key that its family declared removable",
+             "pub async fn delete(&self, key: &RemovableKey) -> Result<()> { self.remove(&key.0).await }",
+             "pub async fn delete(&self, key: &str) -> Result<()> { self.remove(key).await }"),
+            ("a removable key lies in the family that it was made for",
+             "Some(suffix) if suffix.is_empty() || suffix.starts_with('/') =>", "Some(_) =>"),
             ("a birth below the kept checkpoints is refused", "        if at < kept_from {\n", "        if false {\n"),
             ("a birth reads the floor of the head whose checkpoints it takes",
              "let kept_from = if lost { position } else {", "let kept_from = if true { position } else {"),

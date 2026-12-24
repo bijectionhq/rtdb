@@ -1216,6 +1216,10 @@ It also names the database that its own records list for the decision (`listed_d
 The head is ended only if the dropped database is that one or continues it, and the order is refused with the same code otherwise (`LifecycleActs::require_listed`).
 A database continues another one only if the signed birth of each successor, from the last back to the listed one, says that it succeeds the declared loss of the one before it. A birth that cannot be read shows nothing, so the order is refused and the end stays owed.
 An issuer learns the successor of a lost database from an answer of RTDB, and without this comparison a wrong answer would end a living database of another owner under a decision that never looked at its holds.
+No signature covers a hold decision. It rests on the authenticated channel, on the capability of the caller, on the whole statement kept in the drop plan, which no retry replaces, and on the comparison with the signed births.
+So whoever holds the capability of the owner can still end a wrong database: an order that names it as listed and as dropped passes this comparison. Only the scope of the capability bounds which databases that can be.
+After two losses in a row the birth of the middle database is needed. Once disposal took its log, that birth cannot be read any more, the drop of the last database is refused for good, and its end stays owed.
+The owner avoids this: after each declared loss it checks the signed birth of the successor, writes the successor into its own record, and lists that one from then on. This has to be done before the lost database is disposed of.
 The ledger and position it was decided at are kept as evidence, and RTDB does not judge them.
 The order for a branch names the end that the branch's parent recorded (`BranchRetired`), and it is refused if it names another parent than the birth record.
 For the successor of a declared loss it names the successor and the parent of the branch that was lost.

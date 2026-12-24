@@ -681,6 +681,13 @@ mod tests {
     use std::sync::Arc;
     use crate::cyclic_inventory::cyclic_inventory;
 
+    /// Loses a register whose family is declared without deletion, as a fault of the provider would.
+    async fn lose(store: &RegisterStore, key: &str) {
+        let key = rtdb_blob::key::ObjectKey::new(key).unwrap();
+        let current = store.get_tagged(key.as_str()).await.unwrap().unwrap().1;
+        assert!(store.space().delete_tagged(&key, &current).await.unwrap().is_deleted());
+    }
+
     async fn indexed_cycle() -> (FenceEnrollments, Arc<AtomicUsize>) {
         let (store, requests) = cyclic_inventory();
         let enrollments = FenceEnrollments::new(store, Cell::new("cell"));
@@ -877,7 +884,7 @@ mod tests {
         let authority = FenceSwapAuthority::Installation(&units);
         assert!(matches!(lineages.swap(namespace, &proposal, authority).await.unwrap(), FenceLineageSwap::Swapped(_)));
         let key = lineages.store.key(cell.as_str(), &[&hex_bytes(&namespace.0)]).unwrap();
-        registers.objects().delete(key.as_str()).await.unwrap();
+        lose(registers.objects(), key.as_str()).await;
         assert_eq!(lineages.swap(namespace, &proposal, authority).await.unwrap_err().code,
                    rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
     }
@@ -920,7 +927,7 @@ mod tests {
         }
 
         let key = lineages.store.key("cell", &[&hex_bytes(&namespace.0)]).unwrap();
-        registers.objects().delete(key.as_str()).await.unwrap();
+        lose(registers.objects(), key.as_str()).await;
         for ledger in [other, stalled] {
             assert_eq!(lineages.install(namespace, ledger, &mut false).await.unwrap_err().code, rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
         }
