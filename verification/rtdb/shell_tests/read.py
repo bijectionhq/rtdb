@@ -896,8 +896,9 @@ class ReadShellTests(ShellCase):
 
     def test_no_marker_passes_a_restore_whose_erases_were_not_judged(self):
         for original, replacement in (
-            ("past_restore(owner, home.fold(), storage, after, mark, follows, cells).await?",
+            ("past_restore(owner, home.fold(), storage, start, mark, follows, cells).await?",
              "PastRestore::inside(u64::MAX, mark.position, mark.at)"),
+            ("let starts_empty = start.is_empty();", "let starts_empty = start.after == 0;"),
             ("(cap + 1..=mark.at).contains(at)", "*at > mark.at"),
             ("Ok(IntervalErases::whole(cap, mark.at, erases))",
              "Ok(IntervalErases::whole(cap, mark.at, Vec::new()))"),

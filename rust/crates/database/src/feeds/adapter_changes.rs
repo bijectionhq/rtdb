@@ -1622,18 +1622,15 @@ impl Follows<'_> {
 /// of the interval removed. The restore undid the batch of that erase but not the erase, and the feed that goes on after
 /// the marker never tells of it.
 async fn past_restore(
-    head: &CapturedHead, order: &rtdb_fold_persisted::HeadState, storage: &DatabaseFiles, after: u64,
+    head: &CapturedHead, order: &rtdb_fold_persisted::HeadState, storage: &DatabaseFiles, start: PageStart,
     mark: rtdb_history::lineage::RestoreMark, follows: Follows<'_>, cells: Option<rtdb_domain::cell::CellRange>,
 ) -> Result<Option<PastRestore>> {
-    if let Some(past) = PastRestore::inside(after, mark.position, mark.at) { return Ok(Some(past)); }
-    let starts_empty = match follows {
-        Follows::Rows(request) => request.start().is_empty(),
-        Follows::Every(_) => after == 0,
-    };
+    if let Some(past) = PastRestore::inside(start.after, mark.position, mark.at) { return Ok(Some(past)); }
+    let starts_empty = start.is_empty();
     // Below their floor the series have let go of their marks, so an erase of the interval can be missing from the list.
     // A feed that names no rows meets that floor here alone.
     let series = order.meta.instant_series();
-    if matches!(follows, Follows::Every(_)) && !starts_empty && !series.registered_tables.is_empty() && after < series.retained_floor().0 {
+    if matches!(follows, Follows::Every(_)) && !starts_empty && !series.registered_tables.is_empty() && start.after < series.retained_floor().0 {
         return Ok(None);
     }
     let (head, _rows) = head.telling(storage, |table| follows.follows(table), mark.position.saturating_add(1)).await?;
@@ -1790,7 +1787,7 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     let restore = history.restore(after);
     let finishes_cap = start.finishes(restore.map(|mark| mark.position));
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
-        let Some(past) = past_restore(owner, home.fold(), storage, after, mark, follows, cells).await? else {
+        let Some(past) = past_restore(owner, home.fold(), storage, start, mark, follows, cells).await? else {
             return ending.end(WhyEnded::Erased, time).await.map(Err);
         };
         let cap_time = if mark.position == 0 { None } else { optional_batch_time(time, mark.position).await? };
@@ -2428,8 +2425,26 @@ mod tests {
         for (masks, passes) in [(&LineageErasures::default(), true), (&opened, false)] {
             let head = head(4, masks, None);
             let request = request(&orders, 1, 4, every.clone());
-            let past = past_restore(&head, head.fold(), &storage, 1, mark, Follows::Rows(&request), None).await.unwrap();
+            let past = past_restore(&head, head.fold(), &storage, request.start(), mark, Follows::Rows(&request), None).await.unwrap();
             assert_eq!(past.is_some(), passes);
+        }
+
+        // The series let go of their erase marks below version 3. A feed that names no rows ends there, unless it starts
+        // from nothing. A cursor inside version 0 has read a part of it.
+        let mut series = rtdb_fold_persisted::history::InstantSeriesManifest::new();
+        series.compact_through(Version(3)).unwrap();
+        let plain = head(4, &LineageErasures::default(), None);
+        let without_series = CapturedHead::from(plain.state().clone().with_instant_series(series.clone()));
+        series.registered_tables.insert(orders.clone(), Version(1));
+        let floored = CapturedHead::from(plain.state().clone().with_instant_series(series));
+        for (head, after, inside, passes) in [
+            (&floored, 1, false, false), (&floored, 0, true, false), (&floored, 0, false, true), (&floored, 3, false, true),
+            (&without_series, 1, false, true),
+        ] {
+            let mark = rtdb_history::lineage::RestoreMark { position: after, cap: Timestamp(20), at: 4 };
+            let start = PageStart { after, inside };
+            let past = past_restore(head, head.fold(), &storage, start, mark, Follows::Every(&[&every]), None).await.unwrap();
+            assert_eq!(past.is_some(), passes, "after {after}, inside {inside}");
         }
     }
 
