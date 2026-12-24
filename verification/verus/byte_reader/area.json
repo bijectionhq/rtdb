@@ -34,7 +34,9 @@
     "proof::laws::written_numbers_are_read": "verification/verus/byte_reader/laws.rs",
     "proof::laws::written_long_numbers_are_read": "verification/verus/byte_reader/laws.rs",
     "proof::laws::a_written_part_is_read_within_its_limit": "verification/verus/byte_reader/laws.rs",
-    "proof::laws::accepted_bytes_are_the_encodings_of_what_was_read": "verification/verus/byte_reader/laws.rs"
+    "proof::laws::accepted_bytes_are_the_encodings_of_what_was_read": "verification/verus/byte_reader/laws.rs",
+    "proof::byte_reader::Reader::peek": "rust/crates/value/src/byte_reader.rs",
+    "proof::laws::a_peek_shows_the_next_byte": "verification/verus/byte_reader/laws.rs"
   },
   "controls": {
     "a_take_claims_no_bytes": {
@@ -135,6 +137,23 @@
         {
           "file": "rust/crates/value/src/byte_reader.rs",
           "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_peek_answers_another_byte": {
+      "defect": "The last byte is shown for the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "find": "{ None } else { Some(self.left[0]) }",
+          "replace": "{ None } else { Some(self.left[self.left.len() - 1]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/byte_reader.rs",
+          "function": "peek",
           "category": "postcondition not satisfied"
         }
       ]

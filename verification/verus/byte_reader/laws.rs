@@ -22,6 +22,19 @@ fn what_is_taken_and_what_is_left_are_the_input(bytes: &[u8], length: usize) {
     }
 }
 
+/// The byte that is shown is the one that is read next.
+fn a_peek_shows_the_next_byte(bytes: &[u8]) {
+    let mut input = Reader::new(bytes);
+    let shown = input.peek();
+    match input.u8() {
+        Ok(byte) => {
+            assert(bytes@[0] == byte);
+            assert(shown == Some(byte));
+        }
+        Err(_) => { assert(shown is None); }
+    }
+}
+
 /// BYTE-READER-2: a number is read as the one that was written, whatever follows, in both byte orders.
 fn written_numbers_are_read(
     bytes: &[u8], a: Ghost<u8>, b: Ghost<u16>, c: Ghost<u16>, d: Ghost<u32>, e: Ghost<u32>, rest: Ghost<Seq<u8>>,

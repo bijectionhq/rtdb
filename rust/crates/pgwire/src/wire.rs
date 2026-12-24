@@ -4,6 +4,7 @@ use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{EncodedValue, Format};
 use rtdb_pg_codec::PgType;
+use rtdb_value::byte_reader::{self, Misread};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result, RouteRefusal, UnavailableKind};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use rtdb_auth::AnswerRelease;
@@ -253,17 +254,25 @@ pub(crate) fn cstring(bytes: &mut Vec<u8>, value: &str) -> Result<()> { if value
 fn count(bytes: &mut Vec<u8>, value: usize) -> Result<()> { bytes.extend_from_slice(&u16::try_from(value).map_err(|_| protocol("PostgreSQL list exceeds u16"))?.to_be_bytes()); Ok(()) }
 fn json_bytes(value: &serde_json::Value) -> Result<usize> { match value { serde_json::Value::String(value) => Ok(value.capacity() + 64), serde_json::Value::Array(values) => values.iter().try_fold(values.capacity() * 64, |bytes, value| bytes.checked_add(json_bytes(value)?).ok_or_else(|| protocol("Error detail too large"))), serde_json::Value::Object(values) => values.iter().try_fold(256, |bytes: usize, (key, value)| bytes.checked_add(key.capacity()).and_then(|n| n.checked_add(json_bytes(value).ok()?)).and_then(|n| n.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))), _ => Ok(64) } }
 
-pub(crate) struct Input<'a> { bytes: &'a [u8] }
+fn misread(why: Misread) -> Anomaly {
+    protocol(match why {
+        Misread::Truncated | Misread::Limit => "Truncated client message",
+        Misread::Trailing => "Trailing bytes in client message",
+    })
+}
+
+/// The fields of a client message, read one after another.
+pub(crate) struct Input<'a>(byte_reader::Reader<'a>);
 impl<'a> Input<'a> {
-    pub fn new(bytes: &'a [u8]) -> Self { Self { bytes } }
-    pub fn take(&mut self, n: usize) -> Result<&'a [u8]> { let (head, tail) = self.bytes.split_at_checked(n).ok_or_else(|| protocol("Truncated client message"))?; self.bytes = tail; Ok(head) }
-    pub fn byte(&mut self) -> Result<u8> { let (byte, tail) = self.bytes.split_first().ok_or_else(|| protocol("Truncated client message"))?; self.bytes = tail; Ok(*byte) }
-    pub fn short(&mut self) -> Result<u16> { Ok(u16::from_be_bytes(self.take(2)?.try_into().map_err(|_| protocol("Truncated int16"))?)) }
-    pub fn integer(&mut self) -> Result<i32> { Ok(i32::from_be_bytes(self.take(4)?.try_into().map_err(|_| protocol("Truncated int32"))?)) }
-    pub fn string(&mut self) -> Result<&'a str> { let length = self.bytes.iter().position(|byte| *byte == 0).ok_or_else(|| protocol("Unterminated client string"))?; let value = self.take(length)?; self.byte()?; std::str::from_utf8(value).map_err(|_| protocol("Client string is not UTF-8")) }
-    pub fn end(self) -> Result<()> { if self.bytes.is_empty() { Ok(()) } else { Err(protocol("Trailing bytes in client message")) } }
-    pub fn remaining(&self) -> &'a [u8] { self.bytes }
-    pub fn startup(&mut self) -> Result<BTreeMap<String, String>> { let mut params = BTreeMap::new(); while self.bytes.first() != Some(&0) { let key = self.string()?.to_owned(); let value = self.string()?.to_owned(); params.insert(key, value); } self.byte()?; Ok(params) }
+    pub fn new(bytes: &'a [u8]) -> Self { Self(byte_reader::Reader::new(bytes)) }
+    pub fn take(&mut self, n: usize) -> Result<&'a [u8]> { self.0.take(n).map_err(misread) }
+    pub fn byte(&mut self) -> Result<u8> { self.0.u8().map_err(misread) }
+    pub fn short(&mut self) -> Result<u16> { self.0.u16_be().map_err(misread) }
+    pub fn integer(&mut self) -> Result<i32> { self.0.u32_be().map(|bits| bits as i32).map_err(misread) }
+    pub fn string(&mut self) -> Result<&'a str> { let length = self.remaining().iter().position(|byte| *byte == 0).ok_or_else(|| protocol("Unterminated client string"))?; let value = self.take(length)?; self.byte()?; std::str::from_utf8(value).map_err(|_| protocol("Client string is not UTF-8")) }
+    pub fn end(self) -> Result<()> { self.0.finish().map_err(misread) }
+    pub fn remaining(&self) -> &'a [u8] { self.0.left() }
+    pub fn startup(&mut self) -> Result<BTreeMap<String, String>> { let mut params = BTreeMap::new(); while self.0.peek() != Some(0) { let key = self.string()?.to_owned(); let value = self.string()?.to_owned(); params.insert(key, value); } self.byte()?; Ok(params) }
 }
 
 #[cfg(test)]

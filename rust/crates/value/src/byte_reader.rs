@@ -132,6 +132,13 @@ impl<'a> Reader<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.rest()))]
     pub fn left(&self) -> &'a [u8] { self.left }
 
+    /// The next byte, which stays.
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (if self.rest().len() > 0 { Some(self.rest()[0]) } else { None }),
+    ))]
+    pub fn peek(&self) -> Option<u8> { if self.left.is_empty() { None } else { Some(self.left[0]) } }
+
     /// Refuses bytes behind the last value.
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
