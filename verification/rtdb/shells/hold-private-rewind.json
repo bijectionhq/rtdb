@@ -91,7 +91,7 @@
         "rust/crates/cell/src/lifecycle/acts/wake.rs"
       ],
       "require": {
-        "a wake settles a pending restore before it reads the head it seals over": "if\\s+handed\\.is_none\\(\\)\\s+\\{\\s+self\\.heads\\.settle_standing_restore\\(db\\)\\.await\\?;\\s+\\}[\\s\\S]*?self\\.heads\\.locate\\(db\\)\\.await\\?"
+        "a wake settles a pending restore before it reads the head it seals over": "Act::Restore\\s*=>\\s*\\{\\s*self\\.heads\\.settle_standing_restore\\(db\\)\\.await\\?;\\s*Told::Restored\\s*\\}[\\s\\S]*?Act::Look\\s*=>\\s*\\{[\\s\\S]*?self\\.heads\\.locate\\(db\\)\\.await\\?"
       }
     },
     {

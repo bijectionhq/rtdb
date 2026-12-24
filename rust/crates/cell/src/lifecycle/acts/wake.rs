@@ -7,16 +7,22 @@
 //! agent starts the serving region (the view, sources and jobs) over the seated writer. A wake whose exact report
 //! fails releases the writer it seated: no writer serves before its report.
 
+use std::{convert::Infallible, time::Duration};
+
 use logkeeper_contract::KeyDigest;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_log::errors::HEAD_MOVED;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
+use rtdb_writer::EquivocationReport;
 
+use super::wake_run::{self, Act, End, Looked, Told, Unfinished};
 use super::{LifecycleActs, MoveFenceTarget, SealOp, SealOutcome};
 use crate::decide::{self, Place, Wake, WakeRefused};
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_cell_records::records::under_way;
+use rtdb_cell_records::standing::Standing;
 use rtdb_cell_membership::membership::WriterAbsence;
 use rtdb_cell_due::due::{Disposition, ReportPosition};
 use rtdb_cell_membership::dispatch::DispatchBudget;
@@ -224,115 +230,149 @@ impl LifecycleActs {
         woken
     }
 
+    /// The run [`wake_run`] says what comes next, and [`Self::wake_act`] carries it out. The look of a refused seat lives as
+    /// long as the attempts of this wake.
     async fn wake_from_head(
         &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
     ) -> Result<Outcome> {
-        self.settle_incident(db, tenancy).await?;
-        let drops_withdrawn = basis.drops_withdrawn() || handed.is_some();
-        if keeps_writer(tenancy, drops_withdrawn) {
-            // A writer whose tenure the head left is released, and the wake goes on from the head.
-            self.heads.run_hygiene(db).await?;
+        let first = lent(wake_run::begin(handed.is_some(), WAKE_ATTEMPTS, decide::SILENCE_WAITS), KeptLook::default());
+        let Ok((end, _)) = drive(first, |(act, mut kept): (_, KeptLook)| async move {
+            let told = self.wake_act(db, tenancy, basis, kind, handed, act, &mut kept).await;
+            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), kept))
+        }).await;
+        match end {
+            Ok(End::Writing) => Ok(Outcome::Writing { db }),
+            Ok(End::Gone) => Ok(Outcome::Gone),
+            Ok(End::Answer(outcome)) => Ok(outcome),
+            Err(Unfinished::UnderWay) => Err(under_way(db)),
+            Err(Unfinished::Contended) =>
+                Err(Anomaly::from_code(rtdb_cell_records::errors::WAKE_CONTENDED, format!("{db}'s head kept moving; retry"))),
+            Err(Unfinished::Quarantined) => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED,
+                format!("{db}'s writer equivocated while seating; database quarantined"))),
+            Err(Unfinished::Unreported(error) | Unfinished::Failed(error)) => Err(error),
+            Err(Unfinished::Unsettled) => Err(Anomaly::from_code(rtdb_cell_records::standing::errors::STANDING_STATE,
+                format!("A step of {db}'s wake answered another one"))),
         }
-        if keeps_writer(tenancy, drops_withdrawn) {
-            let (_, _, standing) = self.heads.read_standing(db).await?;
-            if standing.is_resuming() { self.finish_left_resume(db, tenancy).await?; }
-            return Ok(Outcome::Writing { db });
-        }
-        // A handoff pins a Hot head, which carries no restore.
-        if handed.is_none() { self.heads.settle_standing_restore(db).await?; }
-        let mut silence_waits = 0;
-        let mut kept = KeptLook::default();
-        let mut moved = 0;
-        while moved < WAKE_ATTEMPTS {
-            // An attempt whose writer opened, equivocated and then lost its seat left its report here.
-            self.settle_incident(db, tenancy).await?;
-            let Some((version, place)) = self.heads.locate(db).await? else {
-                return match head_evidence::headless(&self.records, &self.cell, db).await? {
-                    NameGone::UnderWay => Err(under_way(db)),
-                    _ => Ok(Outcome::Gone),
-                };
-            };
-            let permit = handed.map_or_else(|| basis.permit(), |handed| {
-                Permit::Handed { version: handed.version, writer: handed.last_writer }
-            });
-            // The seat judges a handed predecessor alone, against the head it seals over.
-            if handed.is_none() && let Wake::Answer(outcome) = decide::wake(&place, version, permit) {
-                return Ok(outcome);
-            }
-            let (_, _, standing) = self.heads.read_standing(db).await?;
-            if standing.is_resuming() {
-                moved += 1;
-                match self.finish_left_resume(db, tenancy).await {
-                    Ok(()) if keeps_writer(tenancy, drops_withdrawn) => return Ok(Outcome::Writing { db }),
-                    Ok(()) => continue,
-                    // Another node finished it first.
-                    Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => continue,
-                    Err(error) => return Err(error),
-                }
-            }
-            seat_grant(&standing, kind, &self.pool, &self.cell)?;
-            // The seat opens what the standing admits: an erasure wake of a serving database seats a serving writer.
-            let seated = seat_kind(&standing);
-            let seat = SealOp::Seat {
-                expected_version: handed.map_or(version, |handed| handed.version),
-                permit,
-                writer_epoch: standing_floor(&standing),
-                next_standing: standing,
-            };
-            let outcome = match self.heads.apply_seal_again(db, seat, &mut kept).await {
-                Ok(outcome) => outcome,
-                Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => {
-                    if handed.is_some() { return Err(error); }
-                    moved += 1;
-                    continue;
-                }
-                Err(error) => match decide::wake_refused(&error, &place, silence_waits) {
-                    WakeRefused::Again => {
-                        moved += 1;
-                        continue;
-                    }
-                    // This node's own segment, which no writer here holds, was heard within `q`: wait out what the
-                    // keepers reported under the turn, then read and seal again. A wait is not an attempt.
-                    WakeRefused::Wait(wait) => {
-                        silence_waits += 1;
-                        tokio::time::sleep(wait).await;
-                        continue;
-                    }
-                    WakeRefused::Answer(outcome) => return Ok(outcome),
-                    WakeRefused::Fail => return Err(error),
-                },
-            };
-            let (writer_epoch, lsn) = match outcome {
-                SealOutcome::Sealed { lsn, writer_epoch, .. } => (writer_epoch, lsn),
-                SealOutcome::Equivocated(report) => {
-                    self.record_equivocation_quarantine(db, tenancy, &report).await?;
-                    return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("{db}'s writer equivocated while seating; database quarantined")));
-                }
-            };
-            self.report_seat(db, tenancy, seated, writer_epoch, lsn).await?;
-            self.heads.run_hygiene(db).await?;
-            return Ok(Outcome::Writing { db });
-        }
-        Err(Anomaly::from_code(rtdb_cell_records::errors::WAKE_CONTENDED, format!("{db}'s head kept moving; retry")))
     }
 
-    /// The seat report: the exact report of the seal that seated the writer. A writer whose report did not land
-    /// is released, so none serves before its report. It is ranked at the writer epoch, as that writer's own reports are
-    /// ([`ReportPosition`]): the standing the seat committed may already have moved the head past the epoch.
-    async fn report_seat(&self, db: Db, tenancy: &Tenancy, kind: SeatKind, writer_epoch: u64, lsn: u64) -> Result<()> {
+    /// Carries out one act of a wake. An error says nothing of whether a write landed.
+    #[allow(clippy::too_many_arguments)]
+    async fn wake_act(
+        &self, db: Db, tenancy: &Tenancy, basis: &WakeBasis, kind: SeatKind, handed: Option<Handed>,
+        act: Act<(u64, Place), Standing, Seated, EquivocationReport, Duration>, kept: &mut KeptLook,
+    ) -> Result<Told<(u64, Place), Standing, Seated, EquivocationReport, Duration, Outcome, Anomaly>> {
+        let drops_withdrawn = basis.drops_withdrawn() || handed.is_some();
+        let permit = handed.map_or_else(|| basis.permit(), |handed| {
+            Permit::Handed { version: handed.version, writer: handed.last_writer }
+        });
+        Ok(match act {
+            Act::Keep => {
+                self.settle_incident(db, tenancy).await?;
+                if keeps_writer(tenancy, drops_withdrawn) {
+                    // A writer whose tenure the head left is released, and the wake goes on from the head.
+                    self.heads.run_hygiene(db).await?;
+                }
+                if !keeps_writer(tenancy, drops_withdrawn) { return Ok(Told::Vacant); }
+                let (_, _, standing) = self.heads.read_standing(db).await?;
+                Told::Kept { resuming: standing.is_resuming() }
+            }
+            Act::Resume => match self.finish_left_resume(db, tenancy).await {
+                Ok(()) => Told::Resumed { kept: keeps_writer(tenancy, drops_withdrawn) },
+                Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Told::Moved(error),
+                Err(error) => return Err(error),
+            },
+            Act::Restore => {
+                self.heads.settle_standing_restore(db).await?;
+                Told::Restored
+            }
+            Act::Look => {
+                // An attempt whose writer opened, equivocated and then lost its seat left its report here.
+                self.settle_incident(db, tenancy).await?;
+                let Some((version, place)) = self.heads.locate(db).await? else {
+                    let under_way = matches!(head_evidence::headless(&self.records, &self.cell, db).await?, NameGone::UnderWay);
+                    return Ok(Told::Head(Looked::Missing { under_way }));
+                };
+                // The seat judges a handed predecessor alone, against the head it seals over.
+                if handed.is_none() && let Wake::Answer(outcome) = decide::wake(&place, version, permit) {
+                    return Ok(Told::Head(Looked::Answer(outcome)));
+                }
+                Told::Head(Looked::Open((version, place)))
+            }
+            Act::Admit => {
+                let (_, _, standing) = self.heads.read_standing(db).await?;
+                Told::Standing { resuming: standing.is_resuming(), standing }
+            }
+            Act::Seat { head: (version, place), standing, waits } => {
+                seat_grant(&standing, kind, &self.pool, &self.cell)?;
+                // The seat opens what the standing admits: an erasure wake of a serving database seats a serving writer.
+                let seated = seat_kind(&standing);
+                let seat = SealOp::Seat {
+                    expected_version: handed.map_or(version, |handed| handed.version),
+                    permit,
+                    writer_epoch: standing_floor(&standing),
+                    next_standing: standing,
+                };
+                match self.heads.apply_seal_again(db, seat, kept).await {
+                    Ok(SealOutcome::Sealed { lsn, writer_epoch, .. }) => Told::Seated(Seated { kind: seated, writer_epoch, lsn }),
+                    Ok(SealOutcome::Equivocated(report)) => Told::Equivocated(report),
+                    Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Told::Moved(error),
+                    Err(error) => match decide::wake_refused(&error, &place, decide::SILENCE_WAITS.saturating_sub(waits)) {
+                        WakeRefused::Again => Told::Again,
+                        WakeRefused::Wait(wait) => Told::Wait(wait, error),
+                        WakeRefused::Answer(outcome) => Told::Answer(outcome),
+                        WakeRefused::Fail => return Err(error),
+                    },
+                }
+            }
+            Act::Wait(wait) => {
+                tokio::time::sleep(wait).await;
+                Told::Waited
+            }
+            Act::Quarantine(report) => {
+                self.record_equivocation_quarantine(db, tenancy, &report).await?;
+                Told::Quarantined
+            }
+            Act::Report(Seated { kind, writer_epoch, lsn }) => {
+                self.tell_seat(db, kind, writer_epoch, lsn).await?;
+                Told::Reported
+            }
+            Act::Release => {
+                self.release_locked(db, tenancy).await;
+                Told::Released
+            }
+            Act::Tidy => {
+                self.heads.run_hygiene(db).await?;
+                Told::Tidied
+            }
+        })
+    }
+
+    /// The seat report: the exact report of the seal that seated the writer. It is ranked at the writer epoch, as that writer's
+    /// own reports are ([`ReportPosition`]): the standing the seat committed may already have moved the head past the epoch.
+    async fn tell_seat(&self, db: Db, kind: SeatKind, writer_epoch: u64, lsn: u64) -> Result<()> {
         let disposition = match kind {
             SeatKind::Serving => Disposition::Serving,
             SeatKind::Erasure => Disposition::Parked,
         };
-        let reported = match self.heads.derive(db, disposition).await {
-            Ok(set) => self.due_reporter.report(db.0, ReportPosition::sealed(writer_epoch, Lsn(lsn)), &set).await,
-            Err(error) => Err(error),
-        };
+        let set = self.heads.derive(db, disposition).await?;
+        self.due_reporter.report(db.0, ReportPosition::sealed(writer_epoch, Lsn(lsn)), &set).await
+    }
+
+    /// [`Self::tell_seat`] outside a wake. A writer whose report did not land is released, so none serves before its report.
+    async fn report_seat(&self, db: Db, tenancy: &Tenancy, kind: SeatKind, writer_epoch: u64, lsn: u64) -> Result<()> {
+        let reported = self.tell_seat(db, kind, writer_epoch, lsn).await;
         if reported.is_err() {
             self.release_locked(db, tenancy).await;
         }
         reported
     }
+}
+
+/// A seat that a wake sealed, as its report names it.
+struct Seated {
+    kind: SeatKind,
+    writer_epoch: u64,
+    lsn: u64,
 }
 
 /// Whether a wake keeps the writer this node holds: one that `drops_withdrawn` drops a writer storage withdrew on

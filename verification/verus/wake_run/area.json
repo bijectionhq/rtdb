@@ -1,0 +1,334 @@
+{
+  "summary": "The acts of a wake. It keeps the writer that this node holds, or seats one only over a head that it has just read, that its basis reaches and whose standing it read after it with no Resume pending. A head that moved is read again first, at most as often as the wake may. A writer whose report failed is released before the wake answers, and one that equivocated ends the wake with the incident on record.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/wake.rs"
+  ],
+  "required_functions": {
+    "proof::wake_run::begin": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+    "proof::wake_run::read": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+    "proof::wake_run::go": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+    "proof::wake_run::WakeRun::on": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+    "proof::wake_run::WakeRun::step": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+    "proof::laws::a_wake_seats_only_over_the_head_that_it_read": "verification/verus/wake_run/laws.rs",
+    "proof::laws::an_unreported_writer_is_released": "verification/verus/wake_run/laws.rs",
+    "proof::laws::a_handoff_is_tried_once": "verification/verus/wake_run/laws.rs",
+    "proof::laws::the_waits_end": "verification/verus/wake_run/laws.rs",
+    "proof::laws::an_equivocation_ends_the_wake": "verification/verus/wake_run/laws.rs",
+    "proof::laws::a_restore_ends_before_the_head_is_read": "verification/verus/wake_run/laws.rs"
+  },
+  "controls": {
+    "the_held_writer_is_not_asked_for": {
+      "defect": "The wake begins with the head and never looks at the writer that this node holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "    Next::Ask(Act::Keep, WakeRun { handed, left, waits, head: None, stage: Stage::Keeping })\n}",
+          "replace": "    Next::Ask(Act::Look, WakeRun { handed, left, waits, head: None, stage: Stage::Looking })\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seat_goes_over_a_pending_resume": {
+      "defect": "The contract and the step seat a writer over a head whose Resume is pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "                Some(head) => if resuming {\n                    self.goes(",
+          "replace": "                Some(head) => if false {\n                    self.goes("
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "                Some(head) => if resuming {\n                    go(",
+          "replace": "                Some(head) => if false && resuming {\n                    go("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "a_wake_seats_only_over_the_head_that_it_read",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unreported_writer_serves": {
+      "defect": "The contract and the step end the wake with the writer in place, where its report failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "            (Stage::Reporting, Told::Failed(why)) => self.goes(Act::Release, Stage::Releasing(why)),",
+          "replace": "            (Stage::Reporting, Told::Failed(_)) => self.goes(Act::Tidy, Stage::Tidying),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "            (Stage::Reporting, Told::Failed(why)) => go(handed, left, waits, Act::Release, Stage::Releasing(why)),",
+          "replace": "            (Stage::Reporting, Told::Failed(_)) => go(handed, left, waits, Act::Tidy, Stage::Tidying),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "a_wake_seats_only_over_the_head_that_it_read",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "an_unreported_writer_is_released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seat_is_not_reported": {
+      "defect": "The contract and the step end the wake once the seal landed, before its report.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "            (Stage::Seating, Told::Seated(seat)) => self.goes(Act::Report(seat), Stage::Reporting),",
+          "replace": "            (Stage::Seating, Told::Seated(_)) => ends(Ok(End::Writing)),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "            (Stage::Seating, Told::Seated(seat)) => go(handed, left, waits, Act::Report(seat), Stage::Reporting),",
+          "replace": "            (Stage::Seating, Told::Seated(_)) => Next::Done(Ok(End::Writing)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "a_wake_seats_only_over_the_head_that_it_read",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_handoff_goes_over_a_later_head": {
+      "defect": "The contract and the step read the head again for a handoff whose predecessor moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "                if self.handed { ends(Err(Unfinished::Failed(why))) } else { self.retries() },",
+          "replace": "                self.retries(),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "            (Stage::Seating, Told::Moved(why)) => if handed {\n                Next::Done(Err(Unfinished::Failed(why)))\n            } else {\n                read(handed, after, waits)\n            },",
+          "replace": "            (Stage::Seating, Told::Moved(_)) => read(handed, after, waits),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "a_handoff_is_tried_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wake_waits_without_end": {
+      "defect": "The contract and the step wait again without counting.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "handed: self.handed, left: self.left, waits: (self.waits - 1) as usize, head: None, stage: Stage::Waiting,",
+          "replace": "handed: self.handed, left: self.left, waits: self.waits, head: None, stage: Stage::Waiting,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "go(handed, left, waits - 1, Act::Wait(wait), Stage::Waiting)",
+          "replace": "go(handed, left, waits, Act::Wait(wait), Stage::Waiting)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "a_wake_seats_only_over_the_head_that_it_read",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "the_waits_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attempt_is_not_counted": {
+      "defect": "The contract and the step read the head again without counting the attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "reads(self.handed, if self.left == 0 { 0 } else { (self.left - 1) as usize }, self.waits)",
+          "replace": "reads(self.handed, self.left, self.waits)"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "let after = if left == 0 { 0 } else { left - 1 };",
+          "replace": "let after = left;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "a_wake_seats_only_over_the_head_that_it_read",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_wake_reads_the_head_once_more": {
+      "defect": "The contract and the step read the head once more than they may.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "    if left == 0 {\n        ends(Err(Unfinished::Contended))\n    } else {\n        Next::Ask(Act::Look, WakeRun { handed, left, waits, head: None, stage: Stage::Looking })\n    }",
+          "replace": "    Next::Ask(Act::Look, WakeRun { handed, left, waits, head: None, stage: Stage::Looking })"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "    if left == 0 { return Next::Done(Err(Unfinished::Contended)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "a_wake_seats_only_over_the_head_that_it_read",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_read_goes_on_without_an_attempt": {
+      "defect": "The step reads the head although no attempt is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "    if left == 0 { return Next::Done(Err(Unfinished::Contended)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_step_forgets_the_waits": {
+      "defect": "The step gives the next act a wait more than it had.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": ") -> Turn<H, S, T, R, W, O, F> {\n    Next::Ask(act, WakeRun { handed, left, waits, head: None, stage })",
+          "replace": ") -> Turn<H, S, T, R, W, O, F> {\n    Next::Ask(act, WakeRun { handed, left, waits: 0, head: None, stage })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "function": "go",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equivocation_is_tried_again": {
+      "defect": "The contract and the step read the head again after a writer equivocated.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "            (Stage::Seating, Told::Equivocated(report)) => self.goes(Act::Quarantine(report), Stage::Quarantining),",
+          "replace": "            (Stage::Seating, Told::Equivocated(_)) => self.retries(),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "            (Stage::Seating, Told::Equivocated(report)) =>\n                go(handed, left, waits, Act::Quarantine(report), Stage::Quarantining),",
+          "replace": "            (Stage::Seating, Told::Equivocated(_)) => read(handed, after, waits),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "an_equivocation_ends_the_wake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_head_under_way_is_gone": {
+      "defect": "The step answers that the database is gone, where its birth is under way.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "Next::Done(if under_way { Err(Unfinished::UnderWay) } else { Ok(End::Gone) })",
+          "replace": "Next::Done(if under_way { Ok(End::Gone) } else { Ok(End::Gone) })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pending_restore_is_passed_over": {
+      "defect": "The contract and the step read the head while a restore can still stand on it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "            (Stage::Keeping, Told::Vacant) => if self.handed {",
+          "replace": "            (Stage::Keeping, Told::Vacant) => if true {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake_run.rs",
+          "find": "            (Stage::Keeping, Told::Vacant) => if handed {",
+          "replace": "            (Stage::Keeping, Told::Vacant) => if true || handed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wake_run/laws.rs",
+          "function": "a_restore_ends_before_the_head_is_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

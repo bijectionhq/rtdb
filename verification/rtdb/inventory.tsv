@@ -10795,3 +10795,10 @@ verification/verus/integer_result/area.json	-	verus	keep	r-w4-query	An integer r
 verification/verus/integer_result/area.json	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 verification/verus/integer_result/proof.rs	-	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
 verification/verus/integer_result/proof.rs	integer_result	verus	keep	r-w4-query	An integer result has the wider type of its operands where that type holds it, and is never cut (integer_result)	design	active
+rust/crates/cell/src/lifecycle/acts/wake_run.rs	wake_run	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active
+verification/verus/wake_run/area.json	-	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active
+verification/verus/wake_run/area.json	wake_run	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active
+verification/verus/wake_run/laws.rs	-	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active
+verification/verus/wake_run/laws.rs	wake_run	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active
+verification/verus/wake_run/proof.rs	-	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active
+verification/verus/wake_run/proof.rs	wake_run	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active

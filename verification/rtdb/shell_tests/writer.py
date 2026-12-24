@@ -239,8 +239,8 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'a suspended parent keeps its undone head only for the restore that its suspension admitted',
              '        if !keeps {', ('        if kept_by.is_none() {',)),
             ('hold-private-rewind', 'a wake settles a pending restore before it reads the head it seals over',
-             'if handed.is_none() { self.heads.settle_standing_restore(db).await?; }',
-             ('',)),
+             'self.heads.settle_standing_restore(db).await?;\n                Told::Restored',
+             ('Told::Restored',)),
             ('hold-private-rewind', 'a drop settles a pending restore under its turn before it reads the head',
              '                self.settle_or_withdraw(db, tenancy, None).await?;\n                Told::Settled',
              ('                Told::Settled',)),
@@ -3165,8 +3165,8 @@ class WriterShellTests(ShellCase):
         )
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):
-        wake = ("                    Err(error) => return Err(error),\n                }\n            }\n"
-                "            seat_grant(&standing, kind, &self.pool, &self.cell)?;")
+        wake = ("            Act::Seat { head: (version, place), standing, waits } => {\n"
+                "                seat_grant(&standing, kind, &self.pool, &self.cell)?;")
         self.check_rejected_replacements(
             "suspension", "wake reads admission after the head and before the seal", wake,
             ("let standing = Standing::default();",
