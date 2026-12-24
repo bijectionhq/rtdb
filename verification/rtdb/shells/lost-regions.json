@@ -135,7 +135,7 @@
         "rust/crates/writer/src/image_export.rs"
       ],
       "require": {
-        "an open erase is answered for only where the closures of the image hold it": "open\\.masked\\(source, image\\.closures\\(\\)\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::RECOVERY_ERASE_UNSEALED,"
+        "an open erase is answered for only where the closures of the image hold it": "ImageErases::decode\\(&image\\.base\\(\\)\\.open_erases\\)\\?\\.answered\\(image\\.database\\(\\), image\\.closures\\(\\)\\)\\.map_err\\(\\|Unmasked \\{ issuer, position \\}\\| \\{\\s*Anomaly::from_code\\(crate::errors::RECOVERY_ERASE_UNSEALED,"
       }
     },
     {

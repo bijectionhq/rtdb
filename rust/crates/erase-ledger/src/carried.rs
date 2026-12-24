@@ -5,7 +5,10 @@
 //! from the holds with each hold as a digest. No unit in clear, no name and no asker is in it. The base object holds the
 //! list, so the certificate covers it.
 //!
-//! A replacement is born only where it masks every one of them ([`ImagedErase::masked`]), and the import then records them
+//! It also names each open erase of another database that the source resolved. The entry that names its rows is lost with the
+//! region too, and files of the source can still hold them.
+//!
+//! A replacement is born only where it masks every one of them ([`ImageErases::answered`]), and the import then records its own
 //! ([`CarriedErases`]). The receipt rests on the statement that the lost region is destroyed. Without that statement the
 //! erase stays pending. The record outlives the image, so it holds no digest of a unit.
 
@@ -24,7 +27,8 @@ use uuid::Uuid;
 use crate::erase_ledger::{ActiveErases, Entry, MaskingMarks, active_erases, unmarked_domain, written_entry};
 
 const CARRIED_ERASE: Code = Code::new("rtdb.erasure/carried-erase", Kind::Fault(FaultKind::CorruptObject));
-const FORMAT: u32 = 1;
+/// Format 1 named no erase of another database.
+const FORMAT: u32 = 2;
 
 fn malformed(message: &'static str) -> Anomaly { Anomaly::from_code(CARRIED_ERASE, message) }
 
@@ -95,15 +99,44 @@ impl ImagedErase {
     }
 }
 
-/// Reads the list of an image, ascending by position.
-pub fn decode(bytes: &[u8]) -> Result<Vec<ImagedErase>> {
-    let erases: Vec<ImagedErase> = decode_value(FORMAT, bytes)?;
-    if !erases.is_sorted_by(|a, b| a.erase.position < b.erase.position) { return Err(malformed("The erases of an image are not in order")); }
-    for open in &erases { open.erase.check()?; }
-    Ok(erases)
+/// Every open erase that an image names.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageErases {
+    /// The source's own, ascending by position.
+    pub own: Vec<ImagedErase>,
+    /// Those of other databases that an entry of the source resolved, by issuer and position.
+    pub resolved: BTreeSet<([u8; 16], u64)>,
 }
 
-fn encode(erases: &[ImagedErase]) -> Result<Vec<u8>> { encode_value(FORMAT, &erases) }
+/// An erase that the image names and that its replacement would not mask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unmasked { pub issuer: Uuid, pub position: u64 }
+
+impl ImageErases {
+    pub fn encode(&self) -> Result<Vec<u8>> { encode_value(FORMAT, self) }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let erases: Self = decode_value(FORMAT, bytes)?;
+        if !erases.own.is_sorted_by(|a, b| a.erase.position < b.erase.position) { return Err(malformed("The erases of an image are not in order")); }
+        for open in &erases.own { open.erase.check()?; }
+        Ok(erases)
+    }
+
+    /// The erases of `source` that a replacement born under `closures` answers for. The first erase that it would not mask is
+    /// the error, also one of another database, for which that database answers.
+    pub fn answered(self, source: Uuid, closures: &[AppliedClosure]) -> std::result::Result<Vec<CarriedErase>, Unmasked> {
+        for (issuer, position) in self.resolved {
+            let issuer = Uuid::from_bytes(issuer);
+            let held = closures.iter().any(|closure| closure.issuer == issuer && closure.position == position && !closure.erase.units.is_empty());
+            if !held { return Err(Unmasked { issuer, position }); }
+        }
+        self.own.into_iter().map(|open| {
+            let position = open.erase.position;
+            open.masked(source, closures).ok_or(Unmasked { issuer: source, position })
+        }).collect()
+    }
+}
 
 /// The list of an image, with what its source has to be told about it.
 pub struct OpenErases {
@@ -112,7 +145,7 @@ pub struct OpenErases {
     pub whole_rows: Vec<u64>,
 }
 
-/// The erases that `issuer` committed at or below `through` and that have no receipt, encoded for its image. An image that
+/// The erases that `issuer` committed or resolved at or below `through` and that have no receipt, encoded for its image. An image that
 /// cannot name them all is not made: a ledger that lost an entry is an error, and so is a list of more than `room` bytes.
 /// An erase above the mark was not acknowledged yet, and the next image carries it. If the region is lost before that image,
 /// nothing names it.
@@ -126,7 +159,7 @@ pub async fn open_erases(
     };
     let ActiveErases { listed, short, .. } = active_erases(store, domain, marks, issuer).await?;
     if let Some(short) = short { return Err(short); }
-    let (mut open, mut whole_rows) = (Vec::new(), Vec::new());
+    let (mut open, mut whole_rows) = (ImageErases::default(), Vec::new());
     for position in listed.to_vec().into_iter().filter(|position| *position <= through.0 && Some(*position) <= acknowledged) {
         let archive = marks.ok_or_else(|| unmarked_domain(issuer))?.purge_archive(store);
         if archive.read(issuer, position).await?.is_some() { continue; }
@@ -137,12 +170,15 @@ pub async fn open_erases(
             Err(error) if error.code == crate::errors::ERASE_RETIRED => continue,
             Err(error) => return Err(error),
         };
+        for &(database, at) in &entry.resolves {
+            if archive.read(Uuid::from_bytes(database), at).await?.is_none() { open.resolved.insert((database, at)); }
+        }
         // An entry for another member's erase has no receipt of its own.
         if entry.erase_ordinals.is_empty() || !entry.resolves.is_empty() || entry.part_of.is_some() { continue; }
         if entry.units.is_empty() { whole_rows.push(position); }
-        open.push(ImagedErase::of(issuer, position, entry));
+        open.own.push(ImagedErase::of(issuer, position, entry));
     }
-    let encoded = encode(&open)?;
+    let encoded = open.encode()?;
     if encoded.len() as u64 > room {
         return Err(Anomaly::from_code(crate::errors::ERASE_LEDGER_BUDGET, format!(
             "The open erases of {issuer} take {} bytes in its recovery image and {room} are allowed. Raise domainStorage.eraseLedgerBytes", encoded.len(),
@@ -208,14 +244,32 @@ mod tests {
     /// Unrun.
     #[test]
     fn the_list_of_an_image_reads_back_and_is_refused_out_of_order_or_without_an_operation() {
-        let list = vec![imaged(3), imaged(8)];
-        assert_eq!(decode(&encode(&list).unwrap()).unwrap(), list);
-        assert_eq!(decode(&encode(&[]).unwrap()).unwrap(), Vec::new());
-        assert!(decode(&encode(&[imaged(8), imaged(3)]).unwrap()).is_err());
-        assert!(decode(&encode(&[imaged(3), imaged(3)]).unwrap()).is_err());
+        let read = |own| {
+            let list = ImageErases { own, resolved: [([9; 16], 4)].into() };
+            ImageErases::decode(&list.encode().unwrap()).map(|read| assert_eq!(read, list))
+        };
+        read(vec![imaged(3), imaged(8)]).unwrap();
+        read(vec![]).unwrap();
+        assert!(read(vec![imaged(8), imaged(3)]).is_err());
+        assert!(read(vec![imaged(3), imaged(3)]).is_err());
         let nothing = CarriedErase { erase_ordinals: BTreeSet::new(), ..carried(3) };
-        assert!(decode(&encode(&[ImagedErase { erase: nothing, ..imaged(3) }]).unwrap()).is_err());
-        assert!(decode(b"").is_err());
+        assert!(read(vec![ImagedErase { erase: nothing, ..imaged(3) }]).is_err());
+        assert!(ImageErases::decode(b"").is_err());
+    }
+
+    /// Unrun. The source resolved the erase of an ancestor, whose files it can still hold.
+    #[test]
+    fn an_erase_of_an_ancestor_that_the_source_resolved_is_refused_unless_the_replacement_masks_it() {
+        let ancestor = Uuid::from_u128(9);
+        let named = || ImageErases { own: Vec::new(), resolved: [(ancestor.into_bytes(), 4)].into() };
+        let closure = |issuer, position, units: BTreeSet<[u8; 32]>| AppliedClosure { issuer, position, erase: FamilyEraseEffect {
+            t_e: Timestamp(1), erase_by: Timestamp(2), inflight_micros: 1, units,
+        } };
+        let unmasked = Err(Unmasked { issuer: ancestor, position: 4 });
+        assert_eq!(named().answered(ISSUER, &[]), unmasked);
+        assert_eq!(named().answered(ISSUER, &[closure(ISSUER, 4, [[1; 32]].into()), closure(ancestor, 5, [[1; 32]].into())]), unmasked);
+        assert_eq!(named().answered(ISSUER, &[closure(ancestor, 4, BTreeSet::new())]), unmasked);
+        assert_eq!(named().answered(ISSUER, &[closure(ancestor, 4, [[1; 32]].into())]), Ok(Vec::new()), "its issuer answers for it");
     }
 
     /// Unrun. The second erase was asked for 30 days before its commit, so its files are due a day after its legal deadline.

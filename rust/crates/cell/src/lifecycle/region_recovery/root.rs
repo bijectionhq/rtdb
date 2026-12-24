@@ -374,7 +374,7 @@ pub(in crate::lifecycle) mod tests {
     /// Unrun.
     #[tokio::test]
     async fn a_replacement_keeps_the_open_erases_of_its_source_and_none_is_born_that_lacks_the_mask_of_one() {
-        use rtdb_erase_ledger::carried::{CarriedErase, ImagedErase, units_digest};
+        use rtdb_erase_ledger::carried::{CarriedErase, ImageErases, ImagedErase, units_digest};
 
         let source = HostedCell::new(Arc::new(|| Timestamp(10)));
         source.create(SOURCE).await;
@@ -384,8 +384,8 @@ pub(in crate::lifecycle) mod tests {
         };
         let open = |position| ImagedErase { erase: erase(position), removal_due: Timestamp(40), units: units_digest(&[[6; 32]].into()) };
         let image = async |positions: &[u64]| {
-            let open: Vec<_> = positions.iter().map(|position| open(*position)).collect();
-            let mut image = certified_with(source.logs(), Some(rtdb_store::value_envelope::encode_value(1, &open).unwrap())).await;
+            let open = ImageErases { own: positions.iter().map(|position| open(*position)).collect(), resolved: Default::default() };
+            let mut image = certified_with(source.logs(), Some(open.encode().unwrap())).await;
             let closure = rtdb_keys::family_head::recovery::family_state::FamilyEraseEffect {
                 t_e: Timestamp(20), erase_by: Timestamp(40), inflight_micros: 5, units: [[6; 32]].into(),
             };

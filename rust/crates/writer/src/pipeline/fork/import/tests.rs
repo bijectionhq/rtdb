@@ -1176,7 +1176,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     assert_eq!(imported.owed, image.closures().to_vec(), "the birth root carries the erases the image applied");
 
     // An image above the erase names it for its receipt, and one below it does not.
-    let open = |base: &ImageBase| rtdb_erase_ledger::carried::decode(&base.open_erases).unwrap();
+    let open = |base: &ImageBase| rtdb_erase_ledger::carried::ImageErases::decode(&base.open_erases).unwrap().own;
     assert!(open(image.base()).is_empty());
     let above = committed_cut(&source_cell).await;
     let (_, objects) = image_objects(&source_cell, above, committed).await;

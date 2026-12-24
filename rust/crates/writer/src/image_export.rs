@@ -19,7 +19,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageRecord, ImageSuffix, ImageUnit};
 use rtdb_blob::key::ObjectKey;
-use rtdb_erase_ledger::carried::CarriedErase;
+use rtdb_erase_ledger::carried::{CarriedErase, ImageErases, Unmasked};
 use rtdb_log::{DatabaseLog, segment_log::{ScanError, SegmentLog}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_value::{
@@ -59,13 +59,11 @@ pub struct ExportedBase {
 /// The open erases that the certified `image` names, for which its replacement will answer. Refused where the closures that the
 /// replacement is born under do not hold one of them: its own files would then hold the erased rows and serve them.
 pub fn answered_erases(image: &CertifiedImage) -> Result<Vec<CarriedErase>> {
-    let source = image.database();
-    rtdb_erase_ledger::carried::decode(&image.base().open_erases)?.into_iter().map(|open| {
-        let position = open.erase.position;
-        open.masked(source, image.closures()).ok_or_else(|| Anomaly::from_code(crate::errors::RECOVERY_ERASE_UNSEALED, format!(
-            "The image names an open erase at version {position} that its family head does not hold, so a replacement would show the erased rows",
-        )))
-    }).collect()
+    ImageErases::decode(&image.base().open_erases)?.answered(image.database(), image.closures()).map_err(|Unmasked { issuer, position }| {
+        Anomaly::from_code(crate::errors::RECOVERY_ERASE_UNSEALED, format!(
+            "The image names an open erase of {issuer} at version {position} that its family head does not hold, so a replacement would show the erased rows",
+        ))
+    })
 }
 
 /// The base closure and the committed batches above it, through exactly the cut.
@@ -74,7 +72,7 @@ pub struct ExportedHistory {
     pub suffix: Vec<ImageSuffix>,
     /// The source's deadline slots at exactly the cut, encoded for [`rtdb_keys::family_head::recovery::image::ImageBase`].
     pub deadlines: Zeroizing<Vec<u8>>,
-    /// The source's erases at or below the cut that have no receipt yet, as [`rtdb_erase_ledger::carried`] encodes them.
+    /// The erases that the source committed or resolved at or below the cut and that have no receipt yet, as [`rtdb_erase_ledger::carried`] encodes them.
     pub open_erases: Zeroizing<Vec<u8>>,
 }
 

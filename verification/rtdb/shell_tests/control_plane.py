@@ -4330,7 +4330,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an import refuses an open erase that its family head does not hold, before it writes",
              "        answered_erases(image)?;\n", ("", "        answered_erases(image).ok();\n")),
             ("an open erase is answered for only where the closures of the image hold it",
-             "open.masked(source, image.closures()).ok_or_else(||", ("Some(open.erase).ok_or_else(||",)),
+             ".answered(image.database(), image.closures())", (".answered(image.database(), &[])",)),
             ("an import keeps the open erases that its replacement masks, before the birth root",
              "                self.keep_open_erases(*source, image).await?;\n", ("",)),
             ("the receipt of a carried erase waits for the statement about every lost region",
