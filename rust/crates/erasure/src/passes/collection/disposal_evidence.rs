@@ -4,7 +4,7 @@ use super::{Reclamation, coverage::StoredGenerations, lineage};
 use crate::passes::collector::{RuledDrop, RuledDrops};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
-use rtdb_lineage::{lineage::{hold_fence::HoldFence, owed_erase::OwedErase, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, lineage_secrets};
+use rtdb_lineage::{lineage::{hold_fence::{self, HoldFence}, owed_erase::OwedErase, unread::{DisposedUnread, StatedStore, UnreadableProof, UnreadableRange}}, lineage_secrets};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
@@ -69,6 +69,8 @@ pub enum UnreadWait {
     LostHolds { holds: usize, units: usize },
     /// The record of the legal holds that the ended database left can not be read, or takes no more, with `code`.
     LostHoldsUnread { code: String },
+    /// The ended database left legal holds that no clear and current decision covers.
+    HoldRelease,
     /// Nobody can read where the successor of this declared loss starts: reading its End fails with `code`, or no
     /// record of the loss is kept.
     LossStart { code: Option<String> },
@@ -145,6 +147,9 @@ impl std::fmt::Display for UnreadWait {
                         stands in the family's fence slot stops every other hold and restore of the family. A person puts the object back from a version of the bucket, or the custodian of the legal holds \
                         decides, which writes the record anew: for a declared loss with `decide_loss_holds`, for a drop with the hold \
                         decision in its order."),
+            Self::HoldRelease => write!(f, "The ended database left legal holds, or the record of them failed, and the hold decision in the \
+                        order of its drop is missing or may be older than one of them. The database and the units of its holds are kept. \
+                        A person puts a failed record back from a version of the bucket, or the custodian of the legal holds decides."),
             Self::LossStart { code } => {
                 write!(f, "The record of this declared loss does not say where its successor starts, because ")?;
                 match code {
@@ -329,6 +334,28 @@ async fn dropped_original(store: &UnitStore, parent: Uuid, drops: &dyn RuledDrop
     })
 }
 
+/// The hold decision that the order of the drop carries, and whether a hold can have followed it. `None` without a usable one.
+async fn ordered_holds<'a>(store: &UnitStore, inquiry: &'a UnreadInquiry<'_>) -> Option<(&'a String, LaterHolds)> {
+    let OrderedHolds::Clear { decision, listed, ended, writer_epoch, ruling } = &inquiry.holds else { return None };
+    Some((decision, later_holds(store, inquiry.ended.db(), *listed, *ended, *writer_epoch, *ruling, inquiry.dropped).await))
+}
+
+/// What the custodian's decision says about the holds that the ended database left. The incident of an admitted disposal keeps
+/// the answer after the records are gone that it was judged on.
+pub(in crate::passes) async fn hold_ruling(store: &UnitStore, inquiry: &UnreadInquiry<'_>) -> Result<hold_fence::HoldRuling> {
+    let database = inquiry.ended.db();
+    if inquiry.ended.kind() != EndKind::Dropped { return Ok(hold_fence::HoldRuling::NeverOpened); }
+    if CollectionRecords::new(store).disposal_admitted(database).await?
+        && DisposedUnread::of(store, database).await?.is_some_and(|record| record.end == inquiry.ended.end().0)
+    {
+        return Ok(hold_fence::HoldRuling::Decided { current: true });
+    }
+    Ok(match ordered_holds(store, inquiry).await {
+        Some((_, later)) => hold_fence::HoldRuling::Decided { current: later != LaterHolds::Possible },
+        None => hold_fence::HoldRuling::Unknown,
+    })
+}
+
 pub(in crate::passes) fn unreadable(history: &UncoveredHistory) -> Vec<UnreadableRange> {
     history.unreadable().iter().map(|range| UnreadableRange {
         from: range.from, through: range.through,
@@ -378,8 +405,7 @@ impl Reader<'_, '_> {
         let Some(inquiry) = self.inquiry.filter(|inquiry| inquiry.ended.kind() == EndKind::Dropped) else {
             return Ok(UnreadEvidence::unknown());
         };
-        let OrderedHolds::Clear { decision, listed, ended, writer_epoch, ruling } = &inquiry.holds else { return Ok(self.waits(UnreadWait::HoldDecision)) };
-        let later_holds = later_holds(store, database, *listed, *ended, *writer_epoch, *ruling, inquiry.dropped).await;
+        let Some((decision, later_holds)) = ordered_holds(store, inquiry).await else { return Ok(self.waits(UnreadWait::HoldDecision)) };
         if later_holds == LaterHolds::Possible { return Ok(self.waits(UnreadWait::LaterHold)); }
         let Some(mark) = inquiry.mark else { return Ok(self.waits(UnreadWait::MaskingMark)) };
         let end = inquiry.ended.end().0;

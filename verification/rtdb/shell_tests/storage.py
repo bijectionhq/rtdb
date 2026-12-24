@@ -72,7 +72,17 @@ class StorageShellTests(ShellCase):
             ('hold-lease-settle', "a drop states whether somebody may have been told of a hold before its mark closes",
              'LostHolds::open(store, ended.db(), told).await?;', ('',)),
             ('hold-lease-settle', "the custodian's decision is recorded before the holds of the lost database are released",
-             'LostHolds::decide(self.store, named.database).await?;', ('',)),
+             'self.release_lost_holds(named.database).await?;', ('',)),
+            ('hold-lease-settle', "a lost database's holds are released only on the decision that is recorded about its loss",
+             'Some(record) if record.decided() => HoldRuling::Decided', ('Some(_) => HoldRuling::Decided',)),
+            ('hold-lease-settle', "a pass over a drop releases its holds only on the ruling of its order, read after the record",
+             'let ruling = disposal_evidence::hold_ruling(store, inquiry).await?;', ('let ruling = HoldRuling::Decided { current: true };',)),
+            ('hold-lease-settle', "a drop retires only once its holds are released",
+             'if inquiry.mark.is_some() && !self.release_holds(&inquiry).await? {', ('if false {',)),
+            ('hold-lease-settle', "the ruling of a drop is current only where no later hold is possible",
+             'current: later != LaterHolds::Possible }', ('current: true }',)),
+            ('hold-lease-settle', "a decision is written only over the version it was judged on",
+             'record.stored(store, tag.as_ref()).await', ('record.stored(store, None).await',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

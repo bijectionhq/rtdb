@@ -176,11 +176,13 @@ pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid,
     Ok(())
 }
 
-/// Whether a legal hold that the lost `database` left waits for the custodian, or its record is missing or can not be read. A
-/// database without a birth record has no family whose slot it could stand in.
+/// Whether a legal hold that the lost `database` left waits for the custodian: on its record or still in the slot of the family,
+/// or the record is missing or can not be read. A database without a birth record has no family whose slot it could stand in.
 pub(super) async fn holds_wait(store: &UnitStore, database: Uuid) -> Result<bool> {
     match LostHolds::of(store, database).await {
-        Ok(Some(record)) => Ok(record.kept().next().is_some()),
+        Ok(Some(record)) if record.kept().next().is_some() => Ok(true),
+        Ok(Some(_)) => Ok(lineage_secrets::has_birth(store, database).await?
+            && HoldFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await?),
         Ok(None) => lineage_secrets::has_birth(store, database).await,
         Err(error) if error.fate().turn() == Turn::Stop => Ok(true),
         Err(error) => Err(error),
@@ -201,8 +203,9 @@ pub(super) async fn holds_wait(store: &UnitStore, database: Uuid) -> Result<bool
 pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: LostEnd) -> Result<()> {
     let (store, database) = (storage.store().as_ref(), lost.db());
     // The call that recorded the decision can have stopped before it released the holds.
-    if CollectionRecords::new(store).loss_holds(database).await.is_ok_and(|holds| holds.is_some_and(|holds| holds.decided())) {
-        LostHolds::decide(store, database).await?;
+    let records = CollectionRecords::new(store);
+    if records.loss_holds(database).await.is_ok_and(|holds| holds.is_some_and(|holds| holds.decided())) {
+        records.release_lost_holds(database).await?;
     }
     // Its disposal has forgotten the family, or its birth record was lost, which the disposal tells.
     if !lineage_secrets::has_birth(store, database).await? { return Ok(()); }
@@ -216,6 +219,8 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
             marks.close(store, lost).await?
         }
         MarkStanding::Lost => {
+            // Its holds have a record too. Otherwise a loss that left none looks like one whose record was lost.
+            LostHolds::open(store, database, !lost.sealed_at_end()).await?;
             if HoldFence::stands(store, family, database).await? {
                 ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(storage.incidents());
             }

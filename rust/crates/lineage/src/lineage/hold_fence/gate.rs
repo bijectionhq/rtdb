@@ -673,7 +673,7 @@ mod tests {
             HoldFence::release_ended(&store, FAMILY, FAMILY).await.unwrap();
             assert!(!HoldFence::stands(&store, FAMILY, FAMILY).await.unwrap(), "another hold of the family can open");
             assert_eq!(renewed(&gate).await, kept);
-            LostHolds::decide(&store, FAMILY).await.unwrap();
+            LostHolds::decided_by_the_custodian(&store, FAMILY).await;
             assert!(renewed(&gate).await.is_open());
         }
     }
@@ -706,7 +706,7 @@ mod tests {
             assert_eq!(renewed(&gate).await, kept);
             assert_eq!(renewed(&gate_after_a_loss(&store)).await, kept, "a gate that never saw the instance knows the units too");
 
-            LostHolds::decide(&store, FAMILY).await.unwrap();
+            LostHolds::decided_by_the_custodian(&store, FAMILY).await;
             assert!(renewed(&gate).await.is_open());
             let record = LostHolds::of(&store, FAMILY).await.unwrap().unwrap();
             assert!(record.holds.len() == 1 && record.holds[0].units.is_empty(), "the digests go with the decision");
@@ -720,7 +720,7 @@ mod tests {
         let store = Arc::new(rtdb_unit_store::memory::units());
         let gate = gate_after_a_loss(&store);
         assert!(renewed(&gate).await.all);
-        LostHolds::decide(&store, FAMILY).await.unwrap();
+        LostHolds::decided_by_the_custodian(&store, FAMILY).await;
         assert!(renewed(&gate).await.is_open());
     }
 

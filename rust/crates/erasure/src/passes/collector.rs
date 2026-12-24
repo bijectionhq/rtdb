@@ -4,9 +4,9 @@ use logkeeper_contract::{BoxFuture, Refusal};
 use rtdb_log::{DatabaseLog, KeeperTime, Witnessed, deadline::{CopyBasis, EndedCopies, UnreadHead}};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, HoldRuling, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
-use rtdb_lineage::{lineage::{self, lost_holds::LostHolds, owed_erase::OwedErase}, lineage_secrets};
+use rtdb_lineage::{lineage::{self, lost_holds::{HoldRelease, LostHolds}, owed_erase::OwedErase}, lineage_secrets};
 use rtdb_log::{ended::{EndKind, LogEnded}, unread::{DestroyedStores, NoneDestroyed}};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, outcome::Turn, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::collection::{DisposalProgress, Reclamation, disposal_evidence::{self, Finding, UnreadInquiry, UnreadWait}};
@@ -196,13 +196,17 @@ impl Collector {
                     format!("The database's generation range is not certified for disposal{reason}")))
             }
             DisposalVerdict::Await(AwaitReason::HoldInstanceStands) => {
-                // A closed mark settled every instance the database issued. Without one nothing ever will.
-                // With one, the record of the database's legal holds was damaged or full. The order's decision about holds, which
-                // this verdict comes after, writes it anew, and the next pass frees the slot.
-                if inquiry.mark.is_some() {
-                    LostHolds::decide(self.storage.store().as_ref(), database).await?;
-                } else {
-                    super::erasure::ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(self.storage.incidents());
+                // Without a closed mark nothing ever settles the instance. With one, a delayed writer added it after the settlement,
+                // and the next pass takes it. Or the record of the database's legal holds failed, and then only the custodian's
+                // decision writes that anew. This verdict says nothing about that decision.
+                let store = self.storage.store().as_ref();
+                match &inquiry.mark {
+                    Some(mark) => match mark.settle_instances(store, lineage_secrets::lineage_of(store, database).await?).await {
+                        Ok(_) => {}
+                        Err(error) if error.fate().turn() == Turn::Stop => { self.release_holds(&inquiry).await?; }
+                        Err(error) => return Err(error),
+                    },
+                    None => super::erasure::ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(self.storage.incidents()),
                 }
                 reclamation.disposal_progress(database).await
             }
@@ -215,10 +219,9 @@ impl Collector {
                     EndKind::Dropped => DisposalEnd::Dropped { end: ended.end().0 },
                     EndKind::UnsealedFork => DisposalEnd::UnsealedFork { end: ended.end().0 },
                 };
-                // The order's decision about legal holds admitted this, also for those that the database left in the family's slot.
-                let store = self.storage.store().as_ref();
-                if inquiry.mark.is_some() && !LostHolds::of(store, database).await.is_ok_and(|holds| holds.is_some_and(|holds| holds.is_final())) {
-                    LostHolds::decide(store, database).await?;
+                // A certified log admits this without any decision about legal holds, so the holds that the database left are asked for.
+                if inquiry.mark.is_some() && !self.release_holds(&inquiry).await? {
+                    return reclamation.disposal_progress(database).await;
                 }
                 reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;
                 if let Some(parent) = plan.parent_for_tombstone {
@@ -230,6 +233,22 @@ impl Collector {
             }
             DisposalVerdict::Sweep => reclamation.collect_disposed(log).await,
         }
+    }
+
+    /// Releases the legal holds that the ended database left, if the custodian's decision covers them. False where one waits without
+    /// such a decision, which an operator is told of, or where the record changed meanwhile. The next pass asks again.
+    async fn release_holds(&self, inquiry: &UnreadInquiry<'_>) -> Result<bool> {
+        let (store, database) = (self.storage.store().as_ref(), inquiry.ended.db());
+        let seen = LostHolds::seen(store, database).await?;
+        if seen.is_final() { return Ok(true); }
+        let ruling = disposal_evidence::hold_ruling(store, inquiry).await?;
+        let waits = seen.waits();
+        let Some(release) = HoldRelease::decide(seen, ruling) else {
+            if !waits { return Ok(true); }
+            super::erasure::ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldRelease }.raise(self.storage.incidents());
+            return Ok(false);
+        };
+        LostHolds::decide(store, release).await
     }
 
     /// Destroys what the cut-off writer of the disposed `database` stored after the last sweep. `None` until its last write

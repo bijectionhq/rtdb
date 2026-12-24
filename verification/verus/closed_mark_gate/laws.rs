@@ -1,5 +1,5 @@
 // What a gate may conclude from the masking mark of an issuer whose publication is gone from the fence slot.
-use crate::{drain_step::{Gates, HoldRecord, ReadMark, drained, gates, hold_over, leaves_slot}, join, join::mark_covers, register::Ruling, register_step::{MarkRegister, advancing, closing}};
+use crate::{drain_step::{Gates, HoldRecord, HoldRuling, ReadMark, drained, gates, hold_over, leaves_slot, releases}, join, join::mark_covers, register::Ruling, register_step::{MarkRegister, advancing, closing}};
 use vstd::prelude::*;
 
 verus! {
@@ -74,6 +74,16 @@ fn a_drained_instance_gates_no_more_than_its_hold(hold: Option<HoldRecord>)
     let gated = gates(true, hold, true);
     assert(!(gated is Everything));
     assert((hold matches Some(hold) ==> hold.decided) ==> gated is Nothing);
+}
+
+/// GATE-9: a hold that a caller may have been told of stops to gate only by a decision of the custodian that no later hold makes
+/// out of date, or because its database never took a write. Nothing that a pass concludes from anything else releases it.
+fn a_told_hold_is_released_only_by_a_current_decision(drained: bool, hold: HoldRecord, ruling: HoldRuling, named: bool)
+    requires hold.told, !hold.decided,
+{
+    let after = HoldRecord { decided: releases(ruling), ..hold };
+    let gated = gates(drained, Some(after), named);
+    assert(gated is Nothing ==> ruling is NeverOpened || ruling == (HoldRuling::Decided { current: true }));
 }
 
 }

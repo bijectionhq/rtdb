@@ -13,7 +13,7 @@ use rtdb_value::error::{BusyKind, Kind};
 
 mod drain_step;
 mod gate;
-pub use drain_step::{HoldRecord, ReadMark, hold_over, leaves_slot};
+pub use drain_step::{HoldRecord, HoldRuling, ReadMark, hold_over, leaves_slot, releases};
 pub use gate::{Closes, GateCheck, GateTicket, HoldGate, HoldMarks, HOLD_LEASE, hold_poll};
 
 const SLOT_FORMAT: u8 = 6;

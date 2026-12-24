@@ -23,7 +23,7 @@ use bytes::Bytes;
 use logkeeper_contract::Refusal;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_history::frame_header::FrameCoordinates;
-use rtdb_lineage::lineage::lost_holds::LostHolds;
+use rtdb_lineage::lineage::{hold_fence::HoldRuling, lost_holds::{HoldRelease, LostHolds}};
 use rtdb_log::lost_end::LostEnd;
 use rtdb_unit_store::{passthrough::Passthrough, publication::{claims::Claimant, ending::{self, EndMark}}};
 use rtdb_value::coord::Version;
@@ -339,11 +339,27 @@ impl CollectionRecords<'_> {
         Ok(Some(match held.decide(named, decision, now) {
             Ok(next) => {
                 self.replace_loss_holds(&held, &tag, next).await?;
-                LostHolds::decide(self.store, named.database).await?;
+                self.release_lost_holds(named.database).await?;
                 Ok(next)
             }
             Err(refusal) => Err(refusal),
         }))
+    }
+
+    /// Releases the holds that the lost `database` left, if the custodian decided about its loss. A recorded decision stands for
+    /// ever, and the lost log takes no commit after its end, so nothing makes the decision out of date.
+    pub async fn release_lost_holds(&self, database: Uuid) -> Result<()> {
+        let mut backoff = self.store.cas_backoff();
+        loop {
+            backoff.wait().await;
+            let seen = LostHolds::seen(self.store, database).await?;
+            let ruling = match self.loss_holds(database).await? {
+                Some(record) if record.decided() => HoldRuling::Decided { current: true },
+                _ => HoldRuling::Unknown,
+            };
+            let Some(release) = HoldRelease::decide(seen, ruling) else { return Ok(()) };
+            if LostHolds::decide(self.store, release).await? { return Ok(()); }
+        }
     }
 
     /// Ends the wait of `lost` because the caller found nothing of its remains. The record permits no deletion, so nothing is

@@ -12,7 +12,7 @@
 
 use rtdb_value::outcome::Turn;
 
-use super::{*, hold_fence::{FenceIdentity, FenceInstance, FencePhase, HoldRecord, hold_over, leaves_slot}, unread::read_record};
+use super::{*, hold_fence::{FenceIdentity, FenceInstance, FencePhase, HoldRecord, HoldRuling, hold_over, leaves_slot, releases}, unread::read_record};
 
 const RECORD_FORMAT: u8 = 1;
 
@@ -42,6 +42,43 @@ pub struct LostHolds {
     /// Whether the custodian of the legal holds decided about this end.
     pub decided: bool,
     pub holds: Vec<LostHold>,
+}
+
+/// The record of one ended database as one read found it, also where it is missing or damaged.
+pub struct SeenHolds {
+    /// Where the stored one is missing or damaged, this says that somebody may have been told and that nobody decided.
+    record: LostHolds,
+    failed: bool,
+    tag: Option<Tag>,
+}
+
+impl SeenHolds {
+    /// Whether no hold waits for a decision, whatever is handed over later.
+    pub fn is_final(&self) -> bool { self.record.is_final() }
+
+    /// Whether a hold that it names waits for a decision, or nobody knows which ones it named.
+    pub fn waits(&self) -> bool { self.failed || self.record.kept().next().is_some() }
+}
+
+/// The custodian's decision about the legal holds of one ended database, bound to the version of the record that was read
+/// before the decision was judged. Only [`Self::decide`] makes one, and it serves once.
+///
+/// ```compile_fail,E0451
+/// fn forged(seen: rtdb_lineage::lineage::lost_holds::SeenHolds) -> rtdb_lineage::lineage::lost_holds::HoldRelease {
+///     rtdb_lineage::lineage::lost_holds::HoldRelease { seen }
+/// }
+/// ```
+///
+/// ```compile_fail,E0382
+/// use rtdb_lineage::lineage::lost_holds::HoldRelease;
+/// fn twice(release: HoldRelease) -> (HoldRelease, HoldRelease) { (release, release) }
+/// ```
+#[must_use]
+pub struct HoldRelease { seen: SeenHolds }
+
+impl HoldRelease {
+    /// The one constructor. `ruling` was judged after `seen` was read, and about the same database.
+    pub fn decide(seen: SeenHolds, ruling: HoldRuling) -> Option<Self> { releases(ruling).then_some(Self { seen }) }
 }
 
 fn record_key(database: Uuid) -> Result<ObjectKey> {
@@ -108,26 +145,37 @@ impl LostHolds {
         }
     }
 
-    /// Records that the custodian decided, which releases every hold of `database`, also one that is handed over later. The
-    /// digests of the units go in the same step, because nothing asks for them any more. It
-    /// writes over a record that can not be read, because the decision is about whatever that one named.
-    pub async fn decide(store: &UnitStore, database: Uuid) -> Result<()> {
-        let mut backoff = store.cas_backoff();
-        loop {
-            backoff.wait().await;
-            let (mut record, tag) = match Self::read(store, database).await {
-                Ok(read) => read.map_or_else(|| (Self::unstated(database), None), |(record, tag)| (record, Some(tag))),
-                Err(error) if error.fate().turn() == Turn::Stop => {
-                    let Some((_, tag)) = store.get_tagged(&record_key(database)?).await? else { continue };
-                    (Self::unstated(database), Some(tag))
-                }
-                Err(error) => return Err(error),
-            };
-            if record.decided { return Ok(()); }
-            record.decided = true;
-            for hold in &mut record.holds { hold.units.clear(); }
-            if record.stored(store, tag.as_ref()).await? { return Ok(()); }
-        }
+    /// Reads the record of `database` for a decision about it.
+    pub async fn seen(store: &UnitStore, database: Uuid) -> Result<SeenHolds> {
+        // The tag is read first, so a record that is put back meanwhile is not taken for the damaged one.
+        let tag = store.get_tagged(&record_key(database)?).await?.map(|(_, tag)| tag);
+        Ok(match Self::read(store, database).await {
+            Ok(Some((record, tag))) => SeenHolds { record, failed: false, tag: Some(tag) },
+            Ok(None) => SeenHolds { record: Self::unstated(database), failed: true, tag: None },
+            Err(error) if error.fate().turn() == Turn::Stop => SeenHolds { record: Self::unstated(database), failed: true, tag },
+            Err(error) => return Err(error),
+        })
+    }
+
+    /// Records that the custodian decided, which releases every hold of the database. One that is handed over later is released
+    /// too: its instance was not in the slot when the database ended, so its writer had committed nothing and told nobody. The
+    /// digests of the units go in the same step, because nothing asks for them any more. It writes over a record that can not
+    /// be read, because the decision is about whatever that one named.
+    ///
+    /// False if the record changed since it was read. Nothing is released then, and the decision has to be judged again.
+    pub async fn decide(store: &UnitStore, release: HoldRelease) -> Result<bool> {
+        let SeenHolds { mut record, tag } = release.seen;
+        if record.decided { return Ok(true); }
+        record.decided = true;
+        for hold in &mut record.holds { hold.units.clear(); }
+        record.stored(store, tag.as_ref()).await
+    }
+
+    #[cfg(test)]
+    pub(super) async fn decided_by_the_custodian(store: &UnitStore, database: Uuid) {
+        let seen = Self::seen(store, database).await.unwrap();
+        let release = HoldRelease::decide(seen, HoldRuling::Decided { current: true }).unwrap();
+        assert!(Self::decide(store, release).await.unwrap());
     }
 
     /// Writes this record over the one under `tag`, or as the first one. Whether it was written.
@@ -197,7 +245,7 @@ mod tests {
         assert!(SlotRecord::current(&store, LOST).await.unwrap().instances.is_empty());
         assert_eq!(record.kept().map(|hold| hold.units.clone()).collect::<Vec<_>>(), [BTreeSet::from([UNIT])]);
 
-        LostHolds::decide(&store, LOST).await.unwrap();
+        LostHolds::decided_by_the_custodian(&store, LOST).await;
         let record = LostHolds::of(&store, LOST).await.unwrap().unwrap();
         assert!(record.is_over(&identity) && record.kept().next().is_none());
         assert_eq!(record.holds.len(), 1, "the record still says which hold it was");
@@ -235,9 +283,26 @@ mod tests {
         let standing = SlotRecord::current(&store, LOST).await.unwrap().instances;
         assert_eq!(standing.iter().map(|instance| instance.identity).collect::<Vec<_>>(), [second], "only the publication of an erase goes");
 
-        LostHolds::decide(&store, LOST).await.unwrap();
+        LostHolds::decided_by_the_custodian(&store, LOST).await;
         let record = HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
         assert!(record.is_over(&second) && SlotRecord::current(&store, LOST).await.unwrap().instances.is_empty());
+    }
+
+    /// Unrun. Nothing but a clear and current decision releases a told hold, and one that was judged on an older record releases
+    /// nothing.
+    #[tokio::test]
+    async fn a_told_hold_leaves_the_record_only_by_a_current_decision_on_what_it_names() {
+        let store = rtdb_unit_store::memory::units();
+        LostHolds::open(&store, LOST, true).await.unwrap();
+        for ruling in [HoldRuling::Unknown, HoldRuling::Decided { current: false }] {
+            assert!(HoldRelease::decide(LostHolds::seen(&store, LOST).await.unwrap(), ruling).is_none());
+        }
+        let stale = HoldRelease::decide(LostHolds::seen(&store, LOST).await.unwrap(), HoldRuling::Decided { current: true }).unwrap();
+        placed(&store).await;
+        HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
+        assert!(!LostHolds::decide(&store, stale).await.unwrap());
+        let record = LostHolds::of(&store, LOST).await.unwrap().unwrap();
+        assert!(!record.decided && record.waiting() == (1, 1));
     }
 
     /// Unrun. The largest record that fits is taken, and the instance that passes the limit is refused by name.

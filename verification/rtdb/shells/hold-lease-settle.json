@@ -70,7 +70,9 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "a drop states whether somebody may have been told of a hold before its mark closes": "let told = OwedErase::of\\(store, ended\\.db\\(\\)\\)\\.await\\?\\.is_some_and\\(\\|record\\| !record\\.unreadable\\.is_empty\\(\\)\\);\\s*LostHolds::open\\(store, ended\\.db\\(\\), told\\)\\.await\\?;\\s*marks\\.close\\(store, ended\\)\\.await"
+        "a drop states whether somebody may have been told of a hold before its mark closes": "let told = OwedErase::of\\(store, ended\\.db\\(\\)\\)\\.await\\?\\.is_some_and\\(\\|record\\| !record\\.unreadable\\.is_empty\\(\\)\\);\\s*LostHolds::open\\(store, ended\\.db\\(\\), told\\)\\.await\\?;\\s*marks\\.close\\(store, ended\\)\\.await",
+        "a pass over a drop releases its holds only on the ruling of its order, read after the record": "let seen = LostHolds::seen\\(store, database\\)\\.await\\?;\\s*if seen\\.is_final\\(\\) \\{ return Ok\\(true\\); \\}\\s*let ruling = disposal_evidence::hold_ruling\\(store, inquiry\\)\\.await\\?;[\\s\\S]*?HoldRelease::decide\\(seen, ruling\\)",
+        "a drop retires only once its holds are released": "if inquiry\\.mark\\.is_some\\(\\) && !self\\.release_holds\\(&inquiry\\)\\.await\\? \\{\\s*return reclamation\\.disposal_progress\\(database\\)\\.await;\\s*\\}\\s*reclamation\\.record_disposal\\("
       }
     },
     {
@@ -78,7 +80,24 @@
         "rust/crates/reclaim-ledger/src/collection/loss_holds.rs"
       ],
       "require": {
-        "the custodian's decision is recorded before the holds of the lost database are released": "self\\.replace_loss_holds\\(&held, &tag, next\\)\\.await\\?;\\s*LostHolds::decide\\(self\\.store, named\\.database\\)\\.await\\?;"
+        "the custodian's decision is recorded before the holds of the lost database are released": "self\\.replace_loss_holds\\(&held, &tag, next\\)\\.await\\?;\\s*self\\.release_lost_holds\\(named\\.database\\)\\.await\\?;",
+        "a lost database's holds are released only on the decision that is recorded about its loss": "let seen = LostHolds::seen\\(self\\.store, database\\)\\.await\\?;\\s*let ruling = match self\\.loss_holds\\(database\\)\\.await\\? \\{\\s*Some\\(record\\) if record\\.decided\\(\\) => HoldRuling::Decided \\{ current: true \\},\\s*_ => HoldRuling::Unknown,\\s*\\};\\s*let Some\\(release\\) = HoldRelease::decide\\(seen, ruling\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
+      ],
+      "require": {
+        "the ruling of a drop is current only where no later hold is possible": "Some\\(\\(_, later\\)\\) => hold_fence::HoldRuling::Decided \\{ current: later != LaterHolds::Possible \\},\\s*None => hold_fence::HoldRuling::Unknown,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/lineage/src/lineage/lost_holds.rs"
+      ],
+      "require": {
+        "a decision is written only over the version it was judged on": "let SeenHolds \\{ mut record, tag \\} = release\\.seen;[\\s\\S]*?record\\.stored\\(store, tag\\.as_ref\\(\\)\\)\\.await"
       }
     }
   ]

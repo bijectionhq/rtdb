@@ -60,6 +60,30 @@ pub fn leaves_slot(closed: bool, hold: HoldRecord) -> bool { closed && hold.hand
 ))]
 pub fn hold_over(closed: bool, hold: HoldRecord) -> bool { leaves_slot(closed, hold) && (!hold.told || hold.decided) }
 
+/// What is known of the custodian's decision about the legal holds that one ended database left.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum HoldRuling {
+    /// Nobody decided about this database, or nothing says so for certain.
+    Unknown,
+    /// The custodian decided about this database. `current` where no hold can have been placed after what the decision saw.
+    Decided { current: bool },
+    /// The database never opened for writes, so it acknowledged no hold.
+    NeverOpened,
+}
+
+/// Whether the ruling releases the holds that are on record. This is the only way to do so where somebody may have been told.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> ruling is NeverOpened || ruling == (HoldRuling::Decided { current: true }),
+))]
+pub fn releases(ruling: HoldRuling) -> bool {
+    match ruling {
+        HoldRuling::Decided { current } => current,
+        HoldRuling::NeverOpened => true,
+        HoldRuling::Unknown => false,
+    }
+}
+
 /// What an instance of an issuer with a closed mark still gates.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]

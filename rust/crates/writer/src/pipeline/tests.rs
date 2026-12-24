@@ -5241,7 +5241,7 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
 #[tokio::test]
 async fn a_hold_of_a_lost_database_leaves_the_slot_on_record_and_waits_for_the_custodian() {
     use rtdb_format::log_record::scope::FreezeAttempt;
-    use rtdb_lineage::lineage::{hold_fence::{HoldFence, HoldOpen}, lost_holds::LostHolds};
+    use rtdb_lineage::lineage::{hold_fence::{HoldFence, HoldOpen, HoldRuling}, lost_holds::{HoldRelease, LostHolds}};
 
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let store = cell.store.as_ref();
@@ -5264,7 +5264,9 @@ async fn a_hold_of_a_lost_database_leaves_the_slot_on_record_and_waits_for_the_c
     let record = LostHolds::of(store, DATABASE).await.unwrap().unwrap();
     assert_eq!((record.told, record.holds.len()), (!witness.sealed_at_end(), 2));
     assert_eq!(record.kept().count(), if record.told { 2 } else { 0 });
-    LostHolds::decide(store, DATABASE).await.unwrap();
+    let seen = LostHolds::seen(store, DATABASE).await.unwrap();
+    let release = HoldRelease::decide(seen, HoldRuling::Decided { current: true }).unwrap();
+    assert!(LostHolds::decide(store, release).await.unwrap());
     assert_eq!(LostHolds::of(store, DATABASE).await.unwrap().unwrap().kept().count(), 0);
 }
 

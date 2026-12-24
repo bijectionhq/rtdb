@@ -1,9 +1,12 @@
 {
-  "summary": "When a gate stops to wait for an ancestor's erase whose fence instance is gone: its mark covers the erase, or the mark is closed below it and the member is flagged with what the issuer never published. The caller reads the flag from the issuer's stored record, which follows every flag. And when the instance of an ended issuer's legal hold ends: it is on the issuer's record before it leaves the slot or a gate ignores it, and where a caller may have been told of the hold, a gate waits for the custodian's decision. It gates its units until then, also where its erase was committed and lost, and every unit where nobody knows its units.",
+  "summary": "When a gate stops to wait for an ancestor's erase whose fence instance is gone: its mark covers the erase, or the mark is closed below it and the member is flagged with what the issuer never published. The caller reads the flag from the issuer's stored record, which follows every flag. And when the instance of an ended issuer's legal hold ends: it is on the issuer's record before it leaves the slot or a gate ignores it, and where a caller may have been told of the hold, a gate waits for the custodian's decision. It gates its units until then, also where its erase was committed and lost, and every unit where nobody knows its units. A told hold is released only by a clear decision that no later hold makes out of date.",
   "caller_sources": [
     "rust/crates/lineage/src/lineage/hold_fence/gate.rs",
     "rust/crates/erasure/src/passes/owed_erase.rs",
-    "rust/crates/lineage/src/lineage/lost_holds.rs"
+    "rust/crates/lineage/src/lineage/lost_holds.rs",
+    "rust/crates/erasure/src/passes/collector.rs",
+    "rust/crates/reclaim-ledger/src/collection/loss_holds.rs",
+    "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -28,7 +31,9 @@
     "proof::laws::a_decision_or_a_clean_end_frees_the_family": "verification/verus/closed_mark_gate/laws.rs",
     "proof::drain_step::gates": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
     "proof::laws::a_told_hold_gates_from_the_loss_to_the_decision": "verification/verus/closed_mark_gate/laws.rs",
-    "proof::laws::a_drained_instance_gates_no_more_than_its_hold": "verification/verus/closed_mark_gate/laws.rs"
+    "proof::laws::a_drained_instance_gates_no_more_than_its_hold": "verification/verus/closed_mark_gate/laws.rs",
+    "proof::drain_step::releases": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::laws::a_told_hold_is_released_only_by_a_current_decision": "verification/verus/closed_mark_gate/laws.rs"
   },
   "controls": {
     "a_closed_mark_opens_without_the_flag": {
@@ -231,6 +236,57 @@
         {
           "file": "verification/verus/closed_mark_gate/laws.rs",
           "function": "a_told_hold_gates_from_the_loss_to_the_decision",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_pass_releases_without_a_decision": {
+      "defect": "A disposal pass releases told holds although nothing is known of a decision, as one did when an instance stood in the slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "HoldRuling::Unknown => false,",
+          "replace": "HoldRuling::Unknown => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "releases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_decision_releases_a_later_hold": {
+      "defect": "A decision releases a hold that was placed after what the decision saw.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "HoldRuling::Decided { current } => current,",
+          "replace": "HoldRuling::Decided { current: _ } => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "releases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_the_ruling": {
+      "defect": "The contract does not say when a ruling releases.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "    out <==> ruling is NeverOpened || ruling == (HoldRuling::Decided { current: true }),",
+          "replace": "    ruling is NeverOpened ==> out,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "a_told_hold_is_released_only_by_a_current_decision",
           "category": "assertion failed"
         }
       ]

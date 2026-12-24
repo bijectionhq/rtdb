@@ -1817,7 +1817,7 @@ class ReclamationShellTests(ShellCase):
             ("a line goes back to the fork that began it through declared losses only",
              "if birth.birth != Birth::DeclaredLoss { return Ok(Some(birth.database)); }", "return Ok(Some(birth.database));"),
             ("the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin",
-             "*ended, *writer_epoch, *ruling, inquiry.dropped).await;", "*ended, Some(0), *ruling, inquiry.dropped).await;"),
+             "*ended, *writer_epoch, *ruling, inquiry.dropped).await", "*ended, Some(0), *ruling, inquiry.dropped).await"),
             ("the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin",
              "parent: lineage::forked_from(store, parent).await.ok()?.map(|parent| parent.as_u128()),", "parent: None,"),
             ("the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin",
