@@ -108,6 +108,8 @@ pub mod hash;
 pub mod hashing;
 pub mod id;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod identity;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod iid_order;
 pub mod index_key;
 pub mod instant_text;

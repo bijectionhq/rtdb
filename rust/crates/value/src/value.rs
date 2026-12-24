@@ -5,6 +5,8 @@ use arrow_array::Array;
 use crate::{error::{Anomaly, Result}, id::{EntityId, Keyword}, list_value::{ListValue, ListView}, logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit}};
 use crate::calendar::{CalendarDate, CivilDate, DateUnit};
 use crate::coercion::{Entering, refusal};
+use crate::framing::Framing;
+use crate::identity::{self, Held};
 use serde::{Deserialize, Serialize};
 
 /// A value of a cell, a parameter or an expression.
@@ -79,23 +81,87 @@ mod float64_bits {
 }
 
 impl Value {
+    /// This value without its members, as [`identity`] reads it.
+    fn held(&self) -> Held<'_> {
+        match self {
+            Self::Undefined => Held::Undefined,
+            Self::Null => Held::Null,
+            Self::Bool(value) => Held::Bool(*value),
+            Self::I8(value) => Held::Signed { bits: 8, value: i64::from(*value) },
+            Self::I16(value) => Held::Signed { bits: 16, value: i64::from(*value) },
+            Self::I32(value) => Held::Signed { bits: 32, value: i64::from(*value) },
+            Self::I64(value) => Held::Signed { bits: 64, value: *value },
+            Self::U8(value) => Held::Unsigned { bits: 8, value: u64::from(*value) },
+            Self::U16(value) => Held::Unsigned { bits: 16, value: u64::from(*value) },
+            Self::U32(value) => Held::Unsigned { bits: 32, value: u64::from(*value) },
+            Self::U64(value) => Held::Unsigned { bits: 64, value: *value },
+            Self::F16(bits) => Held::Float { bits: 16, word: u64::from(*bits) },
+            Self::F32(value) => Held::Float { bits: 32, word: u64::from(value.to_bits()) },
+            Self::F64(value) => Held::Float { bits: 64, word: value.to_bits() },
+            Self::Utf8(text) => Held::Utf8(text.as_bytes()),
+            Self::Binary(bytes) => Held::Binary(bytes),
+            Self::FixedSizeBinary(bytes) => Held::FixedSizeBinary(bytes),
+            Self::Decimal(DecimalValue { unscaled, precision, scale, bit_width }) =>
+                Held::Decimal { coefficient: unscaled, precision: *precision, scale: *scale, bits: *bit_width },
+            Self::Date(date) => Held::Date { day: date.date().epoch_day(), millis: date.unit() == DateUnit::Millisecond },
+            Self::DateDay(day) => Held::DateDay(*day),
+            Self::DateMilli(millis) => Held::DateMilli(*millis),
+            Self::Time { value, unit, bit_width } => Held::Time { value: *value, unit: *unit, bits: *bit_width },
+            Self::Timestamp { value, unit, timezone } =>
+                Held::Timestamp { value: *value, unit: *unit, zone: timezone.as_deref().map(str::as_bytes) },
+            Self::Duration { value, unit } => Held::Duration { value: *value, unit: *unit },
+            Self::IntervalYearMonth(months) => Held::IntervalYearMonth(*months),
+            Self::IntervalDayTime { days, milliseconds } => Held::IntervalDayTime { days: *days, millis: *milliseconds },
+            Self::IntervalMonthDayNano { months, days, nanoseconds } =>
+                Held::IntervalMonthDayNano { months: *months, days: *days, nanos: *nanoseconds },
+            Self::IntervalMonthDayMicro { months, days, nanoseconds } =>
+                Held::IntervalMonthDayMicro { months: *months, days: *days, nanos: *nanoseconds },
+            Self::Keyword(keyword) => Held::Keyword(keyword.as_str().as_bytes()),
+            Self::Uuid(bytes) => Held::Uuid(bytes),
+            Self::Uri(text) => Held::Uri(text.as_bytes()),
+            Self::Oid(id) => Held::Oid(*id),
+            Self::RegClass(id) => Held::RegClass(*id),
+            Self::RegProc(id) => Held::RegProc(*id),
+            Self::List(values) => Held::List(values.len() as u64),
+            Self::FixedSizeList(values) => Held::FixedSizeList(values.len() as u64),
+            Self::Set(values) => Held::Set(values.len() as u64),
+            Self::Map { entries, sorted } => Held::Map { sorted: *sorted, entries: entries.len() as u64 },
+            Self::TimestampTzRange { lower, upper } => Held::TimestampTzRange { lower: *lower, upper: *upper },
+            Self::Struct(fields) => Held::Struct(fields.len() as u64),
+        }
+    }
+
     /// Whether no expression can tell this value from `other`. `==` takes the two zeros for one value, a NaN for none, and
     /// two records with their fields in another order for one, and a cast to text writes each of these as it is. An
     /// expression that holds one of the values may stand for one that holds the other only where they are the same here.
     pub fn is_same(&self, other: &Self) -> bool {
-        let each = |first: &[Self], second: &[Self]| first.len() == second.len() && first.iter().zip(second).all(|(first, second)| first.is_same(second));
-        match (self, other) {
-            (Self::F32(first), Self::F32(second)) => first.to_bits() == second.to_bits(),
-            (Self::F64(first), Self::F64(second)) => first.to_bits() == second.to_bits(),
+        // The same head counts the same members, so no walk ends before the other one.
+        identity::same(self.held(), other.held()) && match (self, other) {
             (Self::List(first), Self::List(second)) | (Self::FixedSizeList(first), Self::FixedSizeList(second)) =>
-                first.len() == second.len() && self.logical_type() == other.logical_type()
+                self.logical_type() == other.logical_type()
                     && first.iter().zip(second.iter()).all(|(first, second)| first.is_same(&second)),
-            (Self::Set(first), Self::Set(second)) => each(first, second),
-            (Self::Map { entries: first, sorted }, Self::Map { entries: second, sorted: also }) => sorted == also && first.len() == second.len()
-                && first.iter().zip(second).all(|((key, value), (other_key, other))| key.is_same(other_key) && value.is_same(other)),
-            (Self::Struct(first), Self::Struct(second)) => first.len() == second.len()
-                && first.iter().zip(second.iter()).all(|((name, value), (other_name, other))| name == other_name && value.is_same(other)),
-            _ => self == other,
+            (Self::Set(first), Self::Set(second)) => first.iter().zip(second).all(|(first, second)| first.is_same(second)),
+            (Self::Map { entries: first, .. }, Self::Map { entries: second, .. }) =>
+                first.iter().zip(second).all(|((key, value), (other_key, other))| key.is_same(other_key) && value.is_same(other)),
+            (Self::Struct(first), Self::Struct(second)) =>
+                first.iter().zip(second.iter()).all(|((name, value), (other_name, other))| name == other_name && value.is_same(other)),
+            _ => true,
+        }
+    }
+
+    /// Appends the bytes that identify this value: its head ([`identity::append`]), then its members in their order.
+    /// Values with the same bytes are the same ([`Self::is_same`]), also where more values follow.
+    pub fn identify(&self, out: &mut Framing) {
+        identity::append(self.held(), out);
+        match self {
+            Self::List(values) | Self::FixedSizeList(values) => for value in values.iter() { value.identify(out); },
+            Self::Set(values) => for value in values { value.identify(out); },
+            Self::Map { entries, .. } => for (key, value) in entries { key.identify(out); value.identify(out); },
+            Self::Struct(fields) => for (name, value) in fields.iter() {
+                identity::append(Held::Utf8(name.as_bytes()), out);
+                value.identify(out);
+            },
+            _ => (),
         }
     }
 
@@ -361,10 +427,41 @@ mod tests {
             (record(["a", "b"]), record(["b", "a"])),
         ] {
             assert!(first == second && !first.is_same(&second));
+            assert!(identified(&first) != identified(&second) && identified(&first) == identified(&first.clone()));
             assert!(first.is_same(&first.clone()) && second.is_same(&second.clone()));
         }
         let nan = Value::F64(f64::NAN);
         assert!(nan != nan.clone() && nan.is_same(&nan.clone()));
         assert!(!Value::I64(0).is_same(&Value::F64(0.0)));
+        assert_eq!(identified(&nan), identified(&nan.clone()));
+    }
+
+    fn identified(value: &Value) -> Vec<u8> {
+        let mut out = Framing::new(&[]);
+        value.identify(&mut out);
+        out.into_bytes()
+    }
+
+    #[test]
+    fn values_share_their_bytes_only_where_they_are_the_same() {
+        let decimal = |coefficient: i128, scale| Value::Decimal(DecimalValue::new(coefficient.to_be_bytes().to_vec(), 10, scale, 128).unwrap());
+        let at = |unit, value, zone: Option<&str>| Value::timestamp(value, unit, zone.map(str::to_owned)).unwrap();
+        let values = [
+            Value::Undefined, Value::Null, Value::Bool(false), Value::I8(1), Value::I64(1), Value::U8(1), Value::U64(1), Value::F64(1.0),
+            Value::F32(1.0), Value::F64(0.0), Value::F64(-0.0), Value::F64(f64::NAN), Value::F64(-f64::NAN),
+            Value::Utf8("a".into()), Value::Uri("a".into()), Value::Binary(b"a".to_vec()), Value::FixedSizeBinary(b"a".to_vec()),
+            decimal(10, 1), decimal(100, 2), Value::DateDay(1), Value::DateMilli(86_400_000), Value::Oid(1), Value::RegClass(1),
+            at(TimeUnit::Second, 1, None), at(TimeUnit::Second, 1, Some("")), at(TimeUnit::Second, 1, Some("UTC")), at(TimeUnit::Millisecond, 1_000, Some("UTC")),
+            Value::list(vec![]), Value::FixedSizeList(vec![].into()), Value::Set(vec![]),
+            Value::list(vec![Value::I64(1), Value::I64(2)]), Value::list(vec![Value::list(vec![Value::I64(1)]), Value::I64(2)]),
+            Value::Struct(StructFields::from([("a".into(), Value::I64(1))])), Value::Struct(StructFields::from([("b".into(), Value::I64(1))])),
+            Value::Map { entries: vec![(Value::I64(1), Value::I64(2))], sorted: false }, Value::Map { entries: vec![(Value::I64(1), Value::I64(2))], sorted: true },
+        ];
+        for (index, first) in values.iter().enumerate() {
+            for (other, second) in values.iter().enumerate() {
+                assert_eq!(first.is_same(second), index == other, "{first:?} and {second:?}");
+                assert_eq!(identified(first) == identified(second), index == other, "{first:?} and {second:?}");
+            }
+        }
     }
 }

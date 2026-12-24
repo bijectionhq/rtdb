@@ -7,12 +7,13 @@
 
 use arrow_array::RecordBatch;
 use rtdb_columnar::ColumnReader;
-use rtdb_value::{error::Result, hash::ValueHash, logical::LogicalType};
+use rtdb_value::{error::Result, framing::Framing, logical::LogicalType};
 use sha2::{Digest, Sha256};
 
 /// The rows that went by, in their order, however they were cut into batches.
 ///
-/// Each cell counts by its 64-bit value hash. That finds a changed order; it does not withstand made-up collisions.
+/// Each cell counts by the bytes that identify its value (`rtdb_value::identity`), so two rows that SQL calls equal and a
+/// client can tell apart, as 0.0 and -0.0, count as two.
 #[derive(Default)]
 pub(super) struct SentRows(Sha256);
 
@@ -21,11 +22,13 @@ impl SentRows {
         let schema = batch.schema_ref();
         let readers = schema.fields().iter().map(|field| ColumnReader::new(field)).collect::<Result<Vec<_>>>()?;
         for row in 0..batch.num_rows() {
+            let mut cells = Framing::new(&[]);
             for (reader, column) in readers.iter().zip(batch.columns()) {
                 // A column of the bottom type holds no value to tell rows apart.
                 if matches!(reader.logical(), LogicalType::Nothing) { continue; }
-                self.0.update(ValueHash::hash_value_64(&reader.read(column.as_ref(), row)?, 0)?.to_be_bytes());
+                reader.read(column.as_ref(), row)?.identify(&mut cells);
             }
+            self.0.update(cells.into_bytes());
         }
         Ok(())
     }
@@ -36,7 +39,7 @@ impl SentRows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arrow_array::{ArrayRef, Int64Array, StringArray};
+    use arrow_array::{ArrayRef, Float64Array, Int64Array, StringArray};
     use std::sync::Arc;
 
     fn rows(ids: &[i64], names: &[Option<&str>]) -> RecordBatch {
@@ -58,5 +61,13 @@ mod tests {
         assert_eq!(digest(&[whole.clone()]), digest(&[whole.slice(0, 1), whole.slice(1, 2)]));
         assert_ne!(digest(&[whole.clone()]), digest(&[whole.slice(0, 2)]));
         assert_ne!(digest(&[whole]), digest(&[rows(&[1, 3, 2], &[Some("a"), Some("c"), None])]));
+    }
+
+    /// A page that sent 0.0 and passed over -0.0 on the next run would send 0.0 twice and -0.0 never.
+    #[test]
+    fn the_digest_tells_the_two_zeros_apart() {
+        let zero = |value| RecordBatch::try_from_iter([("x", Arc::new(Float64Array::from(vec![value])) as ArrayRef)]).unwrap();
+        assert_ne!(digest(&[zero(0.0)]), digest(&[zero(-0.0)]));
+        assert_eq!(digest(&[zero(f64::NAN)]), digest(&[zero(f64::NAN)]));
     }
 }

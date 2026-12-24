@@ -22,9 +22,6 @@
         "rust/crates/value/src/lib.rs": 1
       },
       "required": {
-        "rtdb_value::decimal_order::exact": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::beside_places": "rust/crates/value/src/decimal_order.rs",
-        "rtdb_value::decimal_order::magnitude": "rust/crates/value/src/decimal_order.rs",
         "rtdb_value::algebra::cut::a_cut_descends": "rust/crates/value/src/algebra/cut.rs",
         "rtdb_value::algebra::cut::boundary_cuts": "rust/crates/value/src/algebra/cut.rs",
         "rtdb_value::algebra::cut::cuts_rise": "rust/crates/value/src/algebra/cut.rs",
@@ -200,9 +197,12 @@
         "rtdb_value::decimal20::parse": "rust/crates/value/src/decimal20.rs",
         "rtdb_value::decimal20::room": "rust/crates/value/src/decimal20.rs",
         "rtdb_value::decimal_order::all_digits_rest": "rust/crates/value/src/decimal_order.rs",
+        "rtdb_value::decimal_order::beside_places": "rust/crates/value/src/decimal_order.rs",
         "rtdb_value::decimal_order::decimal_order_negated": "rust/crates/value/src/decimal_order.rs",
         "rtdb_value::decimal_order::decimals": "rust/crates/value/src/decimal_order.rs",
         "rtdb_value::decimal_order::digit_order_value": "rust/crates/value/src/decimal_order.rs",
+        "rtdb_value::decimal_order::exact": "rust/crates/value/src/decimal_order.rs",
+        "rtdb_value::decimal_order::magnitude": "rust/crates/value/src/decimal_order.rs",
         "rtdb_value::decimal_order::magnitudes": "rust/crates/value/src/decimal_order.rs",
         "rtdb_value::decimal_order::numeral_bounds": "rust/crates/value/src/decimal_order.rs",
         "rtdb_value::decimal_order::numerals": "rust/crates/value/src/decimal_order.rs",
@@ -485,6 +485,13 @@
         "rtdb_value::id::table::is_led_by": "rust/crates/value/src/id/table.rs",
         "rtdb_value::id::table::matches_legal_hold_table": "rust/crates/value/src/id/table.rs",
         "rtdb_value::id::table::survives_restore": "rust/crates/value/src/id/table.rs",
+        "rtdb_value::identity::append": "rust/crates/value/src/identity.rs",
+        "rtdb_value::identity::flag": "rust/crates/value/src/identity.rs",
+        "rtdb_value::identity::parts": "rust/crates/value/src/identity.rs",
+        "rtdb_value::identity::same": "rust/crates/value/src/identity.rs",
+        "rtdb_value::identity::same_content": "rust/crates/value/src/identity.rs",
+        "rtdb_value::identity::small": "rust/crates/value/src/identity.rs",
+        "rtdb_value::identity::unit_number": "rust/crates/value/src/identity.rs",
         "rtdb_value::iid_order::iids_are_ordered": "rust/crates/value/src/iid_order.rs",
         "rtdb_value::index_key::bound::below_successor": "rust/crates/value/src/index_key/bound.rs",
         "rtdb_value::index_key::bound::extension_is_not_before": "rust/crates/value/src/index_key/bound.rs",
@@ -924,7 +931,10 @@
         "rtdb_value::word_bits::same_value": "rust/crates/value/src/word_bits.rs",
         "rtdb_value::zone::FixedOffset::from_seconds": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::FixedOffset::seconds": "rust/crates/value/src/zone.rs",
-        "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs"
+        "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs",
+        "rtdb_value::identity::parts_bind": "rust/crates/value/src/identity.rs",
+        "rtdb_value::identity::a_head_ends": "rust/crates/value/src/identity.rs",
+        "rtdb_value::identity::heads_bind": "rust/crates/value/src/identity.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1508,6 +1518,54 @@
           "file": "rust/crates/value/src/lapse/deadline.rs",
           "find": "Lease::<()>::grant(Some(ceiling.0), recorded - reserve)?",
           "replace": "Lease::<()>::grant(Some(ceiling.0), recorded)?"
+        },
+        "a_float_forgets_its_width": {
+          "function": "rtdb_value::identity::parts",
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "(5, word, bits as u64, 0, None)",
+          "replace": "(5, word, 0, 0, None)"
+        },
+        "a_head_leaves_its_last_number_out": {
+          "function": "rtdb_value::identity::append",
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "    out.word(head.third);\n",
+          "replace": ""
+        },
+        "two_heads_are_the_same_whatever_their_last_number": {
+          "function": "rtdb_value::identity::same",
+          "file": "rust/crates/value/src/identity.rs",
+          "find": " && a.third == b.third",
+          "replace": ""
+        },
+        "a_uri_is_tagged_as_a_keyword": {
+          "function": "rtdb_value::identity::parts_bind",
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "Shown::Uri(_) => 8,",
+          "replace": "Shown::Uri(_) => 7,"
+        },
+        "a_flag_is_never_set": {
+          "function": "rtdb_value::identity::flag",
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "{ if set { 1 } else { 0 } }",
+          "replace": "{ let _ = set; 0 }"
+        },
+        "a_nanosecond_counts_as_a_microsecond": {
+          "function": "rtdb_value::identity::unit_number",
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "        TimeUnit::Nanosecond => 3,\n    }\n}\n\n#[cfg_attr",
+          "replace": "        TimeUnit::Nanosecond => 2,\n    }\n}\n\n#[cfg_attr"
+        },
+        "a_short_number_is_lost": {
+          "function": "rtdb_value::identity::small",
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "{ signed_order(number as i64) }",
+          "replace": "{ let _ = number; signed_order(0) }"
+        },
+        "bytes_beside_none_are_nothing": {
+          "function": "rtdb_value::identity::same_content",
+          "file": "rust/crates/value/src/identity.rs",
+          "find": "            bytes.len() == 0\n",
+          "replace": "            true\n"
         }
       }
     },

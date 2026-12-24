@@ -2496,6 +2496,7 @@ rule RedeemContinuation {
     -- A statement without a total order may answer in another order when it runs again, since files, free memory and row counts change.
     -- So the rows it skips must have the digest of the rows that were sent, else the page is refused PageOrderChanged before it sends a row.
     -- The pages that were sent together are then a prefix of the answer of the last run.
+    -- Two rows count as one here only where no expression tells them apart: 0.0 and -0.0, a NULL and an absent value, and one instant in two units are two.
     when: ContinuationRedeemed(session, cont, now_micros, query_digest, params_digest)
     requires: not cont.final_page
         and now_micros < cont.expires_at_micros
