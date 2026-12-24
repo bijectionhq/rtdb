@@ -1,0 +1,108 @@
+{
+  "summary": "What a caller that leaves in the middle can leave behind is given back. An act stops with its caller only before it has begun (goes_on). A held writer counts as left only if nothing serves it and nobody but the judge uses it (is_left). A slot of the key cache is counted from its creation to its drop, and its entry goes with the last one unless it holds a lease (entered, left, is_kept).",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/started.rs",
+    "rust/crates/cell/src/residency.rs",
+    "rust/crates/keys/src/keyrings/leases.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::started_step::goes_on": "rust/crates/cell/src/lifecycle/started_step.rs",
+    "proof::left_step::is_left": "rust/crates/cell/src/residency/left_step.rs",
+    "proof::slot_users::entered": "rust/crates/keys/src/keyrings/slot_users.rs",
+    "proof::slot_users::left": "rust/crates/keys/src/keyrings/slot_users.rs",
+    "proof::slot_users::is_kept": "rust/crates/keys/src/keyrings/slot_users.rs",
+    "proof::laws::a_caller_stops_only_what_has_not_begun": "verification/verus/given_back/laws.rs",
+    "proof::laws::a_writer_that_somebody_uses_is_not_left": "verification/verus/given_back/laws.rs",
+    "proof::laws::a_slot_that_leaves_is_not_counted": "verification/verus/given_back/laws.rs"
+  },
+  "controls": {
+    "an_act_stops_in_the_middle": {
+      "defect": "An act that has begun ends with its caller, and the writer that it seated stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "{ begun || asked }",
+          "replace": "{ asked }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_in_use_counts_as_left": {
+      "defect": "The writer of a wake that has not served it yet is parked under it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/left_step.rs",
+          "find": "held && !served && users == judges }",
+          "replace": "held && !served }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/left_step.rs",
+          "function": "is_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_served_writer_counts_as_left": {
+      "defect": "A writer that serves is parked as one that nobody serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/left_step.rs",
+          "find": "held && !served && users == judges }",
+          "replace": "held && users == judges }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/left_step.rs",
+          "function": "is_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slot_that_leaves_stays_counted": {
+      "defect": "The entry of a key stays for ever after a caller left.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/slot_users.rs",
+          "find": "{ users - 1 }",
+          "replace": "{ users }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/slot_users.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_in_use_is_removed": {
+      "defect": "An entry goes while a slot uses it, and a second gate for its key opens.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/slot_users.rs",
+          "find": "{ users > 0 || leased }",
+          "replace": "{ leased }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/slot_users.rs",
+          "function": "is_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

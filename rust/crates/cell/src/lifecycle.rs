@@ -33,6 +33,7 @@ pub mod receipt_step;
 pub mod region_recovery;
 pub mod seats;
 mod started;
+mod started_step;
 pub(crate) use started::begun;
 pub mod succession;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

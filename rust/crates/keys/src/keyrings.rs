@@ -23,6 +23,7 @@ mod edit_step;
 mod ggm;
 mod keyring;
 mod lease_step;
+mod slot_users;
 pub(crate) mod leases;
 use leases::{Leases, runs};
 mod lineage_secrets;

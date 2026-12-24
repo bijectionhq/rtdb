@@ -15,6 +15,8 @@ use tokio::{
 use keyhome::LeaseClock;
 use logkeeper_contract::KEY_WATCH;
 
+use super::slot_users::{entered, is_kept, left};
+
 pub(crate) const MAX_CACHED_KEYS: usize = 1024;
 
 /// Whether a lease that ends at `until` still runs at `now`, both on the lease clock.
@@ -51,7 +53,7 @@ impl<K: Ord, V> State<K, V> {
         // Without an entry no value of this key is held, so nothing is left to evict.
         let Some(entry) = self.entries.get_mut(&key) else { return };
         entry.lease = None;
-        if entry.users == 0 {
+        if !is_kept(entry.users, false) {
             self.entries.remove(&key);
         }
     }
@@ -98,7 +100,7 @@ where
             users: 0,
             lease: None,
         });
-        entry.users += 1;
+        entry.users = entered(entry.users);
         Slot {
             cache: self,
             key,
@@ -185,8 +187,8 @@ impl<K: Ord, V> Drop for Slot<'_, K, V> {
     fn drop(&mut self) {
         let mut state = self.cache.state.write();
         let Some(entry) = state.entries.get_mut(&self.key) else { return };
-        entry.users -= 1;
-        if entry.users == 0 && entry.lease.is_none() {
+        entry.users = left(entry.users);
+        if !is_kept(entry.users, entry.lease.is_some()) {
             state.entries.remove(&self.key);
         }
     }
@@ -275,7 +277,7 @@ mod tests {
         {
             let slot = leases.slot(7);
             let _guard = slot.lock().await;
-            assert!(slot.store(7, L_KEY));
+            assert!(slot.store(7, Duration::from_secs(1)));
         }
         // Lets the timer start before the host sleeps.
         tokio::time::sleep(Duration::from_millis(1)).await;
