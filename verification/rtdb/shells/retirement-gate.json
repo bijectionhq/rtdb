@@ -10,9 +10,7 @@
       ],
       "note": "REDESIGNED under Child-only units rev 2 \u00a72.4 and SHARD-v2 \u00a75. The required shells check the family scan, the placed POINT receiver, the witnessed birth bound and the durable retirement windows.",
       "require": {
-        "authorize checks readiness and refuses unless both producers are declared": "^impl EnabledRetirement \\{\\s*pub fn authorize\\(windows: Windows, producers: &BTreeSet<String>\\) -> Result<Self> \\{\\s*if !producers\\.contains\\(\\\"typed\\.family-subject-scan\\\"\\) \\|\\| !producers\\.contains\\(\\\"typed\\.unit-binding-adoption\\\"\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED,\\s*\\\"[^\\\"\\n]+\\\"\\)\\);\\s*\\}\\s*if !WRITES_ASK_THE_RUNS \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED,\\s*\\\"[^\\\"\\n]+\\\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(windows\\)\\)\\s*\\}",
-        "no retirement is authorized while no write asks for the units of a retired erase": "^const WRITES_ASK_THE_RUNS: bool = false;",
-        "only a test gets the authority without the check": "#\\[cfg\\(any\\(test, feature = \"test-support\"\\)\\)\\]\\s*pub fn for_test\\(windows: Windows\\) -> Self \\{ Self\\(windows\\) \\}",
+        "authorize checks readiness and refuses unless both producers are declared": "^impl EnabledRetirement \\{\\s*pub fn authorize\\(windows: Windows, producers: &BTreeSet<String>\\) -> Result<Self> \\{\\s*if !producers\\.contains\\(\\\"typed\\.family-subject-scan\\\"\\) \\|\\| !producers\\.contains\\(\\\"typed\\.unit-binding-adoption\\\"\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED,\\s*\\\"[^\\\"\\n]+\\\"\\)\\);\\s*\\}\\s*Ok\\(Self\\(windows\\)\\)\\s*\\}",
         "only checked retirement authority can make an entry eligible to publish": "^pub fn retire_through\\(\\s*issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: Option<&ArchivedPurge>,\\s*enabled: EnabledRetirement, now: Witnessed, previous: Option<Retirement>,\\s*\\) -> Option<EligibleRetirement>"
       }
     },
@@ -30,6 +28,94 @@
       ],
       "require": {
         "the erasure storage setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erase-ledger/src/erase_ledger.rs"
+      ],
+      "require": {
+        "a unit that has to be looked up is neither closed nor open for whoever takes a new version": "match masks\\.closes\\(&unit\\) \\{\\s*Closes::Closed => return Ok\\(true\\),\\s*Closes::Open => continue,\\s*Closes::Ask => \\{\\}\\s*\\}\\s*let Some\\(runs\\) = masks\\.runs_to_ask\\(&unit\\) else \\{\\s*waits = true;\\s*continue;\\s*\\};\\s*for runs in runs \\{\\s*match own\\.map_or_else\\(\\|\\| runs\\.ask\\(&unit\\), \\|own\\| own\\.ask\\(&runs, &unit\\)\\) \\{\\s*Some\\(true\\) => return Ok\\(true\\),\\s*Some\\(false\\) => \\{\\}\\s*None => waits = true,\\s*\\}\\s*\\}\\s*\\}\\s*if waits \\{ Err\\(unit_not_known\\(\\)\\) \\} else \\{ Ok\\(false\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/erase-ledger/src/erase_ledger.rs",
+        "rust/crates/fold-core/src/erasure/closes_step.rs",
+        "rust/crates/fold-core/src/erasure/mask.rs"
+      ],
+      "note": "No other caller judges the three answers itself. It asks erase_ledger::closes_one.",
+      "forbid": {
+        "another place that judges the three answers for a closed unit": "\\bCloses::(?:Ask|Open|Closed)\\b|\\berasure::[^;]*\\bCloses\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/database/src/feeds/adapter_changes.rs",
+        "rust/crates/database/src/feeds/adapter_read.rs",
+        "rust/crates/erase-ledger/src/erase_ledger.rs",
+        "rust/crates/fold-core/src/erasure/mask.rs",
+        "rust/crates/fold-persisted/src/erasure.rs",
+        "rust/crates/fold-persisted/src/head.rs",
+        "rust/crates/fold-persisted/src/index.rs",
+        "rust/crates/fold-persisted/src/read.rs",
+        "rust/crates/maintenance/src/key_tables.rs",
+        "rust/crates/maintenance/src/merge.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/erasure.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
+        "rust/crates/tx/src/typed/routers.rs",
+        "rust/crates/writer/src/pipeline/erasure/hold.rs"
+      ],
+      "note": "Each file left out was read: it asks for what stands and takes no new version by the answer. Why the hold gate may do so stands at AncestorLedgers::closes.",
+      "forbid": {
+        "another caller that asks memory alone whether a unit is closed": "\\bcloses_in_memory\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/database/src/feeds/adapter_read.rs",
+        "rust/crates/fold-persisted/src/index.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+        "rust/crates/maintenance/src/key_tables.rs",
+        "rust/crates/query-scan/src/partition.rs",
+        "rust/crates/tx/src/replay.rs",
+        "rust/crates/writer/src/pipeline/fork.rs",
+        "rust/crates/writer/src/pipeline/fork/import.rs",
+        "rust/crates/writer/src/pipeline/lineage_masks.rs"
+      ],
+      "note": "Each file left out was read. The readers skip pages and tries that hold a closed unit only, so a unit that is missing here costs a read and shows no row. The rewrites take out what stands. An import knows the closures of its image alone, never the runs, which EnabledRetirement names.",
+      "forbid": {
+        "another caller that takes the closed units from memory": "\\.closed_units\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/fold-core/src/erasure/mask.rs",
+        "rust/crates/fold-persisted/src/erasure.rs"
+      ],
+      "note": "The one caller masks receipts that stand.",
+      "forbid": {
+        "another caller that asks memory alone whether a dependency is closed": "\\bcloses_dependency\\("
       }
     }
   ]

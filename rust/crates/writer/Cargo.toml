@@ -54,7 +54,6 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-rtdb-erase-ledger = { workspace = true, features = ["test-support"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-writer = { path = ".", features = ["test-support"] }
 rtdb-index = { workspace = true, features = ["sim"] }

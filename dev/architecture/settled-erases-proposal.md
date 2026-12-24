@@ -14,7 +14,7 @@ A database that opens after that record was written keeps the closed units of th
 - **It can wait.** The record only adds something, and a missing one means "nothing is settled". So it can come at any later time and closes no database.
 - **When:** once `rtdb_erase_ledger_filling_total` rises in a real deployment. Until then the operator can raise `domainStorage.eraseLedgerBytes`.
 
-It is not the setting `domainStorage.eraseRetirement`. That one also forgets the closed units, and a fork or a restored database can then take an erased unit again ([The setting that forgets](erasure.md#the-setting-that-forgets)).
+It is not the setting `domainStorage.eraseRetirement`. That one takes whole entries out of the ledger, so older cursors and guards expire for every table ([The setting that shortens a ledger](erasure.md#the-setting-that-shortens-a-ledger)).
 
 ## The problem
 
@@ -193,4 +193,4 @@ An entry that was retired before this was built says nothing here. There are no 
 
 - **To work it out from the receipts and progress records at each opening.** It needs several reads for each erase, and it does not see a fork that joined late.
 - **To use the published receipt alone**, as the mark of the earliest unsettled erase does. It is not the proof above.
-- **To turn on `eraseRetirement`.** It frees more, and it forgets the closed units.
+- **To turn on `eraseRetirement`.** It frees more, and it expires older cursors and guards for every table.

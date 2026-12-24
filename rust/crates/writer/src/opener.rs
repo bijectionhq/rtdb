@@ -799,7 +799,8 @@ mod tests {
         let windows = Windows {
             witness: Duration::from_secs(30), decision: Duration::from_secs(5), skew: Duration::from_secs(1),
         };
-        opener.reclaim = Arc::new(Retiring(EnabledRetirement::for_test(windows)));
+        let producers = ["typed.family-subject-scan".into(), "typed.unit-binding-adoption".into()].into();
+        opener.reclaim = Arc::new(Retiring(EnabledRetirement::authorize(windows, &producers).unwrap()));
 
         let reader = opener.reader_database(DATABASE).await.unwrap();
         assert_eq!(reader.database_id(), DATABASE.into_bytes());

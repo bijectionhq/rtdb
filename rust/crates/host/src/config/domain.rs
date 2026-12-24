@@ -31,8 +31,7 @@ pub struct DomainSettings {
     /// `DEFAULT_ERASE_LEDGER_BYTES`, or a quarter of the node's execution memory where that is less.
     pub erase_ledger_bytes: Option<u64>,
     /// `eraseRetirement`: lets old erases leave the ledger. The default is unset, and then no erase ever leaves it.
-    /// Danger: a fork cut before a retired erase, and a database restored to a cut before it, accept the erased unit again
-    /// ([`EraseRetirementSettings`]).
+    /// Older feed cursors and guards expire with it ([`EraseRetirementSettings`]).
     pub erase_retirement: Option<EraseRetirementSettings>,
     pub plaintext_cache: Option<PlaintextCacheSettings>,
     pub(crate) cold_tier: ColdTierSettings,
@@ -171,12 +170,13 @@ impl ColdTierSettings {
 }
 
 /// `domainStorage.eraseRetirement`: authoritative window bounds for a domain whose producers mint a new unit for each
-/// incarnation. Unset by default, and refused at startup for now, because no write asks yet for the units of a retired erase.
+/// incarnation. Unset by default. Leave it unset until a prover has judged `EnabledRetirement::authorize` and the contracts that
+/// it names.
 ///
-/// Danger: a retired erase no longer closes its units in every database. Only the one that ordered the erase still refuses
-/// them. A fork cut before the erase, or a database restored to a cut before it, accepts data of the erased unit again and
-/// tells nobody. So leave this unset, unless no producer ever uses a unit twice. Unsetting it later brings no retired
-/// erase back. Every feed cursor from before the newest retired erase also expires.
+/// The units of a retired erase stay refused in every database of the family. A fork cut before the erase, or a database
+/// restored to a cut before it, may have to read a page first and then refuses the first write that names such a unit as
+/// retryable. Every feed cursor and guard from before the newest retired erase expires. Unsetting this later brings no retired
+/// erase back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EraseRetirementSettings {
     pub witness_window: Duration,
@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn startup_refuses_erase_retirement_with_and_without_its_producers() {
+    fn startup_takes_erase_retirement_only_with_both_producers() {
         let engine = |yaml: &str| {
             let value = super::super::yaml::parse_yaml(yaml).unwrap();
             super::super::NodeConfiguration::from_engine(value, std::time::UNIX_EPOCH)
@@ -348,9 +348,9 @@ mod tests {
         };
         assert_eq!(engine("{}").unwrap().domain_storage.erase_retirement, None);
         assert_eq!(engine("domainStorage: {eraseRetirement: null}").unwrap().domain_storage.erase_retirement, None);
-        // Both producers are not enough while no write asks for the units of a retired erase.
-        let both = "typed.family-subject-scan, typed.unit-binding-adoption";
-        for producers in ["", "typed.family-subject-scan", "typed.unit-binding-adoption", both] {
+        let both = configured("typed.family-subject-scan, typed.unit-binding-adoption").unwrap();
+        assert!(both.domain_storage.erase_retirement.unwrap().authorize().is_ok());
+        for producers in ["", "typed.family-subject-scan", "typed.unit-binding-adoption"] {
             let refused = configured(producers).unwrap_err();
             assert_eq!(refused.code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
         }

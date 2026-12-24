@@ -352,19 +352,19 @@ Reusing the identity after dropping the fence can authorize an old wrapping, and
 Exact unit digests, held copies and unpaid notices have separate observers and retirement conditions.
 A missing checkpoint or an unreadable suffix gives no authority to initialize a register.
 
-### The setting that forgets
+### The setting that shortens a ledger
 
-`domainStorage.eraseRetirement` is off unless the configuration sets it, and most deployments should leave it off.
+`domainStorage.eraseRetirement` is off unless the configuration sets it. No deployment sets it until a prover has judged `EnabledRetirement::authorize` and the contracts that it names.
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
 Retirement is opt-in and `EnabledRetirement::authorize` issues its authority only when the policy declares both `typed.family-subject-scan` and `typed.unit-binding-adoption` in `producers`.
 Startup returns `rtdb/format-unsupported` when either capability is missing.
-For now startup refuses this setting with both producers too (`WRITES_ASK_THE_RUNS`), because no write asks yet for the units of a retired erase, and one of them would be taken again. The rest of this section says what holds once writes ask.
+The conditions that a retirement rests on, each with its check, stand at `EnabledRetirement`.
 The units that an entry closed outlive it. It leaves only once the [runs of closed units](#closed-units-beside-the-ledger) hold it and each of its units is found there (`HeldBy::ClosedUnits`).
 Both retirement setters and the retirement eligibility check require the checked authority.
 Retirement relies on landing adoption that proves unit liveness and a root erase-by-name scan that includes bindings issued in descendant databases.
 An enabled domain also requires producers to mint an unrepeatable incarnation and require a live-incarnation witness before using an existing unit.
-Do not enable retirement for a domain whose producers can use a unit again.
-A retired closure survives only in the marker row of the database that ordered the erase. A fork cut before the erase, or a database restored to a cut before it, has no such row and would admit the unit again.
+A retired closure survives in the marker row of the database that ordered the erase, and in the runs. A fork cut before the erase, or a database restored to a cut before it, has no such row and asks the runs.
+There a write that names such a unit waits while the writer reads its page between two turns, and so does one whose free unit a filter admits by mistake, about one in a hundred for each run. A recovery image knows only its own closures and asks no run. The rights and the guards of the write are judged before.
 An erase that names a held unit names its own unit beside it, so both are in one marker decision and one ledger entry, and no database forgets the unit before its held unit.
 The deployment bounds must cover every witness and lease that could still reference a candidate erase, including those admitted under earlier settings.
 

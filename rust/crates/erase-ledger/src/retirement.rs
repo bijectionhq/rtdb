@@ -110,15 +110,37 @@ impl Windows {
 
 /// Checked startup authority for both retirement setters.
 ///
+/// A retired entry takes its units and its rows out of every memory. That a unit stays refused and no erased row comes back then
+/// rests on these conditions, and each one has its check:
+/// - The producers scan the family for the subjects of an erase and adopt unit bindings. [`Self::authorize`] asks that the
+///   configuration declares both. It can't see whether they do it: whoever sets the configuration answers for that.
+/// - The receipt of the erase is settled, and the witness, decision and skew windows are over ([`retire_through`],
+///   `Windows::elapsed`).
+/// - Older cursors, guards and restores are refused, since the entry that they would need is gone ([`require_basis`],
+///   [`require_lineage_basis`], `ForkHistory::require_named_erases`).
+/// - Each unit of the entry is in the [runs](crate::closed_units) before the entry goes, and an answer comes only from runs that
+///   reach every retired entry (`HeldBy::ClosedUnits`, CLOSED-4, 8 and 12).
+/// - An opening leaves rows of settled erases out only for a root that is proved to hold nothing of them
+///   ([`RootPastErases`](crate::settled::RootPastErases)). An opening from a recovery point takes them for missing.
+/// - Whoever takes a new version asks [`closes_one`](crate::erase_ledger::closes_one). It never guesses: a unit is refused as
+///   not known until the page was read, and the repeat finds the answer (CLOSED-13 to 19).
+/// - `LineageErasures::closes_in_memory`, `closed_units` and `closes_dependency` are for readers of what stands, which each root
+///   reflects before the entry goes. A new caller of them, or of `closes`, is refused by the shell `retirement-gate` until
+///   somebody reads it.
+/// - The rights and the guards of a write are judged before it is told of a unit (shells `erased-units`, `staged-publication`).
+///
+/// One thing is open. A recovery image is judged by its own closures alone (`birth_closures`), never by the runs. An image from
+/// before a retired erase doesn't know of it. So whoever lets the erase of a family retire must bring that evidence to the image
+/// first.
+///
+/// `domainStorage.eraseRetirement` is unset by default, and it stays unset until a prover has judged `authorize` and the
+/// contracts named here.
+///
 /// ```compile_fail,E0616
 /// fn windows(enabled: rtdb_erase_ledger::retirement::EnabledRetirement) { let _ = enabled.0; }
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct EnabledRetirement(Windows);
-
-/// Whether a write asks the runs of closed units ([`crate::closed_units`]) for a unit whose entry was retired. While it does
-/// not, a retired unit would be taken again, so nothing is retired.
-const WRITES_ASK_THE_RUNS: bool = false;
 
 impl EnabledRetirement {
     pub fn authorize(windows: Windows, producers: &BTreeSet<String>) -> Result<Self> {
@@ -126,16 +148,8 @@ impl EnabledRetirement {
             return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED,
                 "Erase retirement requires both family subject scan and unit binding adoption producers"));
         }
-        if !WRITES_ASK_THE_RUNS {
-            return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED,
-                "Erase retirement is not available yet: no write asks for the units of a retired erase, so they would be taken again"));
-        }
         Ok(Self(windows))
     }
-
-    /// The authority for a test of the retirement itself, which [`Self::authorize`] does not give yet.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn for_test(windows: Windows) -> Self { Self(windows) }
 
     pub fn windows(self) -> Windows { self.0 }
 }

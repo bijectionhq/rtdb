@@ -4185,12 +4185,10 @@ class HistoryShellTests(ShellCase):
              ('if !producers.contains("typed.family-subject-scan") {',
               'if !producers.contains("typed.unit-binding-adoption") {',
               'if false {')),
-            ("authorize checks readiness and refuses unless both producers are declared",
-             "if !WRITES_ASK_THE_RUNS {", ("if false {",)),
-            ("no retirement is authorized while no write asks for the units of a retired erase",
-             "const WRITES_ASK_THE_RUNS: bool = false;", ("const WRITES_ASK_THE_RUNS: bool = true;",)),
-            ("only a test gets the authority without the check",
-             '    #[cfg(any(test, feature = "test-support"))]\n    pub fn for_test', ("    pub fn for_test",)),
+            ("a unit that has to be looked up is neither closed nor open for whoever takes a new version",
+             "            Closes::Ask => {}\n", ("            Closes::Ask => continue,\n", "            Closes::Ask => return Ok(true),\n")),
+            ("a unit that has to be looked up is neither closed nor open for whoever takes a new version",
+             "    if waits { Err(unit_not_known()) } else { Ok(false) }", ("    Ok(false)",)),
             ("the domain collector setter stores only checked retirement authority",
              "pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>) -> Self {",
              ("pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::Windows>) -> Self {",)),
@@ -4202,6 +4200,21 @@ class HistoryShellTests(ShellCase):
              ("archive: Option<&ArchivedPurge>,\n    enabled: Windows, now: Witnessed",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_whoever_takes_a_new_version_asks_the_one_question(self):
+        asked = "let in_family = view.head.snapshot().closes_one([digest]);"
+        self.check_forbidden_replacements(
+            "retirement-gate", "another place that judges the three answers for a closed unit", asked,
+            ("let in_family = Ok(view.head.snapshot().lineage_erasures().closes(&digest) == rtdb_fold_core::erasure::Closes::Closed);",))
+        self.check_forbidden_replacements(
+            "retirement-gate", "another caller that asks memory alone whether a unit is closed", asked,
+            ("let in_family = Ok(view.head.snapshot().lineage_erasures().closes_in_memory(&digest));",))
+        self.check_forbidden_replacements(
+            "retirement-gate", "another caller that takes the closed units from memory", asked,
+            ("let in_family = Ok(view.head.snapshot().lineage_erasures().closed_units().any(|closed| closed == digest));",))
+        self.check_forbidden_replacements(
+            "retirement-gate", "another caller that asks memory alone whether a dependency is closed", asked,
+            ("let in_family = Ok(view.head.snapshot().lineage_erasures().closes_dependency(&digest, 0));",))
 
     def test_retirement_gate_requires_landed_laws(self):
         manifest = RULES / "retirement-gate.json"
