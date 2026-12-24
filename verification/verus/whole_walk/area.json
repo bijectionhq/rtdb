@@ -437,6 +437,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_walk_left_early_counts_as_over": {
+      "defect": "A reader stops before the walk is over, because the port gave no more pages. The positions that it took count as all of the span.",
+      "mutate": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "find": "if walk.asks().is_some() { None } else { Some(done) }",
+          "replace": "Some(done)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/whole_walk/laws.rs",
+          "function": "a_walk_over_a_span_leaves_no_position_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
