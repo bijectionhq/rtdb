@@ -214,9 +214,9 @@ impl MemberRoute {
 }
 
 /// Serves `routes` as a process's whole peer listener, for a process that speaks only pool-member protocols. One member
-/// that keeps its connections leaves a quarter of them for the others, whichever protocols it speaks.
+/// that keeps its connections leaves a quarter of them for the others, whichever protocols it speaks. `accepts` counts them.
 pub async fn serve_member_routes(
-    listener: Box<dyn BoundListener>, routes: Vec<MemberRoute>, clock: Arc<dyn Monotonic>, cancel: CancellationToken,
+    listener: Box<dyn BoundListener>, accepts: Arc<AcceptMetrics>, routes: Vec<MemberRoute>, clock: Arc<dyn Monotonic>, cancel: CancellationToken,
 ) -> Result<()> {
     let routes: Arc<[MemberRoute]> = routes.into();
     let chosen = Arc::clone(&routes);
@@ -228,7 +228,7 @@ pub async fn serve_member_routes(
         listener,
         ListenerMode::Tls { acceptance: Acceptance::ByHello(Arc::new(choose)), alpn_protocols: Vec::new() },
         config,
-        Arc::new(AcceptMetrics::default()),
+        accepts,
         clock,
         cancel,
     );
@@ -364,7 +364,7 @@ mod tests {
             let _ = channel.read_u8().await;
         });
         let cancel = CancellationToken::new();
-        let task = tokio::spawn(serve_member_routes(listener, vec![route], network.monotonic().clone(), cancel.clone()));
+        let task = tokio::spawn(serve_member_routes(listener, Arc::default(), vec![route], network.monotonic().clone(), cancel.clone()));
         let target = || NamedMember { scope: &scope, node: id(2), key: Some(key), address: "mem://members" };
         let answers = |channel: MemberChannel<Cache>| async move {
             use tokio::io::AsyncReadExt as _;
@@ -404,7 +404,7 @@ mod tests {
             let _ = channel.shutdown().await;
         });
         let cancel = CancellationToken::new();
-        let task = tokio::spawn(serve_member_routes(listener, vec![route], network.monotonic().clone(), cancel.clone()));
+        let task = tokio::spawn(serve_member_routes(listener, Arc::default(), vec![route], network.monotonic().clone(), cancel.clone()));
         let client = bind(CachePeer(within), &network, &context(caller)).unwrap().dialer;
         let target = |node, key| NamedMember { scope: &scope, node, key: Some(key), address: "mem://cache" };
         assert!(matches!(client.open(target(id(3), serving_key)).await, Err(error) if error.code == INVALID_CERTIFICATE));

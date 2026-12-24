@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_blob::ObjectKey;
+use rtdb_blob::{Dated, ObjectKey, Observed};
 use rtdb_database::attached::TenantAccess;
 use rtdb_domain::names::CellName;
 use rtdb_history::lineage::{BirthStatement, BirthTerms, ForkPoint};
@@ -207,8 +207,8 @@ impl ReplacementPlane {
         let replaced = image.base().replaced.followed_by((*lost).clone())?;
         // The birth goes first, so that a member leads to the adopted key wherever this attempt stops, and so that the clock is
         // read after it. A repeat takes the same steps and reads the clock again.
-        self.root.inherit(*replacement, lineage.founder(), &replaced).await?;
-        self.require_images(*replacement).await?;
+        let recorded = Dated::read(self.root.inherit(*replacement, lineage.founder(), &replaced)).await?;
+        self.require_images(*replacement, recorded.answered()).await?;
         self.families.adopt(lineage).await?;
         let committed_birth_digest = self.root.bear(&birth).await?;
         self.require_inherited_lineage(*replacement, binding.lineage).await?;
@@ -228,18 +228,19 @@ impl ReplacementPlane {
         })
     }
 
-    /// Refuses an import once the images of its family may have ended. From when they certainly have, the disposal of the
+    /// Refuses an import once the images of its family may have ended. Its birth record had answered at `recorded`, and the
+    /// round has to begin after that. From when they certainly have, the disposal of the
     /// family's last member destroys the lineage key for good ([`ImportWindow`]). It lists the members after that, so it
     /// finds every import that passes here. One that is refused is ended unborn by the timer that it armed
     /// ([`crate::lifecycle::acts::LifecycleActs::end_unborn_import`]).
-    async fn require_images(&self, replacement: Uuid) -> Result<()> {
+    async fn require_images(&self, replacement: Uuid, recorded: Observed) -> Result<()> {
         let Some(images_end) = replaced_regions(&self.units, replacement).await?.images_end() else {
             return Err(fault("An imported family names no lost region"));
         };
         let window = ImportWindow::until(images_end);
-        let round = self.clock.round().await?;
+        let round = Dated::read(self.clock.round()).await?;
         let (lower, upper) = (Timestamp(round.earliest_end_us()), Timestamp(round.latest_begin_us()));
-        if window.admits(lower, upper) { return Ok(()); }
+        if window.admits(recorded, round.since(), lower, upper) { return Ok(()); }
         Err(if window.has_ended(lower, upper) {
             Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery images of this family have ended")
         } else {

@@ -31,6 +31,33 @@ impl ErasedPlaces {
     }
 }
 
+/// The rows of which one erase named single versions, each by its iid.
+#[derive(Clone)]
+pub struct ErasedRows {
+    keys: LineageKeys,
+    rows: BTreeMap<TableRef, BTreeSet<Iid>>,
+}
+
+impl ErasedRows {
+    pub fn of(keys: LineageKeys, rows: impl IntoIterator<Item = (TableRef, Iid)>) -> Self {
+        let mut named = BTreeMap::<_, BTreeSet<_>>::new();
+        for (table, iid) in rows { named.entry(table).or_default().insert(iid); }
+        Self { keys, rows: named }
+    }
+
+    pub fn is_empty(&self) -> bool { self.rows.is_empty() }
+
+    pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.rows.keys() }
+
+    /// Whether the erase named a version of the row of `table` with the storage key `key`, at any place.
+    pub fn names(&self, table: &TableRef, key: &[u8]) -> bool {
+        self.rows.get(table).is_some_and(|rows| {
+            let names = self.keys.row_at_any_place(table, key);
+            rows.iter().any(names)
+        })
+    }
+}
+
 /// The keys of one lineage, derived once from the lineage secret that every database of the fork family shares: the
 /// key behind its iids, the key behind its places, the seeds of its value statistics, the key behind its object names
 /// and the key behind the names of its counted groups.
@@ -107,6 +134,13 @@ impl LineageKeys {
     pub async fn of(secret: &dyn LineageSecret) -> Result<Self> { Self::derive(&*secret.lineage_secret().await?) }
 
     pub fn table(&self, table: &TableRef) -> TableIids { TableIids::new(self.0.ids.clone(), table.clone()) }
+
+    /// Whether an iid is that of the row of `table` with the storage key `key`. A row's iid holds the same twelve bytes of its
+    /// key's digest at every place, so no placement has to be known.
+    pub fn row_at_any_place(&self, table: &TableRef, key: &[u8]) -> impl Fn(&Iid) -> bool + use<> {
+        let home = self.table(table).of(&rtdb_value::id::EntityId::Binary(key.to_vec()));
+        move |iid| *iid == home || iid.0[4..] == home.0[..12]
+    }
 
     pub fn row_coordinate(&self, table: &TableRef, key: &[u8]) -> u32 { self.0.ids.iid.row_coordinate(table, key) }
 

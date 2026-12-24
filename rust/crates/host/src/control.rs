@@ -26,17 +26,17 @@ use crate::spec::ControlSections;
 const TELEMETRY_BYTES: usize = 16 << 20;
 
 /// Opens the process's metrics when a metric module is configured. They carry what this process alone finds, such as a
-/// stopped fork attach that no pass can finish, and the totals of the operator listener `door` for as long as the
-/// registration is kept.
+/// stopped fork attach that no pass can finish, and the totals of its listeners `doors` for as long as the
+/// registrations are kept.
 fn telemetry(
     modules: &[crate::config::ModuleSettings], process: Process, effects: &rtdb_effects::Effects, network: &Arc<dyn rtdb_net::Network>,
-    door: &Arc<AcceptMetrics>,
-) -> Result<Option<(MetricsExporter, MetricRegistration)>> {
+    doors: &[(&str, &Arc<AcceptMetrics>)],
+) -> Result<Option<(MetricsExporter, Vec<MetricRegistration>)>> {
     if modules.is_empty() { return Ok(None); }
     let memory = rtdb_budget::memory::MemoryBudget::new(TELEMETRY_BYTES);
     let registry = Registry::new(&process.instance, memory, Arc::clone(effects.monotonic()))?;
-    let door = registry.register_accept("operator", Arc::clone(door))?;
-    Ok(MetricsExporter::open(modules, None, registry, process, effects, network)?.map(|(_, exporter)| (exporter, door)))
+    let doors = doors.iter().map(|(listener, accepts)| registry.register_accept(listener, Arc::clone(accepts))).collect::<Result<_>>()?;
+    Ok(MetricsExporter::open(modules, None, registry, process, effects, network)?.map(|(_, exporter)| (exporter, doors)))
 }
 
 #[cfg(feature = "servers")]
@@ -81,8 +81,15 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let (operator_bound, _) = (None, (operator, home_account));
     let bound = listener.local_addr();
     let addr = peer::advertised(&bound, advertise_host.as_deref())?;
-    let door = Arc::new(AcceptMetrics::default());
-    let exporter = telemetry(&modules, Process::placed(Role::Control, &identity), &effects, &network, &door)?;
+    let peer_accepts = Arc::new(AcceptMetrics::default());
+    #[cfg(feature = "servers")]
+    let operator_accepts = Arc::new(AcceptMetrics::default());
+    let doors = [
+        ("peer", &peer_accepts),
+        #[cfg(feature = "servers")]
+        ("operator", &operator_accepts),
+    ];
+    let exporter = telemetry(&modules, Process::placed(Role::Control, &identity), &effects, &network, &doors)?;
     let peer_wall = Arc::clone(effects.wall());
     let dialer = Dialer::new(network.clone(), identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
     let registers = Registers::new(store.clone());
@@ -135,10 +142,10 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let admission = rtdb_identity::OperatorAdmission::new(identity.clone(), peer_wall.clone())?;
     let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
-    if let Some((exporter, registration)) = exporter {
+    if let Some((exporter, registrations)) = exporter {
         let cancellation = cancellation.clone();
         driver.spawn(async move {
-            let _registration = registration;
+            let _registrations = registrations;
             exporter.run_until(cancellation).await;
             Ok(())
         });
@@ -192,7 +199,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
             _ => rtdb_cell::lifecycle::region_recovery::OperatorRecovery::Disabled,
         };
         let accept = rtdb_net::listen::Listening::new(
-            operator_listener, rtdb_net::listen::ListenerMode::Plain, rtdb_net::listen::AcceptConfig::default(), door,
+            operator_listener, rtdb_net::listen::ListenerMode::Plain, rtdb_net::listen::AcceptConfig::default(), operator_accepts,
             Arc::clone(effects.monotonic()), cancellation.clone(),
         );
         driver.spawn(rtdb_adapter_server::admin::root_admin::serve_operator(
@@ -202,7 +209,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     }
     #[cfg(not(feature = "servers"))]
     let _ = (region_recovery, recovery_store);
-    driver.spawn(peer::serve(listener, effects.monotonic().clone(), identity, peer_wall, Arc::new(ControlHandler {
+    driver.spawn(peer::serve(listener, peer_accepts, effects.monotonic().clone(), identity, peer_wall, Arc::new(ControlHandler {
         plane: Arc::clone(&plane),
     }), cancellation));
     driver.hold(certification);

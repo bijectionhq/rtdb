@@ -10,7 +10,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::Slot;
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_history::row_deadline::{armings::FoldedRow, ended_slot::Slice};
+use rtdb_history::row_deadline::{armings::FoldedRow, ended_slot::Slice, removal};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{ error::{FaultKind, Kind, Result}, id::{EntityId, Iid, TableRef}, logical::TimeUnit, timestamp::Timestamp, value::Value,
 };
@@ -110,6 +110,41 @@ impl HeadState {
         let Some(masks) = self.snapshot().lineage_erasures().table(&row.table) else { return Ok(None) };
         let (_, iid) = self.deadline_row_ids(row)?;
         Ok(masks.names_version_of(iid).then(|| FoldedRow { table: row.table.clone(), iid }))
+    }
+
+    /// Whether `masks`, one of which names a version of `row`, leave the row without a version, so that a deadline of it would
+    /// be all that still names its key ([`removal::names_row`]). The census says it only for the version that the row shows
+    /// now; another can lie before or after this instant of valid time. A row of which no erase names a version costs no read.
+    ///
+    /// Where the erase destroyed the key of the page before this history followed its successor, nothing tells, and the
+    /// answer is no.
+    pub async fn deadline_row_gone_under(
+        &self, storage: &Arc<BufferPool>, row: &rtdb_history::row_deadline::RowAddress,
+        masks: &rtdb_fold_core::erasure::LineageErasures,
+    ) -> Result<bool> {
+        let Some(masks) = masks.table(&row.table) else { return Ok(false) };
+        let (_, iid) = self.deadline_row_ids(row)?;
+        if !masks.names_version_of(iid) { return Ok(false); }
+        let open = self.without_masks();
+        let keys: BTreeSet<ReadKey> = [ReadKey::Point { table: row.table.clone(), iid }].into();
+        let rows = match read_with_limit(&open, storage, &keys, open.cut(), 64 << 20).await {
+            Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => return Ok(false),
+            read => read?,
+        };
+        let shown_from = self.meta.shown_from(&row.table, self.cut().basis.version());
+        let mut events: Vec<&StoredEvent> = rows.point(&row.table, iid)?.iter().collect();
+        events.sort_by_key(|event| event.header().precedence());
+        let mut taken = Vec::new();
+        for event in events {
+            let header = event.header();
+            let (at, ordinal) = (header.version().transaction_version().0, header.version().ordinal());
+            match header.op {
+                EventOp::Erase => taken.clear(),
+                EventOp::Put if at >= shown_from => taken.push(masks.slot(event.iid, event.system_from, at, ordinal).is_some()),
+                EventOp::Put | EventOp::Delete | EventOp::Redacted => {}
+            }
+        }
+        Ok(!removal::names_row(&taken))
     }
 
     /// The row `iid` of `table`, which an erase at `erased_at` ends. The read is made under no lineage mask, so a row a mask will

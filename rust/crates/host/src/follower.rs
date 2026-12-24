@@ -296,7 +296,8 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         registers.control_records(), cell.clone(), Arc::clone(effects.wall()), Arc::clone(effects.monotonic()),
     );
     let handler = Arc::new(FollowerHandler { pool_nodes, grpc, roots_rotated, controls, relays });
-    driver.spawn(rtdb_cell::peer::serve(listener, effects.monotonic().clone(), identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
+    let accepts = driver.count_accepts(&server, "peer")?;
+    driver.spawn(rtdb_cell::peer::serve(listener, accepts, effects.monotonic().clone(), identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let server = server.clone();
         driver.stop_with(move || server.shutdown());

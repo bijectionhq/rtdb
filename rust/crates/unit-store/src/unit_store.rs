@@ -2190,7 +2190,7 @@ mod tests {
     async fn a_lost_reply_cannot_be_discharged_by_another_send() {
         use crate::retirement::RetirementProbe;
         let (_, store, _, _) = provider_store().await;
-        let key = ObjectKey::new("data/d/erase-ledger/a/9").unwrap();
+        let key = ObjectKey::new("data/d/erase-ledger/00000000000000000000000000000001/9").unwrap();
         let old = RetirementProbe::begin(&store, &key).await.unwrap();
         let unknown = store.begin_create(&key).await.unwrap();
         assert!(!old.close(&store).await.unwrap());
@@ -2278,7 +2278,7 @@ mod tests {
         let replica = RecoveryBucket::default();
         replica.unavailable.store(true, Ordering::Relaxed);
         let store = store.with_recovery_history(replica.clone());
-        let key = ObjectKey::new("data/d/erase-ledger/a/0000000000000001").unwrap();
+        let key = ObjectKey::new("data/d/erase-ledger/00000000000000000000000000000001/0000000000000001").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
 
         assert!(matches!(store.publish_erase_closure([key.clone()]).await, Err(Error::Remote { .. })));
@@ -2357,7 +2357,7 @@ mod tests {
     async fn local_close_does_not_authorize_an_identical_object_on_a_new_mount() {
         let (_, local, _, handle) = provider_store().await;
         let history = RecoveryBucket::default();
-        let key = ObjectKey::new("db/d/roots/1").unwrap();
+        let key = ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/1").unwrap();
         let bytes = Bytes::from_static(b"same root");
         local.put(&key, bytes.clone()).await.unwrap();
         history.ship(&key, bytes.clone()).await.unwrap();
@@ -2373,7 +2373,7 @@ mod tests {
     async fn abandoned_registration_still_fences_a_delayed_ship_after_close() {
         let (_, local, _, handle) = provider_store().await;
         let history = RecoveryBucket::default();
-        let key = ObjectKey::new("db/d/roots/1").unwrap();
+        let key = ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/1").unwrap();
         local.put(&key, Bytes::from_static(b"root")).await.unwrap();
         local.register_transfer(&key, history.bucket_name()).await.unwrap();
         let retirement = crate::retirement::ObjectRetirement::new(Arc::new(handle));
@@ -2388,7 +2388,7 @@ mod tests {
     async fn root_creation_invalidates_a_probe_and_cannot_reopen_after_retirement() {
         use crate::retirement::{ObjectRetirement, RetirementProbe};
         let (raw, store, _, handle) = provider_store().await;
-        let key = ObjectKey::new("db/d/roots/2").unwrap();
+        let key = ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/2").unwrap();
         let body = Bytes::from_static(b"unpublished");
         let probe = RetirementProbe::begin(&store, &key).await.unwrap();
         store.put(&key, body.clone()).await.unwrap();
@@ -2415,7 +2415,7 @@ mod tests {
     async fn an_unanswered_root_create_holds_no_name_and_its_late_object_goes_again() {
         use crate::retirement::ObjectRetirement;
         let (_, store, _, handle) = provider_store().await;
-        let key = ObjectKey::new("db/d/roots/3").unwrap();
+        let key = ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/3").unwrap();
         let body = Bytes::from_static(b"root");
         let pending = store.begin_create(&key).await.unwrap();
         store.inner.immutable.create(&key, body.clone()).await.unwrap();
@@ -2437,7 +2437,7 @@ mod tests {
         let (_, local, _, handle) = provider_store().await;
         let history = RecoveryBucket::default();
         let store = local.clone().with_recovery_history(history.clone());
-        let key = ObjectKey::new("db/d/roots/1").unwrap();
+        let key = ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/1").unwrap();
         store.put(&key, Bytes::from_static(b"root")).await.unwrap();
         let root = Reached { key: key.clone(), recorded: Recorded::Stored(sha256(b"root")) };
         held(store.ship_recovery_object(&root).await.unwrap());
@@ -2455,7 +2455,7 @@ mod tests {
         let (_, local, _, _) = provider_store().await;
         let history = RecoveryBucket::default();
         let store = local.with_recovery_history(history.clone());
-        let key = ObjectKey::new("db/d/roots/1").unwrap();
+        let key = ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/1").unwrap();
         store.put(&key, Bytes::from_static(b"root")).await.unwrap();
         assert!(!store.recovery_point_may_stand(&key).await.unwrap(), "nobody announced a shipment");
         store.announce_recovery_point(&key).await.unwrap();
@@ -2574,7 +2574,7 @@ mod tests {
         let (_, store) = open_at_root(keys, PlaintextTier::Off);
         let history = RecoveryBucket::default();
         let store = store.with_recovery_history(history.clone());
-        let key = ObjectKey::new("data/d/erase-ledger/a/0000000000000001").unwrap();
+        let key = ObjectKey::new("data/d/erase-ledger/00000000000000000000000000000001/0000000000000001").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&key), &rtdb_layout::FIXED, Bytes::from_static(b"closure")).await.unwrap();
         store.publish_erase_closure([key.clone()]).await.unwrap();
         let sealed = history.get(&key);
@@ -2757,7 +2757,7 @@ mod tests {
         assert!(blob.head(&ObjectKey::new("units/~objects/a/0").unwrap(), &ctx).await.is_ok(), "a unit lives in the unit space");
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"unit");
 
-        let root = ObjectKey::new("db/ab/roots/00000000000000000001").unwrap();
+        let root = ObjectKey::new("db/00000000-0000-0000-0000-000000000001/roots/00000000000000000001").unwrap();
         store.put(&root, Bytes::from_static(b"root")).await.unwrap();
         assert_eq!(&spaces.immutable.read(&root, None, &ctx).await.unwrap()[..], b"root", "a root object is a plain immutable object");
         store.put(&root, Bytes::from_static(b"root")).await.expect("an identical retry is a completed write");

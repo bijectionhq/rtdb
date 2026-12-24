@@ -264,6 +264,10 @@ impl rtdb_erasure::DeadlineCopies for PoolDeadlineCopies {
     ) -> Result<rtdb_log::deadline::ReviewedCopies> {
         self.reporter.clear_ended_row_deadlines(cell, database, log, basis, &self.memory).await
     }
+
+    async fn holds_deadline_of(&self, cell: &str, log: &DatabaseLog, erased: &rtdb_row_deadlines::ErasedRows) -> Result<bool> {
+        self.reporter.holds_deadline_of(cell, log, erased, &self.memory).await
+    }
 }
 
 /// Arms what the erase job of an issuer leaves to do. The job runs in the pool that holds the issuer, so it asks as it.

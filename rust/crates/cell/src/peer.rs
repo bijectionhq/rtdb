@@ -546,9 +546,10 @@ pub trait Handler: Send + Sync + 'static {
 
 }
 
-/// Accepts peers until cancelled. The membership ALPN serves only the node's published view.
+/// Accepts peers until cancelled, and counts them in `accepts`. The membership ALPN serves only the node's published view.
 pub async fn serve(
     listener: Box<dyn BoundListener>,
+    accepts: Arc<AcceptMetrics>,
     monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     identity: NodeIdentity,
     wall: Arc<dyn WallClock>,
@@ -590,7 +591,7 @@ pub async fn serve(
         listener,
         ListenerMode::Tls { acceptance: Acceptance::ByHello(Arc::new(choose)), alpn_protocols: Vec::new() },
         config,
-        Arc::new(AcceptMetrics::default()),
+        accepts,
         monotonic.clone(),
         cancellation,
     );

@@ -85,9 +85,9 @@ impl HeadAccess {
     ///
     /// Each distinct database is judged once for the whole page. Its head is read once and each listed slot looked up in
     /// it: an erase of its own cancels the row's slots in the commit that erases (Lean `RTDB.Erase.StandingSlot`). A deadline
-    /// that ended by the clock alone, because its row came to show an erased version, stays listed for a founder, whose rows are
-    /// not read here. The reads of its pending dues leave it out ([`row_deadlines::deadline_has_ended`]). A member of a fork family other than
-    /// its founder also inherits its ancestors' erases, which its slots may not show yet. Its rows are read at that head
+    /// that ended by the clock alone, because its row came to show an erased version, can stay listed for a founder, whose
+    /// rows are not read here, until the next record that writes to the row ends its slot. The reads of the founder's pending
+    /// dues leave it out ([`row_deadlines::deadline_has_ended`]). A member of a fork family other than its founder also inherits its ancestors' erases, which its slots may not show yet. Its rows are read at that head
     /// or a later one under the family mask in force, and the family is rechecked last. They come from the replica this
     /// node's pool reads follow, which every page shares, or where the process keeps none, from one cut view that is
     /// closed before the next database is judged.

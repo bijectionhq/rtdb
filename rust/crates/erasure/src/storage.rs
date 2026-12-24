@@ -9,7 +9,7 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, history::DbHead};
 use rtdb_erase_ledger::erase_ledger::{self, ActiveErases, MaskingMarks};
-use rtdb_keys::lineage::{ErasedPlaces, LineageKeys, LineageSecrets, ObjectNameKey};
+use rtdb_keys::lineage::{ErasedPlaces, ErasedRows, LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies, ReviewedCopies}, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
 use rtdb_log::terminal_register::Registers;
@@ -87,6 +87,9 @@ pub trait DeadlineCopies: Send + Sync {
     async fn clear_ended(
         &self, cell: &str, database: Uuid, log: Option<&DatabaseLog>, basis: CopyBasis<&ErasedPlaces>,
     ) -> Result<ReviewedCopies>;
+
+    /// Whether the database of `log` has a deadline of a row that `erased` names.
+    async fn holds_deadline_of(&self, cell: &str, log: &DatabaseLog, erased: &ErasedRows) -> Result<bool>;
 }
 
 impl ErasureStorage {
@@ -172,6 +175,12 @@ impl ErasureStorage {
             ErasureIncident::ObjectUnsettled { database, object: rtdb_blob::key::ObjectKey::new(root)? }.raise(self.incidents.as_ref());
         }
         Ok(left)
+    }
+
+    /// [`DeadlineCopies::holds_deadline_of`]. A deployment without row deadlines has none.
+    pub(crate) async fn holds_deadline_of(&self, cell: &str, log: &DatabaseLog, erased: &ErasedRows) -> Result<bool> {
+        let Some(copies) = &self.deadline_copies else { return Ok(false) };
+        copies.holds_deadline_of(cell, log, erased).await
     }
 
     pub fn with_masking_marks(mut self, marks: Option<MaskingMarks>) -> Self {

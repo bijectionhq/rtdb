@@ -22,7 +22,9 @@
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/collection/root_objects.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/root_objects.rs"
+      ],
       "require": {
         "only an owed close can resume and errors are deferred": "(?s)fn resume_closed.*?for names in names\\.chunks\\(RESUMED_AT_ONCE\\).*?names\\.iter\\(\\)\\.map\\(\\|key\\| retirement\\.resume_if_owed\\(store, key\\)\\).*?for error in paid.*?first\\.get_or_insert\\(error\\).*?first\\.map_or"
       }
@@ -38,7 +40,9 @@
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/collection/disposal_evidence.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
+      ],
       "require": {
         "disposal includes unpaid names without primary objects": "(?s)let admitted = store\\.unsettled_admissions\\(directory\\.key\\(\\)\\)\\.await\\?;\\s*let stored = store\\.list\\(Some\\(directory\\.key\\(\\)\\)\\)\\.await\\?[^;]*;\\s*for key in admitted\\.into_iter\\(\\)\\.chain\\(stored\\) \\{ keys\\.insert\\(directory\\.admit\\(key\\)\\?\\); \\}"
       }
@@ -82,7 +86,7 @@
         "rust/crates/reclaim-ledger/src/collection/staged_payload.rs"
       ],
       "require": {
-        "the custody of a staged payload is written before it asks whether claims are closed": "self\\.store\\.put\\(&key, payload\\.encode\\(\\)\\)\\.await\\?;\\s*Ok\\(require_open_claims\\(self\\.store, database\\)\\.await\\?\\)"
+        "the custody of a staged payload is written before it asks whether claims are closed": "self\\.store\\.put\\(&key, payload\\.encode\\(\\)\\)\\.await\\?;\\s*Ok\\(require_open\\(self\\.store, database, WriterKind::StagedPayload\\)\\.await\\?\\)"
       }
     },
     {
@@ -91,7 +95,7 @@
       ],
       "require": {
         "who may delete what a loss left closed the claims first": "let left = remains\\(lost, record\\.map\\(\\|record\\| record\\.recorded\\(\\)\\)\\);\\s*if lost && !left\\.kept\\(\\) \\{ self\\.close_claims\\(ended\\.database\\(\\), ended\\.ending\\(\\), false\\)\\.await\\?; \\}\\s*Ok\\(left\\)",
-        "the claims of a lost database close only as its record permits": "let lost = ending == DisposalEnd::DeclaredLoss;\\s*let record = if lost \\{ self\\.loss_holds\\(database\\)\\.await\\? \\} else \\{ None \\};\\s*if closes_claims\\(lost, record\\.map\\(\\|record\\| record\\.recorded\\(\\)\\), last_sweep\\) \\{\\s*claims::close_claims\\(self\\.store, database\\)\\.await\\?;\\s*\\}"
+        "the claims of a lost database close only as its record permits": "let lost = ending == DisposalEnd::DeclaredLoss;\\s*let record = if lost \\{ self\\.loss_holds\\(database\\)\\.await\\? \\} else \\{ None \\};\\s*if closes_claims\\(lost, record\\.map\\(\\|record\\| record\\.recorded\\(\\)\\), last_sweep\\) \\{\\s*ending::close\\(self\\.store, database, EndMark::Writers\\)\\.await\\?;\\s*\\}"
       }
     },
     {
@@ -99,7 +103,8 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "a disposal asks for the closing of the claims before it reads one": "async fn record_disposal\\([^{]*\\{\\s*let records = CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\);\\s*records\\.close_claims\\(db_id, ending, false\\)\\.await\\?;\\s*if !records\\.has_final_retirement\\(db_id\\)\\.await\\? \\{[\\s\\S]*?let mut retired = self\\.ended_reach\\(db_id\\)\\.await\\?;"
+        "a disposal asks for the closing of the claims before it reads one": "async fn record_disposal\\([^{]*\\{\\s*let records = CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\);\\s*records\\.close_claims\\(db_id, ending, false\\)\\.await\\?;\\s*if !records\\.has_final_retirement\\(db_id\\)\\.await\\? \\{[\\s\\S]*?let mut retired = self\\.ended_reach\\(db_id\\)\\.await\\?;",
+        "the erases of a disposed database end once nothing is linked to it, and before the sweep lists anything": "let mut ledger_kept = self\\.has_lineage_holds\\(db_id\\)\\.await\\? \\|\\| !lineage::close_to_children\\(store, db_id\\)\\.await\\?;\\s+if !ledger_kept \\{ ending::close\\(store, db_id, EndMark::Erases\\)\\.await\\?; \\}\\s+let inventory = disposal_evidence::inventory\\(store, self\\.storage\\.domain_name\\(\\), db_id\\)\\.await\\?;[\\s\\S]*?let outstanding = collection\\.claims\\(db_id\\)\\.await\\?;"
       }
     },
     {
@@ -107,7 +112,7 @@
         "rust/crates/unit-store/src/collection_kind.rs"
       ],
       "require": {
-        "the mark that closes the claims stays for ever": "ClaimsClosed = \"claims-closed\" => Kept \\{"
+        "the marks that end the writers stay for ever": "ClaimsClosed = \"claims-closed\" => Kept \\{[\\s\\S]*?ErasesClosed = \"erases-closed\" => Kept \\{"
       }
     },
     {
@@ -115,9 +120,19 @@
         "rust/crates/unit-store/src/publication/claims.rs"
       ],
       "require": {
-        "durable claim precedes admission and ticket release": "(?s)store\\.put\\(&claim_key, Bytes::from_static\\(&\\[1\\]\\)\\)\\.await\\?;\\s*if self\\.claimant\\.ends_with_its_database\\(\\) \\{ require_open_claims\\(store, self\\.database\\)\\.await\\?; \\}\\s*store\\.admit_object\\(&self\\.object\\)\\.await\\?;\\s*Ok\\(Claimed",
-        "only an erase job claims for a database whose claims are closed": "fn ends_with_its_database\\(self\\) -> bool \\{ !matches!\\(self, Self::EraseJob \\{ \\.\\. \\}\\) \\}",
-        "a claim asks the provider for the mark that the disposal wrote, and an unread mark refuses": "store\\.put\\(&CollectionKind::ClaimsClosed\\.of\\(database\\)\\?\\.into_key\\(\\), Bytes::from_static\\(&\\[1\\]\\)\\)\\.await\\s*\\}[\\s\\S]*?match store\\.read_object\\(&CollectionKind::ClaimsClosed\\.of\\(database\\)\\?\\.into_key\\(\\), ObjectRead::Fresh\\)\\.await \\{\\s*Err\\(Error::MissingObject\\(_\\)\\) => Ok\\(\\(\\)\\),\\s*Ok\\(_\\) => Err\\(Anomaly::from_code\\(crate::errors::CLAIMS_CLOSED,[\\s\\S]*?Err\\(error\\) => Err\\(error\\),\\s*\\}"
+        "durable claim precedes admission and ticket release": "(?s)store\\.put\\(&claim_key, Bytes::from_static\\(&\\[1\\]\\)\\)\\.await\\?;\\s*ending::require_open\\(store, self\\.database, self\\.claimant\\.kind\\(\\)\\)\\.await\\?;\\s*store\\.admit_object\\(&self\\.object\\)\\.await\\?;\\s*Ok\\(Claimed",
+        "each claimant is of its own kind of writer": "match self \\{\\s+Self::WriterEpoch \\{ \\.\\. \\} => WriterKind::Epoch,\\s+Self::LogTail \\{ \\.\\. \\} => WriterKind::LogTail,\\s+Self::Rewrite\\(_\\) => WriterKind::Rewrite,\\s+Self::EraseJob \\{ \\.\\. \\} => WriterKind::EraseJob,\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/publication/ending.rs"
+      ],
+      "require": {
+        "a writer asks the provider for the mark that the disposal wrote, and an unread mark refuses": "store\\.put\\(\\&mark\\.record\\(\\)\\.of\\(database\\)\\?\\.into_key\\(\\), Bytes::from_static\\(\\&\\[1\\]\\)\\)\\.await\\s+\\}[\\s\\S]*?match store\\.read_object\\(\\&mark\\.record\\(\\)\\.of\\(database\\)\\?\\.into_key\\(\\), ObjectRead::Fresh\\)\\.await \\{\\s+Ok\\(_\\) => Ok\\(true\\),\\s+Err\\(Error::MissingObject\\(_\\)\\) => Ok\\(false\\),\\s+Err\\(error\\) => Err\\(error\\),\\s+\\}[\\s\\S]*?if !is_closed\\(store, database, kind\\.ended_by\\(\\)\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s+Err\\(",
+        "every kind of writer has the mark of its group": "Epoch => Writers;[\\s\\S]*?LogTail => Writers;[\\s\\S]*?Rewrite => Writers;[\\s\\S]*?StagedPayload => Writers;[\\s\\S]*?Root => Writers;[\\s\\S]*?EraseJob => Erases;[\\s\\S]*?EraseLedger => Erases;[\\s\\S]*?EraseProgress => Erases;\\s*\\}",
+        "every family of names says who announces under it": "match family \\{\\s+KeyFamily::RootOfPositions => Some\\(WriterKind::Root\\),\\s+KeyFamily::EraseLedger => Some\\(WriterKind::EraseLedger\\),\\s+KeyFamily::EraseProgress => Some\\(WriterKind::EraseProgress\\),\\s+(?:[^\\n]*\\n){4}\\s*\\}",
+        "each mark has a record of its own": "Self::Writers => CollectionKind::ClaimsClosed,\\s+Self::Erases => CollectionKind::ErasesClosed,"
       }
     },
     {
@@ -186,6 +201,22 @@
         "the claims of a member are read again once a decision rests on a newer root": "if !points\\.claims\\.get\\(&member\\)\\.is_some_and\\(\\|&\\(read_for, _\\)\\| answer_holds\\(read_for\\.0, read_for == newest, newest\\.0\\)\\) \\{\\s*let claims = self\\.recovery_claims\\(member\\)\\.await\\?;\\s*points\\.claims\\.insert\\(member, \\(claims\\.newest\\.map_or\\(newest, \\|read\\| read\\.max\\(newest\\)\\), claims\\.roots\\(\\)\\)\\);",
         "the announcements are read after the register and count until a newer point is complete": "claims\\.newest = records\\.read_root_register\\(db\\)\\.await\\?\\.and_then\\(\\|register\\| register\\.root_published\\(\\)\\.max\\(\\)\\);[\\s\\S]*?store\\.unsettled_names\\([\\s\\S]*?right\\.cmp\\(left\\)[\\s\\S]*?if !can_claim\\(root\\.0, claims\\.complete\\.as_ref\\(\\)\\.map\\(\\|point\\| point\\.root\\.0\\)\\) \\{ break; \\}\\s*if !store\\.recovery_point_may_stand\\(&key\\)\\.await\\? \\{ continue; \\}[\\s\\S]*?None => \\{ claims\\.arriving\\.insert\\(root\\); \\}",
         "the member that loses its point is the one the incident names": "self\\.withdraw_points\\(member, &Roots::of\\(member, &inventory, newest, &live\\)\\)\\.await\\?;\\s*if self\\.recovery_claims\\(member\\)\\.await\\?\\.complete\\.is_none\\(\\) \\{\\s*super::super::erasure::ErasureIncident::RecoveryPointLost \\{ database: member, "
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/retirement.rs"
+      ],
+      "require": {
+        "a send is announced before its name is asked for the mark, and a refused one is answered": "self\\.change_admission\\(object, Change::Send\\)\\.await\\?;\\s+let pending = PendingCreate \\{ store: self, object \\};\\s+if let Err\\(refused\\) = require_open_name_owner\\(self, object\\)\\.await \\{\\s+pending\\.answer\\(None\\)\\.await\\?;\\s+return Err\\(refused\\);\\s+\\}\\s+Ok\\(pending\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection/late_writes.rs"
+      ],
+      "require": {
+        "the claim of an erase job is released after a disposal only under the mark that refused it": "let erases_ended = ending::is_closed\\(self\\.store, database, EndMark::Erases\\)\\.await\\?;[\\s\\S]*?\\(Claimant::EraseJob \\{ \\.\\. \\}, _\\) if erases_ended => self\\.release_claims\\(database, \\&\\[claim\\]\\)\\.await\\?,"
       }
     }
   ]

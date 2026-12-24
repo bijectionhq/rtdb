@@ -1821,8 +1821,11 @@ pub async fn put_birth_root(
     // A settled birth can stand in a copy, beside a damaged object under this name.
     if !settled && let Err(refused) = object.write(store, bytes).await {
         let refused = Anomaly::from(refused);
-        // Only a deletion closes the name, and the disposal of `child` can be the one. The register then says so.
-        if refused.code == rtdb_unit_store::retirement::ADMISSION_CLOSED { require_birth_open(store, child, parent).await?; }
+        // Only a deletion closes the name, and the disposal of `child` can be the one. The register then says so. The mark of
+        // that disposal refuses before it.
+        if [rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_unit_store::errors::CLAIMS_CLOSED].contains(&refused.code) {
+            require_birth_open(store, child, parent).await?;
+        }
         return Err(refused);
     }
     if parent.is_some() {

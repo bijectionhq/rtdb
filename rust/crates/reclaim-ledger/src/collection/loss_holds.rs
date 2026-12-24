@@ -24,7 +24,7 @@ use logkeeper_contract::Refusal;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_log::lost_end::LostEnd;
-use rtdb_unit_store::{passthrough::Passthrough, publication::claims::{self, Claimant}};
+use rtdb_unit_store::{passthrough::Passthrough, publication::{claims::Claimant, ending::{self, EndMark}}};
 use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -289,7 +289,7 @@ impl CollectionRecords<'_> {
         let lost = ending == DisposalEnd::DeclaredLoss;
         let record = if lost { self.loss_holds(database).await? } else { None };
         if closes_claims(lost, record.map(|record| record.recorded()), last_sweep) {
-            claims::close_claims(self.store, database).await?;
+            ending::close(self.store, database, EndMark::Writers).await?;
         }
         Ok(())
     }

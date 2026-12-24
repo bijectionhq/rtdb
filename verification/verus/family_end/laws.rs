@@ -2,20 +2,21 @@
 //
 // The times are true times. A keeper round that began at `asked` and had answered at `answered` gives bounds with
 // `asked <= upper` and `lower <= answered` (`rtdb_log::Witnessed`). That premise is Logkeeper's law about its rounds.
-use crate::{coord::DatabaseId, family_end::*, timestamp::Timestamp};
+use crate::{Observed, ReadSince, coord::DatabaseId, family_end::*, timestamp::Timestamp};
 use vstd::prelude::*;
 
 /// FAMILY-END-1. An import that went on had recorded its birth before the disposal began the list that condemns the key.
-/// So a list that names no other member proves that no import went on.
+/// So a list that names no other member proves that no import went on. That the clock was asked after the record is no
+/// premise: the import shows it by the places of the two (`recorded`, `began`), and places follow the true order.
 #[verus_spec(requires
-    born@ <= asked@, asked@ <= import_upper.0,
+    began.place() > recorded.place() ==> born@ <= asked@, asked@ <= import_upper.0,
     pass_lower.0 <= answered@, answered@ <= listed@,
 )]
 fn an_import_that_went_on_is_on_the_list(
-    window: ImportWindow, import_lower: Timestamp, import_upper: Timestamp, pass_lower: Timestamp, pass_upper: Timestamp,
+    window: ImportWindow, recorded: Observed, began: ReadSince, import_lower: Timestamp, import_upper: Timestamp, pass_lower: Timestamp, pass_upper: Timestamp,
     born: Ghost<int>, asked: Ghost<int>, answered: Ghost<int>, listed: Ghost<int>,
 ) {
-    let went_on = window.admits(import_lower, import_upper);
+    let went_on = window.admits(recorded, began, import_lower, import_upper);
     let ended = window.has_ended(pass_lower, pass_upper);
     assert((went_on && ended) ==> born@ < listed@);
 }
@@ -26,11 +27,11 @@ fn an_import_that_went_on_is_on_the_list(
     lower.0 <= answered@, answered@ <= asked@, asked@ <= later_upper.0,
 )]
 fn an_ended_window_admits_no_repeat(
-    window: ImportWindow, lower: Timestamp, upper: Timestamp, later_lower: Timestamp, later_upper: Timestamp,
+    window: ImportWindow, recorded: Observed, began: ReadSince, lower: Timestamp, upper: Timestamp, later_lower: Timestamp, later_upper: Timestamp,
     answered: Ghost<int>, asked: Ghost<int>,
 ) {
     let ended = window.has_ended(lower, upper);
-    let again = window.admits(later_lower, later_upper);
+    let again = window.admits(recorded, began, later_lower, later_upper);
     assert(ended ==> !again);
 }
 

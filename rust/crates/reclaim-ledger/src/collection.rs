@@ -20,8 +20,9 @@
 //!   disposer's `Retire` arm.
 //! - [`Claim`] (`collection/claims/<db>/<claimant>/<ring>/<object>`): create-only upload protection with multiple
 //!   claims per object allowed; [`CollectionRecords::claim`] returns the [`Claimed<ObjectKey>`] ticket.
-//! - `collection/claims-closed/<db>`: create-only mark of a disposal, after which no writer of the database gets a claim
-//!   ([`close_claims`](rtdb_unit_store::publication::claims::close_claims)). It stays for ever.
+//! - `collection/claims-closed/<db>`: create-only mark of a disposal, after which no writer of the database stores anything
+//!   ([`ending`](rtdb_unit_store::publication::ending)). It stays for ever.
+//! - `collection/erases-closed/<db>`: the same mark for what an erase of the database stores, once no relative needs one.
 //! - [`StagedPayloadKey`] (`collection/staged-payload/<db>/<object>`): write-ahead key custody for a protected staged page.
 //! - [`Tombstone`] (`collection/tombstone/<db>/<version>`): create-only disposal admission naming the parent and log end.
 //! - [`DisposalSettled`] (`collection/disposal-settled/<db>`): permanent proof of a completed disposal.
@@ -111,6 +112,7 @@ pub enum CollectionKey {
     SegmentDemand { database: Uuid },
     FinalRetirement { database: Uuid },
     ClaimsClosed { database: Uuid },
+    ErasesClosed { database: Uuid },
     HeldAnswerFloor { database: Uuid },
     Claim { database: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: ObjectKey },
     StagedPayload { database: Uuid, address: rtdb_value::object::PhysicalObjectName },
@@ -134,6 +136,7 @@ impl CollectionKey {
             | Self::SegmentDemand { database }
             | Self::FinalRetirement { database }
             | Self::ClaimsClosed { database }
+            | Self::ErasesClosed { database }
             | Self::HeldAnswerFloor { database }
             | Self::Claim { database, .. }
             | Self::StagedPayload { database, .. }
@@ -157,6 +160,7 @@ impl CollectionKey {
             Self::SegmentDemand { .. } => CollectionKind::SegmentDemand,
             Self::FinalRetirement { .. } => CollectionKind::FinalRetirement,
             Self::ClaimsClosed { .. } => CollectionKind::ClaimsClosed,
+            Self::ErasesClosed { .. } => CollectionKind::ErasesClosed,
             Self::HeldAnswerFloor { .. } => CollectionKind::HeldAnswerFloor,
             Self::Claim { .. } => CollectionKind::Claim,
             Self::StagedPayload { .. } => CollectionKind::StagedPayload,
@@ -180,8 +184,8 @@ impl CollectionKey {
             Self::Tombstone { version, .. } => version.simple().to_string(),
             Self::RootRegister { .. } | Self::LogKeysRetired { .. } | Self::LossHolds { .. } | Self::KeySweepCursor { .. }
             | Self::SegmentDropCursor { .. } | Self::RetiredKeyLeases { .. } | Self::SegmentDemand { .. }
-            | Self::FinalRetirement { .. } | Self::ClaimsClosed { .. } | Self::HeldAnswerFloor { .. } | Self::DisposalReady { .. }
-            | Self::DisposalSettled { .. } => return Ok(directory.into_key()),
+            | Self::FinalRetirement { .. } | Self::ClaimsClosed { .. } | Self::ErasesClosed { .. } | Self::HeldAnswerFloor { .. }
+            | Self::DisposalReady { .. } | Self::DisposalSettled { .. } => return Ok(directory.into_key()),
         };
         Ok(directory.object(name)?)
     }
@@ -204,6 +208,7 @@ impl CollectionKey {
             CollectionKind::SegmentDemand => one(Self::SegmentDemand { database })?,
             CollectionKind::FinalRetirement => one(Self::FinalRetirement { database })?,
             CollectionKind::ClaimsClosed => one(Self::ClaimsClosed { database })?,
+            CollectionKind::ErasesClosed => one(Self::ErasesClosed { database })?,
             CollectionKind::HeldAnswerFloor => one(Self::HeldAnswerFloor { database })?,
             CollectionKind::DisposalReady => one(Self::DisposalReady { database })?,
             CollectionKind::DisposalSettled => one(Self::DisposalSettled { database })?,
@@ -3131,6 +3136,7 @@ mod tests {
             CollectionKey::Retirement { database: db, identity: (42, [3; 32]) },
             CollectionKey::FinalRetirement { database: db },
             CollectionKey::ClaimsClosed { database: db },
+            CollectionKey::ErasesClosed { database: db },
             CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch { epoch: WriterEpoch(7), projected: Version(12), expires: 99 }, ring: Some(ring), object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::LogTail { position: 9, projected: Version(12) }, ring: None, object: obj.clone() },
             CollectionKey::Claim { database: db, claimant: Claimant::Rewrite(job), ring: Some(ring), object: obj.clone() },

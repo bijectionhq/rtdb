@@ -83,6 +83,27 @@ impl ShownRow {
     }
 }
 
+/// Whether a row still has a version, each entry of `taken` saying whether an erase takes that one. A record or a mask that
+/// leaves none ends every slot of the row, so no slot of the index keeps the key of a row that an erase took whole. The
+/// receipt of a purge rests on that: the review of the deadline copies takes the committed slots as they are.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> exists|v: int| 0 <= v < taken@.len() && !#[trigger] taken@[v]))]
+pub fn names_row(taken: &[bool]) -> bool {
+    let mut v = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant v <= taken@.len(), forall|w: int| 0 <= w < v ==> #[trigger] taken@[w],
+        decreases taken@.len() - v,
+    ))]
+    while v < taken.len() {
+        if !taken[v] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!taken@[v as int]); }
+            return true;
+        }
+        v += 1;
+    }
+    false
+}
+
 /// Whether the slot armed at `armed` stands beside the newest removal of its row and the newest drop of its table. Within
 /// one commit the removals come first, so its own arms stand.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> beside(armed, row) && beside(armed, table)))]
@@ -114,6 +135,13 @@ mod tests {
         assert!(!ShownRow::of_masked(Some(EventOp::Redacted)).keeps_deadlines());
         assert!(ShownRow::of_masked(Some(EventOp::Put)).keeps_deadlines());
         assert!(ShownRow::of_masked(None).keeps_deadlines(), "a row whose valid time ended was not removed");
+    }
+
+    #[test]
+    fn a_row_has_its_name_as_long_as_one_version_stands() {
+        assert!(names_row(&[true, false, true]));
+        assert!(!names_row(&[true, true]));
+        assert!(!names_row(&[]));
     }
 
     #[test]

@@ -413,6 +413,10 @@ impl crate::DeadlineCopies for DamagedDeadlineRoots {
             left: rtdb_log::deadline::EndedCopies::Cleared, damaged: ["roots/one".to_owned(), "roots/two".to_owned()].into(),
         })
     }
+
+    async fn holds_deadline_of(
+        &self, _: &str, _: &rtdb_log::DatabaseLog, _: &rtdb_keys::lineage::ErasedRows,
+    ) -> rtdb_value::error::Result<bool> { Ok(false) }
 }
 
 #[tokio::test]
@@ -2500,7 +2504,7 @@ async fn a_file_of_a_flush_that_never_ended_waits_for_the_hold_decision_and_goes
 #[tokio::test]
 async fn a_writer_that_wakes_before_the_hold_decision_stores_its_file_and_one_that_wakes_after_it_is_refused() {
     use rtdb_reclaim_ledger::collection::{LossHoldDecision, LossHoldState};
-    use rtdb_unit_store::publication::claims::{Claimant, require_open_claims};
+    use rtdb_unit_store::publication::{claims::Claimant, ending::{WriterKind, require_open}};
     use rtdb_value::coord::{Version, WriterEpoch};
 
     const DAY_MICROS: i64 = 24 * 60 * 60 * 1_000_000;
@@ -2527,7 +2531,7 @@ async fn a_writer_that_wakes_before_the_hold_decision_stores_its_file_and_one_th
         assert!(pass().await.pending > 0, "the pass stays owed at {now}");
         assert!(cell.raw.holds(&late).await, "nobody decided at {now}");
         assert_eq!(alerts(), raised, "at {now}");
-        require_open_claims(store.as_ref(), CHILD).await.expect("the claims stay open until the decision");
+        require_open(store.as_ref(), CHILD, WriterKind::Epoch).await.expect("the claims stay open until the decision");
     }
 
     let decision = LossHoldDecision::Released { statement: [7; 32] };
@@ -2544,14 +2548,14 @@ async fn a_writer_that_wakes_before_the_hold_decision_stores_its_file_and_one_th
 async fn a_loss_closes_its_claims_for_a_decision_or_before_the_last_sweep_of_nothing() {
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_reclaim_ledger::collection::LossHoldDecision;
-    use rtdb_unit_store::publication::claims::require_open_claims;
+    use rtdb_unit_store::publication::ending::{WriterKind, require_open};
 
     for decided in [false, true] {
         let (cell, store) = fixture();
         cell.create(CHILD).await;
         let records = CollectionRecords::new(store.as_ref());
         let log = cell.lose(CHILD).await;
-        let open = async || require_open_claims(store.as_ref(), CHILD).await.is_ok();
+        let open = async || require_open(store.as_ref(), CHILD, WriterKind::Epoch).await.is_ok();
         for last_sweep in [false, true] {
             records.close_claims(CHILD, DisposalEnd::DeclaredLoss, last_sweep).await.unwrap();
             assert!(open().await, "no wait is open yet");
@@ -2576,7 +2580,7 @@ async fn a_loss_closes_its_claims_for_a_decision_or_before_the_last_sweep_of_not
     let (_cell, store) = fixture();
     let records = CollectionRecords::new(store.as_ref());
     records.close_claims(CHILD, DisposalEnd::Unborn, false).await.unwrap();
-    assert!(require_open_claims(store.as_ref(), CHILD).await.is_err());
+    assert!(require_open(store.as_ref(), CHILD, WriterKind::Epoch).await.is_err());
 }
 
 /// A writer stands still before it claims a file, and meanwhile a pass finds nothing left of the lost log and closes the wait.
@@ -3458,6 +3462,39 @@ mod erase_retirement {
             let raised = ledger_shorts(&cell);
             assert!(!short().await, "the sweep may have deleted the entry");
             assert_eq!(ledger_shorts(&cell), raised);
+        }
+    }
+
+    /// An erase job stops before its first upload and wakes after its database was swept. Nobody lists its writes any more, so
+    /// each is refused. While a fork is linked, the same job still stores what that fork reads.
+    #[tokio::test]
+    async fn an_erase_job_that_wakes_after_the_sweep_of_its_database_stores_nothing() {
+        use rtdb_unit_store::{errors::CLAIMS_CLOSED, publication::{UploadTag, claims::Claimant}};
+        use crate::progress::{EraseProgress, EraseProgressRecords};
+
+        for linked in [true, false] {
+            let (cell, ledger, _) = retirement_fixture();
+            let store = cell.store.as_ref();
+            lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+            erase_at(&cell, &ledger, DATABASE, 4).await;
+            if linked { lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap(); }
+            let records = CollectionRecords::new(store);
+            records.write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: 9 }).await.unwrap();
+            let reclamation = cell.reclamation(DATABASE);
+            let mut family = super::super::Reachability::of(&reclamation, DATABASE).await.unwrap();
+            let swept = reclamation.sweep_disposed(&mut family, DATABASE).await.unwrap();
+            assert!(!linked || !swept.gone);
+
+            let patch = ObjectKey::new(format!("~objects/{}/late-patch", DATABASE.simple())).unwrap();
+            let job = Claimant::EraseJob { issuer: DATABASE, position: 4, expires: 0 };
+            let claimed = records.claim(DATABASE, job, None, patch).await.map(drop).map_err(|refused| refused.code);
+            let tag = UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, 4);
+            let (_keys, writer) = store.clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+            let recorded = EraseProgressRecords::new(&writer, DOMAIN)
+                .write(DATABASE, 4, &EraseProgress::Landed { landing: "late".to_owned() }).await.map_err(|refused| refused.code);
+            let marked = erase_ledger::record_punctured(&writer, DOMAIN, DATABASE, 4).await.map_err(|refused| refused.code);
+            let expected = if linked { Ok(()) } else { Err(CLAIMS_CLOSED) };
+            assert_eq!([claimed, recorded, marked], [expected.clone(), expected.clone(), expected], "linked: {linked}");
         }
     }
 

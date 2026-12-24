@@ -1312,7 +1312,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     #[cfg(feature = "servers")]
     if let Some(client) = client {
         let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, grpc: grpc.clone().map(|grpc| grpc as Arc<dyn GrpcIngress>) });
-        driver.spawn(rtdb_cell::edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
+        let accepts = driver.count_accepts(&server, "client")?;
+        driver.spawn(rtdb_cell::edge::front::serve(client, accepts, front, effects.monotonic().clone(), cancellation.clone()));
     }
     #[cfg(feature = "servers")]
     if let Some(local) = local {
@@ -1438,7 +1439,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
             registers.control_records(), agent.seats().cell().clone(), Arc::clone(effects.wall()), Arc::clone(effects.monotonic()),
         ),
     });
-    driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
+    let accepts = driver.count_accepts(&server, "peer")?;
+    driver.spawn(rtdb_cell::peer::serve(peer, accepts, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let agent = Arc::clone(&agent);
         driver.drain_with(settings.drain_within, Box::pin(async move { let _ = agent.mover().drain().await; }));
@@ -1828,7 +1830,8 @@ async fn stateless_analytical_node(
             pgwire: None,
             grpc: grpc.map(|grpc| grpc as Arc<dyn GrpcIngress>),
         });
-        driver.spawn(rtdb_cell::edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
+        let accepts = driver.count_accepts(&server, "client")?;
+        driver.spawn(rtdb_cell::edge::front::serve(client, accepts, front, effects.monotonic().clone(), cancellation.clone()));
     }
     {
         let addresses = Addresses {
@@ -1896,8 +1899,9 @@ async fn stateless_analytical_node(
         let cancellation = cancellation.clone();
         driver.spawn(member.run(cancellation));
     }
+    let accepts = driver.count_accepts(&server, "peer")?;
     driver.spawn(rtdb_cell::peer::serve(
-        peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()),
+        peer, accepts, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()),
         Arc::new(rtdb_cell::peer::node::AnalyticalReaderHandler), cancellation,
     ));
     {

@@ -169,25 +169,44 @@ class ReclamationShellTests(ShellCase):
         )
 
     def test_no_claim_is_admitted_beside_a_closed_disposal(self):
-        ask = "        if self.claimant.ends_with_its_database() { require_open_claims(store, self.database).await?; }\n"
+        ask = "        ending::require_open(store, self.database, self.claimant.kind()).await?;\n"
         put = "        store.put(&claim_key, Bytes::from_static(&[1])).await?;\n"
         close = "        records.close_claims(db_id, ending, false).await?;\n"
         for law, original, mutant in (
             ("durable claim precedes admission and ticket release", ask, ""),
             ("durable claim precedes admission and ticket release", put + ask, ask + put),
-            ("only an erase job claims for a database whose claims are closed",
-             "!matches!(self, Self::EraseJob { .. })", "matches!(self, Self::WriterEpoch { .. })"),
-            ("a claim asks the provider for the mark that the disposal wrote, and an unread mark refuses",
-             "ClaimsClosed.of(database)?.into_key(), ObjectRead::Fresh)", "ClaimsClosed.of(database)?.into_key(), ObjectRead::Whole)"),
-            ("a claim asks the provider for the mark that the disposal wrote, and an unread mark refuses",
-             "        Err(error) => Err(error),\n", "        Err(_) => Ok(()),\n"),
+            ("each claimant is of its own kind of writer",
+             "Self::EraseJob { .. } => WriterKind::EraseJob,", "Self::EraseJob { .. } => WriterKind::Rewrite,"),
+            ("a writer asks the provider for the mark that the disposal wrote, and an unread mark refuses",
+             "match store.read_object(&mark.record().of(database)?.into_key(), ObjectRead::Fresh)",
+             "match store.read_object(&mark.record().of(database)?.into_key(), ObjectRead::Whole)"),
+            ("a writer asks the provider for the mark that the disposal wrote, and an unread mark refuses",
+             "        Err(error) => Err(error),\n", "        Err(_) => Ok(false),\n"),
+            ("every kind of writer has the mark of its group", "    EraseLedger => Erases;\n", "    EraseLedger => Writers;\n"),
+            ("every kind of writer has the mark of its group", "    Root => Writers;\n", "    Root => Erases;\n"),
+            # A kind left out: its name is announced and never asked for.
+            ("every family of names says who announces under it",
+             "KeyFamily::EraseProgress => Some(WriterKind::EraseProgress),", "KeyFamily::EraseProgress => None,"),
+            ("each mark has a record of its own", "Self::Erases => CollectionKind::ErasesClosed,", "Self::Erases => CollectionKind::ClaimsClosed,"),
+            ("a send is announced before its name is asked for the mark, and a refused one is answered",
+             "        self.change_admission(object, Change::Send).await?;\n        let pending = PendingCreate { store: self, object };\n        if let Err(refused) = require_open_name_owner(self, object).await {\n",
+             "        let asked = require_open_name_owner(self, object).await;\n        self.change_admission(object, Change::Send).await?;\n        let pending = PendingCreate { store: self, object };\n        if let Err(refused) = asked {\n"),
+            ("a send is announced before its name is asked for the mark, and a refused one is answered",
+             "            pending.answer(None).await?;\n            return Err(refused);\n", "            return Err(refused);\n"),
+            ("the erases of a disposed database end once nothing is linked to it, and before the sweep lists anything",
+             "        if !ledger_kept { ending::close(store, db_id, EndMark::Erases).await?; }\n        let inventory = disposal_evidence::inventory(store, self.storage.domain_name(), db_id).await?;\n",
+             "        let inventory = disposal_evidence::inventory(store, self.storage.domain_name(), db_id).await?;\n        if !ledger_kept { ending::close(store, db_id, EndMark::Erases).await?; }\n"),
+            ("the erases of a disposed database end once nothing is linked to it, and before the sweep lists anything",
+             "        if !ledger_kept { ending::close(store, db_id, EndMark::Erases).await?; }\n", "        ending::close(store, db_id, EndMark::Erases).await?;\n"),
+            ("the claim of an erase job is released after a disposal only under the mark that refused it",
+             "(Claimant::EraseJob { .. }, _) if erases_ended =>", "(Claimant::EraseJob { .. }, _) =>"),
             ("the custody of a staged payload is written before it asks whether claims are closed",
-             "        self.store.put(&key, payload.encode()).await?;\n        Ok(require_open_claims(self.store, database).await?)",
-             "        require_open_claims(self.store, database).await?;\n        Ok(self.store.put(&key, payload.encode()).await?)"),
+             "        self.store.put(&key, payload.encode()).await?;\n        Ok(require_open(self.store, database, WriterKind::StagedPayload).await?)",
+             "        require_open(self.store, database, WriterKind::StagedPayload).await?;\n        Ok(self.store.put(&key, payload.encode()).await?)"),
             ("a disposal asks for the closing of the claims before it reads one", close, ""),
             # The release of an undecided loss must not close: a writer can still hold the only copy of a lost commit.
             ("a disposal asks for the closing of the claims before it reads one", close,
-             "        rtdb_unit_store::publication::claims::close_claims(self.storage.store().as_ref(), db_id).await?;\n"),
+             "        ending::close(self.storage.store().as_ref(), db_id, EndMark::Writers).await?;\n"),
             ("the claims of a lost database close only as its record permits",
              "if closes_claims(lost, record.map(|record| record.recorded()), last_sweep) {", "if true {"),
             ("the claims of a lost database close only as its record permits",
@@ -198,7 +217,10 @@ class ReclamationShellTests(ShellCase):
             ("a disposal asks for the closing of the claims before it reads one",
              close + "        if !records.has_final_retirement(db_id).await? {\n",
              "        if !records.has_final_retirement(db_id).await? {\n"),
-            ("the mark that closes the claims stays for ever",
+            ("the marks that end the writers stay for ever",
+             'ErasesClosed = "erases-closed" => Kept { because: "an erase job that wakes after the disposal has to find it" }',
+             'ErasesClosed = "erases-closed" => Swept'),
+            ("the marks that end the writers stay for ever",
              'ClaimsClosed = "claims-closed" => Kept { because: "a writer that wakes after the disposal has to find it" }',
              'ClaimsClosed = "claims-closed" => Swept'),
         ):
@@ -1088,6 +1110,11 @@ class ReclamationShellTests(ShellCase):
              "CollectionRecords::new(store).disposal_settled(issuer).await?", "records.disposal_settled(member).await?"),
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (changed,))
+
+    def test_an_entry_waits_for_the_deadlines_of_the_rows_that_it_names(self):
+        self.check_rejected_replacements(
+            "erase-retirement", "no entry retires while a database of the family has a deadline of a row that it names",
+            "            if !named.is_empty() {\n", ("            if false {\n",))
 
     def test_an_erase_is_settled_only_once_every_recorded_keyring_settles_in_both_regions(self):
         law = "the two leading slots are drawn from this and the preceding wrapping turn"

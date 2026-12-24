@@ -16,7 +16,7 @@ use rtdb_cell_due::due_store::DueStore;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::zone_peers;
 use rtdb_identity::network_caps::{self, JobServer, MemberContext};
-use rtdb_net::Network;
+use rtdb_net::{Network, listen::AcceptMetrics};
 use rtdb_read_tiers::DiskCache;
 use rtdb_store::register::NodeId;
 use rtdb_value::error::Result;
@@ -45,17 +45,18 @@ struct Telemetry {
 /// Without a module nothing would read its registry and none is built.
 fn telemetry(
     configuration: &NodeConfiguration, process: Process, memory: &Arc<MemoryBudget>, disk: Option<&Arc<DiskCache>>,
-    effects: &rtdb_effects::Effects, network: &Arc<dyn Network>,
+    effects: &rtdb_effects::Effects, network: &Arc<dyn Network>, accepts: &Arc<AcceptMetrics>,
 ) -> Result<Option<Telemetry>> {
     if configuration.modules.is_empty() {
         return Ok(None);
     }
     let registry = Registry::new(&process.instance, Arc::clone(memory), Arc::clone(effects.monotonic()))?;
-    let registrations: Vec<MetricRegistration> = disk
+    let mut registrations: Vec<MetricRegistration> = disk
         .map(|disk| crate::resources::register_disk_cache(&registry, Arc::clone(disk)))
         .transpose()?
         .into_iter()
         .collect();
+    registrations.push(registry.register_accept("member", Arc::clone(accepts))?);
     let incidents = registry.register_incidents(
         [
             (rtdb_maintenance::ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS),
@@ -101,7 +102,8 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             return Err(error);
         }
     };
-    let telemetry = match telemetry(&configuration, Process::placed(Role::Worker, &identity), &memory, disk.as_ref(), &effects, &network) {
+    let accepts = Arc::new(AcceptMetrics::default());
+    let telemetry = match telemetry(&configuration, Process::placed(Role::Worker, &identity), &memory, disk.as_ref(), &effects, &network, &accepts) {
         Ok(telemetry) => telemetry,
         Err(error) => {
             if let Some(disk) = disk {
@@ -183,7 +185,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         let cancellation = cancellation.clone();
         driver.spawn(agent.run(cancellation));
     }
-    driver.spawn(network_caps::serve_member_routes(listener, routes, Arc::clone(effects.monotonic()), cancellation));
+    driver.spawn(network_caps::serve_member_routes(listener, accepts, routes, Arc::clone(effects.monotonic()), cancellation));
     if let Some(disk) = disk {
         driver.after_stop_with(Box::pin(async move {
             disk.close_and_wait().await;

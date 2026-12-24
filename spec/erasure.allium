@@ -1362,6 +1362,7 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
 rule PurgeWaitsForDeadlineCopies {
     -- A row deadline is stored in more places than its slot: the timer's payload, the fired entries, and every index page and reaction checkpoint superseded since.
     -- The commit that erases the row, or that applies an ancestor's mask, ends the slot. The copies outlive it.
+    -- The commit or the mask that takes the last version of a row ends every slot of it, also where the row showed none of them then (removal::names_row, area deadline_rebuild). The review takes the committed slots as they are and does not ask this again.
     -- So a member retires its images only after its copies are cleared: the timers and fired entries its committed slots do not name, the application rows of every reaction checkpoint at or below its oldest kept root, and every index object its head does not reach.
     -- A checkpoint is named by a version, so the oldest kept root counts by its version and not by its log position. The two differ in a database that was imported from another region.
     -- The index is swept behind a head move: an object listed before the move that the moved head does not reach was staged for a version that can no longer be published.
@@ -1740,6 +1741,7 @@ rule FamilyEraseCompletesInTwoPhases {
 
 -- Payload-free version slots preserve retained visibility and page addressing under PurgeLeavesTombstones.
 -- The active retirement journal removes erase ledger entries and selector pages after checked family and time eligibility.
+-- An entry that names versions of a row also waits while a database of the family has a deadline of that row. Whether such a deadline ended is asked of the time of the erase, and a retired entry gives none.
 -- Retirement is opt-in through domainStorage.eraseRetirement, which sets witnessWindow, decisionLease and skew.
 -- EnabledRetirement::authorize checks producer readiness and refuses FormatUnsupported unless typed.family-subject-scan and typed.unit-binding-adoption are configured.
 -- The hosted and collection setters and the eligibility check require that authority.

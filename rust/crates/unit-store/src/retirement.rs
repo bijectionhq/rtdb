@@ -20,7 +20,7 @@ use rtdb_blob::{Dated, EraseOutcome, RetirementHandle, key::ObjectKey};
 use rtdb_reclaim::{Abandoned, Unneeded, decide_abandoned};
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
-use crate::{ephemeral::EphemeralCustody, unit_name::{Custody, KeyFamily}};
+use crate::{ephemeral::EphemeralCustody, publication::ending::require_open_name_owner, unit_name::{Custody, KeyFamily}};
 
 /// A validated, closed or settled register permanently excludes this name.
 /// No other storage conflict licenses selection of a replacement name.
@@ -408,9 +408,17 @@ impl UnitStore {
         mount.namespace() == other.namespace() && mount.prefix() == other.prefix()
     }
 
+    /// Announces one send under `object`. Every object that has an admission is created through this. A name that is its own
+    /// announcement is asked for the mark of its database afterwards, so a disposal that wrote the mark lists the name or
+    /// this refuses. A refused send never leaves, so it is answered.
     pub(crate) async fn begin_create<'a>(&'a self, object: &'a ObjectKey) -> StorageResult<PendingCreate<'a>> {
         self.change_admission(object, Change::Send).await?;
-        Ok(PendingCreate { store: self, object })
+        let pending = PendingCreate { store: self, object };
+        if let Err(refused) = require_open_name_owner(self, object).await {
+            pending.answer(None).await?;
+            return Err(refused);
+        }
+        Ok(pending)
     }
 
     /// Every admission, including the first, installs a positive revision.
@@ -542,7 +550,7 @@ mod tests {
     async fn the_last_revision_stays_available_for_the_pending_reply() {
         let leaf = MemoryBlobStore::content_tagged("last-reply");
         let store = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
-        let object = ObjectKey::new("data/d/erase-ledger/a/9").unwrap();
+        let object = ObjectKey::new("data/d/erase-ledger/00000000000000000000000000000001/9").unwrap();
         let key = admission_key(&object).unwrap();
         let before = Admission::Open { revision: u64::MAX - 2, sends: 0, target: RecoveryTarget::Local };
         let bytes = before.encode(&key).unwrap();

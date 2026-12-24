@@ -139,7 +139,7 @@ mod tests {
             network_caps::bind(JobServer, &network, &context(worker)).unwrap(), Arc::new(Unoffered), writers, cancellation.clone(),
         );
         let served = tokio::spawn(network_caps::serve_member_routes(
-            listener, vec![jobs], network.monotonic().clone(), cancellation.clone(),
+            listener, Arc::default(), vec![jobs], network.monotonic().clone(), cancellation.clone(),
         ));
         let request = JobRequest {
             database_id: *Uuid::from_u128(1).as_bytes(), root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
