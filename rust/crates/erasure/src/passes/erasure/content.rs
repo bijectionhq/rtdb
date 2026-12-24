@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::ErasedSubjects;
-use rtdb_catalog::CatalogTrie;
+use rtdb_catalog::{CatalogTrie, ForkCap};
 use rtdb_fold_persisted::persisted::{ErasedPages, HeldVersions, emptied_versions_of, erased_pages_of, held_versions_of};
 use rtdb_format::table_keys::TableSlug;
 use rtdb_unit_store::cache::BufferPool;
@@ -31,7 +31,12 @@ impl<'a> FileContent<'a> {
     }
 
     pub(super) async fn held_versions(&self, units: &[[u8; 32]]) -> Result<HeldVersions> {
-        held_versions_of(self.buffers, self.memory, self.slug, self.trie, self.table, units).await
+        held_versions_of(self.buffers, self.memory, self.slug, self.trie, self.table, units, None).await
+    }
+
+    /// Those of [`Self::held_versions`] that a view under `cap` shows.
+    pub(super) async fn shown_versions(&self, units: &[[u8; 32]], cap: Option<ForkCap>) -> Result<HeldVersions> {
+        held_versions_of(self.buffers, self.memory, self.slug, self.trie, self.table, units, cap).await
     }
 
     pub(super) async fn emptied_versions(&self) -> Result<HeldVersions> {

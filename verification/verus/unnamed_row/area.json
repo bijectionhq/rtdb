@@ -1,0 +1,124 @@
+{
+  "summary": "Which stored row of a closed unit the unit index missed: one that stands in the history of the issuer and that no ledger entry names. The audit of an erase reads every file that may hold one and does not pass while one is stored. Which rows a file holds, and what the ledger names, stay with the caller.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/audit.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::unnamed_step::answers_for_rows": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+    "proof::unnamed_step::is_read": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+    "proof::unnamed_step::any_missed": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+    "proof::laws::a_row_that_the_index_missed_is_found": "verification/verus/unnamed_row/laws.rs",
+    "proof::laws::a_named_or_foreign_row_is_no_miss": "verification/verus/unnamed_row/laws.rs",
+    "proof::laws::every_file_that_may_carry_the_unit_is_read": "verification/verus/unnamed_row/laws.rs",
+    "proof::laws::the_last_entry_answers_for_the_rows": "verification/verus/unnamed_row/laws.rs",
+    "proof::unnamed_step::is_asked": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+    "proof::laws::the_first_root_past_the_erase_is_asked": "verification/verus/unnamed_row/laws.rs"
+  },
+  "controls": {
+    "an_unnamed_row_passes": {
+      "defect": "A row that no entry names is read and passes for clean.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "find": "            return true;\n",
+          "replace": "            return false;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "function": "any_missed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_newest_shared_row_is_passed_over": {
+      "defect": "The last row before a fork is not held against the ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "find": "if row.version <= row.shared_through && !row.named {",
+          "replace": "if row.version < row.shared_through && !row.named {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "function": "any_missed",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_foreign_row_holds_the_erase": {
+      "defect": "A row that the parent wrote after the fork holds the fork's erase open for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "find": "if row.version <= row.shared_through && !row.named {",
+          "replace": "if !row.named {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "function": "any_missed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_file_that_may_carry_the_unit_is_left_out": {
+      "defect": "Only files outside the unit index are searched by unit, as before.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "find": "{ posted && !attached && may_carry }",
+          "replace": "{ !posted && !attached && may_carry }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "function": "is_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_answers_before_its_rows_are_named": {
+      "defect": "The audit fails an erase whose later entries have yet to name its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "find": "{ units > 0 && !rows_owed }",
+          "replace": "{ units > 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "function": "answers_for_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_root_past_the_erase_is_skipped": {
+      "defect": "The root that ends with the erase itself passes without a look at its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "find": "{ covers >= erased_at }",
+          "replace": "{ covers > erased_at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "function": "is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

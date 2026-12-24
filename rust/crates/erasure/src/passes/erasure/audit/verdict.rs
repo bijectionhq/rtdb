@@ -37,6 +37,9 @@ pub struct EraseAudit {
     /// the file's sealed units: valid-time bounds finer than the catalog's grain, or a search record naming more than its
     /// root's position or finer lifespan sections.
     pub value_bearing_records: usize,
+    /// Files the issuer reads that hold a row of a closed unit which no entry of its ledgers names. The unit index missed the
+    /// row, so no pass takes it, and a further pass finds it again.
+    pub unnamed_files: usize,
     /// Whether the pass's page budget ran out before the audit read every object it had to.
     pub unfinished: bool,
 }
@@ -48,7 +51,7 @@ impl EraseAudit {
     /// Some object that a reader still reaches holds what the erase removed.
     pub open spec fn found_something(self) -> bool {
         self.data_files > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0
-            || self.index_sections > 0 || self.value_bearing_records > 0
+            || self.index_sections > 0 || self.value_bearing_records > 0 || self.unnamed_files > 0
     }
 }
 
@@ -64,7 +67,7 @@ impl EraseAudit {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.found_something()))]
     pub fn failed(&self) -> bool {
         self.data_files > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0
-            || self.index_sections > 0 || self.value_bearing_records > 0
+            || self.index_sections > 0 || self.value_bearing_records > 0 || self.unnamed_files > 0
     }
 }
 

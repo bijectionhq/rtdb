@@ -9088,7 +9088,7 @@ async fn stored_in(cell: &Cell, writer: &WriterCore, tables: &[TableRef], unit: 
             for file in tries.files() {
                 let trie = rtdb_catalog::CatalogTrie::published(&file.descriptor).unwrap();
                 let buffers = cell.passes.unshared_buffers(options.buffer_bytes);
-                let versions = held_versions_of(&buffers, &options.memory, &slug, &trie, table, &digests).await.unwrap().versions;
+                let versions = held_versions_of(&buffers, &options.memory, &slug, &trie, table, &digests, None).await.unwrap().versions;
                 found += versions.values().map(|marks| marks.len()).sum::<usize>();
             }
         }
@@ -9651,18 +9651,25 @@ async fn a_purge_finds_the_version_a_restore_undid_that_no_erase_entry_names() {
 /// Flushes the live rows of the docs table as a build stored them that let an untyped row carry units. `units` gives each row
 /// its unit, by the text of the row.
 async fn flush_docs_with_units(writer: &mut WriterCore, units: &[(&str, &[u8])]) {
+    let units: Vec<_> = units.iter().map(|(text, unit)| (Value::Utf8((*text).into()), *unit)).collect();
+    flush_with_units(writer, &table(), "text", &units).await;
+}
+
+/// Flushes the live rows of `target`, each that holds a value of `units` in `column` with the unit beside it. No unit index
+/// posts it.
+async fn flush_with_units(writer: &mut WriterCore, target: &TableRef, column: &str, units: &[(Value, &[u8])]) {
     use rtdb_fold_persisted::live::{IndexBatch, LiveTable, RowSource, TableWrite};
     use rtdb_format::{event::StoredOperation, trie::TrieConfig};
 
     let head = writer.head();
     let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-    let mut rows = LiveTable::new(table(), TrieConfig::default());
-    let segments = head.live().table_segments(&table()).cloned().collect::<Vec<_>>();
+    let mut rows = LiveTable::new(target.clone(), TrieConfig::default());
+    let segments = head.live().table_segments(target).cloned().collect::<Vec<_>>();
     for batch in segments.iter().rev().flat_map(|segment| segment.batches()) {
         let mut events = (0..batch.len()).map(|row| RowSource { batch: Arc::clone(batch), row }.event().unwrap()).collect::<Vec<_>>();
         for event in &mut events {
             let StoredOperation::Put(cells) = &mut event.operation else { continue };
-            let Some((_, unit)) = units.iter().find(|(text, _)| cells.get("text") == Some(&Value::Utf8((*text).into()))) else { continue };
+            let Some((_, unit)) = units.iter().find(|(value, _)| cells.get(column) == Some(value)) else { continue };
             cells.insert(rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())]));
         }
         let written = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
@@ -9672,7 +9679,7 @@ async fn flush_docs_with_units(writer: &mut WriterCore, units: &[(&str, &[u8])])
     let authority = writer.authority().unwrap();
     let upload = writer.flush_writer().begin_cut(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
     let mut uploaded = upload.upload().await.unwrap();
-    let oid = head.snapshot().shared_table_catalog().require_entry(&table()).unwrap().oid;
+    let oid = head.snapshot().shared_table_catalog().require_entry(target).unwrap().oid;
     let (record, objects) = uploaded.publications.iter_mut().find(|(record, _)| record.publication().table_oid == oid).unwrap();
     let mut wire = record.wire().clone();
     let through = Version(wire.tail.as_ref().unwrap().upper.unwrap());
@@ -9722,6 +9729,60 @@ async fn a_receipt_counts_the_row_of_an_untyped_table_that_an_earlier_build_stor
     assert!(receipt.discharged.is_empty(), "the window of the erase is its issuer alone: {receipt:?}");
     assert!(!receipt.passes.is_empty(), "{receipt:?}");
     assert!(receipt.work.patched > 0, "{receipt:?}");
+}
+
+/// Unrun. A row of a typed table carries a unit that the unit index does not post, as after a fault of the index. The erase of
+/// the unit names no row, so no pass takes this one. The audit reads the rows themselves and holds the erase open. Negative
+/// control: without `unnamed_files` the audit passes, and the erase is reported purged while the row still shows.
+#[tokio::test]
+async fn the_audit_of_an_erase_finds_a_row_that_the_unit_index_missed() {
+    use rtdb_erasure::{EraseAudit, ErasureAudit};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let rows = submission(&cell, &root, 1, vec![], vec![put_value(b"missed", b"secret"), put_value(b"kept", b"value")]);
+    submit(&mut root, epoch, rows).await;
+    let adapter = adapter_table().table_ref();
+    let secret = [(Value::Binary(b"secret".to_vec()), UNIT), (Value::Binary(b"value".to_vec()), OTHER_UNIT)];
+    flush_with_units(&mut root, &adapter, "value", &secret).await;
+    root.forks().retained_root(None).await.unwrap();
+    assert!(stored_in(&cell, &root, std::slice::from_ref(&adapter), UNIT).await > 0);
+
+    let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    assert!(named_versions(&root, DATABASE, position).await.is_empty(), "no index posts the unit");
+    root.forks().retained_root(None).await.unwrap();
+
+    let refused = rtdb_erasure::Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_erasure::errors::ERASE_AUDIT_FAILED);
+    let audit = ErasureAudit::over(&cell.passes).audit_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert_eq!(audit, EraseAudit { unnamed_files: 1, ..EraseAudit::default() });
+}
+
+/// Unrun. A row under two units is named by the erase of the first alone, since the second finds nothing that still shows. Its
+/// file is stored until a pass runs, and that is no fault of the index.
+#[tokio::test]
+async fn a_row_that_another_erase_named_is_none_that_the_unit_index_missed() {
+    use rtdb_erasure::ErasureAudit;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let put = submission(&cell, &root, 1, vec![], vec![adapter_put(b"both", b"secret", &[UNIT, OTHER_UNIT])]);
+    submit(&mut root, epoch, put).await;
+    root.forks().retained_root(None).await.unwrap();
+    for (key, unit) in [(2, UNIT), (3, OTHER_UNIT)] {
+        let erase = submission(&cell, &root, key, vec![], vec![erase_unit(unit)]);
+        assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    }
+    let position = newest_erase(&root, DATABASE).await;
+    assert!(named_versions(&root, DATABASE, position).await.is_empty());
+    root.forks().retained_root(None).await.unwrap();
+    assert!(stored_with_unit(&cell, &root, OTHER_UNIT).await > 0);
+    let audit = ErasureAudit::over(&cell.passes).audit_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert_eq!(audit.unnamed_files, 0, "{audit:?}");
 }
 
 /// The versions that the index sections of the adapter table name, over each file that the head reads.
