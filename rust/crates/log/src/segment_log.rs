@@ -231,6 +231,8 @@ mod consumed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod image_end;
 mod landing;
+mod landed;
+use landed::StoppedCause;
 mod packet_end;
 pub use consumed::{ConsumedTo, ImageEnd};
 mod retained;
@@ -1735,16 +1737,8 @@ impl fmt::Debug for SegmentPending {
     }
 }
 
-/// How a sent batch failed (Logkeeper API-v1 §5.2, §5.4).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AppendFailure {
-    /// No member holds any of the batch: its positions may be claimed again, from its first, once the writer takes
-    /// them (after a failure nothing of which was sent, the writer's claim position rewound there).
-    Definite(SegmentLogError),
-    /// Some of the batch may be held, or part of it committed: only the writer's reseal settles it, at the recovered
-    /// end. An equivocation or unverified acknowledgement is always this.
-    Unknown(SegmentLogError),
-}
+/// How a sent batch failed. The writer claims its positions again only after `Definite`.
+pub type AppendFailure = landed::Failure<SegmentLogError>;
 
 impl AppendFailure {
     pub fn of(error: WriteError) -> Self {
@@ -1769,12 +1763,6 @@ impl AppendFailure {
             VerifiedAppendError::ExpectationMismatch | VerifiedAppendError::InvalidAck(_) => {
                 Self::Unknown(SegmentLogError::Corrupted)
             }
-        }
-    }
-
-    pub fn into_error(self) -> SegmentLogError {
-        match self {
-            Self::Definite(error) | Self::Unknown(error) => error,
         }
     }
 }
@@ -2219,19 +2207,14 @@ impl Drop for CompletedAppend {
     }
 }
 
-/// Contiguous sequence of origin-bound verified groups starting at the batch's first position.
-/// Keep the common single verified group inline until observation.
-#[derive(Default)]
-struct VerifiedPrefix {
-    prefix: Vec<VerifiedGroupObservation>,
-    last: Option<VerifiedGroupObservation>,
-    // Index of the reply whose validated links reach furthest in this segment.
-    covering: usize,
+type VerifiedPrefix = landed::Prefix<VerifiedGroupObservation>;
+type Landed = landed::Landed<VerifiedGroupObservation, SegmentLogError>;
+
+impl Default for VerifiedPrefix {
+    fn default() -> Self { Self::empty() }
 }
 
 impl VerifiedPrefix {
-    fn is_empty(&self) -> bool { self.last.is_none() }
-
     fn push(&mut self, observation: VerifiedGroupObservation) -> std::result::Result<(), ()> {
         if let Some(previous) = &self.last {
             let selected = if previous.origin.same_seat(&observation.origin) {
@@ -2277,25 +2260,6 @@ impl VerifiedPrefix {
     }
 }
 
-/// Exact classification of why a batch stopped before completing every physical group.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StoppedCause {
-    /// A trailing group returned an unknown, rejected, wrong-end, or verified-after-refusal outcome
-    /// behind a definite initial refusal (mixed outcome — never safe to resend).
-    MixedAfterInitialRefusal,
-    /// A later group failed definitely after an earlier verified prefix already landed.
-    DefiniteAfterPrefix,
-    /// A group failed with an unknown, equivocated, or verification-rejected outcome.
-    UncertainSuffix,
-    /// No append quorum confirmed the physical group.
-    AppendUnconfirmed,
-    RegisterUnconfirmed,
-    KeeperActUnconfirmed,
-    EndMismatch { expected: Lsn, actual: Lsn },
-    /// A later verified group arrived out of position order or from a mismatched seat origin.
-    DiscontiguousReply,
-}
-
 impl StoppedCause {
     fn send(error: &WriteError) -> Self {
         match error {
@@ -2319,68 +2283,7 @@ impl StoppedCause {
     }
 }
 
-/// Sealed state machine separating a batch's contiguous verified prefix from any stopped suffix.
-///
-/// Once `Landed` leaves [`Self::Open`], no later verified group can enter the verified prefix,
-/// making hole-filling across an unresolved group structurally unrepresentable.
-enum Landed {
-    Open {
-        next_at: Lsn,
-        prefix: VerifiedPrefix,
-    },
-    DefiniteInitialRefusal {
-        error: SegmentLogError,
-    },
-    Stopped {
-        prefix: VerifiedPrefix,
-        cause: StoppedCause,
-        error: SegmentLogError,
-    },
-}
-
 impl Landed {
-    fn open(first_at: Lsn) -> Self {
-        Self::Open { next_at: first_at, prefix: VerifiedPrefix::default() }
-    }
-
-    fn is_definite_initial_refusal(&self) -> bool {
-        matches!(self, Self::DefiniteInitialRefusal { .. })
-    }
-
-    fn stage(&self) -> landing::Stage {
-        match self {
-            Self::Open { prefix, .. } => landing::Stage::Open { empty: prefix.is_empty() },
-            Self::DefiniteInitialRefusal { .. } => landing::Stage::Refused,
-            Self::Stopped { .. } => landing::Stage::Stopped,
-        }
-    }
-
-    /// Settles a reply that extends no prefix. `cause` says why the batch stops, if this reply is the one that stops it.
-    fn settle(&mut self, reply: landing::Reply, cause: StoppedCause, error: SegmentLogError) {
-        let cause = match landing::settle(self.stage(), reply) {
-            landing::Step::Extend | landing::Step::Keep => return,
-            landing::Step::Refuse => {
-                *self = Self::DefiniteInitialRefusal { error };
-                return;
-            }
-            landing::Step::Stop => cause,
-            landing::Step::StopBehindHeld => StoppedCause::DefiniteAfterPrefix,
-            landing::Step::StopMixed => StoppedCause::MixedAfterInitialRefusal,
-        };
-        let prefix = match self {
-            Self::Open { prefix, .. } | Self::Stopped { prefix, .. } => std::mem::take(prefix),
-            Self::DefiniteInitialRefusal { .. } => VerifiedPrefix::default(),
-        };
-        *self = Self::Stopped { prefix, cause, error };
-    }
-
-    fn fail(&mut self, failure: AppendFailure, cause: StoppedCause) {
-        match failure {
-            AppendFailure::Definite(error) => self.settle(landing::Reply::Refused, cause, error),
-            AppendFailure::Unknown(error) => self.settle(landing::Reply::Unknown, cause, error),
-        }
-    }
-
     fn record_send_error(&mut self, error: WriteError, stand: &crate::seat::Stand) {
         let cause = StoppedCause::send(&error);
         let failure = AppendFailure::of(error);
