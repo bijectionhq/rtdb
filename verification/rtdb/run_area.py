@@ -24,10 +24,12 @@ FOREIGN = VERUS / "foreign_contracts"
 DEPENDENCIES = ROOT / "verification/rtdb/dependencies"
 
 
+# It names the tools' paths on this machine and their pinned versions. A key has the versions that the tools report.
+TOOLS = "verification/rtdb/tools.env"
 SHARED = {
     "verification/run.py", "verification/mutants.py", "verification/control_scope.py",
     "verification/rtdb/run_area.py",
-    "verification/rtdb/gate.py", "verification/rtdb/tools.env",
+    "verification/rtdb/gate.py", TOOLS,
 }
 # Cargo resolves the derives of an area with `macros`. All four files name the pinned Logkeeper commit.
 CARGO = {"Cargo.toml", "Cargo.lock"}
@@ -101,7 +103,7 @@ def area_input_digests(manifest, dep_blobs=None):
         for path in sorted(FOREIGN.rglob("*.rs")):
             if path.is_file():
                 files.add(path)
-    for rel in sorted(SHARED):
+    for rel in sorted(SHARED - {TOOLS}):
         p = ROOT / rel
         if p.is_file():
             files.add(p)
