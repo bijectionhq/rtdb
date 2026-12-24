@@ -553,7 +553,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "A held answer checks the live unit closures and version masks": "let unnamed = self\\.erases_named_from\\(\\|table\\| erasure\\.reads\\(table\\)\\)\\.is_some_and\\(\\|named\\| named > at\\);\\s*erasure.check\\(\\s*\\|unit\\| masks\\.closes\\(&unit\\.0\\),\\s*\\|table, version\\| unnamed \\|\\| crate::erasure::hidden\\(masks, table, version\\),"
+        "A held answer checks the live unit closures and version masks": "let unnamed = self\\.erases_named_from\\(\\|table\\| erasure\\.reads\\(table\\)\\)\\.is_some_and\\(\\|named\\| named > at\\);\\s*erasure.check\\(\\s*\\|unit\\| masks\\.closes_in_memory\\(&unit\\.0\\),\\s*\\|table, version\\| unnamed \\|\\| crate::erasure::hidden\\(masks, table, version\\),"
       }
     },
     {

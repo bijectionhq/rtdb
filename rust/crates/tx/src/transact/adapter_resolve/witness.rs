@@ -242,7 +242,7 @@ pub(super) fn answer_changed(
         }
         let masks = view.head.snapshot().lineage_erasures();
         let selected = manifest.select_samples(query, view.cut.basis.version(), time,
-            access, label, |unit| masks.closes(&unit.0), &mut rtdb_typed::workspace::Workspace::default(),
+            access, label, |unit| masks.closes_in_memory(&unit.0), &mut rtdb_typed::workspace::Workspace::default(),
             rtdb_typed::read::series::Purpose::Replay)?;
         let agrees = answer.agrees_series(&selected, time);
         let edits = manifest.events.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded));

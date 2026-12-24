@@ -480,7 +480,7 @@ mod tests {
             assert_eq!(private.require_floor(Basis::new([8; 16], 0)).unwrap_err().code, crate::errors::BASIS_AHEAD);
             assert_eq!(private.erase_head(), base.erase_head());
             assert!(Arc::ptr_eq(&private.erase_masks(), &base.erase_masks()));
-            assert!(private.erase_masks().closes(&[1; 32]));
+            assert!(private.erase_masks().closes_in_memory(&[1; 32]));
             assert_eq!(private.snapshot().tx_basis(), Some(key));
             assert_eq!(private.snapshot().system_time_cap(), Some(key.system_time));
             assert!(private.snapshot().check_system_time_cap(Some(Timestamp(21))).is_err());

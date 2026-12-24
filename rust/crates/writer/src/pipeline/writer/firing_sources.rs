@@ -26,7 +26,7 @@
 use std::{collections::BTreeMap, ops::Bound};
 
 use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
-use rtdb_fold_core::erasure::LineageErasures;
+use rtdb_fold_core::erasure::{Closes, LineageErasures};
 use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, Misstated, NamedLine, ReactionRetirements}};
 use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
 use rtdb_keys::lineage::LineageKeys;
@@ -311,9 +311,11 @@ impl WriterCore {
             SourceEvent::Keyed(event) => Some(event),
             SourceEvent::Member { place, .. } if head.meta.instant_series().is_instant_series_table(&source.table) => {
                 // The committed entry keeps the sample that an erase took from the head.
-                let erased = edits().any(|edit| keys.change_place(&source.table, &edit.place) == *place
-                    && matches!(&edit.op, Op::Put(sample) if sample.is_erased(|unit| masks.closes(&unit.0))));
-                if erased { return Ok(SourceEvidence::Masked); }
+                let erased = |closes: &dyn Fn(Closes) -> bool| edits().any(|edit| keys.change_place(&source.table, &edit.place) == *place
+                    && matches!(&edit.op, Op::Put(sample) if sample.is_erased(|unit| closes(masks.closes(&unit.0)))));
+                if erased(&|said| said == Closes::Closed) { return Ok(SourceEvidence::Masked); }
+                // Only the runs of a retired erase know. The firing waits, and takes no erased sample for a live one.
+                if erased(&|said| said == Closes::Ask) { return Ok(SourceEvidence::CustodyBusy); }
                 None
             }
             SourceEvent::Member { place, .. } => {

@@ -1176,11 +1176,11 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
 
     let reader = cell.reader(REPLACEMENT).await;
-    assert!(reader.erasure_reader.reading().unwrap().erasures().closes(&unit), "reads admit the owed erase under the family mask from birth");
+    assert!(reader.erasure_reader.reading().unwrap().erasures().closes_in_memory(&unit), "reads admit the owed erase under the family mask from birth");
 
     let mut replacement = cell.writer(REPLACEMENT, 1).await;
     let pending = Arc::clone(replacement.erasure_reader.reading().expect("the wake merged the imported mask").erasures());
-    assert!(pending.closes(&unit) && pending.closes(&other));
+    assert!(pending.closes_in_memory(&unit) && pending.closes_in_memory(&other));
     let unresolved = pending.unresolved();
     assert_eq!(unresolved.len(), 1);
     assert_eq!((unresolved[0].issuer, unresolved[0].position), (DATABASE.into_bytes(), position.0));
@@ -1191,7 +1191,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     let resolved = held.first_resolution(DATABASE.into_bytes(), position.0).unwrap();
     assert!(before_resolution < resolved && resolved <= replacement.head().cut().basis.version());
     assert!(held.unresolved().is_empty(), "the writer resolves every erase it was born owing before it serves");
-    assert!(held.closes(&unit));
+    assert!(held.closes_in_memory(&unit));
     replacement.erasure_work().require_family_resolved().unwrap();
 
     // Past its first root of its own, its own ledger's resolution keeps the unit closed.
@@ -1199,7 +1199,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     replacement.flush_writer().flush().await.unwrap().expect("live rows are due");
     let reopened = cell.reader(REPLACEMENT).await;
     let after = Arc::clone(reopened.erasure_reader.reading().unwrap().erasures());
-    assert!(after.closes(&unit) && after.unresolved().is_empty());
+    assert!(after.closes_in_memory(&unit) && after.unresolved().is_empty());
 }
 
 /// The source commits an erase by unit and is lost before the family head holds it. No replacement is born.
@@ -1320,7 +1320,7 @@ async fn a_sealed_replacement_that_never_flushed_holds_its_birth_owed_erases() {
         let mut sealed = cell.storage.reader_state(REPLACEMENT).await.unwrap();
         sealed.seat_lifecycle().open_terminal_reader(cell.logs.observer(REPLACEMENT), head.clone(), read).await.unwrap();
         let held = Arc::clone(sealed.erasure_reader.reading().unwrap().erasures());
-        assert!(held.closes(&unit), "a sealed reader admits the owed erase under the family mask");
+        assert!(held.closes_in_memory(&unit), "a sealed reader admits the owed erase under the family mask");
         assert!(!held.unresolved().is_empty(), "no writer of its own ever resolved it");
         assert_eq!(sealed.unresolved_birth_erases(sealed.head().cut().basis.version()).unwrap(), imported.owed, "a root recovered from this history carries the debt");
     }
@@ -1368,7 +1368,7 @@ async fn recovered_over(mut image: CertifiedImage, unit: [u8; 32], owes: bool) -
     // The seat opens and appends its genesis; only the served open resolves the owed erase.
     let interrupted = cell.writer(REPLACEMENT, 1).await;
     let initial = Arc::clone(interrupted.erasure_reader.reading().unwrap().erasures());
-    assert_eq!((initial.closes(&unit), initial.unresolved().len()), (owes, usize::from(owes)));
+    assert_eq!((initial.closes_in_memory(&unit), initial.unresolved().len()), (owes, usize::from(owes)));
     drop(interrupted);
     let log = cell.logs.database_log(std::sync::Arc::new(cell.logs.handle(1)), REPLACEMENT);
     let version = log.head().await.unwrap().version;
@@ -1384,7 +1384,7 @@ async fn recovered_over(mut image: CertifiedImage, unit: [u8; 32], owes: bool) -
     assert_eq!((object.through, &root.owed), (recovered.through, &imported.owed));
     let reader = cell.storage.recorded_reader_state_at_head(log.clone(), observed.head).await.unwrap();
     let held = Arc::clone(reader.erasure_reader.reading().unwrap().erasures());
-    assert_eq!((held.closes(&unit), held.unresolved().len()), (owes, usize::from(owes)), "the recovered root masks the debt it owes");
+    assert_eq!((held.closes_in_memory(&unit), held.unresolved().len()), (owes, usize::from(owes)), "the recovered root masks the debt it owes");
     (cell, log, recovered, root.owed)
 }
 
@@ -1493,7 +1493,7 @@ async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_re
     for child in [SIBLING, CHILD] {
         let reader = cell.reader(child).await;
         let held = Arc::clone(reader.erasure_reader.reading().unwrap().erasures());
-        assert!([OWED, LATER].iter().all(|unit| held.closes(&UnitDigest::of(unit).0)));
+        assert!([OWED, LATER].iter().all(|unit| held.closes_in_memory(&UnitDigest::of(unit).0)));
         assert_eq!(shown(&reader, &table()).await, 1, "{child} from birth");
         assert_eq!(stored_puts(&reader, &table()).await, 2,
             "the import wrote no cell of the first unit, and only the mask hides the row of the second");
@@ -1611,7 +1611,7 @@ async fn restore_unwoken_fork(
     let mut unseated = cell.storage.reader_state(CHILD).await.unwrap();
     unseated.forks().load_birth_root().await.unwrap();
     unseated.refresh().await.unwrap();
-    assert_eq!(unseated.erasure_reader.reading().unwrap().erasures().closes(&unit), owes, "a read of the parked birth root masks the debt");
+    assert_eq!(unseated.erasure_reader.reading().unwrap().erasures().closes_in_memory(&unit), owes, "a read of the parked birth root masks the debt");
     let inherited = unseated.head().meta.inherited_birth_version().unwrap();
 
     let scope = RestoreScopeChange {
@@ -1631,7 +1631,7 @@ async fn restore_unwoken_fork(
     unseated.forks().load_newest_root().await.unwrap();
     unseated.refresh().await.unwrap();
     let held = Arc::clone(unseated.erasure_reader.reading().unwrap().erasures());
-    assert_eq!((held.closes(&unit), held.unresolved().len()), (owes, usize::from(owes)));
+    assert_eq!((held.closes_in_memory(&unit), held.unresolved().len()), (owes, usize::from(owes)));
 
     let next = Next::Hot { checkpoint: None, last_allowed: None };
     let Sealed::Hot { head: seated, writer } = child.heads.seal(SealEnvelope::new(&child.db, head.version, next)).await.unwrap()
@@ -1642,7 +1642,7 @@ async fn restore_unwoken_fork(
     }).await.unwrap();
     woken.erasure_work().hold_family_closure().await.unwrap();
     let held = Arc::clone(woken.erasure_reader.reading().unwrap().erasures());
-    assert_eq!((held.closes(&unit), held.unresolved().len()), (owes, 0), "its first writer resolves the erase it was born owing");
+    assert_eq!((held.closes_in_memory(&unit), held.unresolved().len()), (owes, 0), "its first writer resolves the erase it was born owing");
     let through = woken.head().cut().basis.version();
     for debt in owed {
         let resolved = held.first_resolution(debt.issuer.into_bytes(), debt.position).unwrap();

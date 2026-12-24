@@ -182,7 +182,7 @@ impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
         // An erase by unit is issued at the family root and closes the unit for the whole family: a database forked
         // before it, or a restore-chain incarnation that rewound past its marker, holds no marker row and learns the
         // closure from the root's ledger entry, which every family member reads before it decides a write.
-        if self.view.head.snapshot().lineage_erasures().closes(&digest) {
+        if super::adapter_resolve::closes_one(self.view.head.snapshot().lineage_erasures(), [digest])? {
             return Ok(true);
         }
         if self.closing.contains(&digest) {

@@ -1,0 +1,40 @@
+//! What masks say of a unit whose erase may have left them.
+//!
+//! An erase that left its ledger left its units in runs outside the memory. The masks hold the filter of those runs, and a
+//! filter only says "no" for certain. So there is a third answer, and nobody can take it for a "no".
+//!
+//! Verus area `closed_units`.
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Whether an erase of the chain closed a unit, as far as memory says.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Closes {
+    Closed,
+    Open,
+    /// Only the runs know, or the runs that would know are not open.
+    Ask,
+}
+
+/// Whether the runs of a ledger that retired its entries through `retired` have to be asked. `runs` are the open ones: the last
+/// entry that they hold, and whether their filters admit the unit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match runs { Some((through, admits)) => through < retired || admits, None => true },
+))]
+pub fn asks(retired: u64, runs: Option<(u64, bool)>) -> bool {
+    match runs {
+        Some((through, admits)) => through < retired || admits,
+        None => true,
+    }
+}
+
+/// The answer for a unit that memory names (`held`) or does not, where a ledger of the chain `asks` its runs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Closed <==> held, out is Open <==> !held && !asks,
+))]
+pub fn closes(held: bool, asks: bool) -> Closes {
+    if held { Closes::Closed } else if asks { Closes::Ask } else { Closes::Open }
+}

@@ -10675,7 +10675,7 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
     let unit = rtdb_value::unit_digest::UnitDigest::of(UNIT).0;
     for member in [&first, &second] {
         let before = member.state().head;
-        assert!(member.erasure().read_masks().await.unwrap().closes(&unit));
+        assert!(member.erasure().read_masks().await.unwrap().closes_in_memory(&unit));
         assert_eq!(member.state().head, before);
     }
     assert_eq!(family().await.unwrap(), unresolved);
@@ -10684,7 +10684,7 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
     let partial = family().await.unwrap();
     assert!(partial.iter().any(|(member, resolved)| *member == CHILD && resolved.is_some()));
     assert!(partial.iter().any(|(member, resolved)| *member == OTHER && resolved.is_none()));
-    assert!(second.erasure().read_masks().await.unwrap().closes(&unit));
+    assert!(second.erasure().read_masks().await.unwrap().closes_in_memory(&unit));
     second.erasure_work().hold_family_closure().await.unwrap();
     assert!(family().await.unwrap().iter().all(|(_, resolved)| resolved.is_some()));
 }

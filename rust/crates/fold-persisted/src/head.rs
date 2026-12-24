@@ -1001,7 +1001,7 @@ impl HeadState {
         let masks = self.snapshot().lineage_erasures();
         let unnamed = self.erases_named_from(|table| erasure.reads(table)).is_some_and(|named| named > at);
         erasure.check(
-            |unit| masks.closes(&unit.0),
+            |unit| masks.closes_in_memory(&unit.0),
             |table, version| unnamed || crate::erasure::hidden(masks, table, version),
         )
     }

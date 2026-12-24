@@ -63,6 +63,10 @@ mod runs;
 #[path = "../../../rust/crates/erase-ledger/src/closed_units/relied.rs"]
 mod relied;
 
+// What the masks of a database say of a unit whose erase left them.
+#[path = "../../../rust/crates/fold-core/src/erasure/closes_step.rs"]
+mod closes_step;
+
 mod laws;
 
 fn main() {}

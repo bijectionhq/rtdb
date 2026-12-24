@@ -228,7 +228,7 @@ fn unerased(section: &Section, key: &SectionKey, mask: &LineageErasures) -> Resu
     for entry in section.entries() {
         let version = &entry.version;
         let erased = mask.slot(&key.table, Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some();
-        let closed = !erased && occupancy && rtdb_index::occupancy::closed(entry, |unit| mask.closes(unit))?;
+        let closed = !erased && occupancy && rtdb_index::occupancy::closed(entry, |unit| mask.closes_in_memory(unit))?;
         if carry_step::keeps_entry(erased, closed) { kept.push(entry.clone()); }
     }
     Ok(Section::new(kept))

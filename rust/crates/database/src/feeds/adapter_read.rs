@@ -1213,7 +1213,7 @@ impl SectionSource for DurableSections<'_> {
         let label = self.visibility_column(&query.predicate.table.table_ref());
         let masks = head.snapshot().lineage_erasures();
         head.meta.instant_series().select_samples(query, version, self.cut.system_time,
-            self.scope.for_table(label.is_some()), label, |unit| masks.closes(&unit.0), budget, self.series_purpose)
+            self.scope.for_table(label.is_some()), label, |unit| masks.closes_in_memory(&unit.0), budget, self.series_purpose)
     }
 
     fn text_statistics(

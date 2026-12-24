@@ -1062,7 +1062,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         }
         let mut touches = Vec::new();
         let masks = head.fold().snapshot().lineage_erasures();
-        let closed = |unit: &rtdb_value::unit_digest::UnitDigest| masks.closes(&unit.0);
+        let closed = |unit: &rtdb_value::unit_digest::UnitDigest| masks.closes_in_memory(&unit.0);
         let mut displaced = manifest.displaced_samples();
         for (&version, edits) in manifest.events.range(Version(after)..=Version(through)) {
             if !includes(version.0) { continue; }

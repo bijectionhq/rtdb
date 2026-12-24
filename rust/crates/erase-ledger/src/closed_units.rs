@@ -16,22 +16,24 @@
 //! as the masking mark confirms them, and is refused where the runs end before them. Without that, a unit behind the gap would be
 //! answered as not closed. It says so with each question, because an entry can be retired after the runs were opened.
 //!
-//! No opening leaves a unit out of memory yet, and no write asks here. The retirement of an entry does.
+//! A database opens the runs of each ledger that retired an entry, beside the masks of the same reading ([`OpenRuns`]). A decision
+//! that would have to read a page still refuses, so [`crate::retirement::EnabledRetirement::authorize`] lets nothing retire.
 
 use bytes::Bytes;
 use rtdb_blob::{error::Error as BlobError, key::ObjectKey};
+use rtdb_fold_core::erasure::RunsOfUnits;
 use rtdb_format::{timeseries::PackedBits, trie::{read_filter, write_filter}};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{keyrings::PublicationKeys, scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
+use std::{fmt, pin::Pin, sync::Arc};
 use uuid::Uuid;
 
 use crate::{
     erase_ledger::{corrupt, entry, entry_key, put_once, put_unit, stored_positions}, retirement::{self, window::following}, settled::Settled,
 };
 use pages::{Answer, Said, answer, asks_for, dealt, filter_of, gather, is_in, page_with, pages_for};
-pub use relied::Relied;
-pub(crate) use relied::{Uncounted, relied_on};
+pub(crate) use relied::{Relied, Uncounted, relied_on};
 use runs::{Cover, Span, cover, is_due, joined_from, reaches};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -157,35 +159,45 @@ async fn standing(store: &UnitStore, domain: &str, issuer: Uuid, through: u64) -
 }
 
 /// The closed units of one ledger through the last entry that its runs hold.
-pub struct ClosedUnits<'a> {
-    store: &'a UnitStore,
-    domain: &'a str,
+pub struct ClosedUnits {
+    store: UnitStore,
+    domain: String,
     issuer: Uuid,
     standing: Standing,
-    filters: Vec<PackedBits>,
+    filters: Vec<Arc<PackedBits>>,
 }
 
-impl<'a> ClosedUnits<'a> {
+impl ClosedUnits {
     /// Reads the markers and the filter of each run that counts. Refuses where a filter cannot be read, or where the runs end
     /// before an entry that the caller relies on. The caller takes `relied` first
-    /// ([`crate::erase_ledger::MaskingMarks::relied_on`]), so each run that held a retired entry stands by then.
-    pub async fn open(store: &'a UnitStore, domain: &'a str, issuer: Uuid, relied: Relied) -> Result<Self> {
+    /// ([`relied_on`]), so each run that held a retired entry stands by then. The filters of `known` are not read again.
+    async fn open(store: &UnitStore, domain: &str, issuer: Uuid, relied: Relied, known: Option<&Self>) -> Result<Self> {
         let standing = listed(store, domain, issuer).await?;
         if !relied.is_held(DatabaseId(*issuer.as_bytes()), standing.entries()) { return Err(short(issuer, standing.entries())); }
-        Self::over(store, domain, issuer, standing).await
+        Self::over(store, domain, issuer, standing, known).await
     }
 
-    async fn over(store: &'a UnitStore, domain: &'a str, issuer: Uuid, standing: Standing) -> Result<Self> {
+    async fn over(store: &UnitStore, domain: &str, issuer: Uuid, standing: Standing, known: Option<&Self>) -> Result<Self> {
         let mut filters = Vec::new();
-        for run in &standing.chosen { filters.push(run.read_filter(store, domain, issuer).await?); }
-        Ok(Self { store, domain, issuer, standing, filters })
+        for run in &standing.chosen {
+            filters.push(match known.and_then(|known| known.filter(run.run)) {
+                Some(filter) => filter,
+                None => Arc::new(run.read_filter(store, domain, issuer).await?),
+            });
+        }
+        Ok(Self { store: store.clone(), domain: domain.to_owned(), issuer, standing, filters })
+    }
+
+    /// The filter of `run`. No object of a run ever changes.
+    fn filter(&self, run: Uuid) -> Option<Arc<PackedBits>> {
+        self.standing.chosen.iter().zip(&self.filters).find(|(chosen, _)| chosen.run == run).map(|(_, filter)| Arc::clone(filter))
     }
 
     /// Whether an erase through the last entry of these runs closed `unit`, for a reader that relies on `relied`. An entry that was
     /// retired since they were opened may lie behind them. Then the answer is [`crate::errors::CLOSED_UNITS_SHORT`], and the caller
     /// opens again. Another error says that a page could not be read and that no other one holds the unit: nobody knows, and the
     /// caller refuses.
-    pub async fn is_closed(&self, relied: Relied, unit: &[u8; 32]) -> Result<bool> {
+    async fn is_closed(&self, relied: Relied, unit: &[u8; 32]) -> Result<bool> {
         if !relied.is_held(DatabaseId(*self.issuer.as_bytes()), self.standing.entries()) {
             return Err(short(self.issuer, self.standing.entries()));
         }
@@ -199,7 +211,7 @@ impl<'a> ClosedUnits<'a> {
                 said.push(Said::NotAdmitted);
                 continue;
             }
-            said.push(match run.read_page(self.store, self.domain, self.issuer, page_with(unit, pages_for(run.units))).await {
+            said.push(match run.read_page(&self.store, &self.domain, self.issuer, page_with(unit, pages_for(run.units))).await {
                 Ok(page) => Said::Read(is_in(&page, unit)),
                 Err(error) => {
                     unread = Some(error);
@@ -212,6 +224,38 @@ impl<'a> ClosedUnits<'a> {
             Answer::Open => Ok(false),
             Answer::NotKnown => Err(unread.unwrap_or_else(|| corrupt("A page of closed units was not read"))),
         }
+    }
+}
+
+/// The runs of a ledger and the count of the reading that opened them, as one value. So nobody asks them with another count.
+pub(crate) struct OpenRuns {
+    closed: ClosedUnits,
+    relied: Relied,
+}
+
+impl OpenRuns {
+    /// Opens the runs of `issuer` for the reading that counted `relied`.
+    pub(crate) async fn open(store: &UnitStore, domain: &str, issuer: Uuid, relied: Relied, known: Option<&Self>) -> Result<Self> {
+        Ok(Self { closed: ClosedUnits::open(store, domain, issuer, relied, known.map(|known| &known.closed)).await?, relied })
+    }
+
+    /// The memory of the filters.
+    pub(crate) fn bytes(&self) -> usize { self.closed.filters.iter().map(|filter| filter.len().div_ceil(8)).sum() }
+}
+
+impl fmt::Debug for OpenRuns {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.debug_struct("OpenRuns").field("reached", &self.closed.standing.reached).field("relied", &self.relied).finish_non_exhaustive()
+    }
+}
+
+impl RunsOfUnits for OpenRuns {
+    fn through(&self) -> u64 { self.closed.standing.reached.map_or(0, |reached| reached.through) }
+
+    fn admits(&self, unit: &[u8; 32]) -> bool { self.closed.filters.iter().any(|filter| asks_for(filter, unit)) }
+
+    fn holds<'a>(&'a self, unit: &'a [u8; 32]) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
+        Box::pin(self.closed.is_closed(self.relied, unit))
     }
 }
 
@@ -291,7 +335,7 @@ async fn units_between(store: &UnitStore, domain: &str, issuer: Uuid, reached: O
 pub async fn outlives(
     store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, entry: Settled, units: &[[u8; 32]],
 ) -> Result<()> {
-    let closed = ClosedUnits::over(store, domain, issuer, standing(store, domain, issuer, entry.entries).await?).await?;
+    let closed = ClosedUnits::over(store, domain, issuer, standing(store, domain, issuer, entry.entries).await?, None).await?;
     for run in &closed.standing.chosen {
         match opened_marker(store, domain, issuer, &closed.standing.named, run.run).await? {
             Some(marker) => store.publish_erase_closure([marker]).await?,
@@ -324,7 +368,6 @@ async fn opened_marker(store: &UnitStore, domain: &str, issuer: Uuid, named: &[R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     const DOMAIN: &str = "test";
     const ISSUER: Uuid = Uuid::from_u128(1);
@@ -361,8 +404,8 @@ mod tests {
         }
 
         /// The runs as they stand, for a caller that relies on none of their entries.
-        async fn opened(&self) -> ClosedUnits<'_> {
-            ClosedUnits::over(&self.store, DOMAIN, ISSUER, listed(&self.store, DOMAIN, ISSUER).await.unwrap()).await.unwrap()
+        async fn opened(&self) -> ClosedUnits {
+            ClosedUnits::over(&self.store, DOMAIN, ISSUER, listed(&self.store, DOMAIN, ISSUER).await.unwrap(), None).await.unwrap()
         }
 
         async fn outlives(&self, entry: u8) -> Result<()> {
@@ -591,7 +634,7 @@ mod tests {
         let head = |entry: u64| Retirement { through: 10 * entry, floor: 10 * entry + 1, digest: [0; 32], entries: entry };
         plant(&ledger.store, DOMAIN, ISSUER, None, head(2)).await;
         let two = relied().await.unwrap();
-        let refused = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, two).await.err().expect("no run stands");
+        let refused = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, two, None).await.err().expect("no run stands");
         assert_eq!(refused.code, crate::errors::CLOSED_UNITS_SHORT);
 
         let units = [unit(1), unit(2)];
@@ -601,7 +644,7 @@ mod tests {
             (run.page(DOMAIN, ISSUER, 0).unwrap(), [PAGE, units.as_flattened()].concat()),
         ] { put_unit(&ledger.marking, key, Bytes::from(bytes)).await.unwrap(); }
         name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, run).await.unwrap();
-        let closed = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, two).await.unwrap();
+        let closed = ClosedUnits::open(&ledger.store, DOMAIN, ISSUER, two, None).await.unwrap();
         assert!(closed.is_closed(two, &unit(2)).await.unwrap() && !closed.is_closed(two, &unit(9)).await.unwrap());
 
         plant(&ledger.store, DOMAIN, ISSUER, Some(head(2)), head(3)).await;

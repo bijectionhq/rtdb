@@ -368,7 +368,7 @@ pub fn committed_routers(
             if masked.contains(&router_section_identity(*model_iid)) { return Ok(None); }
             // A fork's locally trained router is not named by an ancestor's model erase marks;
             // closing any training unit in the family erase ledger immediately masks it.
-            if training_units(cells)?.any(|unit| erasures.closes(&unit)) { return Ok(None); }
+            if training_units(cells)?.any(|unit| erasures.closes_in_memory(&unit)) { return Ok(None); }
             let model = decode_model(cells)?;
             let calibration = decode_calibration(cells, &model)?;
             let calibrated_in = decode_calibrated_in(cells)?;

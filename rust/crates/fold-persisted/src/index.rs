@@ -637,7 +637,7 @@ pub async fn visit_occupancy_runs(
     let files = section_files(snapshot, storage, &key, budget, &uncovered).await?;
     let admitted = |entry: &SignedEntry| -> Result<bool> {
         Ok(entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))
-                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes(unit))?)
+                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes_in_memory(unit))?)
     };
     fn run<'a>(
         entries: impl Iterator<Item = &'a SignedEntry>,

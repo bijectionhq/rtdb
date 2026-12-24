@@ -198,8 +198,6 @@ class HistoryShellTests(ShellCase):
              'Exchanged::Unsettled => Err(unsettled(key)),', 'Exchanged::Unsettled => Ok(Ok(None)),'),
             ('ledger-partition-follows-place', 'each owner of the Home mask register writes only what its step answered over the register it was shown',
              'masking_mark_key(domain, db)?, closing)', 'masking_mark_key(domain, db)?, opening)'),
-            ('lazy-mask-per-unit', 'fresh closure checks exact digests in the committed prefix',
-             'if entry.units.iter().any(|unit| units.contains(unit)) {', 'if false {'),
             ('lazy-mask-per-unit', 'a moved ancestor mask fences every written unit',
              'if units.iter().any(|unit| (mask.closes)(unit)) {', 'if false {'),
             ('lazy-mask-per-unit', 'retirement commits the exact unit set before eligibility',
@@ -349,6 +347,8 @@ class HistoryShellTests(ShellCase):
              "(Some(marks), Some(read)) => marks.committed(store, *db, read, before, positions).await?,",
              "(Some(_), Some(_)) => positions,"),
             ("both fresh capture and remasking use the marked ledger prefix",
+             "&positions, mark.erase, mark.entries, retired);", "&[], None, 0, None);"),
+            ("both fresh capture and remasking use the marked ledger prefix",
              "_ => unmarked(*db, before, positions)?,", "_ => positions,"),
             ("masking reads reject both a prepared suffix and a missing marked entry",
              "counted(&positions, through, mark.entries, retirement::through(retired), retirement::entries(retired))",
@@ -460,8 +460,9 @@ class HistoryShellTests(ShellCase):
              "if !relied.is_held(DatabaseId(*issuer.as_bytes()), standing.entries()) {", "if false {"),
             ("each question about a unit brings the count of its own reading",
              "if !relied.is_held(DatabaseId(*self.issuer.as_bytes()), self.standing.entries()) {", "if false {"),
-            ("the count of the retired entries is made from the mark and the listing beside the head",
-             "&positions, mark.erase, mark.entries, retired)", "&[], None, 0, None)"),
+            ("masks and the count of the retired entries come from one reading of the ledger",
+             "let Some(relied) = ledger.relied.filter(|_| ledger.lacks_runs()) else { return ledger };",
+             "let Some(relied) = known.and_then(|known| known.relied) else { return ledger };"),
             ("no run is written while the recovery region does not answer",
              "    store.publish_erase_closure([entry_key(domain, issuer, settled.through)?]).await?;\n", ""),
             ("only a marker whose key is lost is replaced",
@@ -638,8 +639,8 @@ class HistoryShellTests(ShellCase):
              '                unit_set,\n                unit_count,',
              ('                unit_set: None,\n                unit_count,',)),
             ('a closed attachment loses its payload even without an exact report (X20)',
-             'units.iter().any(|unit| masks.closes(&unit.0))',
-             ('units.iter().all(|unit| masks.closes(&unit.0))',)),
+             'units.iter().any(|unit| masks.closes_in_memory(&unit.0))',
+             ('units.iter().all(|unit| masks.closes_in_memory(&unit.0))',)),
             ('a closed attachment loses its payload even without an exact report (X20)',
              'EventMask::Redact => Some(EventOp::Redacted)',
              ('EventMask::Redact => Some(EventOp::Put)',)),
@@ -1052,7 +1053,7 @@ class HistoryShellTests(ShellCase):
         shell = "captured-erasure"
         for law, original, mutation in (
             ("decoded and encoded row masks match any attached unit by digest",
-             "units.iter().any(|unit| masks.closes(&unit.0))", "units.iter().all(|unit| masks.closes(&unit.0))"),
+             "units.iter().any(|unit| masks.closes_in_memory(&unit.0))", "units.iter().all(|unit| masks.closes_in_memory(&unit.0))"),
             ("an attachment-only match redacts after checking the exact event coordinate",
              "EventOp::Put if slot.is_none() && !columns.is_empty() => attached_unit_closed(columns)?,", "EventOp::Put if false => true,"),
             ("decoded and encoded row masks match any attached unit by digest",
@@ -3494,7 +3495,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a missed unit closure supplies its deadline even without an IID or a local erase position",
-            "(!held.closes(unit)).then_some(*deadline)", ("held.closes(unit).then_some(*deadline)",),
+            "(!held.closes_in_memory(unit)).then_some(*deadline)", ("held.closes_in_memory(unit).then_some(*deadline)",),
         )
         self.check_rejected_replacements(
             shell, "joining a closure preserves the earliest recorded deadline of each unit",

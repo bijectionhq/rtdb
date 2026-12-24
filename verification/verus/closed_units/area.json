@@ -1,9 +1,10 @@
 {
-  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and whoever relies on an entry that no run holds is refused, so no entry leaves the ledger before a run holds it and a lost marker is never a \"no\". The number of entries that a reader relies on is made only where the listing and the head of the retirement account together for each entry that the masking mark counts, so a lost head is not a ledger that retired nothing. Runs that were opened before an entry was retired refuse whoever relies on it. That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers. Premise, by name \"a mark is not lost without a trace\": a mark at no position is refused where its only entry carries a later number or where a run or a settled marker stands, and a mark that counts fewer entries than a settled marker is refused too. A ledger that lost its mark, its head, its entries, its runs and its settled markers together reads as one that never erased, and only the log says otherwise.",
+  "summary": "The units that the settled erases of a ledger closed, in runs of pages with a filter each. The runs that count are chosen from their markers without a gap, so each entry through the last one is in a run, also after a crash and after two writers that overlapped, and more markers never answer for less. The filter of a run admits each of its units, and a lookup that it sends on finds the unit in the one page that it reads. A page that was not read refuses, and a filter alone closes nothing. A join drops no unit, no run passes the settled entries, and whoever relies on an entry that no run holds is refused, so no entry leaves the ledger before a run holds it and a lost marker is never a \"no\". The number of entries that a reader relies on is made only where the listing and the head of the retirement account together for each entry that the masking mark counts, so a lost head is not a ledger that retired nothing. Runs that were opened before an entry was retired refuse whoever relies on it. The masks of a database have three answers, and they never call a unit open that a retired erase closed: where a filter admits it, no run is open or the runs end too early, the runs have to be asked. That a run is complete before its marker is written, that the units are those of the entries, and that a failed read is passed as such, stays with the callers. Premise, by name \"a mark is not lost without a trace\": a mark at no position is refused where its only entry carries a later number or where a run or a settled marker stands, and a mark that counts fewer entries than a settled marker is refused too. A ledger that lost its mark, its head, its entries, its runs and its settled markers together reads as one that never erased, and only the log says otherwise.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/closed_units.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs",
-    "rust/crates/erase-ledger/src/erase_ledger.rs"
+    "rust/crates/erase-ledger/src/erase_ledger.rs",
+    "rust/crates/fold-core/src/erasure/mask.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -15,6 +16,8 @@
     "runs",
     "--verify-module",
     "relied",
+    "--verify-module",
+    "closes_step",
     "--verify-module",
     "laws"
   ],
@@ -47,7 +50,10 @@
     "proof::laws::a_lost_marker_is_never_a_no": "verification/verus/closed_units/laws.rs",
     "proof::laws::the_runs_stop_at_the_settled_entries": "verification/verus/closed_units/laws.rs",
     "proof::laws::a_lost_head_and_a_lost_marker_give_no_answer": "verification/verus/closed_units/laws.rs",
-    "proof::laws::runs_kept_open_over_a_retirement_give_no_answer": "verification/verus/closed_units/laws.rs"
+    "proof::laws::runs_kept_open_over_a_retirement_give_no_answer": "verification/verus/closed_units/laws.rs",
+    "proof::closes_step::asks": "rust/crates/fold-core/src/erasure/closes_step.rs",
+    "proof::closes_step::closes": "rust/crates/fold-core/src/erasure/closes_step.rs",
+    "proof::laws::a_unit_of_a_retired_entry_is_never_called_open": "verification/verus/closed_units/laws.rs"
   },
   "controls": {
     "a_gap_is_passed_over": {
@@ -454,6 +460,57 @@
         {
           "file": "rust/crates/erase-ledger/src/closed_units/relied.rs",
           "function": "relied_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "runs_that_are_not_open_are_passed_over": {
+      "defect": "Masks whose ledger retired an entry call a unit open although no run is open.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "find": "None => true,\n    }\n}",
+          "replace": "None => false,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "function": "asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "runs_that_end_early_are_believed": {
+      "defect": "Masks believe runs that end before the last retired entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "find": "Some((through, admits)) => through < retired || admits,\n        None => true,\n    }\n}",
+          "replace": "Some((_, admits)) => admits,\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "function": "asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filter_is_taken_for_a_no": {
+      "defect": "A unit that only the runs know is called open.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "find": "else if asks { Closes::Ask }",
+          "replace": "else if asks { Closes::Open }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "function": "closes",
           "category": "postcondition not satisfied"
         }
       ]

@@ -63,7 +63,7 @@
         "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
-        "a matching hold unit or exact generation masks the held copy without a member's exact report": "if\\s*is_receipts_table\\(table\\)\\s*\\|\\| masks\\.has_closed_units\\(\\) \\{\\s*unit_columns\\(table\\)[\\s\\S]*?units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)[\\s\\S]*?rtdb_catalog::attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true, \\|units\\| closes_any\\(masks, table,\\s*event\\.header\\(\\),\\s*&units\\)\\)"
+        "a matching hold unit or exact generation masks the held copy without a member's exact report": "if\\s*is_receipts_table\\(table\\)\\s*\\|\\| masks\\.has_closed_units\\(\\) \\{\\s*unit_columns\\(table\\)[\\s\\S]*?units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_in_memory\\(&unit\\.0\\)\\)[\\s\\S]*?rtdb_catalog::attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true, \\|units\\| closes_any\\(masks, table,\\s*event\\.header\\(\\),\\s*&units\\)\\)"
       }
     },
     {

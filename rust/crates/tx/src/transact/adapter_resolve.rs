@@ -69,7 +69,7 @@ pub use binding::probe_single_log_descendant_bindings;
 pub(super) use binding::require_vacant_unit_binding;
 pub(super) use judgment::{AdapterResolve, answer, resolve_adapter};
 pub(super) use lowering::{Lowered, LoweredOp, closed_units, lower};
-pub(super) use predecessor::{definitions, definitions_arc, erased_unit, read_keys};
+pub(super) use predecessor::{closes_one, definitions, definitions_arc, erased_unit, read_keys};
 pub(super) use licence::Occasion;
 pub(super) use replay::check_record;
 

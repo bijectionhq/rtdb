@@ -50,7 +50,7 @@ fn event_mask<E>(
 /// Whether `masks` close an attachment of the event at `header`: one of its units, or, for a receipt, anything its
 /// decision depended on.
 fn closes_any(masks: &LineageErasures, table: &TableRef, header: EventHeader, units: &[UnitDigest]) -> bool {
-    if !is_receipts_table(table) { return units.iter().any(|unit| masks.closes(&unit.0)); }
+    if !is_receipts_table(table) { return units.iter().any(|unit| masks.closes_in_memory(&unit.0)); }
     let recorded = header.version().transaction_version().0;
     units.iter().any(|unit| masks.closes_dependency(&unit.0, recorded))
 }
@@ -95,7 +95,7 @@ pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event
         let cells = match &event.operation {
             StoredOperation::Put(cells) => cells,
             StoredOperation::Delete(units) => {
-                return Ok(units.iter().any(|unit| masks.closes(&UnitDigest::of(unit).0)));
+                return Ok(units.iter().any(|unit| masks.closes_in_memory(&UnitDigest::of(unit).0)));
             }
             StoredOperation::Erase | StoredOperation::Redacted => unreachable!("the mask opens units only for a put or a delete"),
         };

@@ -2772,7 +2772,7 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
         let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
         for version in versions { masks.erase_version(table, *iid, *version, (at, 3)); }
     }
-    assert!(masks.closes(&rtdb_value::unit_digest::UnitDigest::of(UNIT).0));
+    assert!(masks.closes_in_memory(&rtdb_value::unit_digest::UnitDigest::of(UNIT).0));
     assert_eq!(seats.adopt_and_replay_prepared(erased, 3).await?.outcome, Outcome::Then);
     let masks = Arc::new(masks);
     for owner in [&mut seats.author, &mut seats.follower] {
@@ -2910,7 +2910,7 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
         let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
         let TransactionRecord::Tx(tx) = erased.record();
         masks.close_units(crate::record_effect::closed_by(tx.effects()).into_iter().map(|unit| unit.0), tx.receipt.system_time);
-        assert!(masks.closes(&rtdb_value::unit_digest::UnitDigest::of(UNIT).0));
+        assert!(masks.closes_in_memory(&rtdb_value::unit_digest::UnitDigest::of(UNIT).0));
         seats.adopt_and_replay_prepared(erased, 3).await?;
         let masks = Arc::new(masks);
         for owner in [&mut seats.author, &mut seats.follower] {

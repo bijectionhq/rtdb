@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::{dependency, held_step::Held, mask_step::Slot};
+use super::{closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, held_step::Held, mask_step::Slot};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -242,6 +242,8 @@ pub struct LineageErasures {
     inflight_until: BTreeMap<Timestamp, Timestamp>,
     /// How far each ledger retired its entries. The rows they erased are gone, and nothing here names them any more.
     retired: BTreeMap<[u8; 16], u64>,
+    /// The open runs of each ledger that retired an entry. A ledger without them answers for no unit.
+    runs: BTreeMap<[u8; 16], Asked>,
     /// The entries whose rows these masks do not hold, by issuer and table. Whoever asks for such a row reads them first.
     left_out: BTreeMap<([u8; 16], TableRef), LeftOut>,
 }
@@ -693,14 +695,31 @@ impl LineageErasures {
     pub fn closed_due(&self) -> impl Iterator<Item = ([u8; 32], Timestamp)> + '_ { self.due.iter().map(|(unit, due)| (*unit, *due)) }
 
     /// Whether an erase of the chain closed the unit whose digest is `unit`.
-    pub fn closes(&self, unit: &[u8; 32]) -> bool { self.closed.contains_key(unit) }
+    pub fn closes(&self, unit: &[u8; 32]) -> Closes {
+        closes_step::closes(self.closes_in_memory(unit), self.retired().any(|(issuer, through)| self.asks(issuer, through, unit)))
+    }
+
+    /// Whether an erase that is still in memory closed `unit`. This is enough for what stands in the database: an erase leaves
+    /// memory only after every version that carried one of its units is gone. Whoever takes a new version asks [`Self::closes`].
+    pub fn closes_in_memory(&self, unit: &[u8; 32]) -> bool { self.closed.contains_key(unit) }
+
+    fn asks(&self, issuer: [u8; 16], through: u64, unit: &[u8; 32]) -> bool {
+        closes_step::asks(through, self.runs.get(&issuer).map(|runs| (runs.0.through(), runs.0.admits(unit))))
+    }
+
+    /// The runs that have to say whether they hold `unit`. `None` where a ledger retired an entry that no open run holds.
+    pub fn runs_to_ask(&self, unit: &[u8; 32]) -> Option<Vec<Arc<dyn RunsOfUnits>>> {
+        self.retired().filter(|&(issuer, through)| self.asks(issuer, through, unit)).map(|(issuer, through)| {
+            self.runs.get(&issuer).filter(|runs| runs.0.through() >= through).map(|runs| Arc::clone(&runs.0))
+        }).collect()
+    }
 
     /// Whether an erase of the chain closed the dependency a receipt recorded at `version` names by `digest` ([`dependency`]).
     /// A unit is closed whatever the order. A row, a table's aggregate and the lineage-wide entry are closed only for a receipt
     /// ordered before the erase, so every later one keeps its answer. An inherited erase this member has not resolved has no
     /// place in its order yet and closes every aggregate. A withheld answer is closed from its own decision on.
     pub fn closes_dependency(&self, digest: &[u8; 32], version: u64) -> bool {
-        if self.closes(digest) || *digest == dependency::withheld_digest() { return true; }
+        if self.closes_in_memory(digest) || *digest == dependency::withheld_digest() { return true; }
         if *digest == dependency::unresolved_digest() { return self.has_unresolved(); }
         if self.is_empty() && self.entries.is_empty() { return false; }
         let closed = self.dependents.0.get_or_init(|| self.closed_dependencies());
@@ -873,7 +892,7 @@ impl LineageErasures {
 
     /// Whether a captured read missed a unit closure or this member's resolution of a family erase.
     pub fn family_advanced_since(&self, captured: &Self) -> bool {
-        self.closed.keys().any(|unit| !captured.closes(unit)) || self.resolved.keys().any(|key| !captured.resolved.contains_key(key))
+        self.closed.keys().any(|unit| !captured.closes_in_memory(unit)) || self.resolved.keys().any(|key| !captured.resolved.contains_key(key))
     }
 
     /// Commits to the erasure admission a paged read must retain across calls.
@@ -963,6 +982,12 @@ impl LineageErasures {
         *known = (*known).max(through);
     }
 
+    /// Gives the masks the open runs of `issuer`. The ones that reach further stay.
+    pub fn open_runs(&mut self, issuer: [u8; 16], runs: Arc<dyn RunsOfUnits>) {
+        let held = self.runs.entry(issuer).or_insert_with(|| Asked(Arc::clone(&runs)));
+        if held.0.through() < runs.through() { *held = Asked(runs); }
+    }
+
     /// The newest retired entry of each ledger that retired one.
     pub fn retired(&self) -> impl Iterator<Item = ([u8; 16], u64)> + '_ {
         self.retired.iter().map(|(&issuer, &through)| (issuer, through))
@@ -971,6 +996,7 @@ impl LineageErasures {
     /// Adds every mask, closure and in-flight deadline `other` holds.
     fn merge(&mut self, other: &Self) {
         for (issuer, through) in other.retired() { self.retire_through(issuer, through); }
+        for (&issuer, runs) in &other.runs { self.open_runs(issuer, Arc::clone(&runs.0)); }
         self.close_generations(&other.purged_generations);
         for (&unit, &deadline) in &other.closed {
             self.close_units([unit], deadline);
@@ -1075,7 +1101,7 @@ impl LineageErasures {
                 "The rows of a missed erase lie in its ledger alone. Re-open the read"));
         }
         let mut earliest = self.closed.iter().filter_map(|(unit, deadline)| {
-            (!held.closes(unit)).then_some(*deadline)
+            (!held.closes_in_memory(unit)).then_some(*deadline)
         }).min();
         let missed_ledger = self.boundaries.iter().flat_map(|(table, rows)| {
             let known = held.boundaries.get(table);
@@ -1303,14 +1329,14 @@ mod tests {
         let marker = dependency::unresolved_digest();
         assert!(member.closes_dependency(&marker, 12), "an unresolved family erase closes every aggregate");
         assert!(!member.lasting().closes_dependency(&marker, 12), "a rewrite keeps what the resolution may open again");
-        assert!(member.lasting().closes(&[7; 32]) && member.lasting().closes_dependency(&dependency::any_digest(), 7),
+        assert!(member.lasting().closes_in_memory(&[7; 32]) && member.lasting().closes_dependency(&dependency::any_digest(), 7),
             "a rewrite applies what stays closed");
         let kept = member.before_resolution(|_| false);
-        assert!(!kept.closes(&[7; 32]) && !kept.closes_dependency(&marker, 12), "the resolution still has to name what carries the unit");
+        assert!(!kept.closes_in_memory(&[7; 32]) && !kept.closes_dependency(&marker, 12), "the resolution still has to name what carries the unit");
         assert!(kept.closes_dependency(&dependency::any_digest(), 7), "what the issuer's entry names stays masked");
         assert_eq!(member.unresolved().len(), 1, "the member still owes the resolution");
         member.resolve([1; 16], 8, Version(10));
-        assert!(member.before_resolution(|_| false).closes(&[7; 32]), "a resolved unit is masked for good");
+        assert!(member.before_resolution(|_| false).closes_in_memory(&[7; 32]), "a resolved unit is masked for good");
         assert!(!member.closes_dependency(&marker, 12));
         let bound = member.on_history([2; 16], |_| Some(5), |_, _| Some(Version(10)));
         let unreflected = member.on_history([2; 16], |_| Some(5), |_, _| None);
@@ -1555,17 +1581,56 @@ mod tests {
         let (gone, kept) = ([1; 32], [2; 32]);
         let mut root = LineageErasures::default();
         root.close_units([gone], Timestamp(40));
-        assert!(root.closes(&gone));
-        assert!(!root.closes(&kept));
+        assert!(root.closes_in_memory(&gone));
+        assert!(!root.closes_in_memory(&kept));
         assert!(!root.is_empty(), "an erase that reached no version still closes its unit");
         assert_eq!(root.subjects(), 1, "a closed unit counts toward the read's bound");
         let mut fork = LineageErasures::default();
         fork.extend_inherited(&root);
-        assert!(fork.closes(&gone), "a descendant reading the issuer's ledger holds the closure");
-        assert!(!fork.closes(&kept));
+        assert!(fork.closes_in_memory(&gone), "a descendant reading the issuer's ledger holds the closure");
+        assert!(!fork.closes_in_memory(&kept));
         let mut own = LineageErasures::default();
         own.extend(&root);
-        assert!(own.closes(&gone), "the issuer's own ledger closes it too");
+        assert!(own.closes_in_memory(&gone), "the issuer's own ledger closes it too");
+    }
+
+    /// Runs through one position whose filter admits one unit.
+    #[derive(Debug)]
+    struct Runs(u64, [u8; 32]);
+
+    impl RunsOfUnits for Runs {
+        fn through(&self) -> u64 { self.0 }
+        fn admits(&self, unit: &[u8; 32]) -> bool { *unit == self.1 }
+        fn holds<'a>(&'a self, unit: &'a [u8; 32]) -> std::pin::Pin<Box<dyn Future<Output = rtdb_value::error::Result<bool>> + Send + 'a>> {
+            Box::pin(std::future::ready(Ok(self.admits(unit))))
+        }
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_unit_is_open_only_where_each_ledger_that_retired_an_entry_says_so() {
+        let (gone, held, other) = ([1; 32], [2; 32], [3; 32]);
+        let mut root = LineageErasures::default();
+        assert_eq!(root.closes(&other), Closes::Open, "nothing was retired");
+        root.close_units([held], Timestamp(40));
+        root.retire_through([7; 16], 5);
+        assert_eq!((root.closes(&held), root.closes(&other)), (Closes::Closed, Closes::Ask), "no run is open");
+        assert!(root.runs_to_ask(&other).is_none());
+        root.open_runs([7; 16], Arc::new(Runs(4, gone)));
+        assert_eq!(root.closes(&other), Closes::Ask, "the runs end before the retired entry");
+        assert!(root.runs_to_ask(&other).is_none());
+        root.open_runs([7; 16], Arc::new(Runs(5, gone)));
+        root.open_runs([7; 16], Arc::new(Runs(4, other)));
+        assert_eq!((root.closes(&gone), root.closes(&other)), (Closes::Ask, Closes::Open), "runs that reach less far replace none");
+        assert_eq!((root.runs_to_ask(&gone).unwrap().len(), root.runs_to_ask(&other).unwrap().len()), (1, 0));
+
+        let mut fork = LineageErasures::default();
+        fork.retire_through([8; 16], 2);
+        fork.extend_inherited(&root);
+        assert_eq!(fork.closes(&other), Closes::Ask, "the ledger of the fork itself has no open run");
+        fork.open_runs([8; 16], Arc::new(Runs(2, gone)));
+        assert_eq!((fork.closes(&other), fork.runs_to_ask(&gone).unwrap().len()), (Closes::Open, 2));
+        assert!(!fork.closes_in_memory(&gone));
     }
 
     /// Unrun.
@@ -1637,7 +1702,7 @@ mod tests {
         fork.extend_inherited(&issued);
         assert_eq!(fork.unresolved(), vec![FamilyErase { issuer: root, position: 5, units: BTreeSet::from([gone]) }],
             "an erase that closed no unit owes nothing");
-        assert!(fork.closes(&gone) && !fork.closes_on_member(&gone) && !fork.closes(&other));
+        assert!(fork.closes_in_memory(&gone) && !fork.closes_on_member(&gone) && !fork.closes_in_memory(&other));
 
         let mut parent = LineageErasures::default();
         parent.close_units([gone], Timestamp(50));
@@ -1665,9 +1730,9 @@ mod tests {
         opened.record_part(root, 5, Timestamp(900));
         let mut issuer = LineageErasures::default();
         issuer.extend(&opened);
-        assert!(issuer.closes(&gone), "every row under the unit is hidden before one is named");
+        assert!(issuer.closes_in_memory(&gone), "every row under the unit is hidden before one is named");
         assert_eq!(issuer.unresolved(), vec![FamilyErase { issuer: root, position: 5, units: [gone].into() }]);
-        assert!(!issuer.for_family_resolution_reads(|_| false).closes(&gone), "the parts still find the rows");
+        assert!(!issuer.for_family_resolution_reads(|_| false).closes_in_memory(&gone), "the parts still find the rows");
 
         let mut part = LineageErasures::default();
         part.record_part(root, 5, Timestamp(950));
@@ -1680,7 +1745,7 @@ mod tests {
         last.resolve(root, 5, Version(7));
         issuer.extend(&last);
         assert!(!issuer.has_unresolved() && !issuer.has_inherited_unit_masks());
-        assert!(issuer.closes(&gone));
+        assert!(issuer.closes_in_memory(&gone));
         assert_eq!(issuer.closings().collect::<Vec<_>>(), [(root, 5, Some(Version(7)))], "a feed still tells of the closing");
 
         // A member owes its own resolution whatever the issuer's ledger says of the issuer's rows.

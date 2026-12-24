@@ -132,7 +132,7 @@ pub async fn retained_hold_versions(
     // history or unit posting and must never lower to Write::Erase.
     let masks = head.snapshot().lineage_erasures();
     for (version, key, ordinal, sample) in head.meta.instant_series()
-        .retained_samples(units, |unit| masks.closes(&unit.0), admission)?
+        .retained_samples(units, |unit| masks.closes_in_memory(&unit.0), admission)?
     {
         let table = TableName::new(&key.table.schema, &key.table.table).ok_or_else(fenced)?;
         let branch = head.meta.definition_at_version(&key.table, version)

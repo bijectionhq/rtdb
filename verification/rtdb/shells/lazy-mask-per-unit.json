@@ -9,14 +9,6 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/erase-ledger/src/erase_ledger.rs"
-      ],
-      "require": {
-        "fresh closure checks exact digests in the committed prefix": "pub async fn closes_any\\(\\&self, issuer: Uuid, units: \\&BTreeSet<\\[u8; 32\\]>\\) \\-> Result<bool> \\{\\s+if units\\.is_empty\\(\\) \\{\\s+return Ok\\(false\\);\\s+\\}\\s+let mark = match \\&self\\.marks \\{\\s+Some\\(marks\\) => Some\\(marks\\.read\\(issuer\\)\\.await\\?\\),\\s+None => None,\\s+\\};\\s+let \\(retired, positions\\) = retained_positions\\(\\&self\\.store, \\&self\\.domain, issuer\\)\\.await\\?;\\s+let positions = match \\(&self\\.marks, mark\\) \\{\\s+\\(Some\\(marks\\), Some\\(read\\)\\) => marks\\.committed\\(&self\\.store, issuer, read, retired, positions\\)\\.await\\?,\\s+_ => unmarked\\(issuer, retired, positions\\)\\?,\\s+\\};\\s+for position in positions\\.into_iter\\(\\)\\.rev\\(\\) \\{\\s+let entry = entry\\(\\&self\\.store, \\&self\\.domain, issuer, position\\)\\.await\\?;\\s+if entry\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| units\\.contains\\(unit\\)\\) \\{\\s+return Ok\\(true\\);\\s+\\}\\s+\\}\\s+Ok\\(false\\)\\s+\\}"
-      }
-    },
-    {
       "paths": ["rust/crates/erase-ledger/src/retirement.rs"],
       "require": {
         "retirement commits the exact unit set before eligibility": "let units: BTreeSet<_> = entry\\.units\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\);\\s+// Keep the commitment identical if an earlier collector staged the journal record before updating its head\\.\\s+let mut digest = Sha256::new\\(\\);\\s+digest\\.update\\(b\"rtdb\\.erase\\-retirement\\.v1\\\\0\"\\);\\s+digest\\.update\\(issuer\\.as_bytes\\(\\)\\);\\s+digest\\.update\\(previous\\.map_or\\(\\[0; 32\\], \\|record\\| record\\.digest\\)\\);\\s+digest\\.update\\(position\\.to_be_bytes\\(\\)\\);\\s+digest\\.update\\(mask\\);\\s+digest\\.update\\(\\(units\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s+for unit in units \\{\\s+digest\\.update\\(unit\\);\\s+\\}\\s+eligible\\(issuer, position, entry, digest\\.finalize\\(\\)\\.into\\(\\), windows, lower, previous\\)"

@@ -1,3 +1,4 @@
+use crate::closes_step;
 use crate::pages::{self, Said, among};
 use crate::coord::DatabaseId;
 use crate::decision::{cuts, numbers};
@@ -220,6 +221,23 @@ fn runs_kept_open_over_a_retirement_give_no_answer(opened: &[Span], issuer: Data
     let answers = relied.is_held(issuer, cover.entries);
     proof { a_gap_ends_the_runs(opened@, cover.runs@, cover.entries as int, retired); }
     assert(!answers);
+}
+
+/// CLOSED-12: masks never call a unit open that a retired erase closed. `units` are those of a run, and `through` is the last entry
+/// that the open runs hold. Where no run is open, or the runs end before the retired entry, nobody is told "open" either.
+fn a_unit_of_a_retired_entry_is_never_called_open(
+    units: &[[u8; 32]], at: usize, retired: u64, open: bool, through: u64, held: bool,
+)
+    requires at < units@.len(),
+{
+    let marks = pages::filter_of(units);
+    let unit = units[at];
+    let admits = pages::asks_for(&marks, &unit);
+    assert(admits);
+    let runs = if open { Some((through, admits)) } else { None };
+    let asks = closes_step::asks(retired, runs);
+    let said = closes_step::closes(held, asks);
+    assert(!(said is Open));
 }
 
 }

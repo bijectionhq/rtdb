@@ -439,7 +439,7 @@ impl SegmentCompactor {
         if input.units.is_recorded() {
             for event in &events {
                 let units = rtdb_catalog::erasure_units_of(&job.table, event, &self.memory)?;
-                input.units.hold_to(units, |unit| job.mask.as_deref().is_some_and(|mask| mask.closes(&unit.0)));
+                input.units.hold_to(units, |unit| job.mask.as_deref().is_some_and(|mask| mask.closes_in_memory(&unit.0)));
             }
         }
         // Whether a row stays by what was found of it, counted by the one decision of its fate.

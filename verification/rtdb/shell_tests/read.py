@@ -87,7 +87,7 @@ class ReadShellTests(ShellCase):
              "let postings = events.iter().filter(|event| event.header().op == EventOp::Put)\n        .map(|event| columnar_occupancy(defined, event, None)).collect::<Result<Vec<_>>>()?;",
              ("let postings = Vec::new();",)),
             ("a census admits only retained versions at its cut under lineage erasure (R77)",
-             "entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))\n                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes(unit))?",
+             "entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))\n                && !hidden(erased, table, &entry.version) && !occupancy::closed(entry, |unit| erased.closes_in_memory(unit))?",
              ("entry.at >= cut", "entry.at <= cut && !hidden(erased, table, &entry.version)", "entry.at <= cut")),
             ("an uncovered persisted occupancy run refuses the complete census (R77)",
              "FileSection::Missing => return Err(uncovered()),",
