@@ -235,6 +235,8 @@ message CreateReply {
 // Suspend the database first. A drop parks a serving database, which moves its epoch, so one that names the epoch of a
 // serving writer is refused. That refusal is WriterEpochStale, whose current_scope is the suspended scope, or the head's
 // if nothing suspends it. It is final for that order: look at the legal holds again before a new one.
+// A database that still owes owner counters is refused with rtdb.multi/terminal-counters-pending, and nothing changes:
+// settle them, after a resume if it is suspended, and order the drop again.
 
 message DropRequest {
   reserved 1;

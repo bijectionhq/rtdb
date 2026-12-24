@@ -4604,6 +4604,11 @@ class ControlPlaneShellTests(ShellCase):
             # A child of a split takes over no counter, so the parent's would be lost.
             ("a split judges the parked parent by the version it was decided through",
              "if folded.owes_owner_counters {", ("if !split && folded.owes_owner_counters {",)),
+            # A mark that comes first leaves a database that can neither be resumed nor dropped.
+            ("a quarantined Drop preserves its observed revision and ordinary local writers park",
+             "                        self.seats.require_counters_settled(db, expected_version).await?;\n", ("",)),
+            ("a quarantined Drop preserves its observed revision and ordinary local writers park",
+             "                                self.seats.require_counters_settled(db, version).await?;\n", ("",)),
             ("only a confirmed fork admits the successor order",
              " if forks_at(at, as_of, version.0, evidence.cut_time_micros) => Ok(()),",
              (" => Ok(()),",)),

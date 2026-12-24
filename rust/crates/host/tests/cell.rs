@@ -4327,6 +4327,34 @@ async fn a_terminal_seal_is_refused_while_the_database_owes_an_owner_counter() {
     node.kill().await;
 }
 
+// The ordered drop of a suspended database that owes an owner counter.
+// 1. Add to a counter and suspend the database.
+// 2. Order its drop over that suspension: refused by name, and the database stands.
+// 3. The suspension carries no mark of the refused drop, so its caller can resume the database.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drop_is_refused_while_the_database_owes_an_owner_counter() {
+    use rtdb_cell_records::{records::HoldDecision, standing::{ReceiptKey, ResumeOrder, ResumeTarget, SuspensionParty}};
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("owing", &node).await.unwrap();
+    node.put(db, &[(1, "kept")]).await.unwrap();
+    node.add_owner_counter(db).await.unwrap();
+    let (writer_epoch, frozen) = freeze(&node, db, 1).await;
+    let refused = drop_frozen(&node, db, "owing", writer_epoch, HoldDecision::NoInstallation).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING);
+    assert!(!matches!(head(&node, db).await, Register::End { .. }), "nothing ended");
+    let records = node.registers().control_records();
+    let _ = records.receipt_watermarks().create(&records.receipt_watermark_key(&node.pool()).unwrap(), &1).await.unwrap();
+    let target = ResumeTarget { writer_epoch, retry_key: vec![1; 16], by: SuspensionParty::caller("owner") };
+    let order = ResumeOrder {
+        key: ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: "resume".into() }, fingerprint: [3; 32], retry_key: vec![3; 16],
+    };
+    let resumed = node.acts().resume(db, &target, frozen.told(), order).await.unwrap();
+    assert!(matches!(resumed, LifecycleOutcome::Resumed { .. }), "the refused drop left no mark");
+    node.kill().await;
+}
+
 // A terminal seal's exact seal (SEALREC-v1), parked and awake.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut() {

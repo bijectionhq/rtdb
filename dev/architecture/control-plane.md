@@ -1211,6 +1211,9 @@ Over a head that ended, the order is a repetition and gets the answer of the fir
 The digest shows that the order was written after the quarantine. That the holds were read after it is the operator's word, a premise.
 Two other heads take an order without a fence, because nothing can suspend them either, and there the whole order of events is a premise.
 One has no head version left for a park. The other lost an erase entry, and its drop is refused if anything was committed under the epoch that it names.
+An ordered drop is refused while the database owes owner counters (`rtdb.multi/terminal-counters-pending`). Their receiver adds up a total over many databases, and nothing would tell it that a part is missing.
+The question comes before the suspension is marked, so the caller can resume the database, settle the counters and order the drop again.
+A counter that the caller parks or retires is no longer owed. A database that no writer can open, that is quarantined or whose stored history is lost ends without the question, because it can never deliver them.
 Every order that drops a database carries a `HoldDecision`, what the owner of the legal holds decided, and `DropRecord.holds` keeps it; an order without one is refused.
 `DiscardFork` is the one order that ends a database without such a decision, and it ends only a fork that was never attached. It says nothing about holds, so it excuses no wait of the disposal for them.
 The decision names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).

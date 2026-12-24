@@ -31,6 +31,7 @@ use crate::decide::Place;
 use rtdb_cell_due::due::{Disposition, DueSet, EndDisposition, ReportPosition};
 use rtdb_cell_records::records::{
     ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, Rebuildable, RestoreReceipt, TerminalSealEvidenceRecord,
+    WriterAdmission,
 };
 use rtdb_cell_records::standing::Standing;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, LossHoldDecision, LossHolds, LossHoldsAnswer, LossNamed};
@@ -158,6 +159,11 @@ impl HeadAuthority for NodeHeads {
                 let (expected_version, standing) = if standing.is_quarantined() {
                     (expected_version, standing)
                 } else {
+                    // Asked before the mark, since after it no caller can resume the database and deliver them.
+                    let named = matches!(&evidence, super::acts::DropEvidence::Named { .. });
+                    if named && !self.heads.ends_from_hot(db, expected_version, ledgers).await? {
+                        self.seats.require_counters_settled(db, expected_version).await?;
+                    }
                     self.heads.rely_for_drop(db, expected_version, &evidence, ledgers).await?
                 };
                 // A quarantined database has no writer that could drain its instances. Its disposal removes them, once the
@@ -179,7 +185,15 @@ impl HeadAuthority for NodeHeads {
                         self.parked_version(db, expected_version).await
                     };
                     match parked {
-                        Ok(version) => version,
+                        Ok(version) => {
+                            // Without a suspension a writer can have added one until the park. A suspended database was asked
+                            // before its mark, and is not refused after it.
+                            let open = matches!(standing.writer_admission(), WriterAdmission::Serving { .. });
+                            if open && matches!(&evidence, super::acts::DropEvidence::Named { .. }) {
+                                self.seats.require_counters_settled(db, version).await?;
+                            }
+                            version
+                        }
                         Err(error) => {
                             // A writer still held can park on a retry, unless it needs a roll and none fits, or its park reads a
                             // ledger that lost an entry.

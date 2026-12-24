@@ -8,7 +8,7 @@ use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
 use rtdb_store::register::Db;
 use rtdb_lineage::lineage::ChildBirth;
-use rtdb_value::error::{Anomaly, MovedHead, Result};
+use rtdb_value::error::{Anomaly, FaultKind, IncorrectKind, Kind, MovedHead, NotFoundKind, Result};
 
 use super::{Seats, head_moved};
 use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, forks_at}};
@@ -18,7 +18,47 @@ fn terminal_cut_at(observed: &HeadObservation, line: FrameCoordinates, expected:
     line.version(observed.head.value.recorded()).is_ok_and(|version| version == expected).then_some(observed.cut)
 }
 
+/// Whether a read failed because stored history is missing or damaged, which no retry and no other server mends.
+fn is_lost_history(kind: &Kind) -> bool {
+    matches!(kind,
+        Kind::NotFound(NotFoundKind::MissingObject | NotFoundKind::KeyExpired)
+            | Kind::Fault(FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::PlainCommitment | FaultKind::Regressed)
+            | Kind::Incorrect(IncorrectKind::Invalid))
+}
+
+fn counters_pending(db: Db) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING,
+        format!("{db} still owes owner counters, which nobody would deliver after its end; settle them first. A suspended database has to be resumed for that"))
+}
+
 impl Seats {
+    /// Refuses the ordered Drop of `db` at the head of `version` while it owes owner counters. The receiver adds up what the
+    /// counters of all databases say, and nothing would tell it that a part is missing, so its total would be too small for good.
+    ///
+    /// Only the caller who can settle them is asked to. A counter is settled by its delivery, and also where the caller retires
+    /// or parks it, so no failing receiver keeps a database from its end. A head that nobody can read again never delivers
+    /// one, so it goes on to its end, and the log says so. The same holds for a quarantined database, for one that no writer
+    /// can open and for one under a restore that nobody can finish: this is not asked of them. Nor is it asked of a discarded
+    /// fork or of a database that nobody was told of, since no caller had one to write to.
+    pub(in crate::lifecycle) async fn require_counters_settled(&self, db: Db, version: u64) -> Result<()> {
+        let log = self.log(db);
+        let head = log.head().await.map_err(log_error)?;
+        if head.version.0 != version { return Err(head_moved(db, "the head of the drop changed")); }
+        let folded = match self.databases.opener().recorded_reader_at_head(log, head).await {
+            Ok(reader) => reader.applied_frontier().await,
+            Err(error) => Err(error),
+        };
+        match folded {
+            Ok(folded) if folded.owes_owner_counters => Err(counters_pending(db)),
+            Ok(_) => Ok(()),
+            Err(error) if is_lost_history(&error.kind) => {
+                tracing::warn!(database = %db, code = %error.code.name, "A dropped database can not be read, so an owner counter that it may owe is lost");
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Checks the same Cold head the terminal seal expects, including heads parked by earlier writers.
     pub(in crate::lifecycle) async fn require_parked_home_history(&self, db: Db, version: u64) -> Result<()> {
         let log = self.log(db);
@@ -74,8 +114,7 @@ impl Seats {
         let folded = reader.applied_frontier().await?;
         // Whoever follows is a fork, and a fork takes over no counter: its parent delivers them while it lives.
         if folded.owes_owner_counters {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING,
-                format!("{db} still owes owner counters, which nobody that follows it would deliver; settle them before the seal")));
+            return Err(counters_pending(db));
         }
         let version = if split {
             if !ends_past_cut(folded.decided_through.map(|version| version.0), evidence.cut_version.0, folded.version.0) {
