@@ -344,6 +344,9 @@ control	verification/verus/witness_record/laws.rs	owed	a_floor_never_goes_back a
 control	verification/verus/write_discipline/laws.rs	owed	a_register_loses_only_what_its_discipline_gives_up		No negative control breaks the promise yet.
 control	verification/verus/writer_turns/laws.rs	owed	every_turn_is_planned		No negative control breaks the promise yet.
 control	verification/verus/zone_skip/laws.rs	owed	a_skipped_page_has_no_answer		No negative control breaks the promise yet.
+control	verification/verus/header_image/proof.rs	accepted	ClockBounds::is_valid		Stands for the function of Logkeeper's `law/src/clock_bounds.rs`, with its contract. Logkeeper's area `append_claim` proves that one and has three controls that break it.
+control	verification/verus/idle_bound/proof.rs	accepted	ClockBounds::is_valid		Stands for the function of Logkeeper's `law/src/clock_bounds.rs`, with its contract. Logkeeper's area `append_claim` proves that one and has three controls that break it.
+control	verification/verus/idle_bound/proof.rs	owed	ClockBounds::union SafeLowerBound::as_micros SafeLowerBound::clock_bounds SafeLowerBound::from_widened		Each stands for the function of Logkeeper's `law/src/clock_bounds.rs` or `law/src/clock.rs`, with its contract. Logkeeper has no control yet that breaks the original.
 ensures	rust/crates/fold-persisted/src/live/coverage.rs	accepted	Leaving::unpublished		Compiled only for tests or with `test-support`, which no Verus area sets.
 ensures	rust/crates/log/src/released_record.rs	accepted	ReleasedRecord::fixture		Compiled only for tests or with `test-fixtures`, which no Verus area sets.
 ensures	rust/crates/log/src/seat/held.rs	accepted	PacketsHeldNow::fixture		Compiled only for tests or with `test-fixtures`, which no Verus area sets.
