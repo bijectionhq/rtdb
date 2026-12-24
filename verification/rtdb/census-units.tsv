@@ -4,7 +4,7 @@ bench/filesystem-observer	out-of-scope	98	0	0	0	0	0	0	98	0	-
 lang/rust	test	9	0	0	0	0	0	0	9	0	-
 rust/crates/acceptance	out-of-scope	160	0	0	0	0	0	0	160	0	-
 rust/crates/adapter-api	kernel	932	11	0	17	0	632	22	223	27	4.11
-rust/crates/adapter-server	kernel	2818	78	3	70	0	1272	183	1108	104	9.40
+rust/crates/adapter-server	kernel	2819	78	3	70	0	1272	183	1109	104	9.40
 rust/crates/auth	kernel	313	0	0	21	0	155	9	115	13	11.35
 rust/crates/azure	out-of-scope	121	0	0	0	0	0	0	121	0	-
 rust/crates/blob	kernel+out-of-scope	629	30	0	61	0	283	66	165	24	20.68
@@ -22,7 +22,7 @@ rust/crates/cow-tree	kernel	89	7	0	4	0	43	4	23	8	18.97
 rust/crates/crypto	kernel+out-of-scope	148	0	0	9	0	66	4	64	5	11.39
 rust/crates/database	kernel+out-of-scope	1369	64	0	164	0	672	152	268	49	21.67
 rust/crates/delivery	kernel	67	0	0	10	0	32	6	19	0	20.83
-rust/crates/deploy	kernel+out-of-scope	353	0	0	26	0	157	24	129	17	12.56
+rust/crates/deploy	kernel+out-of-scope	360	0	0	27	0	163	24	129	17	12.62
 rust/crates/domain	kernel	172	3	0	39	0	96	2	20	12	30.00
 rust/crates/effects	kernel	361	3	1	59	0	179	3	102	14	25.71
 rust/crates/erase-ledger	kernel	389	50	0	26	0	153	28	122	10	29.57
@@ -37,18 +37,18 @@ rust/crates/gcs	out-of-scope	115	0	0	0	0	0	0	115	0	-
 rust/crates/geometry	kernel	1005	16	0	29	0	683	0	220	57	6.18
 rust/crates/grpc	kernel	270	0	0	23	0	101	18	125	3	16.20
 rust/crates/head-look	kernel	35	7	0	0	0	7	1	6	14	46.67
-rust/crates/history	kernel	915	123	6	64	0	455	14	204	49	29.15
-rust/crates/host	kernel+out-of-scope	3826	5	0	102	0	599	80	2989	51	13.61
+rust/crates/history	kernel	934	123	6	64	0	461	14	216	50	28.89
+rust/crates/host	kernel+out-of-scope	3825	5	0	102	0	599	80	2988	51	13.61
 rust/crates/identity	kernel	332	6	0	72	0	166	24	50	14	29.10
 rust/crates/identity-aws	kernel	118	0	0	9	0	47	4	54	4	15.00
 rust/crates/identity-issuer	kernel	6	0	0	0	0	4	1	1	0	0.00
 rust/crates/index	kernel	666	45	9	41	0	361	1	179	30	20.79
 rust/crates/index-witness	kernel	159	13	0	14	0	90	0	34	8	23.08
-rust/crates/keys	kernel+out-of-scope	1371	46	0	180	0	541	129	411	64	25.22
+rust/crates/keys	kernel+out-of-scope	1372	46	0	180	0	542	129	411	64	25.20
 rust/crates/lang	kernel	719	0	0	35	0	610	2	34	38	5.41
 rust/crates/layout	kernel	10	0	0	1	0	7	0	1	1	12.50
 rust/crates/lineage	kernel	465	23	5	16	0	237	33	116	35	14.01
-rust/crates/log	kernel+out-of-scope	2710	283	24	238	0	1027	64	943	131	33.31
+rust/crates/log	kernel+out-of-scope	2716	283	24	238	0	1027	64	949	131	33.31
 rust/crates/log-release	kernel	10	4	0	5	0	1	0	0	0	90.00
 rust/crates/maintenance	kernel	877	28	2	67	0	374	22	361	23	19.68
 rust/crates/native-api	kernel	150	1	0	11	0	79	26	32	1	10.26
@@ -64,7 +64,7 @@ rust/crates/query-operators	kernel	1875	128	5	91	0	976	8	589	78	18.54
 rust/crates/query-scan	kernel	352	13	0	27	0	175	2	122	13	18.43
 rust/crates/read-tiers	kernel	176	0	0	18	0	119	11	26	2	12.16
 rust/crates/reclaim	kernel	276	44	0	16	0	66	1	115	34	47.24
-rust/crates/reclaim-ledger	kernel	687	129	0	26	0	259	50	190	33	33.41
+rust/crates/reclaim-ledger	kernel	688	129	0	26	0	259	50	191	33	33.41
 rust/crates/resolve	kernel	226	1	0	17	0	123	2	74	9	12.59
 rust/crates/row-deadlines	kernel	292	1	0	17	0	190	12	68	4	8.18
 rust/crates/s3	kernel	149	1	0	3	0	73	15	56	1	4.35
@@ -93,5 +93,5 @@ rust/crates/xtql	kernel	394	0	0	2	0	124	0	258	10	1.59
 rust/vendor/arrow-data	trusted	246	0	0	0	193	0	0	51	2	0.00
 rust/vendor/arrow-ipc	trusted	1191	0	0	0	951	0	0	193	47	0.00
 rust/vendor/rustls	trusted	2360	0	0	0	1811	0	0	455	94	0.00
-TOTAL	-	75759	4276	152	5121	2956	31263	2759	26171	3061	20.52
-# RTDB: covered 9549/46527 in scope = 20.52% [decisions covered 9549/43768 = 21.82%; shells reviewed 2759/46527 = 5.93%] (verified 4276, linked 152, glue 5121; trusted 2956, open 31263, reviewed shell 2759; out of scope 26171; types 3061); kernel tier 9549/43572 = 21.92%; Verus-only twins 0; unused links 0; contracts only assumed 0
+TOTAL	-	75793	4276	152	5122	2956	31276	2759	26190	3062	20.52
+# RTDB: covered 9550/46541 in scope = 20.52% [decisions covered 9550/43782 = 21.81%; shells reviewed 2759/46541 = 5.93%] (verified 4276, linked 152, glue 5122; trusted 2956, open 31276, reviewed shell 2759; out of scope 26190; types 3062); kernel tier 9550/43586 = 21.91%; Verus-only twins 0; unused links 0; contracts only assumed 0
