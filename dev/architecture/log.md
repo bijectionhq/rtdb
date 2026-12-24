@@ -203,6 +203,12 @@ Every follower of a pool may serve every database of that pool, so the pool is t
 The reader serves the position for 30 seconds from before it asked, and a replica asks again after 10.
 A lapsed replica withholds its head with `rtdb/follower-unavailable` until a node keeps its claim again.
 The claim itself does not lapse: the node that holds it settles it and raises its incident, and two nodes that each kept one raise one incident each.
+A served log belongs to one node ID, and a replaced ECS task has a new one, so no later process opens the served log of a task that ended.
+Claims that were not settled by then stay unsettled: if a loss is declared later that revokes one, no incident tells that a reader saw a write that is now lost.
+An open or an append of the served log that began and has not succeeded is a break (`Revocations::broken`).
+The settler opens the log again while a break stands, also when no settlement is owed.
+After a minute the node logs an incident with its node ID and the served segment, and `rtdb_served_log_failing_seconds` alerts.
+No loss can be declared for a served log, so one that lost its keepers for good ends only with its ECS task.
 Such a process starts only after a node of its pool opened its served log for it (`OpenServedClaims`), and refuses to start after 60 seconds without one.
 Such a process starts no retirement worker.
 Under `LocalSingleKeeper` the client builds its own transport, so only the head store is held.

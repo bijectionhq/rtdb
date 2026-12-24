@@ -574,3 +574,65 @@ async fn a_node_exports_the_rival_batches_of_its_writer_key() {
     // monitoring/rtdb-alerts.yml names this series.
     assert!(rows.rows().iter().any(|row| row.name() == "logkeeper_writer_key_rival_batches_total"));
 }
+
+/// A clock that a test moves.
+struct Moved(std::time::Instant, std::sync::atomic::AtomicU64);
+
+impl logkeeper_contract::effects::Monotonic for Moved {
+    fn now(&self) -> logkeeper_contract::effects::Tick {
+        logkeeper_contract::effects::Tick::from_std(self.0 + Duration::from_secs(self.1.load(std::sync::atomic::Ordering::Relaxed)))
+    }
+    fn sleep_until(&self, _: logkeeper_contract::effects::Tick) -> logkeeper_contract::effects::Pause<'_> { Box::pin(std::future::pending()) }
+    fn yield_now(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+    fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+}
+
+#[tokio::test]
+async fn a_served_log_without_keepers_is_told_once_after_a_minute() {
+    use rtdb_observe::{CatalogMetric, CatalogMetrics};
+
+    let store = Arc::new(logkeeper::MemoryRegisters::new());
+    let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
+    let (logs, _) = logs_for_pool(&keepers, &store, "pool").await;
+    let revocations = Arc::clone(logs.own_claims().unwrap());
+    revocations.open().await.unwrap();
+
+    let clock = Arc::new(Moved(std::time::Instant::now(), Default::default()));
+    let pass = |seconds| clock.1.fetch_add(seconds, std::sync::atomic::Ordering::Relaxed);
+    let watch = Arc::new(ServedLogWatch::new("node-1".into(), Arc::clone(&revocations), clock.clone()));
+    let registry = crate::metrics::Registry::new(
+        "node-1", rtdb_budget::memory::MemoryBudget::new(1 << 22), rtdb_effects::system::monotonic(),
+    ).unwrap();
+    let _registration = watch.register(&registry).unwrap();
+    // monitoring/rtdb-alerts.yml names this series.
+    let gauge = || registry.metrics().unwrap().rows().iter().find_map(|row| match row {
+        CatalogMetric::Gauge { name, tags, value, .. } if name == "rtdb_served_log_failing_seconds" => {
+            Some((*value, tags.contains_key("segment")))
+        }
+        _ => None,
+    }).unwrap();
+    pass(600);
+    assert!(!watch.look().await, "a log that works is no break, however long nothing was served");
+    assert_eq!(gauge(), (0.0, false));
+
+    for member in keepers.members() { keepers.stop(member.keeper); }
+    let claim = logkeeper_contract::ServedClaim { position: Lsn(2) };
+    let mut serving = Box::pin(revocations.serve(uuid::Uuid::from_u128(7), logkeeper_contract::SegmentId(5), Lsn(1), claim));
+    // Without a keeper it is refused or waits. Either way it is a break, and so is what a cancelled claim leaves.
+    assert!(!matches!(futures::poll!(serving.as_mut()), std::task::Poll::Ready(Ok(()))));
+    drop(serving);
+    assert!(!watch.look().await);
+    pass(59);
+    assert!(!watch.look().await);
+    pass(1);
+    assert!(watch.look().await);
+    assert_eq!(gauge(), (60.0, true), "the head register still names the served segment");
+    pass(60);
+    assert!(!watch.look().await, "one break is told once");
+    assert_eq!(gauge(), (120.0, true));
+
+    for member in keepers.members() { keepers.restart(member.keeper); }
+    revocations.open().await.unwrap();
+    assert!(!watch.look().await);
+    assert_eq!(gauge(), (0.0, false));
+}

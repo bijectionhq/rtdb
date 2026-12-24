@@ -434,6 +434,8 @@ struct NodeSettings {
     logs: rtdb_cell::lifecycle::LifecycleLogs,
     /// The process's Logkeeper client, whose counts the node exports.
     log_client: Arc<logkeeper::Log>,
+    /// Watches this node's served log. `None` in a process that keeps none.
+    served_watch: Option<Arc<crate::logkeeper_logs::ServedLogWatch>>,
     access: rtdb_cell::head_access::HeadAccess,
     own_log: rtdb_log::PoolLog,
     pool_keks: Arc<dyn rtdb_cell::pool_kek::PoolKeks>,
@@ -873,7 +875,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     };
     let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, access, own_log, pool_keks, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, served_watch: logs.served_watch().cloned(), access, own_log, pool_keks, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
@@ -904,6 +906,10 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     if let Some(region) = region {
         let cancellation = cancellation.clone();
         driver.watch(async move { region.run(cancellation).await });
+    }
+    if let Some(watch) = logs.served_watch().cloned() {
+        let cancellation = cancellation.clone();
+        driver.watch(async move { watch.run(cancellation).await });
     }
     if !stateless_analytical {
         let (served, cancellation) = (Arc::clone(&logs), cancellation.clone());
@@ -1078,6 +1084,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                         crate::logkeeper_logs::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
                     }).transpose()?,
                     crate::metrics::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
+                    settings.served_watch.as_ref().map(|watch| watch.register(metrics)).transpose()?,
                     crate::metrics::register_destroyed_store_answers(metrics)?,
                     crate::metrics::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
                     own_log.wall_gap().map(|gap| crate::metrics::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,

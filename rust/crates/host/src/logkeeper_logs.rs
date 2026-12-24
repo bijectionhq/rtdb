@@ -35,7 +35,10 @@ use futures::{FutureExt, future::BoxFuture};
 use settling::{Settling, SettlingAct, SettlingNews, SettlingSource};
 
 mod advance_reads;
+mod served_watch;
 mod settling;
+
+pub(crate) use served_watch::ServedLogWatch;
 
 #[cfg(test)]
 mod tests;
@@ -250,6 +253,8 @@ pub(crate) struct LogkeeperLogs {
     /// Who keeps what this process serves from unended tails, shared by every pool log it addresses, so the claims a seat
     /// of one pool log kept are settled by a head another reads ([`rtdb_log::served`]).
     claims: ClaimKeeper,
+    /// Tells of a break of this node's own served log. `None` in a process that keeps none.
+    served_watch: Option<Arc<ServedLogWatch>>,
 }
 
 /// How often a node re-reads the keeper hints.
@@ -346,6 +351,9 @@ impl LogkeeperLogs {
         revocations.open().await?;
         self.settle_open_claims(revocations).await
     }
+
+    /// Who tells an operator of a served log that does not come back.
+    pub(crate) fn served_watch(&self) -> Option<&Arc<ServedLogWatch>> { self.served_watch.as_ref() }
 
     /// A pool member's own served log. A reader that writes nothing has none to recover or settle.
     fn own_claims(&self) -> Result<&Arc<Revocations>> {
@@ -515,6 +523,9 @@ impl LogkeeperLogs {
                 crate::errors::CERTIFICATE_ROLE, "A pool member keeps its own served claims, and any other process asks its pool",
             )),
         };
+        let served_watch = claims.own().map(|own| Arc::new(ServedLogWatch::new(
+            identity.node().to_string(), Arc::clone(own), Arc::clone(effects.monotonic()),
+        )));
         Ok(Arc::new(Self {
             tier,
             writes,
@@ -537,6 +548,7 @@ impl LogkeeperLogs {
             cell_write_fence,
             advances: advance_reads::AdvanceReads::new(),
             claims,
+            served_watch,
         }))
     }
 

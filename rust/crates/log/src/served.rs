@@ -29,6 +29,11 @@
 //! settles those by the heads it reads next (the host reads each at start). So a process that dies after serving, or a
 //! loss followed by any number of segments before a checked read, raises its incident once: never zero, and a replay or
 //! a retried append never a second one (`served_run_once`, `served_restart`, `revoked_stays`).
+//!
+//! **A log that does not come back.** An open or an append that began and did not succeed leaves a [`Break`], and only a
+//! successful open or append ends it. The settler opens the log again while there is one, also when nothing is owed, so
+//! the break ends by itself once the keepers answer. The host tells an operator of one that lasts. No loss can be
+//! declared for a served log, so a node whose served segment lost its keepers for good never keeps a claim again.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -185,6 +190,51 @@ impl Drop for WakeOnCancel<'_> {
     }
 }
 
+/// An open or an append of the served log that began and has not succeeded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Break {
+    /// Which one of this process: a later break has another number, so an observer never takes two for one.
+    pub number: u64,
+    /// The code of the last refusal, `None` where nothing was answered yet.
+    pub code: Option<&'static str>,
+}
+
+#[derive(Default)]
+struct Breaks {
+    begun: u64,
+    now: Option<Break>,
+}
+
+/// One open or append. Dropped without a verdict it was cancelled: its break stays, and the settler is woken to open the
+/// log again.
+struct Attempt<'a> {
+    log: &'a Revocations,
+    judged: bool,
+}
+
+impl Attempt<'_> {
+    fn succeeded(mut self) {
+        self.judged = true;
+        self.log.breaks.lock().now = None;
+    }
+
+    fn failed(mut self, error: Anomaly) -> Anomaly {
+        self.judged = true;
+        if let Some(standing) = &mut self.log.breaks.lock().now {
+            standing.code = Some(error.code.name);
+        }
+        error
+    }
+}
+
+impl Drop for Attempt<'_> {
+    fn drop(&mut self) {
+        if !self.judged {
+            self.log.wake.notify_one();
+        }
+    }
+}
+
 /// Monitor Object: the served tails of every database this process served before its segment ended, as the Fold of its
 /// served log, and what their settlements still owe the log. One per node ([`crate::PoolLog::for_node`]);
 /// [`Self::settle_owed`] is the settler's pass that appends what is owed.
@@ -194,6 +244,7 @@ pub struct Revocations {
     ledger: Mutex<ServedLedger>,
     owed: Mutex<Owed>,
     wake: Notify,
+    breaks: Mutex<Breaks>,
 }
 
 impl Revocations {
@@ -206,14 +257,46 @@ impl Revocations {
             ledger: Mutex::new(ServedLedger::default()),
             owed: Mutex::default(),
             wake: Notify::new(),
+            breaks: Mutex::default(),
         }
+    }
+
+    /// Begins an open or an append. One that follows a break belongs to it.
+    fn attempt(&self) -> Attempt<'_> {
+        let mut breaks = self.breaks.lock();
+        if breaks.now.is_none() {
+            breaks.begun = breaks.begun.saturating_add(1);
+            breaks.now = Some(Break { number: breaks.begun, code: None });
+        }
+        Attempt { log: self, judged: false }
+    }
+
+    /// The break that stands. One that an attempt in flight has only begun counts too: a keeper that never answers
+    /// gives no refusal.
+    pub fn broken(&self) -> Option<Break> { self.breaks.lock().now }
+
+    /// The database that this served log is.
+    pub fn database(&self) -> Uuid { Uuid::from_u128(self.opener.db.db.0) }
+
+    /// The segment that the served log's head names, `None` where it names none.
+    pub async fn segment(&self) -> Result<Option<SegmentId>> {
+        let head = self.opener.reads.head(&self.opener.db).await.map_err(crate::log_error)?;
+        Ok(head.and_then(|head| head.value.segment()).map(|segment| segment.id))
+    }
+
+    /// Leaves a break to the settler, which opens the log again without waiting for the next claim.
+    fn leave_to_settler<T>(&self, answered: Result<T>) -> Result<T> {
+        if answered.is_err() && self.broken().is_some() {
+            self.wake.notify_one();
+        }
+        answered
     }
 
     /// The served log, replayed on opening or after an ambiguous append: the ledger becomes the Fold of its records, so every incident it
     /// raised before a restart is in the feed again, and every claim still open is owed a settlement. Answers the
     /// databases with an open claim, for the caller to read their heads.
     pub async fn open(&self) -> Result<Vec<Uuid>> {
-        let _turn = self.log().await?;
+        let _turn = self.leave_to_settler(self.log().await)?;
         Ok(self.ledger.lock().open_databases().into_iter().map(|db| Uuid::from_u128(db.0)).collect())
     }
 
@@ -223,6 +306,7 @@ impl Revocations {
     async fn log(&self) -> Result<MutexGuard<'_, Option<ServedLog>>> {
         let mut turn = self.log.lock().await;
         if turn.is_none() {
+            let opening = self.attempt();
             let mut attempt = 0u8;
             let (log, replayed) = loop {
                 match ServedLog::open(
@@ -242,9 +326,10 @@ impl Revocations {
                         let wait = std::time::Duration::from_millis(remaining_ms.saturating_add(1).min(5_000));
                         tokio::time::sleep(wait).await;
                     }
-                    Err(error) => return Err(served_log_error(error)),
+                    Err(error) => return Err(opening.failed(served_log_error(error))),
                 }
             };
+            opening.succeeded();
             for incident in replayed.incidents() {
                 tracing::info!(
                     db = %Uuid::from_u128(incident.db.0), segment = %incident.segment, position = incident.claim.position.0,
@@ -260,17 +345,19 @@ impl Revocations {
     async fn append(&self, turn: &mut MutexGuard<'_, Option<ServedLog>>, records: &[ServedRecord]) -> Result<()> {
         let log = turn.take()
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The served log is not open"))?;
-        match log.append(records).await {
-            Ok(()) => {}
+        let appending = self.attempt();
+        let appended = match log.append(records).await {
             // Logkeeper's `Refusal::Expired` guarantees nothing landed on the expired segment, and
             // only a self-seal at the same cursor leaves a seat for this retry.
             // NoWriter discards the turn and forces fenced replay on the next call.
             Err(ServedLogError::Write(logkeeper_contract::WriteError::Definite(
                 logkeeper_contract::Refusal::Expired,
-            ))) => {
-                log.append(records).await.map_err(served_log_error)?;
-            }
-            Err(error) => return Err(served_log_error(error)),
+            ))) => log.append(records).await,
+            answered => answered,
+        };
+        match appended {
+            Ok(()) => appending.succeeded(),
+            Err(error) => return Err(appending.failed(served_log_error(error))),
         }
         let mut ledger = self.ledger.lock();
         for record in records {
@@ -290,13 +377,13 @@ impl Revocations {
     /// (`ServedLedger::above_loss`, `loss_bounds_claim`).
     pub async fn serve(&self, db: Uuid, segment: SegmentId, base: Lsn, claim: ServedClaim) -> Result<()> {
         let db = DbId(db.as_u128());
-        let mut log = self.log().await?;
+        let mut log = self.leave_to_settler(self.log().await)?;
         let (owed, above_loss) = {
             let ledger = self.ledger.lock();
             (ledger.claim(db, segment, base, claim.position), ledger.above_loss(db, segment, claim.position))
         };
         if let Some(record) = owed {
-            self.append(&mut log, &[record]).await?;
+            self.leave_to_settler(self.append(&mut log, &[record]).await)?;
         }
         // Refusal is a property of the position, independent of whether
         // this call emitted an incident or a prior observation absorbed it.
@@ -402,7 +489,8 @@ impl Revocations {
     }
 
     async fn append_owed(&self) -> Result<()> {
-        if !self.owed.lock().records.is_empty() {
+        // A break is tried again although nothing is owed: a node that serves nothing would not notice it otherwise.
+        if self.broken().is_some() || !self.owed.lock().records.is_empty() {
             let mut turn = self.log().await?;
             // Keep the prefix owed across cancellation. Concurrent head
             // observations only append, and only the turn holder drains.
@@ -443,6 +531,7 @@ fn not_served(position: Lsn, segment: SegmentId, frontier: Lsn) -> Anomaly {
 /// The one place an incident is reported: once, when the record that raises it is in the served log.
 fn raise(incident: &RevocationIncident) {
     tracing::error!(
+        target: "rtdb::incident",
         db = %Uuid::from_u128(incident.db.0), segment = %incident.segment, position = incident.claim.position.0,
         frontier = incident.frontier.0,
         "A position this process served from an unended tail is above its declared loss's frontier: the store that answered it was revoked",
@@ -802,5 +891,61 @@ mod tests {
         let (restarted, _) = process(&world);
         let open = restarted.open().await.unwrap();
         assert_eq!(open, vec![DB]);
+    }
+
+    /// The memory log of `world` behind injected faults, and a served log over it.
+    fn faulty(world: &Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>>)
+        -> (Revocations, Arc<logkeeper_testkit::FaultLog<MemoryLog>>, Arc<MemoryLog>)
+    {
+        let cell = CellId::new("c").unwrap();
+        let pool = logkeeper_testkit::test_pool("p");
+        let handle = || MemoryLog::handle(world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
+        let faults = Arc::new(logkeeper_testkit::FaultLog::new(handle()));
+        let served = node_served_log(cell.clone(), pool.clone(), logkeeper_contract::LogNode::log_node(&faults));
+        let revocations = Revocations::over(
+            Arc::clone(&faults) as Arc<dyn Heads>, Arc::clone(&faults) as Arc<dyn HeadReads>, served,
+            world.lock().unwrap().identities(),
+        );
+        (revocations, faults, Arc::new(handle()))
+    }
+
+    #[tokio::test]
+    async fn a_broken_served_log_is_opened_again_although_nothing_is_owed() {
+        let world = world();
+        let (revocations, faults, segments) = faulty(&world);
+        assert_eq!(revocations.broken(), None);
+        revocations.serve(DB, SegmentId(5), Lsn(1), claim(1)).await.unwrap();
+        assert_eq!(revocations.broken(), None);
+        assert!(revocations.segment().await.unwrap().is_some(), "the head of an open served log names its segment");
+
+        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Refusal::Busy.into());
+        let refused = revocations.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap_err();
+        let first = revocations.broken().expect("a failed append breaks the log");
+        assert_eq!(first.code, Some(refused.code.name));
+        assert!(futures::poll!(Box::pin(revocations.owed())).is_ready(), "the settler is told of the break");
+
+        // Nothing is owed, and the pass still opens the log. A pass that fails leaves the same break.
+        faults.inject(logkeeper_testkit::LogCall::Seal, logkeeper_contract::Refusal::Busy.into());
+        revocations.settle_owed(segments.as_ref()).await.unwrap_err();
+        assert_eq!(revocations.broken().map(|standing| standing.number), Some(first.number));
+        revocations.settle_owed(segments.as_ref()).await.unwrap();
+        assert_eq!(revocations.broken(), None);
+
+        // A later break is another one.
+        faults.inject(logkeeper_testkit::LogCall::Append, logkeeper_contract::Refusal::Busy.into());
+        revocations.serve(DB, SegmentId(5), Lsn(1), claim(3)).await.unwrap_err();
+        assert!(revocations.broken().unwrap().number > first.number);
+    }
+
+    #[test]
+    fn a_cancelled_attempt_stays_a_break_and_wakes_the_settler() {
+        let (revocations, _, _) = faulty(&world());
+        drop(revocations.attempt());
+        assert!(revocations.broken().is_some());
+        let mut waiting = Box::pin(revocations.owed());
+        assert!(futures::FutureExt::now_or_never(waiting.as_mut()).is_some());
+        drop(waiting);
+        revocations.attempt().succeeded();
+        assert_eq!(revocations.broken(), None);
     }
 }
