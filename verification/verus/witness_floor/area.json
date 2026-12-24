@@ -1,5 +1,5 @@
 {
-  "summary": "The keeper time evidence of a writer's appends, joined one append at a time. The lower end of the raw readings never falls, so no lagging quorum takes back an instant that an earlier one read, and the span is never inverted (joined, no_quorum_takes_an_instant_back). The upper end of a widened witness covers its lower end and every reading of its round, moved later by the most its clock may be behind (raised, the_upper_end_covers_every_reading). A round that meets the floor an earlier round left reports the later of the two and raises its upper end to it, only under a policy that the earlier one covers (floor, enclosing), and what it reports is no tighter than the readings of both rounds show (a_met_round_is_no_tighter_than_its_evidence). No time becomes a commit time that lies more than one limit past the last instant that is known to have passed (taken, no_time_is_taken_far_past_the_true_one), and one wrong keeper moves the offset of a host's clock no further than a right one shows, or than the usual second (shown, learned, one_keeper_moves_no_offset_far).",
+  "summary": "The keeper time evidence of a writer's appends, joined one append at a time. The lower end of the raw readings never falls, so no lagging quorum takes back an instant that an earlier one read, and the span is never inverted (joined, no_quorum_takes_an_instant_back). The upper end of a widened witness covers its lower end and every reading of its round, moved later by the most its clock may be behind (raised, the_upper_end_covers_every_reading). A round that meets the floor an earlier round left reports the later of the two and raises its upper end to it, only under a policy that the earlier one covers (floor, enclosing), and what it reports is no tighter than the readings of both rounds show (a_met_round_is_no_tighter_than_its_evidence). No time becomes a commit time that lies more than one limit past the last instant that is known to have passed (taken, no_time_is_taken_far_past_the_true_one), no wall clock that is further ahead ends a live turn (vouched, no_wrong_wall_ends_a_live_turn), and one wrong keeper moves the offset of a host's clock no further than a right one shows, or than the usual second (shown, learned, one_keeper_moves_no_offset_far).",
   "caller_sources": [
     "rust/crates/log/src/signed_time.rs",
     "rust/crates/log/src/time.rs"
@@ -20,6 +20,8 @@
     "proof::witness_step::shown": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::witness_step::learned": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::laws::no_time_is_taken_far_past_the_true_one": "verification/verus/witness_floor/laws.rs",
+    "proof::witness_step::vouched": "rust/crates/log/src/signed_time/witness_step.rs",
+    "proof::laws::no_wrong_wall_ends_a_live_turn": "verification/verus/witness_floor/laws.rs",
     "proof::laws::one_keeper_moves_no_offset_far": "verification/verus/witness_floor/laws.rs"
   },
   "controls": {
@@ -155,6 +157,23 @@
         {
           "file": "rust/crates/log/src/signed_time/witness_step.rs",
           "function": "taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_far_wall_ends_turns": {
+      "defect": "The wall clock of the host ends turns however far it lies past the keepers' time.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "if wall <= carried(passed, most) { wall } else { passed }",
+          "replace": "wall"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "function": "vouched",
           "category": "postcondition not satisfied"
         }
       ]

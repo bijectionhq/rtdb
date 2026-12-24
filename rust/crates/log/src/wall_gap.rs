@@ -27,7 +27,8 @@ pub struct WallGap {
 }
 
 /// An instant that had passed by `since`, read on the clock that counts through a suspend: the lower end of the last
-/// verified round, which at most one wrong keeper cannot raise.
+/// verified round, which at most one wrong keeper cannot raise. Two wrong keepers that agree and move less than the limit
+/// from round to round are not noticed: each round that is taken becomes the next one's reference.
 #[derive(Clone, Copy)]
 struct Known {
     at_us: i64,
@@ -92,6 +93,14 @@ impl WallGap {
         matches!(witness_step::taken(Some(at_us), known.carried(now, rate_ppm), TIME_LIMIT_US), Taken::Time)
     }
 
+    /// The time that ends a turn, where this host's wall clock reads `wall_us` at `now`: the wall while it lies within reach
+    /// of the last known instant, and that instant after it left. Before the first round of the process nothing contradicts
+    /// the wall, so it counts.
+    pub(crate) fn vouched(&self, wall_us: i64, now: Option<Duration>, rate_ppm: u32) -> i64 {
+        let (Some(known), Some(now)) = (*self.known.lock(), now) else { return wall_us };
+        witness_step::vouched(wall_us, known.carried(now, rate_ppm), TIME_LIMIT_US)
+    }
+
     /// How many rounds told a time beyond reach.
     pub fn beyond_reach(&self) -> u64 { self.beyond_reach.load(Ordering::Relaxed) }
 
@@ -151,6 +160,7 @@ mod tests {
         let gap = WallGap::new(rtdb_effects::manual::FixedWall::at_micros(START));
         let at = Duration::from_secs;
         assert!(!gap.reaches(START, Some(at(1)), 0), "no round vouches for this host's clock yet");
+        assert_eq!(gap.vouched(START + YEARS, Some(at(1)), 0), START + YEARS, "and none contradicts it");
 
         // Two keepers agree on a time years ahead, before any round of this process and after one.
         assert_eq!(gap.take(Some(round(START + YEARS)), at(1), 0), Taken::Beyond { reach: START + LIMIT });
@@ -162,6 +172,10 @@ mod tests {
         assert!(gap.reaches(START + 1_000_000 + LIMIT, Some(at(2)), 0));
         assert!(!gap.reaches(START + 1_000_001 + LIMIT, Some(at(2)), 0));
         assert!(!gap.reaches(START, None, 0));
+
+        // A turn ends by the wall within the limit, and by the keepers' instant once the wall left it.
+        assert_eq!(gap.vouched(START + 1_000_000 + LIMIT, Some(at(2)), 0), START + 1_000_000 + LIMIT);
+        assert_eq!(gap.vouched(START + YEARS, Some(at(2)), 0), START + 1_000_000);
         assert_eq!(gap.take(Some(round(START + 86_400_000_000)), at(86_401), 0), Taken::Time);
 
         // A refused round tells nothing and is no incident.

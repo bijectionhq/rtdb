@@ -172,6 +172,15 @@ pub fn taken(told: Option<i64>, now: i64, most: u64) -> Taken {
     }
 }
 
+/// The time that ends what lapses here, where this host's wall clock reads `wall` and the instant `passed` is known to have
+/// passed: the wall, or `passed` where the wall lies more than `most` beyond it. An end that is told too late only waits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if wall <= later(passed as int, most as int) { wall } else { passed },
+))]
+pub fn vouched(wall: i64, passed: i64, most: u64) -> i64 {
+    if wall <= carried(passed, most) { wall } else { passed }
+}
+
 /// How far the keepers' clocks are ahead of this host's, which read `local`, after an append that they accepted with the
 /// readings `lo` to `hi`. `None` where it is more than `most`: this host's clock proposes no commit time then.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -223,6 +232,14 @@ mod tests {
         assert_eq!(taken(Some(LIMIT as i64 + 8), 7, LIMIT), Taken::Beyond { reach: LIMIT as i64 + 7 });
         assert_eq!(taken(None, 7, LIMIT), Taken::Unknown);
         assert_eq!(taken(Some(i64::MAX), i64::MAX - 1, LIMIT), Taken::Time);
+    }
+
+    #[test]
+    fn a_wall_past_the_limit_ends_nothing() {
+        assert_eq!(vouched(LIMIT as i64 + 7, 7, LIMIT), LIMIT as i64 + 7);
+        assert_eq!(vouched(LIMIT as i64 + 8, 7, LIMIT), 7);
+        assert_eq!(vouched(YEAR, 7, LIMIT), 7);
+        assert_eq!(vouched(3, 7, LIMIT), 3);
     }
 
     #[test]

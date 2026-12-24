@@ -2195,6 +2195,8 @@ class WriterShellTests(ShellCase):
              ".is_ok_and(|footprint| !footprint.is_empty())", (".is_ok()",)),
             ("an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)",
              "let now = self.reservation_now();\n        let mut turns", ("let now = deadline;\n        let mut turns",)),
+            ("The reservation clock applies the keeper lower bound",
+             "seat.lapse_time(wall).max(lower)", ("Timestamp(wall).max(lower)", "seat.lapse_time(wall)")),
             ("an N = 1 check judges the attempt on the authority's own clock after ending the lapsed turns (SHARD-v2 R40)",
              "let mut book = head.meta.reservation_register().reopen_local_book(now, incarnation)?;",
              ("let mut book = head.meta.reservation_register().reopen_local_book(Timestamp::MIN, incarnation)?;",)),

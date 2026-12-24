@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 verus! {
 
-/// What the two readers of the seat's bound answer: the time of `WriterCore::reservation_now`, which ends lapsed turns, and
+/// What the two readers of the seat's bound answer: the time of `WriterCore::reservation_now`, which ends lapsed turns and
+/// whose `wall` is the one that `SeatedLog::lapse_time` answers, and
 /// whether `Authority::prepare_inner` refuses an append because its `admit_before` has passed.
 pub open spec fn answers(lower: Option<i64>, wall: i64, admit_before: i64) -> (i64, bool) {
     let known = match lower { Some(lower) => lower, None => i64::MIN };

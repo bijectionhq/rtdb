@@ -349,6 +349,12 @@ impl CellLogs {
         self.open_writer_on(db_id, node, log, None, None).await
     }
 
+    /// [`Self::writer`] of a node that measures its wall clock with `gap`, as every served node does.
+    pub(crate) async fn measured_writer(&self, db_id: Uuid, node: u8, gap: &Arc<rtdb_log::wall_gap::WallGap>) -> Result<WriterCore> {
+        let log = self.pool_log(Arc::new(self.handle(node))).with_wall_gap(Arc::clone(gap)).database(db_id);
+        self.open_writer_on(db_id, node, log, None, None).await
+    }
+
     async fn open_writer_on(
         &self, db_id: Uuid, node: u8, log: DatabaseLog, grant: Option<crate::SeatGrant>, gate: Option<&Arc<Gate>>,
     ) -> Result<WriterCore> {

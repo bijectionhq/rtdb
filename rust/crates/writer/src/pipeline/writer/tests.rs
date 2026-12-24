@@ -130,6 +130,53 @@ async fn a_node_far_behind_asks_for_its_time_until_the_clocks_meet() {
     assert_eq!(seat.stamp_rounds(), rounds);
 }
 
+/// The wall clock of the host jumps two years ahead while a turn is live.
+#[tokio::test]
+async fn a_wall_years_ahead_ends_no_live_turn() {
+    use std::{num::{NonZeroU32, NonZeroU64}, sync::atomic::{AtomicI64, Ordering}};
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_typed::{
+        model::TableName,
+        reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit},
+    };
+    const START: i64 = 1_000_000_000;
+    const MINUTE: i64 = 60_000_000;
+
+    let cell = Cell::new();
+    cell.at(START);
+    cell.create(DATABASE).await;
+    let wall = Arc::new(AtomicI64::new(START));
+    let gap = Arc::new(rtdb_log::wall_gap::WallGap::new(rtdb_effects::manual::SharedWall::over(Arc::clone(&wall))));
+    let mut writer = cell.logs.measured_writer(DATABASE, 1, &gap).await.unwrap();
+    writer.options.wall = rtdb_effects::manual::SharedWall::over(Arc::clone(&wall));
+    let lease = NonZeroU64::new(5 * MINUTE as u64).unwrap();
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
+        attempt_lease_micros: lease, stock: StockLimit { count: NonZeroU32::MIN, lease_micros: lease },
+    }));
+    writer.keeper_time().await.unwrap();
+
+    let head = writer.head();
+    let conflict = AfterConflict::admitted(DecidingConflict {
+        database: *DATABASE.as_bytes(), principal: [2; 32], scope: [3; 32], incarnation: head.incarnation(),
+        position: head.ordering_position(), attempt: [4; 32], guard: 0,
+    }, vec![Footprint::Predicate(Predicate {
+        table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(),
+        valid: ValidSelect::All, filter: None,
+    })]);
+    let epoch = writer.authority().unwrap().epoch.0;
+    let deadline = Timestamp(writer.reservation_now().0 + 5 * MINUTE);
+    writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
+    let ended = |writer: &WriterCore| {
+        let head = writer.head();
+        head.meta.reservation_register().lapsed_turns(writer.reservation_now(), head.incarnation()).count()
+    };
+
+    wall.store(START + 2 * 365 * 24 * 60 * MINUTE, Ordering::SeqCst);
+    assert_eq!(ended(&writer), 0, "the keepers' time says that the turn is live");
+    wall.store(START + 6 * MINUTE, Ordering::SeqCst);
+    assert_eq!(ended(&writer), 1, "a wall within reach ends it");
+}
+
 #[tokio::test]
 async fn bounded_writes_still_stamp_before_append() {
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};

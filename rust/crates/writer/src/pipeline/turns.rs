@@ -237,11 +237,13 @@ impl super::WriterCore {
         Ok(())
     }
 
+    /// The time that ends the turns of this writer: this host's wall clock, floored at the keepers' bound. A wall that lies
+    /// too far past the keepers' time ends none ([`rtdb_log::SeatedLog::lapse_time`]).
     pub(super) fn reservation_now(&self) -> Timestamp {
-        let lower = self.db_log.seat()
-            .and_then(|seat| seat.witnessed.latest_safe_lower())
-            .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()));
-        Timestamp(self.options.wall.now().as_micros()).max(lower)
+        let wall = self.options.wall.now().as_micros();
+        let Some(seat) = self.db_log.seat() else { return Timestamp(wall) };
+        let lower = seat.witnessed.latest_safe_lower().map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()));
+        seat.lapse_time(wall).max(lower)
     }
 }
 

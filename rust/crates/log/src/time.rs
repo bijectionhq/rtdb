@@ -549,6 +549,13 @@ impl crate::DatabaseLog {
         })
     }
 
+    /// The time that ends a turn, where this host's wall clock reads `wall_us` ([`crate::wall_gap::WallGap::vouched`]).
+    pub(crate) fn vouched(&self, wall_us: i64) -> i64 {
+        self.wall_gap.as_deref().map_or(wall_us, |gap| {
+            gap.vouched(wall_us, self.monotonic.through_suspend(), self.clock_bounds().max_rate_ppm)
+        })
+    }
+
     /// Keeper-witnessed time from the round a live settlement of `segment` answered `Undecided` with
     /// (`Writer::settle_live`), measured by `timer`, started before the call that ran it: a measurement longer than the
     /// round only widens the interval. The round's nonce was drawn for it, so it is online evidence like a stamp round's.

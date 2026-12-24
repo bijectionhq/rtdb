@@ -1,5 +1,5 @@
 // What a run of appends keeps of its keepers' readings (`rtdb_log::signed_time::WitnessedTime`).
-use crate::witness_step::{Taken, beyond, bounds, carried, enclosing, floor, joined, latest, learned, offset_of, raised, shown, taken};
+use crate::witness_step::{Taken, beyond, bounds, carried, enclosing, floor, joined, latest, learned, offset_of, raised, shown, taken, vouched};
 use vstd::prelude::*;
 
 verus! {
@@ -63,6 +63,19 @@ pub fn no_time_is_taken_far_past_the_true_one(
         Taken::Unknown => None,
         Taken::Beyond { .. } => None,
     }
+}
+
+/// No turn is ended more than the limit before its lapse, however far ahead this host's wall clock is, and within the limit
+/// the wall decides alone.
+pub fn no_wrong_wall_ends_a_live_turn(
+    wall: i64, known: i64, passed: u64, most: u64, lapse: i64, Ghost(truth): Ghost<int>,
+) -> (ended: bool)
+    requires known + passed <= truth,
+    ensures
+        ended ==> lapse <= truth + most,
+        wall <= known + passed && known + passed <= i64::MAX ==> ended == (wall >= lapse),
+{
+    vouched(wall, carried(known, passed), most) >= lapse
 }
 
 /// One wrong keeper opens no far ceiling. The least reading of a quorum and the wall that a quorum passed are both at or

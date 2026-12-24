@@ -464,7 +464,7 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "The reservation clock applies the keeper lower bound": "pub\\(super\\) fn reservation_now\\(&self\\) -> Timestamp \\{\\s*let lower = self\\.db_log\\.seat\\(\\)\\s*\\.and_then\\(\\|seat\\| seat\\.witnessed\\.latest_safe_lower\\(\\)\\)\\s*\\.map_or\\(Timestamp::MIN, \\|witness\\| Timestamp\\(witness\\.as_micros\\(\\)\\)\\);\\s*Timestamp\\(self\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.max\\(lower\\)"
+        "The reservation clock applies the keeper lower bound": "pub\\(super\\) fn reservation_now\\(&self\\) -> Timestamp \\{\\s*let wall = self\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\);\\s*let Some\\(seat\\) = self\\.db_log\\.seat\\(\\) else \\{ return Timestamp\\(wall\\) \\};\\s*let lower = seat\\.witnessed\\.latest_safe_lower\\(\\)\\.map_or\\(Timestamp::MIN, \\|witness\\| Timestamp\\(witness\\.as_micros\\(\\)\\)\\);\\s*seat\\.lapse_time\\(wall\\)\\.max\\(lower\\)"
       }
     },
     {
