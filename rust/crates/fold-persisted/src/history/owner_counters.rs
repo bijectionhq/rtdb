@@ -476,6 +476,9 @@ impl DbHead {
         Ok(next)
     }
 
+    /// Whether a counter is owed to its receiver: no settlement retired or parked it.
+    pub fn owes_owner_counters(&self) -> bool { !self.index.owner_counters.0.pending.is_empty() }
+
     pub fn owner_counter_due(&self, serving: Tenure) -> Option<i64> {
         let counters = &self.index.owner_counters.0;
         if counters

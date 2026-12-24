@@ -1671,6 +1671,32 @@ impl Node {
         Ok(())
     }
 
+    /// Adds to one owner counter of `db`, whose window stays open for the whole test.
+    pub async fn add_owner_counter(&self, db: Db) -> Result<()> {
+        use rtdb_typed::{fence::FenceActor, owner_counter::{Add, Key}, submit::{Evidence, Mutation, Submit}};
+        let db_id = DatabaseId::from(db.0);
+        let (verdict, hold) = self.agent.residency().wake(db_id, WakeKind::Demand).await?;
+        let _hold = hold.ok_or_else(|| Anomaly::from_code(NOT_ACCEPTED, format!("{verdict:?}")))?;
+        let seat = self.agent.seats().held(db).ok_or_else(|| Anomaly::from_code(NOT_LOCAL, "The counter fixture has no local writer"))?;
+        let handle = seat.handle();
+        let submit = Submit {
+            fence_lineage: None, blinding: None,
+            database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
+            ops: vec![Mutation::AddOwnerCounter(Add {
+                key: Key { window_end_micros: 1 << 60, scope: b"meter".to_vec() }, close_at_micros: (1 << 60) + 1, amount: 7,
+            })],
+            alternative: None, within: None,
+        };
+        let options = rtdb_tx::adapter::AdapterSubmitOptions { fence_actor: Some(FenceActor::new([7; 32])), ..Default::default() };
+        let receipt = handle.adapter_submit_ordered(
+            handle.adapter_writer().await?.epoch, [7; 32], submit, None, rtdb_value::labels::DecisionVisibility::unrestricted(),
+            Default::default(), None, options, Default::default(), None, None, None,
+        ).await?.0;
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the counter applies: {:?}", receipt.adapter);
+        Ok(())
+    }
+
     /// Erases the `docs` entities `ids`, every version of them, as one transaction.
     pub async fn erase(&self, db: Db, ids: &[i64]) -> Result<()> {
         pass_writes().await;

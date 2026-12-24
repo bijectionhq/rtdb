@@ -41,6 +41,8 @@ impl Seats {
     /// The cut is a version. A successor continues the parked head, so its cut is the version of that head. Split children fork
     /// a version that the parent answered at, and RTDB sweeps expired rows and publishes the park after it. The parked parent
     /// of a split ends only when its own records decided nothing later ([`ends_past_cut`]).
+    ///
+    /// A parent with one successor is refused while it still owes owner counters.
     pub async fn verify_terminal_children(
         &self,
         db: Db,
@@ -93,6 +95,11 @@ impl Seats {
             return Err(moved(recorded));
         }
         if !evidence.is_split() {
+            // The successor is a fork, and a fork takes over no counter: its parent delivers them while it lives.
+            if reader.applied_frontier().await?.owes_owner_counters {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING,
+                    format!("{db} still owes owner counters, which its successor would not deliver; settle them before the seal")));
+            }
             let successor = Db(evidence.successor);
             let buffers = self.databases.opener().buffers();
             let birth = rtdb_lineage::lineage::child_birth(

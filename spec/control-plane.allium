@@ -1926,6 +1926,7 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- LifecycleDesk refuses a hold above HistoryPolicy.max_window before it reserves a retry receipt or dispatches SealTerminal.
     -- A terminal seal at another cut than the head, or of a split parent that recorded a decision past the cut, is refused HeadMoved with the head that stands.
     -- One of a suspended database is refused Suspended with the scope and the fence that stand.
+    -- One with a single successor is refused as rtdb.multi/terminal-counters-pending while the head still owes an owner counter (transaction.allium R126). A successor is a fork, and a fork takes over no counter. A counter that a settlement retired or parked is owed no more.
     -- LifecycleActs refuses a terminal seal while quarantined or suspended, verifies the successor fork or ordered filtered split children and cut time, and measures retain_until from keeper upper time when retain_for is positive.
     -- A held writer first parks, and the terminal order verifies the resulting Cold predecessor.
     -- That predecessor must hold the full history on Home's log.

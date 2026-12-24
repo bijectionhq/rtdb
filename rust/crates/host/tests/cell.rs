@@ -4305,6 +4305,28 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     node.kill().await;
 }
 
+// A terminal seal of a database that still owes an owner counter to its receiver.
+// 1. Add to a counter, park the database and fork it at its head.
+// 2. Seal it in favour of the fork, which took over no counter: refused by name, and the database stands.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_seal_is_refused_while_the_database_owes_an_owner_counter() {
+    use rtdb_value::coord::TerminalCut;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("owing", &node).await.unwrap();
+    node.put(db, &[(1, "kept")]).await.unwrap();
+    node.add_owner_counter(db).await.unwrap();
+    node.park(db).await.unwrap();
+    let Register::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = head(&node, db).await else { panic!("parked") };
+    let at = TerminalCut { position: through.0, time_micros: node.head_evidence(db).await.unwrap().time_micros };
+    let (successor, _) = node.fork(db, "successor", Some(at.position), None).await.unwrap();
+    let refused = seal_terminal(&node, db, successor, at, 0).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::TERMINAL_COUNTERS_PENDING);
+    assert!(matches!(head(&node, db).await, Register::Cold(_)), "nothing ended");
+    node.kill().await;
+}
+
 // A terminal seal's exact seal (SEALREC-v1), parked and awake.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut() {

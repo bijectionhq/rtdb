@@ -16,6 +16,8 @@ pub struct AppliedFrontier {
     pub birth_root_lsn: Option<Lsn>,
     pub fence_floors: FenceRegister,
     pub holds_full_history: bool,
+    /// Whether the head still owes an owner counter to its receiver ([`crate::history::DbHead::owes_owner_counters`]).
+    pub owes_owner_counters: bool,
 }
 
 impl HeadState {
@@ -28,6 +30,7 @@ impl HeadState {
             birth_root_lsn: self.meta.birth_root_lsn(),
             fence_floors: self.meta.fence_floors().clone(),
             holds_full_history: self.holds_full_history(),
+            owes_owner_counters: self.meta.owes_owner_counters(),
         }
     }
 }
