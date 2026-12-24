@@ -28,7 +28,8 @@ pub(super) struct Asked {
     /// The legal deadline of the erase is past by the keepers' time.
     pub(super) late: bool,
     /// An earlier pass gave the receipt up for good and stopped before it stored the record. It found every relative without a
-    /// doubt then, and no receipt can come any more.
+    /// doubt then, and no receipt can come any more. A relative can owe a root since. Then `destroyed` is false, and the erase
+    /// waits until that relative is gone too.
     pub(super) given_up: bool,
 }
 

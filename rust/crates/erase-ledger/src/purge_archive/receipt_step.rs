@@ -17,7 +17,7 @@ pub(super) enum Receipt<P> {
     Prepared(P),
     // Only reviewed nonmembers remain in evidence.databases on disk.
     PublishedDelta(P),
-    /// The proposal that stood here was older than a write or a failed audit of its erase. The next proposal replaces it.
+    /// No proposal stands. One that did was older than a write, a failed audit or a debt of its erase. The next one takes its place.
     Withdrawn,
     /// The issuer ended and its erase can not be proved ([`crate::unproven`]). No receipt is published here any more.
     GivenUp,
@@ -57,16 +57,98 @@ pub(super) fn withdrawing<P>(held: Option<&Receipt<P>>) -> Ruling<Receipt<P>, Pu
     }
 }
 
-/// Gives the receipt up for good, also a proposal of it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-    Ruling::Keep => held matches Some(held) && held is GivenUp,
-    Ruling::Write(next) => next is GivenUp && (held matches Some(held) ==> (held is Prepared || held is Withdrawn)),
-    Ruling::Refuse(_) => held matches Some(held) && held is PublishedDelta,
+/// The record of the register. A debt is a root that a relative publishes over files that can still hold what the erase covers
+/// ([`owing`]). Each one moves the count, so a last word that was judged before it does not land.
+#[cfg_attr(not(verus_keep_ghost), derive(serde::Serialize, serde::Deserialize), serde(deny_unknown_fields))]
+pub(super) struct Standing<P, L> {
+    pub(super) owed: u64,
+    pub(super) receipt: Receipt<P>,
+    /// Who owed a root after the receipt was given up. Whoever is told the last word is told this beside it.
+    #[cfg_attr(not(verus_keep_ghost), serde(default = "none_late", skip_serializing_if = "Option::is_none"))]
+    pub(super) late: Option<L>,
+}
+
+#[cfg(not(verus_keep_ghost))]
+fn none_late<L>() -> Option<L> { None }
+
+/// Why a receipt is not given up.
+pub(super) enum Stays {
+    Published,
+    /// A root was owed to the erase since the caller read what is missing.
+    OwedSince,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The debts that a reading of the register shows.
+pub(crate) open spec fn debts<P, L>(held: Option<&Standing<P, L>>) -> u64 {
+    match held { Some(held) => held.owed, None => 0 }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == debts(held)))]
+pub(super) fn owed<P, L>(held: Option<&Standing<P, L>>) -> u64 {
+    match held { Some(held) => held.owed, None => 0 }
+}
+
+/// A ruling on a receipt that is not given up, as a ruling on the record: the count of the debts stays as it is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match ruling {
+    Ruling::Keep => out is Keep,
+    Ruling::Write(receipt) => out == Ruling::<Standing<P, L>, R>::Write(Standing { owed: debts(held), receipt, late: None }),
+    Ruling::Refuse(refusal) => out == Ruling::<Standing<P, L>, R>::Refuse(refusal),
 }))]
-pub(super) fn giving_up<P>(held: Option<&Receipt<P>>) -> Ruling<Receipt<P>, Published> {
+pub(super) fn beside_debts<P, L, R>(held: Option<&Standing<P, L>>, ruling: Ruling<Receipt<P>, R>) -> Ruling<Standing<P, L>, R> {
+    match ruling {
+        Ruling::Keep => Ruling::Keep,
+        Ruling::Write(receipt) => Ruling::Write(Standing { owed: owed(held), receipt, late: None }),
+        Ruling::Refuse(refusal) => Ruling::Refuse(refusal),
+    }
+}
+
+/// Counts one more root that is owed to the erase. A proposal goes, since it was made without that root. A published receipt
+/// stays. A receipt that was given up stays so too, and `late` is told beside it: every debt since then, this one included.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Ruling::Keep => held matches Some(held) && held.receipt is PublishedDelta,
+    Ruling::Write(next) => {
+        &&& next.owed != debts(held)
+        &&& (held matches Some(held) && held.receipt is GivenUp) ==> next.receipt is GivenUp && next.late == Some(late)
+        &&& !(held matches Some(held) && held.receipt is GivenUp) ==> next.receipt is Withdrawn && next.late is None
+        &&& held matches Some(held) ==> !(held.receipt is PublishedDelta)
+    },
+    Ruling::Refuse(_) => false,
+}))]
+pub(super) fn owing<P, L>(held: Option<&Standing<P, L>>, late: L) -> Ruling<Standing<P, L>, Published> {
+    let counted = owed(held);
+    let next = if counted == u64::MAX { 0 } else { counted + 1 };
     match held {
-        None | Some(Receipt::Prepared(_) | Receipt::Withdrawn) => Ruling::Write(Receipt::GivenUp),
-        Some(Receipt::GivenUp) => Ruling::Keep,
-        Some(Receipt::PublishedDelta(..)) => Ruling::Refuse(Published),
+        Some(Standing { receipt: Receipt::PublishedDelta(_), .. }) => Ruling::Keep,
+        Some(Standing { receipt: Receipt::GivenUp, .. }) => Ruling::Write(Standing { owed: next, receipt: Receipt::GivenUp, late: Some(late) }),
+        None | Some(Standing { receipt: Receipt::Prepared(_) | Receipt::Withdrawn, .. }) =>
+            Ruling::Write(Standing { owed: next, receipt: Receipt::Withdrawn, late: None }),
+    }
+}
+
+/// Gives the receipt up for good, also a proposal of it. `judged` is the count of debts that the caller read before it read what
+/// is missing. With another count here a root is owed that the caller may not know.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Ruling::Keep => held matches Some(held) && held.receipt is GivenUp,
+    Ruling::Write(next) => {
+        &&& next.receipt is GivenUp && next.late is None && next.owed == judged && judged == debts(held)
+        &&& held matches Some(held) ==> (held.receipt is Prepared || held.receipt is Withdrawn)
+    },
+    Ruling::Refuse(Stays::Published) => held matches Some(held) && held.receipt is PublishedDelta,
+    Ruling::Refuse(Stays::OwedSince) => judged != debts(held)
+        && (held matches Some(held) ==> (held.receipt is Prepared || held.receipt is Withdrawn)),
+}))]
+pub(super) fn giving_up<P, L>(held: Option<&Standing<P, L>>, judged: u64) -> Ruling<Standing<P, L>, Stays> {
+    match held {
+        Some(Standing { receipt: Receipt::GivenUp, .. }) => Ruling::Keep,
+        Some(Standing { receipt: Receipt::PublishedDelta(_), .. }) => Ruling::Refuse(Stays::Published),
+        None | Some(Standing { receipt: Receipt::Prepared(_) | Receipt::Withdrawn, .. }) => {
+            if owed(held) != judged { return Ruling::Refuse(Stays::OwedSince); }
+            Ruling::Write(Standing { owed: judged, receipt: Receipt::GivenUp, late: None })
+        }
     }
 }

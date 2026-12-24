@@ -1,5 +1,5 @@
 // What a disposal may conclude about the erases of the database that it ends.
-use crate::{register::Ruling, step::{Receipt, giving_up, preparing, withdrawing}, word::{Asked, Word, waits, word}};
+use crate::{register::Ruling, step::{Standing, beside_debts, giving_up, owed, owing, preparing, withdrawing}, word::{Asked, Word, waits, word}};
 use vstd::prelude::*;
 
 verus! {
@@ -49,21 +49,21 @@ fn no_erase_loses_its_ledger_without_a_word(words: &[Word], at: usize)
 }
 
 /// LAST-WORD-6: once a receipt is given up, no proposal and no withdrawal changes that, so none is published later.
-fn a_given_up_receipt_stays_given_up<P: Clone>(held: Option<&Receipt<P>>, receipt: &P) {
-    let given = giving_up(held);
+fn a_given_up_receipt_stays_given_up<P: Clone, L>(held: Option<&Standing<P, L>>, judged: u64, later: u64, receipt: &P) {
+    let given = giving_up(held, judged);
     if let Ruling::Write(next) = given {
-        let propose = preparing(Some(&next), receipt);
-        let withdraw = withdrawing(Some(&next));
-        let again = giving_up(Some(&next));
+        let propose = preparing(Some(&next.receipt), receipt);
+        let withdraw = withdrawing(Some(&next.receipt));
+        let again = giving_up(Some(&next), later);
         assert(propose is Keep && withdraw is Keep && again is Keep);
     }
 }
 
 /// LAST-WORD-7: a published receipt is never given up.
-fn a_published_receipt_is_never_given_up<P>(held: Receipt<P>)
-    requires held is PublishedDelta,
+fn a_published_receipt_is_never_given_up<P, L>(held: Standing<P, L>, judged: u64)
+    requires held.receipt is PublishedDelta,
 {
-    let given = giving_up(Some(&held));
+    let given = giving_up(Some(&held), judged);
     assert(given is Refuse);
 }
 
@@ -74,6 +74,35 @@ fn a_given_up_receipt_is_not_waited_for(asked: Asked)
 {
     let said = word(asked);
     assert(!(said is Wait));
+}
+
+/// LAST-WORD-9: no word that was judged before a root was owed lands after it, also where a proposal came since.
+fn no_word_passes_over_a_debt<P: Clone, L>(read: Option<&Standing<P, L>>, receipt: &P, late: L) {
+    let judged = owed(read);
+    if let Ruling::Write(owes) = owing(read, late) {
+        let said = giving_up(Some(&owes), judged);
+        assert(!(said is Write));
+        let proposal = beside_debts(Some(&owes), preparing(Some(&owes.receipt), receipt));
+        if let Ruling::Write(proposed) = proposal {
+            let later = giving_up(Some(&proposed), judged);
+            assert(later is Refuse);
+        }
+    }
+}
+
+/// LAST-WORD-10: a root that is owed after the last word stands beside it from then on.
+fn a_debt_after_the_last_word_is_told<P: Clone, L>(held: Standing<P, L>, late: L, receipt: &P, judged: u64)
+    requires held.receipt is GivenUp,
+{
+    let owes = owing(Some(&held), late);
+    assert(owes is Write);
+    if let Ruling::Write(next) = owes {
+        assert(next.receipt is GivenUp && next.late == Some(late));
+        let propose = beside_debts(Some(&next), preparing(Some(&next.receipt), receipt));
+        let withdraw = beside_debts(Some(&next), withdrawing(Some(&next.receipt)));
+        let again = giving_up(Some(&next), judged);
+        assert(propose is Keep && withdraw is Keep && again is Keep);
+    }
 }
 
 }

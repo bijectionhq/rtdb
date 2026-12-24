@@ -3,11 +3,12 @@
 //! [`ErasureRecords::settlement`] decides alone whether an erase settled, and it stops at the first line that is open. This only
 //! names all of them for a person, so it reads on. An erase that it finds nothing open of is still not settled by it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_erase_ledger::erase_ledger;
+use rtdb_erase_ledger::{erase_ledger, purge_archive::GaveUp};
+use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_typed::purge::{MemberDischarge, MissingLine};
-use rtdb_value::{coord::{DatabaseId, Version}, error::Result};
+use rtdb_value::{coord::{DatabaseId, Version}, error::Result, timestamp::Timestamp};
 
 use super::{CommittedErase, ErasureRecords, MemberPurge, durable_settlement, lost_regions::LostRegions};
 use crate::{progress::EraseProgressRecords, receipt::Owed};
@@ -93,12 +94,18 @@ impl ErasureRecords<'_> {
         Ok(matches!(answered, ErasureState::Purged { .. }))
     }
 
-    /// Stores that the receipt of `committed` can not be made, with the lines that are `missing`, and answers whether it did. A
-    /// status on another node can have published the receipt since the lines were read. Then the erase is proved.
-    pub(crate) async fn record_unproven(&self, committed: &CommittedErase, missing: BTreeSet<MissingLine>) -> Result<bool> {
-        let (Some(marks), Some(archive)) = (self.marks, self.purge_archive()) else { return Ok(false) };
+    /// Stores that the receipt of `committed` can not be made, with the lines that are `missing`, where the receipt is given up.
+    /// `judged` is the count of [`Self::debts`] that was read before the lines. A status on another node can have published the
+    /// receipt since, and a relative can have owed a root. Then nothing is stored. A store without marks keeps no last word.
+    pub(crate) async fn record_unproven(
+        &self, committed: &CommittedErase, missing: BTreeSet<MissingLine>, judged: u64,
+    ) -> Result<Option<GaveUp>> {
+        let (Some(marks), Some(archive)) = (self.marks, self.purge_archive()) else { return Ok(None) };
         let (basis, entry) = (committed.basis, committed.entry());
-        if !archive.give_up(self.issuer, basis.position()).await? { return Ok(false); }
+        match archive.give_up(self.issuer, basis.position(), judged).await? {
+            GaveUp::GivenUp => {}
+            stays @ (GaveUp::Published | GaveUp::OwedSince) => return Ok(Some(stays)),
+        }
         marks.unproven().record(self.issuer, basis.position(), &rtdb_erase_ledger::unproven::UnprovenErase {
             erased: rtdb_value::coord::TimedCut { basis, system_time: entry.t_e },
             requested_at: entry.requested_at,
@@ -106,7 +113,33 @@ impl ErasureRecords<'_> {
             erase_by: entry.erase_by,
             erase_ordinals: entry.erase_ordinals.clone(), held_losses: entry.held_losses.clone(), missing,
         }).await?;
-        Ok(true)
+        Ok(Some(GaveUp::GivenUp))
+    }
+
+    /// How many roots relatives owed to `committed`. Read it before [`Self::missing_lines`].
+    pub(crate) async fn debts(&self, committed: &CommittedErase) -> Result<u64> {
+        match self.purge_archive() {
+            Some(archive) => archive.debts(self.issuer, committed.basis.position()).await,
+            None => Ok(0),
+        }
+    }
+
+    /// Each relative that published a root after the last word on the erase at `position` and still can hold what the erase
+    /// covers, with the time since when. It is settled once an audit judged the roots or the relative is gone. The progress goes
+    /// only once no relative reads it.
+    pub(super) async fn owed_since_the_last_word(&self, position: u64) -> Result<BTreeMap<DatabaseId, Timestamp>> {
+        let Some(archive) = self.purge_archive() else { return Ok(BTreeMap::new()) };
+        let late = archive.owed_late(self.issuer, position).await?;
+        if late.is_empty() { return Ok(late); }
+        let evidence = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, position).await?;
+        let ledger = CollectionRecords::new(self.store);
+        let mut open = BTreeMap::new();
+        for (database, since) in late {
+            if evidence.database_owes_a_root(database.uuid()) && ledger.disposal_settled(database.uuid()).await?.is_none() {
+                open.insert(database, since);
+            }
+        }
+        Ok(open)
     }
 
     /// Whether an earlier pass gave up the receipt of `committed` for good.

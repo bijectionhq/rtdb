@@ -9,6 +9,7 @@ mod word;
 
 use std::collections::BTreeSet;
 
+use rtdb_erase_ledger::purge_archive::GaveUp;
 use rtdb_log::{DatabaseLog, DeadlineVerdict};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, LostLog};
 use rtdb_typed::purge::MissingLine;
@@ -112,6 +113,8 @@ impl Reclamation<'_> {
     ) -> Result<Word> {
         // Nothing is concluded from the lines before the content is gone.
         if held || !gone { return Ok(Word::Wait); }
+        // Before the lines: a root that a relative owes later moves the count, and the word is judged again.
+        let judged = records.debts(committed).await?;
         let missing = records.missing_lines(committed).await?;
         let ledger = CollectionRecords::new(self.storage.store().as_ref());
         let others: BTreeSet<_> = missing.iter().filter_map(named).filter(|database| *database != issuer).collect();
@@ -127,8 +130,12 @@ impl Reclamation<'_> {
             late: self.witnessed_lower(issuer).await.is_some_and(|lower| lower.as_timestamp() > erase_by),
             given_up: records.receipt_given_up(committed).await?,
         });
-        if said == Word::Unproven && !records.record_unproven(committed, missing).await? { return Ok(Word::Proved); }
-        Ok(said)
+        if said != Word::Unproven { return Ok(said); }
+        Ok(match records.record_unproven(committed, missing, judged).await? {
+            Some(GaveUp::GivenUp) => Word::Unproven,
+            Some(GaveUp::OwedSince) => Word::Wait,
+            Some(GaveUp::Published) | None => Word::Proved,
+        })
     }
 
     /// Whether nothing of `issuer` can be read any more but the records of its erases: no object or claim is stored, and every key

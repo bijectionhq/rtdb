@@ -14,9 +14,12 @@ use uuid::Uuid;
 
 mod receipt_step;
 
-use receipt_step::{Published, giving_up, preparing, withdrawing};
+use receipt_step::{Published, Stays, beside_debts, giving_up, owed, owing, preparing, withdrawing};
 
 type Receipt = receipt_step::Receipt<ArchivedPurge>;
+/// Each database that owed a root after the receipt was given up, with the time of its first such root.
+type Late = std::collections::BTreeMap<DatabaseId, Timestamp>;
+type Standing = receipt_step::Standing<ArchivedPurge, Late>;
 
 const PURGE_ARCHIVE: Code = Code::new("rtdb.erasure/purge-archive", Kind::Fault(FaultKind::CorruptObject));
 
@@ -96,6 +99,16 @@ fn missing_settlement() -> Anomaly {
     Anomaly::from_code(PURGE_ARCHIVE, "A published purge requires its member discharges")
 }
 
+/// What became of a receipt that was to be given up ([`PurgeArchive::give_up`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GaveUp {
+    GivenUp,
+    /// It was published first, and the erase is proved.
+    Published,
+    /// A relative owed a root since the caller read the count. Nothing changed, and the caller has to judge again.
+    OwedSince,
+}
+
 /// Passive access to receipts. The first complete receipt wins, including its original observation time and counts.
 pub struct PurgeArchive<'a> {
     registers: &'a RegisterStore,
@@ -168,10 +181,10 @@ impl<'a> PurgeArchive<'a> {
     }
 
     pub async fn read(&self, issuer: Uuid, position: u64) -> Result<Option<ArchivedPurge>> {
-        let Some(record) = read::<Receipt>(self.registers, &self.key(issuer, position)?).await? else {
+        let Some(record) = read::<Standing>(self.registers, &self.key(issuer, position)?).await? else {
             return Ok(None);
         };
-        let Receipt::PublishedDelta(receipt) = record.value else { return Ok(None) };
+        let Receipt::PublishedDelta(receipt) = record.value.receipt else { return Ok(None) };
         self.reopen(receipt, issuer, position).map(Some)
     }
 
@@ -188,7 +201,9 @@ impl<'a> PurgeArchive<'a> {
         }
         self.check_live(&receipt, issuer, position, entry)?;
         let key = self.key(issuer, position)?;
-        match self.registers.exchange(place(&key), Attempts::UpTo(1), |held| preparing(held, &receipt)).await? {
+        match self.registers.exchange(place(&key), Attempts::UpTo(1), |held: Option<&Standing>| {
+            beside_debts(held, preparing(held.map(|held| &held.receipt), &receipt))
+        }).await? {
             // Losing this write is safe: publish opens and checks the winner at this same key.
             Exchanged::Written(_) | Exchanged::Kept(_) | Exchanged::Contended | Exchanged::Refused(Published) => Ok(()),
             Exchanged::Unsettled => Err(unsettled(&key)),
@@ -199,7 +214,9 @@ impl<'a> PurgeArchive<'a> {
     /// one stands: it is final.
     pub async fn withdraw(&self, issuer: Uuid, position: u64, entry: &Entry) -> Result<Option<ArchivedPurge>> {
         let key = self.key(issuer, position)?;
-        match self.registers.exchange(place(&key), Attempts::Unbounded, withdrawing).await? {
+        match self.registers.exchange(place(&key), Attempts::Unbounded, |held: Option<&Standing>| {
+            beside_debts(held, withdrawing(held.map(|held| &held.receipt)))
+        }).await? {
             Exchanged::Written(_) | Exchanged::Kept(_) => Ok(None),
             Exchanged::Refused(Published) => self.published(issuer, position, entry).await,
             // The withdrawal may have landed. Unbounded attempts never end as contended. A repeat finds what stands.
@@ -207,13 +224,43 @@ impl<'a> PurgeArchive<'a> {
         }
     }
 
-    /// Gives up the receipt of an erase that can not be proved, before anybody is told so. Whether it is given up: a receipt that
-    /// was published first stands, and then the erase is proved.
-    pub async fn give_up(&self, issuer: Uuid, position: u64) -> Result<bool> {
+    /// How many roots were owed to the erase ([`Self::owe`]). Read it before the evidence that a last word is judged on.
+    pub async fn debts(&self, issuer: Uuid, position: u64) -> Result<u64> {
+        let held = read::<Standing>(self.registers, &self.key(issuer, position)?).await?;
+        Ok(owed(held.as_ref().map(|record| &record.value)))
+    }
+
+    /// Counts a root that `database` owes to the erase, once the fact that names the root is stored. Whoever reads the count
+    /// afterwards finds the fact, and a last word that was judged on an earlier count does not land. After a last word the
+    /// database stands beside it, with the time `at` of its first root since.
+    pub async fn owe(&self, issuer: Uuid, position: u64, database: Uuid, at: Timestamp) -> Result<()> {
         let key = self.key(issuer, position)?;
-        match self.registers.exchange(place(&key), Attempts::Unbounded, giving_up).await? {
-            Exchanged::Written(_) | Exchanged::Kept(_) => Ok(true),
-            Exchanged::Refused(Published) => Ok(false),
+        match self.registers.exchange(place(&key), Attempts::Unbounded, |held: Option<&Standing>| {
+            let mut late = held.and_then(|held| held.late.clone()).unwrap_or_default();
+            late.entry(DatabaseId::from_uuid(database)).or_insert(at);
+            owing(held, late)
+        }).await? {
+            Exchanged::Written(_) | Exchanged::Kept(_) | Exchanged::Refused(Published) => Ok(()),
+            // It may have landed. Unbounded attempts never end as contended. A repeat counts once more, which does no harm.
+            Exchanged::Contended | Exchanged::Unsettled => Err(unsettled(&key)),
+        }
+    }
+
+    /// Each database that owed a root after the receipt was given up, with the time of the first one. It stays here when the debt
+    /// is settled, so the caller asks the progress whether it is.
+    pub async fn owed_late(&self, issuer: Uuid, position: u64) -> Result<std::collections::BTreeMap<DatabaseId, Timestamp>> {
+        let held = read::<Standing>(self.registers, &self.key(issuer, position)?).await?;
+        Ok(held.and_then(|record| record.value.late).unwrap_or_default())
+    }
+
+    /// Gives up the receipt of an erase that can not be proved, before anybody is told so. `judged` is the count of
+    /// [`Self::debts`] that was read before the lines that are missing.
+    pub async fn give_up(&self, issuer: Uuid, position: u64, judged: u64) -> Result<GaveUp> {
+        let key = self.key(issuer, position)?;
+        match self.registers.exchange(place(&key), Attempts::Unbounded, |held: Option<&Standing>| giving_up(held, judged)).await? {
+            Exchanged::Written(_) | Exchanged::Kept(_) => Ok(GaveUp::GivenUp),
+            Exchanged::Refused(Stays::Published) => Ok(GaveUp::Published),
+            Exchanged::Refused(Stays::OwedSince) => Ok(GaveUp::OwedSince),
             // It may have landed. Unbounded attempts never end as contended. A repeat finds what stands.
             Exchanged::Contended | Exchanged::Unsettled => Err(unsettled(&key)),
         }
@@ -221,8 +268,8 @@ impl<'a> PurgeArchive<'a> {
 
     /// Whether the receipt was given up ([`Self::give_up`]).
     pub async fn given_up(&self, issuer: Uuid, position: u64) -> Result<bool> {
-        let held = read::<Receipt>(self.registers, &self.key(issuer, position)?).await?;
-        Ok(held.is_some_and(|record| matches!(record.value, Receipt::GivenUp)))
+        let held = read::<Standing>(self.registers, &self.key(issuer, position)?).await?;
+        Ok(held.is_some_and(|record| matches!(record.value.receipt, Receipt::GivenUp)))
     }
 
     /// Publishes the prepared receipt, or answers the one that is published. `None` where the proposal was withdrawn, or the
@@ -230,8 +277,9 @@ impl<'a> PurgeArchive<'a> {
     pub async fn publish(&self, issuer: Uuid, position: u64, entry: &Entry) -> Result<Option<ArchivedPurge>> {
         let key = self.key(issuer, position)?;
         let missing = || Anomaly::from_code(PURGE_ARCHIVE, "A prepared purge receipt disappeared");
-        let record = read::<Receipt>(self.registers, &key).await?.ok_or_else(missing)?;
-        match record.value {
+        let record = read::<Standing>(self.registers, &key).await?.ok_or_else(missing)?;
+        let owed = record.value.owed;
+        match record.value.receipt {
             Receipt::PublishedDelta(delta) => {
                 let receipt = self.reopen(delta, issuer, position)?;
                 Self::check_entry(&receipt, entry)?;
@@ -240,7 +288,7 @@ impl<'a> PurgeArchive<'a> {
             Receipt::Withdrawn | Receipt::GivenUp => Ok(None),
             Receipt::Prepared(receipt) => {
                 self.check_live(&receipt, issuer, position, entry)?;
-                let published = Receipt::compact(receipt.clone())?;
+                let published = Standing { owed, receipt: Receipt::compact(receipt.clone())?, late: None };
                 if cas(self.registers, &key, Some(&record.tag), &published).await?.applied().is_some() {
                     return Ok(Some(receipt));
                 }
@@ -371,17 +419,53 @@ pub(crate) mod tests {
         let entry = entry(issuer);
         archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
         assert!(!archive.given_up(issuer, 8).await.unwrap(), "a proposal is no such word");
-        for _ in 0..2 { assert!(archive.give_up(issuer, 8).await.unwrap() && archive.given_up(issuer, 8).await.unwrap()); }
+        for _ in 0..2 {
+            assert_eq!(archive.give_up(issuer, 8, 0).await.unwrap(), GaveUp::GivenUp);
+            assert!(archive.given_up(issuer, 8).await.unwrap());
+        }
         assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None, "the proposal of another node is lost");
         archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
         assert_eq!(archive.withdraw(issuer, 8, &entry).await.unwrap(), None);
         assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None);
-        assert!(archive.give_up(issuer, 8).await.unwrap());
+        assert_eq!(archive.give_up(issuer, 8, 0).await.unwrap(), GaveUp::GivenUp);
 
         archive.prepare(issuer, 9, &entry, receipt(issuer, 9)).await.unwrap();
         let published = archive.publish(issuer, 9, &entry).await.unwrap();
-        assert!(published.is_some() && !archive.give_up(issuer, 9).await.unwrap());
+        assert!(published.is_some());
+        assert_eq!(archive.give_up(issuer, 9, 0).await.unwrap(), GaveUp::Published);
         assert_eq!(archive.read(issuer, 9).await.unwrap(), published);
+    }
+
+    /// The disposal reads the count, then what is missing, and a relative owes a root in between.
+    #[tokio::test]
+    async fn a_root_owed_since_the_judgement_stops_the_last_word_and_one_owed_later_stands_beside_it() {
+        let registers = Registers::in_memory();
+        let archive = PurgeArchive::new(registers.objects(), "domain", None);
+        let [issuer, relative] = [1, 2].map(Uuid::from_u128);
+        let entry = entry(issuer);
+        archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
+        let judged = archive.debts(issuer, 8).await.unwrap();
+        archive.owe(issuer, 8, relative, Timestamp(20)).await.unwrap();
+        assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None, "the proposal did not know of the root");
+        assert_eq!(archive.give_up(issuer, 8, judged).await.unwrap(), GaveUp::OwedSince);
+        assert!(!archive.given_up(issuer, 8).await.unwrap());
+
+        // A proposal and its withdrawal do not bring the old count back.
+        archive.prepare(issuer, 8, &entry, receipt(issuer, 8)).await.unwrap();
+        archive.withdraw(issuer, 8, &entry).await.unwrap();
+        assert_eq!(archive.give_up(issuer, 8, judged).await.unwrap(), GaveUp::OwedSince);
+        let judged = archive.debts(issuer, 8).await.unwrap();
+        assert_eq!(archive.give_up(issuer, 8, judged).await.unwrap(), GaveUp::GivenUp);
+        assert!(archive.owed_late(issuer, 8).await.unwrap().is_empty(), "the word was judged with that root");
+
+        for at in [30, 40] { archive.owe(issuer, 8, relative, Timestamp(at)).await.unwrap(); }
+        assert!(archive.given_up(issuer, 8).await.unwrap());
+        assert_eq!(archive.owed_late(issuer, 8).await.unwrap(), [(DatabaseId::from_uuid(relative), Timestamp(30))].into());
+
+        archive.prepare(issuer, 9, &entry, receipt(issuer, 9)).await.unwrap();
+        let published = archive.publish(issuer, 9, &entry).await.unwrap();
+        archive.owe(issuer, 9, relative, Timestamp(20)).await.unwrap();
+        assert_eq!(archive.read(issuer, 9).await.unwrap(), published, "a published receipt stays");
     }
 
     #[tokio::test]
@@ -420,8 +504,8 @@ pub(crate) mod tests {
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
         assert_eq!(archive.publish(issuer, 8, &scoped).await.unwrap(), Some(original.clone()));
         let key = archive.key(issuer, 8).unwrap();
-        let stored = read::<Receipt>(registers.objects(), &key).await.unwrap().unwrap();
-        let Receipt::PublishedDelta(delta) = stored.value else { panic!("expected published receipt") };
+        let stored = read::<Standing>(registers.objects(), &key).await.unwrap().unwrap();
+        let Receipt::PublishedDelta(delta) = stored.value.receipt else { panic!("expected published receipt") };
         assert_eq!(delta.evidence.databases, [lost, later]);
         for extras in [vec![lost], vec![lost, lost], vec![lost, child, later], vec![later, lost]] {
             let mut damaged = delta.clone();

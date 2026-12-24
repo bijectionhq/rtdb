@@ -129,13 +129,13 @@ impl<'a> ErasureRecords<'a> {
     async fn last_word(&self, position: u64) -> Result<Option<KeptErase>> {
         if let Some(receipt) = self.receipt(position).await? { return Ok(Some(KeptErase::Receipt(receipt))); }
         let Some(marks) = self.marks else { return Ok(None) };
-        Ok(marks.unproven().read(self.issuer, position).await?.map(|record| {
-            let UnprovenErase { erased, requested_at, target, erase_by, erase_ordinals, held_losses, missing } = record;
-            let held = rtdb_typed::held_losses::copies_of(&held_losses);
-            KeptErase::Unproven(RetiredErase {
-                state: ErasureState::Unproven { erased, requested_at, target, erase_by, held, missing }, erase_ordinals, held_losses,
-            })
-        }))
+        let Some(record) = marks.unproven().read(self.issuer, position).await? else { return Ok(None) };
+        let UnprovenErase { erased, requested_at, target, erase_by, erase_ordinals, held_losses, missing } = record;
+        let held = rtdb_typed::held_losses::copies_of(&held_losses);
+        let may_remain = self.owed_since_the_last_word(position).await?;
+        Ok(Some(KeptErase::Unproven(RetiredErase {
+            state: ErasureState::Unproven { erased, requested_at, target, erase_by, held, missing, may_remain }, erase_ordinals, held_losses,
+        })))
     }
 
     async fn receipt(&self, position: u64) -> Result<Option<RetiredErase>> {

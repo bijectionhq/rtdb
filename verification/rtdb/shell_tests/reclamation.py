@@ -212,7 +212,10 @@ class ReclamationShellTests(ShellCase):
             ("nothing is concluded before the content is gone, and the record names what was missing then",
              "        if held || !gone { return Ok(Word::Wait); }\n", ""),
             ("nothing is concluded before the content is gone, and the record names what was missing then",
-             "        if said == Word::Unproven && !records.record_unproven(committed, missing).await? { return Ok(Word::Proved); }\n", ""),
+             "            Some(GaveUp::OwedSince) => Word::Wait,\n", "            Some(GaveUp::OwedSince) => Word::Unproven,\n"),
+            ("nothing is concluded before the content is gone, and the record names what was missing then",
+             "        let judged = records.debts(committed).await?;\n        let missing = records.missing_lines(committed).await?;\n",
+             "        let missing = records.missing_lines(committed).await?;\n        let judged = records.debts(committed).await?;\n"),
             # A lost region keeps its copies until its storage is stated destroyed.
             ("nothing is concluded before the content is gone, and the record names what was missing then",
              "let mut destroyed = gone && !missing.iter().any(|line| matches!(line, MissingLine::LostRegion { .. }));", "let mut destroyed = gone;"),

@@ -19,7 +19,7 @@ use rtdb_fold_persisted::{catalog::{BoundedCatalog, root_ref}, durable_roots::{s
 use rtdb_erase_ledger::{erase_ledger, settled::Joined};
 use rtdb_lineage::lineage::{self, Inherits, NamedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Lsn, error::Result, unit_digest::UnitDigest};
+use rtdb_value::{coord::Lsn, error::Result, timestamp::Timestamp, unit_digest::UnitDigest};
 use uuid::Uuid;
 
 use super::{audit::AuditedRoots, images, joins::{ListedRoot, OpenedRoot, OwedRoot, collect, starts_clean, tells_later}, plan::{ErasePlan, Erased, Member}};
@@ -126,6 +126,11 @@ impl ErasureStorage {
     /// `masked`. The writer calls it for a root whose jobs it could only arm, before it publishes the root. On an error
     /// the root must stay unpublished: no pass, receipt or birth would know of the debt.
     ///
+    /// The fact comes first and the count at the receipt's register second
+    /// ([`PurgeArchive::owe`](rtdb_erase_ledger::purge_archive::PurgeArchive::owe)). So a disposal that gives the last word on
+    /// an erase of an ended issuer reads the fact, or its word does not land. After the last word the register tells the debt
+    /// beside it, and the root may be published.
+    ///
     /// An erase with a published receipt is left out, since no pass runs for it any more. Its receipt found every upload of
     /// `database` that can lack its mask settled, so no later root names one.
     pub async fn owe_root(&self, issuer: Uuid, database: Uuid, root: (u64, [u8; 32]), masked: Option<u64>) -> Result<()> {
@@ -135,7 +140,12 @@ impl ErasureStorage {
             if let Some(archive) = self.purge_archive() && archive.read(issuer, position).await?.is_some() { continue; }
             facts.push((position, EraseProgress::RootOwed { db: *database.as_bytes(), at: root.0, root: root.1 }));
         }
-        self.record_progress(issuer, &facts).await
+        self.record_progress(issuer, &facts).await?;
+        if let Some(archive) = self.purge_archive() {
+            let at = Timestamp(self.options().wall.now().as_micros());
+            for (position, _) in &facts { archive.owe(issuer, *position, database, at).await?; }
+        }
+        Ok(())
     }
 }
 

@@ -358,9 +358,18 @@ message ErasePending {
 
 // The erase was carried out and its proof can not be made. The database that issued it ended, everything that RTDB kept of it
 // is destroyed but for the copies under legal holds that held counts, and the records that a receipt is made from went without
-// the evidence of the lines in missing. The answer is final: no receipt follows it. It is no
+// the evidence of the lines in missing. No receipt follows it. It is no
 // purge receipt itself, and a client must not count the erase as proved.
+// While may_remain names a database, the content is not destroyed for certain, and a client must not say so. A later answer
+// can name one after an earlier one named none, and it names none again once that database is clean or gone.
 message EraseUnproven {
+  // A relative of the issuer that published files since the receipt was given up, which can still hold erased content.
+  message MayRemain {
+    // 16 bytes.
+    bytes database_id = 1;
+    // When it published the first of them.
+    sint64 since_micros = 2;
+  }
   // One line of a receipt whose evidence did not come.
   message Line {
     enum Kind {
@@ -408,6 +417,8 @@ message EraseUnproven {
   optional sint64 requested_micros = 6;
   // The copies that the erase made in sys.held, as in PurgeReceipt.held. Their custodian can still read those that stand.
   uint64 held = 7;
+  // One for each database, in the order of their ids.
+  repeated MayRemain may_remain = 8;
 }
 
 message EraseStatusReply {

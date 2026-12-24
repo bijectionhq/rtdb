@@ -31,10 +31,12 @@ pub enum ErasureState {
     },
     /// The issuer ended, everything that RTDB kept of it is destroyed but for the `held` copies that the erase made for legal
     /// holds, and the receipt can not be made: `missing` names each line whose evidence did not come, and it never will. It
-    /// is no purge receipt, and it is final.
+    /// is no purge receipt, and none follows it.
+    /// A relative that `may_remain` names published a root since then whose files can still hold erased content. While it names
+    /// one, nobody may say that the content is destroyed.
     Unproven {
         erased: Cut, requested_at: Option<Timestamp>, target: Timestamp, erase_by: Timestamp, held: u64,
-        missing: BTreeSet<MissingLine>,
+        missing: BTreeSet<MissingLine>, may_remain: BTreeMap<DatabaseId, Timestamp>,
     },
 }
 

@@ -94,7 +94,7 @@ impl ReplyVerifier<'_> {
 
     /// Verifies the answer that `erasure` was carried out and can not be proved, and gives it with the database that issued the
     /// erase, judged as in [`Self::pending_erase`]. An answer that names no missing line is refused. It proves only that the pool
-    /// said so: the caller must not count the erase as purged.
+    /// said so: the caller must not count the erase as purged, nor its content as destroyed while `may_remain` names a database.
     pub fn unproven_erase<'p>(
         &self, reply: &'p proto::EraseStatusReply, erasure: &[u8], pool: &str, slot: &PoolSignerSlot,
     ) -> Result<(&'p proto::EraseUnproven, [u8; 16])> {

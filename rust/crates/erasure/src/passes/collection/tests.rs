@@ -3396,7 +3396,7 @@ mod erase_retirement {
     async fn give_up_proof(cell: &Fixture, issuer: Uuid, position: u64) {
         let records = crate::settlement::ErasureRecords::new(&cell.store, DOMAIN, issuer, cell.erasure.masking_marks());
         let committed = records.committed(position).await.unwrap().unwrap();
-        records.record_unproven(&committed, [rtdb_typed::purge::MissingLine::Audit].into()).await.unwrap();
+        records.record_unproven(&committed, [rtdb_typed::purge::MissingLine::Audit].into(), 0).await.unwrap();
     }
 
     async fn lose_entry(cell: &Fixture, issuer: Uuid, position: u64) {
@@ -3632,6 +3632,44 @@ mod erase_retirement {
             assert_eq!((erased.basis.position(), erase_by), (4, ERASE_BY));
             assert!(missing.contains(&MissingLine::Files { database: DatabaseId::from_uuid(DATABASE) }), "{missing:?}");
         }
+    }
+
+    /// A relative publishes a root over files of an older mask after the last word on an erase of its ended ancestor. Whoever asks
+    /// is told so, until the relative is gone. A root that it owes between the judgement and the word keeps the erase waiting.
+    #[tokio::test]
+    async fn a_root_that_a_relative_owes_after_the_last_word_is_told_beside_it() {
+        use crate::settlement::{ErasureRecords, KeptErase};
+        use rtdb_erase_ledger::purge_archive::GaveUp;
+        use rtdb_typed::purge::{ErasureState, MissingLine};
+
+        let (cell, ledger, _) = retirement_fixture();
+        let store = cell.store.as_ref();
+        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        erase_at(&cell, &ledger, DATABASE, 4).await;
+        let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
+        let may_remain = async || match records.kept(4).await.unwrap().unwrap() {
+            KeptErase::Unproven(last) => match last.state {
+                ErasureState::Unproven { may_remain, .. } => may_remain.into_keys().collect::<Vec<_>>(),
+                _ => panic!("the record says so"),
+            },
+            _ => panic!("neither pending nor purged"),
+        };
+        let committed = records.committed(4).await.unwrap().unwrap();
+        let missing = || BTreeSet::from([MissingLine::Audit]);
+
+        let judged = records.debts(&committed).await.unwrap();
+        cell.erasure.owe_root(DATABASE, CHILD, (6, [6; 32]), None).await.unwrap();
+        assert_eq!(records.record_unproven(&committed, missing(), judged).await.unwrap(), Some(GaveUp::OwedSince));
+        assert!(!records.has_last_word(4).await.unwrap());
+
+        let judged = records.debts(&committed).await.unwrap();
+        assert_eq!(records.record_unproven(&committed, missing(), judged).await.unwrap(), Some(GaveUp::GivenUp));
+        assert!(may_remain().await.is_empty(), "the word was judged with that root");
+        cell.erasure.owe_root(DATABASE, CHILD, (9, [9; 32]), None).await.unwrap();
+        assert_eq!(may_remain().await, [DatabaseId::from_uuid(CHILD)]);
+
+        record_found(&cell, 4, &[EraseProgress::RootsJudged { db: CHILD.into_bytes(), roots: [(6, [6; 32]), (9, [9; 32])].into() }]).await;
+        assert!(may_remain().await.is_empty(), "an audit found the roots clean");
     }
 
     /// The sweep stopped after the first entry. The next pass finds a shorter ledger under the mark, and it goes on.
