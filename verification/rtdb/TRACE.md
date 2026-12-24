@@ -856,7 +856,7 @@ The table says what is registered. A run record says what passed.
 | [`burst_step`](../verus/burst_step/area.json) | 31 | 28 | `rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs`, `rust/crates/writer/src/pipeline/writer/submission/burst_step.rs` |
 | [`byte_budget`](../verus/byte_budget/area.json) | 24 | 21 | `rust/crates/budget/src/memory/overdraft.rs`, `rust/crates/typed/src/maintained/byte_sums.rs`, `rust/crates/typed/src/workspace/meter.rs` |
 | [`byte_difference`](../verus/byte_difference/area.json) | 1 | 3 | `rust/crates/value/src/byte_difference.rs` |
-| [`byte_fields`](../verus/byte_fields/area.json) | 20 | 12 | `rust/crates/format/src/field.rs` |
+| [`byte_fields`](../verus/byte_fields/area.json) | 20 | 12 | `rust/crates/value/src/field.rs` |
 | [`byte_sum`](../verus/byte_sum/area.json) | 8 | 6 | `rust/crates/value/src/byte_sum.rs` |
 | [`cadence`](../verus/cadence/area.json) | 3 | 2 | `rust/crates/cell/src/passes/cadence.rs` |
 | [`canonical_codec`](../verus/canonical_codec/area.json) | 17 | 7 | `rust/crates/value/src/codec.rs` |

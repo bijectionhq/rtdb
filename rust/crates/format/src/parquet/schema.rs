@@ -36,7 +36,7 @@ use rtdb_columnar::IidView;
 use rtdb_value::error::Result;
 
 use crate::batch::EventBatch;
-use crate::field;
+use rtdb_value::field;
 
 use super::{
     decimals, OP_DELETE, OP_ERASE, OP_PUT, OP_REDACTED, PHYSICAL_EMPTY_STRUCT_FIELD, PHYSICAL_OP_FIELD,

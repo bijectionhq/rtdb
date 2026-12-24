@@ -10,11 +10,11 @@
 #![allow(unexpected_cfgs)]
 
 use super::{code_frame::{pack, unpack}, page_codes::ROWS};
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
 use super::code_frame::{all_narrow, one_form_of_codes, one_reading_of_codes, packs};
 #[cfg(verus_keep_ghost)]
-use crate::field::{bytes16, each_has, joined, number16, taken};
+use rtdb_value::field::{bytes16, each_has, joined, number16, taken};
 #[cfg(verus_keep_ghost)]
 use vstd::{bytes::*, prelude::*};
 

@@ -7,7 +7,7 @@ extern crate self as rtdb_value;
 pub mod varint;
 #[path = "../../../rust/crates/value/src/word_bits.rs"]
 pub mod word_bits;
-#[path = "../../../rust/crates/format/src/field.rs"]
+#[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
 #[path = "../../../rust/crates/format/src/packed_bits.rs"]
 mod packed_bits;

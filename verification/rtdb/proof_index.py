@@ -148,7 +148,7 @@ LEMMAS = (
     "rust/crates/value/src/word_bits.rs",
     "rust/crates/value/src/limbs.rs",
     "rust/crates/value/src/tens.rs",
-    "rust/crates/format/src/field.rs",
+    "rust/crates/value/src/field.rs",
     "verification/rtdb/link/Bridge.lean",
 )
 

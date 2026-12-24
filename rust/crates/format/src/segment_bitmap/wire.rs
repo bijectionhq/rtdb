@@ -16,9 +16,9 @@ use vstd::{bytes::*, prelude::*};
 use super::chunks::{Chunk, Chunks};
 #[cfg(verus_keep_ghost)]
 use super::chunks::{chunk_ok, end_of, in_order};
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
-use crate::field::taken;
+use rtdb_value::field::taken;
 
 /// A word with one identifier.
 #[cfg_attr(verus_keep_ghost, verus_verify)]

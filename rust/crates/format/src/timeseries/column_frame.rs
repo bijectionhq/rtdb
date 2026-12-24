@@ -11,9 +11,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
-use crate::field::{bytes16, bytes32, number16, number32, taken};
+use rtdb_value::field::{bytes16, bytes32, number16, number32, taken};
 
 /// The most bytes that a payload may declare for itself before compression.
 #[cfg_attr(verus_keep_ghost, verus_verify)]

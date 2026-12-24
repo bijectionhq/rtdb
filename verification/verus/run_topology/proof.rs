@@ -7,7 +7,7 @@ pub mod timestamp {
     pub struct Timestamp(pub i64);
 }
 
-#[path = "../../../rust/crates/format/src/field.rs"]
+#[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
 
 #[path = "../../../rust/crates/format/src/run_index/one_parent.rs"]

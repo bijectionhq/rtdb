@@ -9,7 +9,7 @@ pub mod word_bits;
 #[path = "../../../rust/crates/format/src/packed_bits.rs"]
 mod packed_bits;
 
-#[path = "../../../rust/crates/format/src/field.rs"]
+#[path = "../../../rust/crates/value/src/field.rs"]
 mod field;
 
 #[path = "../../../rust/crates/format/src/trie/filter_frame.rs"]

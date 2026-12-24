@@ -15,9 +15,9 @@ use rtdb_value::varint::{bytes, parse};
 use vstd::{bytes::*, prelude::*};
 
 use super::retraction_cut;
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
-use crate::field::taken;
+use rtdb_value::field::taken;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_BITMAP_BYTES: u64 = 0x400_0000;

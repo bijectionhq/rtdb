@@ -13,9 +13,9 @@ use rtdb_value::{big_endian, lex::before};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
-use crate::field::prefixed_field;
+use rtdb_value::field::prefixed_field;
 
 #[cfg(verus_keep_ghost)]
 verus! {

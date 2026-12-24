@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
 use vstd::{bytes::*, prelude::*};
 

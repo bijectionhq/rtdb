@@ -4,11 +4,11 @@
 #![allow(unexpected_cfgs)]
 
 use super::entry::{PAGE_ZONE_MAP_LEN, PageZoneMap, Unsound, read_entry};
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
 use {
     super::entry::{sound, stored},
-    crate::field::{a_take_splits, joined, one_more_entry},
+    rtdb_value::field::{a_take_splits, joined, one_more_entry},
     vstd::prelude::*,
 };
 

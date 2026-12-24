@@ -6,11 +6,11 @@
 #![allow(unexpected_cfgs)]
 
 use super::prefix::is_formed;
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
 use {
     super::prefix::formed,
-    crate::field::{number32, taken},
+    rtdb_value::field::{number32, taken},
     vstd::{bytes::spec_u64_from_le_bytes, prelude::*},
 };
 

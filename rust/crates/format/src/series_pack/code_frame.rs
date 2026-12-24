@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::{bit_lanes::{Carry, eight}, page_codes::ROWS};
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
 use super::bit_lanes::{bit, bits_of, stream};
 #[cfg(verus_keep_ghost)]

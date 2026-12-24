@@ -5,12 +5,11 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use rtdb_history::merkle::TreeRoot;
 use sha2::{Digest, Sha256};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN as DIGEST_LEN, frame_digest}};
+use {rtdb_value::{error::{Anomaly, Result}, field}, rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN as DIGEST_LEN, frame_digest}};
 
 use crate::{
     arrow_tail::{TAIL_BYTES, TailFault, footer_in, footer_place},
     batch::EventBatch,
-    field,
     file_block::page_after,
     frame_step::frame_is,
     ipc::PageDecoder,

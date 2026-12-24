@@ -5,10 +5,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
 use {
-    crate::field::{be_number, bytes32, number32, taken},
+    rtdb_value::field::{be_number, bytes32, number32, taken},
     vstd::prelude::*,
 };
 

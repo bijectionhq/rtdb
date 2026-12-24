@@ -7,7 +7,7 @@
 //! Only the last end can be unbounded. Its zero placeholder is distinguished
 //! by the header flag, leaving every i64 instant available.
 
-use crate::field;
+use rtdb_value::field;
 use bytes::Bytes;
 use roaring::RoaringBitmap;
 use rtdb_value::error::{Anomaly, Result};

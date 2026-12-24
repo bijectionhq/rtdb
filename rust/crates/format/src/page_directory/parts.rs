@@ -8,10 +8,10 @@
 #![allow(unexpected_cfgs)]
 
 use super::sections::{EntriesFault, Format, entries, file_length, stated};
-use crate::field;
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
 use {
-    crate::field::{number32, taken},
+    rtdb_value::field::{number32, taken},
     vstd::{bytes::spec_u64_from_le_bytes, prelude::*},
 };
 

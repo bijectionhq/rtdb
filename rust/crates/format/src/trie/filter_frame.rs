@@ -6,9 +6,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{field, packed_bits::{PackedBits, words_for}};
+use crate::packed_bits::{PackedBits, words_for};
+use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
-use crate::field::{bytes32, each_has, joined, number32, taken};
+use rtdb_value::field::{bytes32, each_has, joined, number32, taken};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::word_bits::one_form;
 #[cfg(verus_keep_ghost)]
