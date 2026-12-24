@@ -5397,6 +5397,56 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap();
 }
 
+/// No claim of a pass names a lost predecessor, so [`rtdb_erasure::receipt::settle`] says nothing of what it still stages.
+/// The pass that finds the payload key refuses, and the review of the predecessor's images stays owed: its upload was claimed
+/// for the log tail before the key was recorded. The erase is not told purged by either.
+#[tokio::test]
+async fn an_erase_is_not_purged_while_a_lost_predecessor_stages_an_erased_unit() {
+    use rtdb_erasure::{ImageStanding, progress::EraseProgressRecords, settlement::ErasureRecords};
+    use rtdb_reclaim_ledger::collection::{CollectionRecords, StagedPayloadKey};
+    use rtdb_unit_store::publication::UploadTag;
+    use rtdb_value::{object::PhysicalObjectName, unit_digest::{ProtectedUnits, UnitDigest}};
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put(1, 1, "erased")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    cell.loss_successor(DATABASE, at, root).await;
+    drop(parent);
+
+    let address = PhysicalObjectName { database_id: DATABASE, sequence: 77 };
+    let payload_key = rtdb_blob::key::ObjectKey::new(address.to_string()).unwrap();
+    let tag = UploadTag::writer(Arc::clone(&cell.store), DATABASE, WriterEpoch(1));
+    let (keys, sealing) = cell.storage.units().clone().confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag);
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(payload_key.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"staged")).await.unwrap();
+    keys.publish().await.unwrap();
+    let seal = cell.storage.units().seal_of(&payload_key).await.unwrap();
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let raw_unit = [0x11u8; 16];
+    records.claim_staged_payload(DATABASE, StagedPayloadKey {
+        address, epoch: 1, seal, units: ProtectedUnits::new(BTreeSet::from([UnitDigest::of(&raw_unit)])).unwrap(),
+    }).await.unwrap();
+
+    let mut successor = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    erase_unit(&cell, &mut successor, CHILD, &raw_unit).await;
+    successor.retained_root(None).await.unwrap();
+    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", CHILD).await.unwrap()[0];
+    let blocked = Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap_err();
+    assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);
+
+    records.claim_log_tail(DATABASE, logkeeper_contract::Lsn(at + 1), std::slice::from_ref(&payload_key)).await.unwrap();
+    let standing = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE))
+        .review_images(&cell.logs.observer(DATABASE), CHILD, position).await.unwrap();
+    assert!(matches!(standing, ImageStanding::Owed { .. }), "{standing:?}");
+    let evidence = EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(CHILD, position).await.unwrap();
+    assert!(!evidence.images_retired(DATABASE));
+    let erased = ErasureRecords::new(cell.store.as_ref(), "test", CHILD, cell.storage.masking_marks());
+    assert!(!erased.purge_landed(position).await.unwrap());
+}
+
 /// P7-07 (unrun): collection prunes expired BirthAttempt edges and disjoint-owner loser birth references
 /// while never pruning an unexpired BirthAttempt edge, or a born child's winning reference.
 #[tokio::test]
