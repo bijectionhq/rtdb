@@ -42,6 +42,16 @@ async fn a_repeated_grouping_key_groups_once() {
 }
 
 #[tokio::test]
+async fn expressions_that_differ_in_the_sign_of_a_zero_are_two() {
+    let (plus, minus) = ("CAST(x * 0.0 AS VARCHAR)", "CAST(x * -0.0 AS VARCHAR)");
+    let rows = query(&format!("SELECT {plus}, {minus} FROM (VALUES (1.0)) AS t(x) GROUP BY {plus}, {minus}")).await.unwrap();
+    assert!(matches!(rows.as_slice(), [row] if row[0] != row[1]), "{rows:?}");
+    let rank = |order| format!("ROW_NUMBER() OVER (ORDER BY {order})");
+    let rows = query(&format!("SELECT {}, {} FROM (VALUES (1.0), (-1.0)) AS t(x)", rank(plus), rank(minus))).await.unwrap();
+    assert!(rows.len() == 2 && rows.iter().all(|row| row[0] != row[1]), "{rows:?}");
+}
+
+#[tokio::test]
 async fn a_grouped_expression_is_found_by_its_tokens_and_not_by_its_spacing() {
     for selected in ["concat(v, 'a  b')", "concat( v,'a  b' )", "concat(v, /* the 'text' */ 'a  b')"] {
         let rows = query(&format!("SELECT {selected} AS k FROM (VALUES ('x')) AS t(v) GROUP BY concat(v, 'a  b')")).await.unwrap();

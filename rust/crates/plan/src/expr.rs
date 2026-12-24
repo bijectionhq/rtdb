@@ -52,7 +52,7 @@ pub enum UnaryOp { Negate, Not, BitNot, IsNull, IsNotNull, IsTrue, IsFalse, IsUn
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SubscriptBase { Zero, One }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Expr {
     Literal(Value),
     Column { id: ColumnId, data_type: LogicalType },
@@ -80,6 +80,54 @@ pub enum Expr {
     /// Keeps the source duration's signed-second range until a consumer demands an Arrow value.
     DurationLiteral(rtdb_value::temporal_text::DurationLiteral),
 }
+
+/// The one identity of expressions: the same operators over the same columns and parameters, with constants that nothing
+/// tells apart ([`Value::is_same`]). Two equal expressions have the same value for every row, so a rule or the binder may put
+/// one in the place of the other, and an expression equals its copy. The value of an equal one need not be the equal value:
+/// `x * 0.0` and `x * -0.0` are two expressions.
+impl PartialEq for Expr {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Literal(value), Self::Literal(same)) => value.is_same(same),
+            (Self::Column { id, data_type }, Self::Column { id: same, data_type: ty }) => id == same && data_type == ty,
+            (Self::Parameter { index, data_type }, Self::Parameter { index: same, data_type: ty }) => index == same && data_type == ty,
+            (Self::Correlated { depth, id, data_type }, Self::Correlated { depth: level, id: same, data_type: ty }) =>
+                depth == level && id == same && data_type == ty,
+            (Self::Unary { op, expr }, Self::Unary { op: same, expr: operand }) => op == same && expr == operand,
+            (Self::Binary { op, left, right }, Self::Binary { op: same, left: first, right: second }) =>
+                op == same && left == first && right == second,
+            (Self::Call { dispatch, args, return_type }, Self::Call { dispatch: same, args: operands, return_type: ty }) =>
+                dispatch == same && args == operands && return_type == ty,
+            (Self::Cast { expr, plan }, Self::Cast { expr: operand, plan: same }) => expr == operand && plan == same,
+            (Self::Case { branches, otherwise }, Self::Case { branches: cases, otherwise: rest }) => branches == cases && otherwise == rest,
+            (Self::SimpleCase { operand, branches, otherwise }, Self::SimpleCase { operand: same, branches: cases, otherwise: rest }) =>
+                operand == same && branches == cases && otherwise == rest,
+            (Self::Between { operand, low, high, symmetric, order },
+                Self::Between { operand: same, low: from, high: to, symmetric: either, order: by }) =>
+                operand == same && low == from && high == to && symmetric == either && order == by,
+            (Self::Coalesce(items), Self::Coalesce(same)) | (Self::List(items), Self::List(same)) => items == same,
+            (Self::Field { expr, name, data_type }, Self::Field { expr: operand, name: same, data_type: ty }) =>
+                expr == operand && name == same && data_type == ty,
+            (Self::Subscript { expr, index, base }, Self::Subscript { expr: operand, index: at, base: same }) =>
+                expr == operand && index == at && base == same,
+            (Self::Struct(fields), Self::Struct(same)) => fields == same,
+            (Self::RowCopy(fields), Self::RowCopy(same)) => fields == same,
+            (Self::In { expr, values, negated }, Self::In { expr: operand, values: candidates, negated: same }) =>
+                expr == operand && values == candidates && negated == same,
+            (Self::Like { expr, pattern, escape, case_insensitive, negated },
+                Self::Like { expr: operand, pattern: text, escape: by, case_insensitive: any_case, negated: same }) =>
+                expr == operand && pattern == text && escape == by && case_insensitive == any_case && negated == same,
+            (Self::DurationLiteral(duration), Self::DurationLiteral(same)) => duration == same,
+            // Each variant is named, so that a new one needs its own line above.
+            (Self::Literal(_) | Self::Column { .. } | Self::Parameter { .. } | Self::Correlated { .. } | Self::Unary { .. }
+                | Self::Binary { .. } | Self::Call { .. } | Self::Cast { .. } | Self::Case { .. } | Self::SimpleCase { .. }
+                | Self::Between { .. } | Self::Coalesce(_) | Self::Field { .. } | Self::Subscript { .. } | Self::List(_)
+                | Self::Struct(_) | Self::RowCopy(_) | Self::In { .. } | Self::Like { .. } | Self::DurationLiteral(_), _) => false,
+        }
+    }
+}
+
+impl Eq for Expr {}
 
 impl Expr {
     /// Builds a compute-only [`Expr::Call`] via the shared built-in [`FunctionCatalog`].

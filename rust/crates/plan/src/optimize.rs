@@ -652,6 +652,19 @@ mod tests {
     }
 
     #[test]
+    fn a_scan_keeps_two_tests_that_differ_in_the_sign_of_a_zero() {
+        let value = Field { data_type: LogicalType::Scalar(ScalarType::F64), ..field(1) };
+        let text = |zero| {
+            let product = Expr::binary(BinaryOp::Multiply, value.expression(), Expr::Literal(Value::F64(zero)));
+            let text = Expr::cast(product, rtdb_lang::CastTarget::fixed(LogicalType::Scalar(ScalarType::Utf8))).unwrap();
+            Expr::binary(BinaryOp::Eq, text, Expr::Literal(Value::Utf8("0".into())))
+        };
+        let query = base_scan(vec![value.clone()]).filter(text(0.0)).unwrap();
+        let plan = format!("{:?}", prepare(Arc::new(Arc::new(query).filter(text(-0.0)).unwrap())).unwrap());
+        assert!(plan.contains("F64(0.0)") && plan.contains("F64(-0.0)"), "{plan}");
+    }
+
+    #[test]
     fn a_join_on_a_bare_parameter_keeps_its_place() {
         let keys = [field(1), field(2), field(3), field(4)];
         let scans = keys.each_ref().map(|key| base_scan(vec![key.clone()]));

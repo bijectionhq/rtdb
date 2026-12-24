@@ -79,6 +79,26 @@ mod float64_bits {
 }
 
 impl Value {
+    /// Whether no expression can tell this value from `other`. `==` takes the two zeros for one value, a NaN for none, and
+    /// two records with their fields in another order for one, and a cast to text writes each of these as it is. An
+    /// expression that holds one of the values may stand for one that holds the other only where they are the same here.
+    pub fn is_same(&self, other: &Self) -> bool {
+        let each = |first: &[Self], second: &[Self]| first.len() == second.len() && first.iter().zip(second).all(|(first, second)| first.is_same(second));
+        match (self, other) {
+            (Self::F32(first), Self::F32(second)) => first.to_bits() == second.to_bits(),
+            (Self::F64(first), Self::F64(second)) => first.to_bits() == second.to_bits(),
+            (Self::List(first), Self::List(second)) | (Self::FixedSizeList(first), Self::FixedSizeList(second)) =>
+                first.len() == second.len() && self.logical_type() == other.logical_type()
+                    && first.iter().zip(second.iter()).all(|(first, second)| first.is_same(&second)),
+            (Self::Set(first), Self::Set(second)) => each(first, second),
+            (Self::Map { entries: first, sorted }, Self::Map { entries: second, sorted: also }) => sorted == also && first.len() == second.len()
+                && first.iter().zip(second).all(|((key, value), (other_key, other))| key.is_same(other_key) && value.is_same(other)),
+            (Self::Struct(first), Self::Struct(second)) => first.len() == second.len()
+                && first.iter().zip(second.iter()).all(|((name, value), (other_name, other))| name == other_name && value.is_same(other)),
+            _ => self == other,
+        }
+    }
+
     /// A timestamp. A local one outside the calendar is refused.
     pub fn timestamp(value: i64, unit: TimeUnit, timezone: Option<String>) -> Result<Self> {
         judge_local(value, unit, timezone.as_deref())?;
@@ -329,5 +349,22 @@ mod tests {
     fn text_allocation_bound_covers_nested_structs() {
         let nested = Value::Struct(StructFields::from([("raw".into(), Value::Binary(vec![0; 9]))]));
         assert!(nested.text_allocation_bound().unwrap() > 4096);
+    }
+
+    #[test]
+    fn values_that_a_cast_writes_apart_are_not_the_same() {
+        let record = |names: [&str; 2]| Value::Struct(StructFields::from(names.map(|name| (name.to_string(), Value::I64(1)))));
+        for (first, second) in [
+            (Value::F64(0.0), Value::F64(-0.0)), (Value::F32(0.0), Value::F32(-0.0)),
+            (Value::Set(vec![Value::F64(0.0)]), Value::Set(vec![Value::F64(-0.0)])),
+            (Value::List(vec![Value::F64(0.0)].into()), Value::List(vec![Value::F64(-0.0)].into())),
+            (record(["a", "b"]), record(["b", "a"])),
+        ] {
+            assert!(first == second && !first.is_same(&second));
+            assert!(first.is_same(&first.clone()) && second.is_same(&second.clone()));
+        }
+        let nan = Value::F64(f64::NAN);
+        assert!(nan != nan.clone() && nan.is_same(&nan.clone()));
+        assert!(!Value::I64(0).is_same(&Value::F64(0.0)));
     }
 }

@@ -134,7 +134,7 @@ impl Alike for Arc<Relation> {
 }
 
 impl Alike for Expr {
-    fn alike(&self, other: &Self) -> bool { written_alike(self, other) }
+    fn alike(&self, other: &Self) -> bool { self == other }
 }
 
 pub(crate) fn all_of(conjuncts: impl IntoIterator<Item = Expr>) -> Option<Expr> {
@@ -340,12 +340,6 @@ pub(crate) fn condition_below_join(query: &Arc<Relation>) -> Result<Option<Rewri
     let condition = all_of(above);
     let kind = if *kind == JoinKind::Inner && condition.is_none() { JoinKind::Cross } else { *kind };
     Ok(Some(Rewrite::to(query, Arc::new(Relation::join(left, right, kind, condition)?))))
-}
-
-/// Whether two conditions are written alike. A NaN equals none, so an expression that holds one does not equal its copy, and
-/// is compared as text.
-fn written_alike(first: &Expr, second: &Expr) -> bool {
-    first == second || !first.eq(&first.clone()) && format!("{first:?}") == format!("{second:?}")
 }
 
 /// `Rule.joinComm`, `Rule.joinAssoc`: a run of inner joins in another order.
