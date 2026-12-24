@@ -3780,14 +3780,85 @@ fn short_turns() -> crate::ReservationPolicy { turns_of(10_000_000) }
 
 fn long_turns() -> crate::ReservationPolicy { turns_of(3_600_000_000) }
 
-fn turns_of(lease_micros: u64) -> crate::ReservationPolicy {
+fn turns_of(lease_micros: u64) -> crate::ReservationPolicy { stock_of(4, lease_micros) }
+
+/// At most `turns` turns at once, each for `lease_micros` at most.
+fn stock_of(turns: u32, lease_micros: u64) -> crate::ReservationPolicy {
     use std::num::{NonZeroU32, NonZeroU64};
     use rtdb_typed::reservation::{ChargingLimits, StockLimit};
 
     crate::ReservationPolicy::Fixed(Some(ChargingLimits {
         attempt_lease_micros: NonZeroU64::new(lease_micros).unwrap(),
-        stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(4 * lease_micros).unwrap() },
+        stock: StockLimit {
+            count: NonZeroU32::new(turns).unwrap(), lease_micros: NonZeroU64::new(u64::from(turns) * lease_micros).unwrap(),
+        },
     }))
+}
+
+/// A writer of node 2 with groups of `burst` records, whose clock has just passed the lapse of `turns` turns that no record
+/// ends. Those turns take the whole stock. Answers also the clock before them.
+async fn after_unrecorded_lapses(cell: &Cell, turns: u32, burst: usize) -> (WriterCore, i64) {
+    use std::sync::atomic::Ordering;
+
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(cell).await;
+    writer.options.reservation_policy = stock_of(turns, 10_000_000);
+    let mut last = 0;
+    for turn in 0..turns {
+        let conflict = conflict_over(&writer, &turn.to_be_bytes());
+        let deadline = Timestamp(writer.head().cut().system_time.0 + 5_000_000);
+        last = last.max(writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap().lapse.0);
+        writer.apply_transaction(&put(97 + turn as u8, 97 + i64::from(turn), "moves the head")).await.unwrap();
+    }
+    drop(writer);
+    let mut writer = cell.logs.writer_in_groups_of(DATABASE, 2, std::num::NonZeroUsize::new(burst).unwrap()).await.unwrap();
+    writer.options.reservation_policy = stock_of(turns, 10_000_000);
+    assert_eq!(writer.head().meta.reservation_register().reservations().count(), turns as usize);
+    // Only the clock of this writer: the keepers have witnessed none of that time.
+    let before = cell.time.swap(last, Ordering::SeqCst);
+    assert!(before < last);
+    (writer, before)
+}
+
+/// A grant follows the recorded end of every turn it does not count, however few records one group has: a successor whose
+/// clock stands before those lapses finds the new turn alone.
+#[tokio::test]
+async fn a_successor_with_an_earlier_clock_counts_no_turn_that_a_grant_replaced() {
+    for (burst, turns) in [(1, 1), (2, 2), (3, 2)] {
+        let cell = Cell::new();
+        let (mut writer, before) = after_unrecorded_lapses(&cell, turns, burst).await;
+        let epoch = writer.authority().unwrap().epoch.0;
+        let conflict = conflict_over(&writer, b"next");
+        let deadline = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 5_000_000);
+        let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
+        drop(writer);
+
+        cell.time.store(before, std::sync::atomic::Ordering::SeqCst);
+        let successor = cell.writer(DATABASE, 3).await;
+        let head = successor.head();
+        let register = head.meta.reservation_register();
+        let held: Vec<_> = register.reservations().map(|(sequence, _)| sequence).collect();
+        assert_eq!(held, [grant.ticket.sequence()], "{turns} ended turns before a grant, {burst} records in a group");
+        assert_eq!(register.reservation_charges(Timestamp(before)).count(), 1);
+    }
+}
+
+/// More ended turns than one redemption records: it records a part of them, answers busy and grants nothing. The next one
+/// goes on.
+#[tokio::test]
+async fn a_grant_waits_until_the_end_of_every_turn_is_recorded() {
+    let cell = Cell::new();
+    let (mut writer, _) = after_unrecorded_lapses(&cell, 5, 1).await;
+    let epoch = writer.authority().unwrap().epoch.0;
+    let conflict = conflict_over(&writer, b"next");
+    let deadline = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 5_000_000);
+    let busy = writer.redeem_local_conflict(epoch, conflict.clone(), deadline).await.unwrap_err();
+    assert_eq!(busy.code, rtdb_tx::errors::RESERVATION_LAPSES);
+    assert_eq!(writer.head().meta.reservation_register().reservations().count(), 1);
+    let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
+    let head = writer.head();
+    let held: Vec<_> = head.meta.reservation_register().reservations().map(|(sequence, _)| sequence).collect();
+    assert_eq!(held, [grant.ticket.sequence()]);
 }
 
 /// A turn that lapsed leaves the head before a root is cut, and its holder learns the same from a writer that opened from

@@ -341,6 +341,14 @@ impl CellLogs {
         self.open_writer_on(db_id, node, log, None, Some(gate)).await
     }
 
+    /// [`Self::writer`], with at most `burst` records in one group.
+    pub(crate) async fn writer_in_groups_of(&self, db_id: Uuid, node: u8, burst: std::num::NonZeroUsize) -> Result<WriterCore> {
+        let capacity = rtdb_log::append_capacity::AppendCapacity::new(std::num::NonZeroUsize::MIN, rtdb_effects::system::monotonic())
+            .with_burst_capacity(burst);
+        let log = self.pool_log(Arc::new(self.handle(node))).with_append_capacity(Arc::new(capacity)).database(db_id);
+        self.open_writer_on(db_id, node, log, None, None).await
+    }
+
     async fn open_writer_on(
         &self, db_id: Uuid, node: u8, log: DatabaseLog, grant: Option<crate::SeatGrant>, gate: Option<&Arc<Gate>>,
     ) -> Result<WriterCore> {

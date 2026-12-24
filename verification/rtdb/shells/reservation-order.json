@@ -175,7 +175,7 @@
         "a ticket of an earlier single-log incarnation returns the restore refusal": "if\\s*let\\s*RestoreCoverage::Last\\(mark\\)\\s*=\\s*head\\.meta\\.restore_coverage\\(head\\.ordering_position\\(\\)\\)\\s*\\&\\&\\s*ticket\\.sequence\\(\\)\\s*<=\\s*mark\\.at\\s*\\{\\s*return\\s*Err\\(rtdb_tx::transact::reservation_restored\\(basis\\.database_id\\(\\),\\s*mark\\.at,\\s*mark\\.position,\\s*Some\\(mark\\.cap\\.0\\)\\)\\);",
         "a local conflict receipt follows the durable redemption append after a first-grant lookup": "(?s)let deciding = conflict\\.deciding\\(\\).*?match reservations\\.redemption_state\\(deciding, conflict\\.principal\\(\\)\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),.*?let grant = book\\.reserve\\(.*?event: ReservationEvent::Redeemed.*?append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)",
         "a single-log redemption is judged by the one rule home shares: the same attempt of the same caller replays its original grant and any other caller is refused (SHARD-v2 R40)": "(?s)match reservations\\.redemption_state\\(deciding, conflict\\.principal\\(\\)\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),\\s*RedemptionState::Refused => return Err\\(Anomaly::from_code\\(rtdb_tx::errors::RESERVATION_REDEEMED,.*?RedemptionState::Fresh => \\{\\}\\s*\\}",
-        "a dedicated grant charges its exact lease and existing live turns before recording the redemption (P11)": "(?s)let grant = book\\.reserve\\(.*?limits\\.require_stock\\(LiveCharge \\{ lease_micros: grant\\.lease_micros \\}, reservations\\.reservation_charges\\(now, incarnation\\)\\)\\s*\\.map_err\\(rtdb_tx::transact::reservation_refused\\)\\?;.*?event: ReservationEvent::Redeemed"
+        "a dedicated grant charges its exact lease and every turn without a recorded end before recording the redemption (P11)": "(?s)let grant = book\\.reserve\\(.*?limits\\.require_stock\\(LiveCharge \\{ lease_micros: grant\\.lease_micros \\}, reservations\\.reservation_charges\\(now\\)\\)\\s*\\.map_err\\(rtdb_tx::transact::reservation_refused\\)\\?;.*?event: ReservationEvent::Redeemed"
       }
     },
     {
@@ -243,7 +243,7 @@
       ],
       "require": {
         "the single-log book considers only current-incarnation reservations": "(?s)pub fn reopen_local_book\\(&self, now: Timestamp, incarnation: u64\\).*?let mut book = self\\.reservation_book\\(0\\);.*?if sequence > incarnation && live\\.lapse > now\\.0",
-        "checkpointed live redemptions restore their full charge and elapsed turns spend no stock": "(?s)pub fn reservation_charges\\(.*?filter\\(move \\|\\(sequence, turn\\)\\| \\*sequence > incarnation && turn\\.lapse > now\\.0\\).*?lease_micros: turn\\.lease_micros\\.unwrap_or.*?for entry in snapshot\\.redemptions.*?grants::reopened\\(book, through_sequence, fence, turns, receipts, \\|a, b\\| a == b\\).*?turn\\.lease_micros = Some\\(lease_micros\\);",
+        "checkpointed redemptions restore their full charge and only a recorded end frees the stock": "(?s)pub fn reservation_charges\\([^{]*\\{\\s*use rtdb_typed::reservation::LiveCharge;\\s*self\\.reservations\\(\\)\\.map\\(move \\|\\(_, turn\\)\\| LiveCharge \\{\\s*lease_micros: turn\\.lease_micros\\.unwrap_or.*?for entry in snapshot\\.redemptions.*?grants::reopened\\(book, through_sequence, fence, turns, receipts, \\|a, b\\| a == b\\).*?turn\\.lease_micros = Some\\(lease_micros\\);",
         "a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens": "(?s)grants::fold\\(&mut next, &mut through, self\\.fenced_through\\(\\), closed, record\\.sequence, edit, \\|a, b\\| a == b\\).*?redemptions: self\\.reservation_redemptions\\.iter\\(\\)\\.map\\(.*?for entry in snapshot\\.redemptions.*?receipts\\.push\\(\\(conflict, receipt\\)\\);.*?grants::reopened\\(book, through_sequence, fence, turns, receipts, .*?self\\.reservation_redemptions\\.get\\(conflict\\).*?Arc::make_mut\\(&mut self\\.reservation_redemptions\\)\\.insert\\(conflict, receipt\\).*?let kept = conflict\\.predecessor >= closed \\|\\| turns\\.contains_key\\(&receipt\\.sequence\\);",
         "the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)": "(?s)pub fn grant\\(&self, database: \\[u8; 16\\]\\).*?Ticket::new\\(database, self\\.sequence, lapse\\).*?lease_micros: self\\.lease_micros.*?attempt: \\*attempt \\}, principal: \\*principal,.*?pub fn redemption_state\\(.*?None if self\\.redeemed_by_another_attempt\\(conflict, principal\\) => RedemptionState::Refused,\\s*None => RedemptionState::Fresh,\\s*Some\\(receipt\\) if receipt\\.principal == Some\\(principal\\) => RedemptionState::Replay\\(\\*receipt\\),\\s*Some\\(_\\) => RedemptionState::Refused,.*?fn redeemed_by_another_attempt\\(.*?range\\(at\\(\\[0; 32\\]\\)\\.\\.=at\\(\\[u8::MAX; 32\\]\\)\\)\\.any\\(\\|\\(_, receipt\\)\\| receipt\\.principal == Some\\(principal\\)\\)",
         "a reserve holds its turn once, keeping its first record (SHARD-v2 R40)": "Edit::Reserved \\{ principal: \\*principal, lapse: \\*lapse, footprint: footprint\\.clone\\(\\) \\}[\\s\\S]+?grants::fold\\(&mut next, [\\s\\S]+?fn hold\\(&mut self, sequence: u64, turn: LiveReservation\\) \\{ Arc::make_mut\\(&mut self\\.reservations\\)\\.insert\\(sequence, turn\\); \\}",
@@ -257,7 +257,7 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)": "let now = self\\.reservation_now\\(\\);\\s*let mut book = reservations\\.reopen_local_book\\(now, incarnation\\)\\?;",
+        "an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)": "let now = self\\.reservation_now\\(\\);[\\s\\S]*?let reservations = judged\\.reservation_register\\(\\);\\s*let mut book = reservations\\.reopen_local_book\\(now, incarnation\\)\\?;",
         "an N = 1 check judges the attempt on the authority's own clock after ending the lapsed turns (SHARD-v2 R40)": "let mut book = head\\.meta\\.reservation_register\\(\\)\\.reopen_local_book\\(now, incarnation\\)\\?;[\\s\\S]*?let own = book\\.admit\\(basis\\.database_id\\(\\), \\*principal, turn\\.attempt\\.as_ref\\(\\), now\\)",
         "a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)": "book\\.reserve\\(basis\\.database_id\\(\\), incarnation, conflict, now, deadline, limits\\.turn_limits\\(\\)\\)"
       }
@@ -473,7 +473,7 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "One Redeemed record binds the grant sequence, caller and deciding conflict": "records\\.push\\(Record::Reservation\\(ReservationRecord \\{\\s*sequence: grant\\.ticket\\.sequence\\(\\),\\s*event: ReservationEvent::Redeemed \\{\\s*principal, lapse: grant\\.lapse\\.0, footprint, predecessor: deciding\\.predecessor,\\s*attempt: deciding\\.attempt, lease_micros: grant\\.lease_micros,"
+        "One Redeemed record binds the grant sequence, caller and deciding conflict": "let redeemed = ReservationRecord \\{\\s*sequence: grant\\.ticket\\.sequence\\(\\),\\s*event: ReservationEvent::Redeemed \\{\\s*principal, lapse: grant\\.lapse\\.0, footprint, predecessor: deciding\\.predecessor,\\s*attempt: deciding\\.attempt, lease_micros: grant\\.lease_micros,"
       }
     },
     {
@@ -482,7 +482,7 @@
       ],
       "require": {
         "The writer makes the redemption durable before answering its grant": "self\\.writes\\(\\)\\.append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)",
-        "The writer folds its records before it appends them": "judged = judged\\.fold_reservation\\(record\\)\\?;[\\s\\S]+?self\\.writes\\(\\)\\.append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)"
+        "The writer folds its records before it appends them": "judged = judged\\.fold_reservation\\(record\\)\\?;[\\s\\S]+?judged\\.fold_reservation\\(&redeemed\\)\\?;\\s*records\\.push\\(Record::Reservation\\(redeemed\\)\\);[\\s\\S]+?self\\.writes\\(\\)\\.append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)"
       }
     },
     {
@@ -507,7 +507,7 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "Redemption records the lapsed turns before its grant": "reservations\\.lapsed_turns\\(now,\\s+incarnation\\)\\.take\\(room\\)\\.map\\(lapsed\\)\\.collect\\(\\);\\s+records\\.push\\(Record::Reservation\\(ReservationRecord\\s+\\{\\s+sequence:\\s+grant\\.ticket\\.sequence\\(\\),",
+        "Redemption records the lapsed turns before its grant": "let mut turns: Vec<_> = reservations\\.lapsed_turns\\(now, incarnation\\)\\.collect\\(\\);[\\s\\S]*?let ends = lapses::ends\\(turns\\.len\\(\\), self\\.write_view\\(\\)\\.burst_capacity\\(\\)\\);\\s*let unrecorded = turns\\.split_off\\(ends\\.ahead\\);\\s*for turns in turns\\.chunks\\(ends\\.group\\) \\{\\s*let writer = self\\.authority\\(\\)\\?;\\s*self\\.writes\\(\\)\\.append_group\\(writer, turns\\.iter\\(\\)\\.copied\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\)\\)\\.await\\?;\\s*\\}\\s*if !ends\\.grant \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_tx::errors::RESERVATION_LAPSES,[^;]*;\\s*\\}\\s*let head = self\\.applied_head\\(\\)\\?;\\s*let mut records: Vec<_> = unrecorded\\.into_iter\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\);",
         "Every stored turn that ended is recorded, however many": "let\\s+turns:\\s+Vec<_>\\s+=\\s+head\\.meta\\.reservation_register\\(\\)\\.lapsed_turns\\(self\\.reservation_now\\(\\),\\s+head\\.incarnation\\(\\)\\)\\.collect\\(\\);\\s+if\\s+!turns\\.is_empty\\(\\)\\s+&&\\s+self\\.leaves_lapses\\(\\)\\s+\\{\\s+self\\.report_lapse_left\\(\\);\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+group\\s+=\\s+self\\.write_view\\(\\)\\.burst_capacity\\(\\)\\.max\\(1\\);\\s+for\\s+turns\\s+in\\s+turns\\.chunks\\(group\\)\\s+\\{\\s+self\\.writes\\(\\)\\.append_group\\(writer,\\s+turns\\.iter\\(\\)\\.copied\\(\\)\\.map\\(lapsed\\)\\.collect\\(\\)\\)\\.await\\?;\\s+\\}"
       }
     },

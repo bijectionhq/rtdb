@@ -7,6 +7,8 @@ use rtdb_fold_persisted::history::{DbHead, RestoreCoverage};
 use rtdb_typed::reservation::{AfterConflict, Check, Grant, Refusal, Succession, Turn};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
+mod lapses;
+
 /// The deployment's live reservation policy for one database (SHARD-v2 R40): the holder and tier stocks and the attempt lease,
 /// fixed by the opener or read from the cell's Control record before each fresh grant. An already issued grant keeps its
 /// original charge, so a policy change never reprices a live turn.
@@ -90,6 +92,27 @@ impl super::WriterCore {
 
         let limits = self.reservation_limits().await?.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
         let now = self.reservation_now();
+        let mut turns: Vec<_> = reservations.lapsed_turns(now, incarnation).collect();
+        // The end of every lapsed turn is recorded before the grant, so that a later writer whose clock reads less counts none
+        // of them beside it. Whole groups go first, and a group that fails or stays unanswered ends the redemption.
+        let ends = lapses::ends(turns.len(), self.write_view().burst_capacity());
+        let unrecorded = turns.split_off(ends.ahead);
+        for turns in turns.chunks(ends.group) {
+            let writer = self.authority()?;
+            self.writes().append_group(writer, turns.iter().copied().map(lapsed).collect()).await?;
+        }
+        if !ends.grant {
+            return Err(Anomaly::from_code(rtdb_tx::errors::RESERVATION_LAPSES, "More turns ended than one redemption records. The next one goes on"));
+        }
+        let head = self.applied_head()?;
+        let mut records: Vec<_> = unrecorded.into_iter().map(lapsed).collect();
+        // A record that the fold refuses stops every replay, so a book too full for a root refuses the grant here.
+        let mut judged = head.meta.as_ref().clone();
+        for record in &records {
+            if let Record::Reservation(record) = record { judged = judged.fold_reservation(record)?; }
+        }
+        // From here on no clock ends a turn: every one without a recorded end is charged.
+        let reservations = judged.reservation_register();
         let mut book = reservations.reopen_local_book(now, incarnation)?;
         book.resume_above(head.ordering_position());
         // An erase ordered after the decision can cover a key this footprint names, and an acknowledged erase waits only for
@@ -101,24 +124,18 @@ impl super::WriterCore {
         let principal = conflict.principal();
         let grant = book.reserve(basis.database_id(), incarnation, conflict, now, deadline, limits.turn_limits())
             .map_err(rtdb_tx::transact::reservation_refused)?;
-        limits.require_stock(LiveCharge { lease_micros: grant.lease_micros }, reservations.reservation_charges(now, incarnation))
+        limits.require_stock(LiveCharge { lease_micros: grant.lease_micros }, reservations.reservation_charges(now))
             .map_err(rtdb_tx::transact::reservation_refused)?;
 
-        // The grant and the lapses share one group. A lapse it has no room for is recorded before the next root.
-        let room = self.write_view().burst_capacity().saturating_sub(1);
-        let mut records: Vec<_> = reservations.lapsed_turns(now, incarnation).take(room).map(lapsed).collect();
-        records.push(Record::Reservation(ReservationRecord {
+        let redeemed = ReservationRecord {
             sequence: grant.ticket.sequence(),
             event: ReservationEvent::Redeemed {
                 principal, lapse: grant.lapse.0, footprint, predecessor: deciding.predecessor,
                 attempt: deciding.attempt, lease_micros: grant.lease_micros,
             },
-        }));
-        // A record that the fold refuses stops every replay, so a book too full for a root refuses the grant here.
-        let mut judged = head.meta.as_ref().clone();
-        for record in &records {
-            if let Record::Reservation(record) = record { judged = judged.fold_reservation(record)?; }
-        }
+        };
+        judged.fold_reservation(&redeemed)?;
+        records.push(Record::Reservation(redeemed));
         let writer = self.authority()?;
         self.writes().append_group(writer, records).await?;
         Ok(grant)

@@ -1822,6 +1822,7 @@
    "rtdb.tx/reservation-expired",
    "rtdb.tx/reservation-footprint",
    "rtdb.tx/reservation-invalid",
+   "rtdb.tx/reservation-lapses",
    "rtdb.tx/reservation-redeemed",
    "rtdb.tx/stored-contradiction",
    "rtdb.tx/unrecordable-decision",
