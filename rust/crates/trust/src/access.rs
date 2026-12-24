@@ -117,7 +117,7 @@ impl Access {
     }
 
     /// Whether this access admits `verb`.
-    /// Read admits reads and feeds; Write admits appends; Shape admits splits, forks and feeds of a range;
+    /// Read admits reads and feeds; Write admits appends; Shape admits forks and feeds of a range;
     /// Recover admits lifecycle Create and Fork. Each act on one database has a bit of its own.
     pub const fn admits(self, verb: AccessVerb) -> bool {
         access_step::admits(self.0, verb)
