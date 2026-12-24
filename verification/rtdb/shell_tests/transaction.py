@@ -1844,8 +1844,8 @@ class TransactionShellTests(ShellCase):
             (work, "self.progress.audits.settle_with(&member.progress.audits);", ""),
             (logs, "records.issuer, position, database, &progress).await?",
              "records.issuer, position, records.issuer, &progress).await?"),
-            (logs, "held.logged &= log.logged;", "held.logged |= log.logged;"),
-            (logs, "held.frames_destroyed.zip(log.frames_destroyed)", "held.frames_destroyed.or(log.frames_destroyed)"),
+            (logs, "member_log::holds(self.facts, self.found)?", "member_log::holds(self.facts, None)?"),
+            (logs, "member_log::joined(held.facts, log.facts);", "log.facts;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

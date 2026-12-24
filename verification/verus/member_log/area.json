@@ -1,0 +1,121 @@
+{
+  "summary": "What the log and the stored state of one database still owe to the receipt of an erase. Facts of two jobs are joined to what both show, with the later time. A log without a reason to hold the receipt is destroyed and shows the punctures, and a missing review is a reason. Which jobs owe the log, and the time that a review records, stay with the settlement.",
+  "caller_sources": [
+    "rust/crates/erasure/src/settlement.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::member_log::settled": "rust/crates/erasure/src/settlement/member_log.rs",
+    "proof::member_log::later": "rust/crates/erasure/src/settlement/member_log.rs",
+    "proof::member_log::joined": "rust/crates/erasure/src/settlement/member_log.rs",
+    "proof::member_log::holds": "rust/crates/erasure/src/settlement/member_log.rs",
+    "proof::laws::an_owing_job_keeps_the_log_open": "verification/verus/member_log/laws.rs",
+    "proof::laws::a_settled_log_gives_no_reason": "verification/verus/member_log/laws.rs"
+  },
+  "controls": {
+    "one_job_logs_for_another": {
+      "defect": "The punctures that one job logged count for a job that logged none.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "find": "logged: left.logged && right.logged,",
+          "replace": "logged: left.logged || right.logged,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_destruction_counts_for_both": {
+      "defect": "A job whose frames are not destroyed takes the time of another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "find": "        _ => None,\n    }\n}\n\n/// What two",
+          "replace": "        _ => left,\n    }\n}\n\n/// What two"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_receipt_is_dated_too_early": {
+      "defect": "Of two destructions the earlier one dates the receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "find": "if left < right { right } else { left }",
+          "replace": "if left < right { left } else { right }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stored_images_are_forgotten": {
+      "defect": "A log counts as settled while a stored image still shows the erased rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "find": "(Some(_), Some(_)) => facts.logged,",
+          "replace": "(Some(_), _) => facts.logged,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unlogged_erase_gives_no_reason": {
+      "defect": "A log that does not show the punctures gives no reason.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "find": "if facts.logged { None } else { Some(Open::Unlogged) }",
+          "replace": "if facts.logged { None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_review_gives_no_reason": {
+      "defect": "A log that nobody reviewed counts as destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "find": "None => Some(Open::Unreviewed),",
+          "replace": "None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
