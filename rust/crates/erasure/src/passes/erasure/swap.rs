@@ -24,6 +24,11 @@ use super::{
 use crate::ErasureStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
+mod floor;
+
+pub(super) use floor::MOVED_REBUILDS;
+use floor::SwapFloor;
+
 #[derive(Default)]
 struct CarriedFiles {
     artefacts: Vec<publication::DerivedFile>,
@@ -124,9 +129,6 @@ impl RingSwap {
     }
 }
 
-/// How many times a pass rebuilds an erase whose keyring swap another erase's successor refused, before it leaves the
-/// erase to its next pass.
-pub(super) const MOVED_REBUILDS: usize = 3;
 
 /// Maximum send window. A closed generation may require longer claim retention (F13-6).
 const ERASE_ATTEMPT_LEASE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
@@ -236,32 +238,9 @@ impl ClosedSwap {
     }
 }
 
-/// One job visits erase positions sequentially. Only the retry counters
-/// reset between positions, never the minimum lease generation.
-#[derive(Default)]
-struct SwapFloor(u64);
-
 impl SwapFloor {
-    fn lease(&self, natural: u64) -> u64 {
-        natural.max(self.0)
-    }
-
     fn advance(&mut self, closed: ClosedSwap, retries: usize) -> Result<()> {
-        if retries >= MOVED_REBUILDS || closed.closed_through >= i64::MAX as u64 {
-            return Err(closed.refusal());
-        }
-        self.0 = self.0.max(closed.closed_through + 1);
-        Ok(())
-    }
-
-    /// A ring that committed at `generation` closed its swap floor through `generation`; advance
-    /// the job-wide floor strictly past it so a later erase (or retry) spanning both that ring and
-    /// another ring never commits one ring at `generation` before hitting `SwapGenerationClosed` on
-    /// the already-closed ring.
-    fn observe_landed(&mut self, generation: u64) {
-        if generation < i64::MAX as u64 {
-            self.0 = self.0.max(generation + 1);
-        }
+        if self.raise(closed.closed_through, retries) { Ok(()) } else { Err(closed.refusal()) }
     }
 }
 

@@ -1,0 +1,86 @@
+{
+  "summary": "The lowest generation at which an erase job may still swap, over every ring that it visits. The floor rises past each generation that a ring closed and never falls. Which rings closed, and the lease of the clock, stay with the caller.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/swap.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::floor::SwapFloor::lease": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+    "proof::floor::SwapFloor::raise": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+    "proof::floor::SwapFloor::observe_landed": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+    "proof::laws::no_swap_falls_at_a_landed_generation": "verification/verus/swap_floor/laws.rs",
+    "proof::laws::a_retry_passes_the_closed_generation": "verification/verus/swap_floor/laws.rs"
+  },
+  "controls": {
+    "the_clock_beats_the_floor": {
+      "defect": "The lease of the clock is taken although a ring closed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "find": "if natural < self.0 { self.0 } else { natural }",
+          "replace": "if natural < self.0 { natural } else { natural }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "function": "lease",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retry_stays_at_the_closed_generation": {
+      "defect": "The floor stops at the generation that was closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "find": "if closed >= self.0 { self.0 = closed + 1; }",
+          "replace": "if closed >= self.0 { self.0 = closed; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "function": "raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_retries_never_end": {
+      "defect": "A job retries without an end.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "find": "if retries >= MOVED_REBUILDS || closed",
+          "replace": "if closed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "function": "raise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_landed_generation_lowers_the_floor": {
+      "defect": "A ring that committed low lowers the floor of the job.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "find": "generation < i64::MAX as u64 && generation >= self.0",
+          "replace": "generation < i64::MAX as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "function": "observe_landed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
