@@ -8,6 +8,7 @@ use logkeeper_contract::{
 };
 
 use crate::scoped_head::{ScopedHeadRegisters, ScopedHeads};
+use super::end_step::{Act, After, admits};
 
 /// Why RTDB replaces a head. Lean `SuccessorCut.Route` has the same cases, and `Reseal` for the writer's own roll, which
 /// Logkeeper's writer seals itself.
@@ -35,13 +36,19 @@ pub(super) enum Route {
 
 impl Route {
     fn admits(&self, next: &Next) -> bool {
-        match self {
-            Self::Seal => true,
-            Self::Decided | Self::HandOff | Self::Recover(_) | Self::Roll(_) | Self::Resume => matches!(next, Next::Hot { .. }),
-            Self::Move => matches!(next, Next::Move { .. }),
-            Self::Park => matches!(next, Next::Park { .. }),
-            Self::End | Self::EndHeld(_) => matches!(next, Next::End(_)),
-        }
+        let act = match self {
+            Self::Seal => Act::Any,
+            Self::Decided | Self::HandOff | Self::Recover(_) | Self::Roll(_) | Self::Resume => Act::Wake,
+            Self::Move => Act::Move,
+            Self::Park => Act::Park,
+            Self::End | Self::EndHeld(_) => Act::End,
+        };
+        admits(act, match next {
+            Next::Hot { .. } => After::Hot,
+            Next::Move { .. } => After::Moved,
+            Next::Park { .. } => After::Parked,
+            Next::End(_) => After::Ended,
+        })
     }
 }
 

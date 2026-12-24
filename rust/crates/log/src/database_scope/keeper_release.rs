@@ -20,7 +20,7 @@ use logkeeper_contract::{
 };
 use logkeeper_proto::{SegReply, SegRequest};
 
-use super::{DatabaseLog, PoolLog, RegionalSegmentDrop};
+use super::{DatabaseLog, PoolLog, RegionalSegmentDrop, release_step};
 use crate::unread::accounting::{Owes, owes};
 
 /// How long one request to one keeper may take in a release pass. A release appends nothing, so Logkeeper's bound on
@@ -154,11 +154,11 @@ fn released_on_record(recorded: Vec<Member>, owing: &[Owing]) -> Vec<MemberRelea
 /// Whether `answer` can come from the exact store of `member`. A signed answer names its store: one that replaced the
 /// member's says that the member's is gone from that keeper, so an operator's record of its destruction still counts.
 fn answered(answer: Option<&SegReply>, member: &Member) -> bool {
-    match answer {
-        None => false,
-        Some(SegReply::Dropped(signed)) => signed.store == member.store,
-        Some(_) => true,
-    }
+    release_step::answered(match answer {
+        None => release_step::Reply::Silent,
+        Some(SegReply::Dropped(signed)) => release_step::Reply::Signed { same_store: signed.store == member.store },
+        Some(_) => release_step::Reply::Other,
+    })
 }
 
 impl PoolLog {
@@ -223,11 +223,10 @@ impl DatabaseLog {
                 Link::Opened(segment) => (segment.db(), segment.id),
                 Link::Named { db, id, .. } => (db, *id),
             };
-            if self.segment_key_state(db, id).await.is_tombstoned() {
-                return Ok(false);
-            }
-            if db.pool == self.db.pool {
-                return Ok(true);
+            match release_step::seen(self.segment_key_state(db, id).await.is_tombstoned(), db.pool == self.db.pool) {
+                release_step::Seen::AllGone => return Ok(false),
+                release_step::Seen::Kept => return Ok(true),
+                release_step::Seen::Older => {}
             }
             let segment = match at {
                 Link::Opened(segment) => segment,
@@ -282,13 +281,13 @@ impl DatabaseLog {
     pub async fn release_members(
         &self, erased: &RegionalSegmentDrop, kept: &SegmentKeepers, owed: &[Member], recorded: &[Member],
     ) -> ReadResult<Vec<MemberReleased>> {
-        if !kept.db.same_database(&self.db) || erased.segment != kept.segment || !erased.db.same_database(&self.db)
-            || owed.iter().any(|member| !kept.members.contains(member))
-        {
-            return Err(Refusal::InvalidBasis);
-        }
-        if !self.owns_keepers_of(kept) {
-            return Err(Refusal::NotInScope);
+        let same_segment = kept.db.same_database(&self.db) && erased.segment == kept.segment
+            && erased.db.same_database(&self.db);
+        let members = owed.iter().all(|member| kept.members.contains(member));
+        match release_step::may_ask(same_segment, members, self.owns_keepers_of(kept)) {
+            release_step::Ask::Asks => {}
+            release_step::Ask::Mismatch => return Err(Refusal::InvalidBasis),
+            release_step::Ask::OtherPool => return Err(Refusal::NotInScope),
         }
         let dropped = match self.maintenance.release(&kept.db, kept.segment, owed).await? {
             ReleaseAnswer::NotAdmitted => return Ok(Vec::new()),

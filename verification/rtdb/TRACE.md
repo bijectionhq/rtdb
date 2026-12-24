@@ -1086,6 +1086,7 @@ The table says what is registered. A run record says what passed.
 | [`guarded_write`](../verus/guarded_write/area.json) | 30 | 27 | `rust/crates/tx/src/model/effects.rs`, `rust/crates/tx/src/model/submission.rs` |
 | [`hash_split`](../verus/hash_split/area.json) | 31 | 16 | `rust/crates/query-operators/src/hash_split.rs` |
 | [`head_cut`](../verus/head_cut/area.json) | 6 | 10 | `rust/crates/log/src/scoped_head/cut_walk.rs` |
+| [`head_gives_way`](../verus/head_gives_way/area.json) | 7 | 7 | `rust/crates/log/src/database_scope/end_step.rs` |
 | [`head_round`](../verus/head_round/area.json) | 4 | 6 | `rust/crates/log/src/segment_log/round_step.rs` |
 | [`head_step`](../verus/head_step/area.json) | 8 | 14 | `rust/crates/log/src/scoped_head/head_step.rs` |
 | [`header_commitment`](../verus/header_commitment/area.json) | 17 | 12 | `rust/crates/history/src/frame_header/commitment.rs`, `rust/crates/tx/src/replay/decided.rs`, `rust/crates/tx/src/transact/stated.rs` |
@@ -1316,6 +1317,7 @@ The table says what is registered. A run record says what passed.
 | [`registers_step`](../verus/registers_step/area.json) | 5 | 3 | `rust/crates/cell-records/src/registers_step.rs` |
 | [`relay_admission`](../verus/relay_admission/area.json) | 7 | 3 | `rust/crates/cell/src/peer/relay_admission.rs` |
 | [`release_row_run`](../verus/release_row_run/area.json) | 7 | 5 | `rust/crates/reclaim-ledger/src/collection/release.rs`, `rust/crates/reclaim-ledger/src/collection/release_row_run.rs` |
+| [`release_walk`](../verus/release_walk/area.json) | 5 | 5 | `rust/crates/log/src/database_scope/release_step.rs` |
 | [`repeat_ask`](../verus/repeat_ask/area.json) | 3 | 2 | `rust/crates/cell/src/control/repeat_ask.rs` |
 | [`replayed_witness`](../verus/replayed_witness/area.json) | 7 | 11 | `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/log/src/signed_time/replayed.rs`, `rust/crates/tx/src/replay/newest_fact.rs` |
 | [`replica_publication`](../verus/replica_publication/area.json) | 6 | 6 | `rust/crates/database/src/replica/answer.rs`, `rust/crates/database/src/replica/publication.rs` |

@@ -3,7 +3,7 @@ use logkeeper_contract::{
 };
 
 use super::{
-    DatabaseLog, SegmentKeepers, HistoryGivenUp, keeper_release::{header_issued_ms, predecessor_issued_by_ms},
+    DatabaseLog, SegmentKeepers, HistoryGivenUp, keeper_release::{header_issued_ms, predecessor_issued_by_ms}, release_step,
 };
 
 pub enum TerminalSegments {
@@ -117,7 +117,7 @@ impl DatabaseLog {
             let current = match link {
                 LocalLink::Opened(current) => current,
                 LocalLink::Named { db, id, members, base, issued_by_ms } => {
-                    if through.next().is_none_or(|next| next < base) { return Err(Refusal::Corrupted); }
+                    if !release_step::ends_after_base(base.0, through.0) { return Err(Refusal::Corrupted); }
                     local.push(TerminalSegment { link: LocalLink::Named { db, id, members, base, issued_by_ms }, end: through });
                     break;
                 }

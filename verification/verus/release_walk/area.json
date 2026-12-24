@@ -1,0 +1,108 @@
+{
+  "summary": "Which keepers still owe the bytes of a segment, and how a walk down a chain ends. The walk ends at the first tombstoned key, because drops go from the oldest segment up, and a live key in this pool is always told (seen, a_live_key_of_the_pool_is_found). Only the exact store of a member can speak for it (answered). Keepers are asked only for a segment that is shown as erased, only among its own members and only by its own pool (may_ask). A segment that only its successor names ends no earlier than right before its base (ends_after_base).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/database_scope/keeper_release.rs",
+    "rust/crates/log/src/database_scope/terminal_segments.rs"
+  ],
+  "required_functions": {
+    "proof::release_step::seen": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::release_step::answered": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::release_step::may_ask": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::release_step::ends_after_base": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::laws::a_live_key_of_the_pool_is_found": "verification/verus/release_walk/laws.rs"
+  },
+  "controls": {
+    "a_live_key_ends_the_walk_as_gone": {
+      "defect": "A live key of this pool counts as an older one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "else if own_pool { Seen::Kept } else { Seen::Older }",
+          "replace": "else { Seen::Older }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "function": "seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_store_speaks_for_the_old_one": {
+      "defect": "The signature of a store that replaced the member counts as its answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "Reply::Signed { same_store } => same_store,\n        Reply::Other => true,\n    }\n}",
+          "replace": "Reply::Signed { same_store } => true,\n        Reply::Other => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_segment_is_asked_for": {
+      "defect": "Keepers are asked to drop a segment that is not shown as erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "if !erased || !members { Ask::Mismatch }",
+          "replace": "if !members { Ask::Mismatch }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "function": "may_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_is_no_corruption": {
+      "defect": "A segment may end two positions before its base.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "through < u64::MAX && base <= through + 1\n}",
+          "replace": "through < u64::MAX - 1 && base <= through + 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "function": "ends_after_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_skips_the_newest": {
+      "defect": "The walk begins below the newest segment.",
+      "mutate": [
+        {
+          "file": "verification/verus/release_walk/laws.rs",
+          "find": "            Seen::Kept => {\n                assert(!chain@[at as int].0 && chain@[at as int].1);\n                return true;",
+          "replace": "            Seen::Kept => {\n                assert(!chain@[at as int].0 && chain@[at as int].1);\n                return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/release_walk/laws.rs",
+          "function": "a_live_key_of_the_pool_is_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

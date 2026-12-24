@@ -28,12 +28,14 @@ pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 
 mod change_step;
 mod dead_keys;
+mod end_step;
 mod head_acts;
 mod history_step;
 mod key_step;
 pub use head_acts::HeadActs;
 use head_acts::Route;
 pub(crate) mod keeper_release;
+mod release_step;
 pub use keeper_release::{MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers};
 use keeper_release::OwnKeepers;
 pub use rtdb_log_release::HistoryGivenUp;
@@ -1771,12 +1773,19 @@ impl DatabaseLog {
         let StandingRestore { retry, predecessor_epoch, base, working, unstarted, claim } = standing;
         self.check_head(&base.value).map_err(crate::log_anomaly)?;
         self.check_head(&working.value).map_err(crate::log_anomaly)?;
-        if unstarted {
+        let open = working.value.segment();
+        let left = match &working.value {
+            Head::End { .. } => end_step::Working::Ended,
+            _ if open.is_some() => end_step::Working::Open { decided: decided == Some(retry) },
+            _ => end_step::Working::Parked,
+        };
+        let stands = end_step::standing(unstarted, left);
+        if matches!(stands, end_step::Standing::Withdraw) {
             claim.cancel_unstarted().await.map_err(crate::log_anomaly)?;
             return Ok(None);
         }
-        if matches!(working.value, Head::End { .. }) { return Err(crate::log_anomaly(Refusal::Corrupted)); }
-        if let Some(segment) = working.value.segment() && decided != Some(retry) {
+        if matches!(stands, end_step::Standing::Corrupt) { return Err(crate::log_anomaly(Refusal::Corrupted)); }
+        if let (end_step::Standing::AskFence, Some(segment)) = (stands, open) {
             let private = self.for_restore(&claim).map_err(crate::log_anomaly)?;
             let owner = Some(private.restore_owner().map_err(crate::log_anomaly)?);
             let (end, chain, certificate) = private.restore_end(&segment, restore_fence_refused).await?;
@@ -1964,11 +1973,12 @@ impl DatabaseLog {
         row_deadlines: Option<RowDeadlineRoots>, birth: Option<&crate::sealed_frame::SealedBirth>, kept: Option<&crate::KeptEnd>,
     ) -> WriteResult<Versioned<Head>> {
         let (through, next) = (next.through(), next.into_next());
-        if control.is_some_and(|control| self.restore.is_some() && control.kind != ControlKind::Standing) {
-            return Err(Refusal::InvalidBasis.into());
-        }
-        // A restore reserved its versions before its record. A refusal here would leave a committed record hidden for ever.
-        let decides = control.is_some() && self.restore.is_none();
+        let standing = control.map(|control| control.kind == ControlKind::Standing);
+        let decides = match end_step::parks(standing, self.restore.is_some()) {
+            end_step::Park::Refused => return Err(Refusal::InvalidBasis.into()),
+            end_step::Park::Exact => true,
+            end_step::Park::Follows => false,
+        };
         let mut observed = self.observe_head().await?;
         for _ in 0..MAX_ANNEX_RETRY {
             if decides {
@@ -1982,10 +1992,11 @@ impl DatabaseLog {
             let mut envelope = self.seal_envelope(expected, next.clone());
             if let Some(registers) = &self.scoped_heads {
                 let mut annex = self.read_annex(&observed.head).await?;
-                if let Some(roots) = row_deadlines {
+                let source = end_step::roots(row_deadlines.is_some(), annex.row_deadline_append.is_some());
+                if let (end_step::Roots::Given, Some(roots)) = (&source, row_deadlines) {
                     annex.row_deadlines = roots;
                     annex.row_deadline_append = None;
-                } else if annex.row_deadline_append.is_some() {
+                } else if matches!(source, end_step::Roots::Decided) {
                     annex.row_deadlines = crate::deadline::decided_row_deadline_roots(
                         self.segments.as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.now().replication(),
                     ).await?;
@@ -2071,8 +2082,10 @@ impl DatabaseLog {
             // this send's own refusal, with no send of this call in doubt.
             Err(error @ (WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_))) => {
                 if let Ok(mut current) = self.observe_head().await
-                    && current.writer_epoch.0 == installed.0 && current.head.pool == self.db.pool
-                    && next.settle_unknown(predecessor.version, &current.head, current.last_seal) == SealSettlement::Landed
+                    && end_step::is_this_wake(
+                        current.writer_epoch.0, installed.0, current.head.pool == self.db.pool,
+                        next.settle_unknown(predecessor.version, &current.head, current.last_seal) == SealSettlement::Landed,
+                    )
                     && registers.prepared_resume(&envelope, control).await.unwrap_or(false)
                 {
                     current.head.version = installed;

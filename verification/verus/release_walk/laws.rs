@@ -1,0 +1,41 @@
+//! A walk from the newest segment down.
+
+use crate::release_step::*;
+use vstd::prelude::*;
+
+verus! {
+
+/// `chain` holds, from the newest segment down, whether its key is gone and whether it is of this pool. Every segment below
+/// one with a gone key has a gone key too. The walk then finds a live key of this pool wherever there is one.
+pub fn a_live_key_of_the_pool_is_found(chain: &Vec<(bool, bool)>) -> (found: bool)
+    requires
+        forall|i: int, j: int| 0 <= i < j < chain@.len() && (#[trigger] chain@[i]).0 ==> (#[trigger] chain@[j]).0,
+    ensures
+        found <==> exists|i: int| 0 <= i < chain@.len() && !(#[trigger] chain@[i]).0 && chain@[i].1,
+{
+    let mut at: usize = 0;
+    while at < chain.len()
+        invariant
+            at <= chain@.len(),
+            forall|i: int, j: int| 0 <= i < j < chain@.len() && (#[trigger] chain@[i]).0 ==> (#[trigger] chain@[j]).0,
+            forall|i: int| 0 <= i < at ==> !(!(#[trigger] chain@[i]).0 && chain@[i].1),
+        decreases chain@.len() - at,
+    {
+        let (tombstoned, own_pool) = chain[at];
+        match seen(tombstoned, own_pool) {
+            Seen::AllGone => {
+                assert(chain@[at as int].0);
+                return false;
+            }
+            Seen::Kept => {
+                assert(!chain@[at as int].0 && chain@[at as int].1);
+                return true;
+            }
+            Seen::Older => {}
+        }
+        at += 1;
+    }
+    false
+}
+
+}

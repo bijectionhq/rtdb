@@ -1,0 +1,144 @@
+{
+  "summary": "When a head may give way to another. Each route writes only the kind of head it stands for (admits). A park that carries a decision goes only over the exact head that the caller read, except under a restore, whose committed record must not stay hidden (parks). A pending append of deadline roots is decided before its head is parked (roots). An earlier send counts as this wake only in its own epoch and pool (is_this_wake). A restore that another caller left is withdrawn without a question only if it never named a writer (standing, a_restore_with_a_writer_is_asked).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/database_scope.rs",
+    "rust/crates/log/src/database_scope/head_acts.rs"
+  ],
+  "required_functions": {
+    "proof::end_step::admits": "rust/crates/log/src/database_scope/end_step.rs",
+    "proof::end_step::parks": "rust/crates/log/src/database_scope/end_step.rs",
+    "proof::end_step::roots": "rust/crates/log/src/database_scope/end_step.rs",
+    "proof::end_step::is_this_wake": "rust/crates/log/src/database_scope/end_step.rs",
+    "proof::end_step::standing": "rust/crates/log/src/database_scope/end_step.rs",
+    "proof::laws::a_restore_with_a_writer_is_asked": "verification/verus/head_gives_way/laws.rs",
+    "proof::laws::a_decision_stays_with_its_head": "verification/verus/head_gives_way/laws.rs"
+  },
+  "controls": {
+    "a_wake_may_end_a_head": {
+      "defect": "A wake may write an ended head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "(Act::Any, _) | (Act::Wake, After::Hot) |",
+          "replace": "(Act::Any, _) | (Act::Wake, After::Hot) | (Act::Wake, After::Ended) |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decided_park_goes_over_a_moved_head": {
+      "defect": "A park with a decision follows a moved head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "(Some(_), false) => Park::Exact,\n        (Some(true), true) | (None, _) => Park::Follows,",
+          "replace": "(Some(_), false) => Park::Follows,\n        (Some(true), true) | (None, _) => Park::Follows,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "parks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pending_append_is_forgotten": {
+      "defect": "The roots of a pending append are dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "else if pending { Roots::Decided }",
+          "replace": "else if pending { Roots::Kept }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "roots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_epoch_counts_as_this_wake": {
+      "defect": "The head of another writer counts as this wake.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "    epoch == installed && same_pool && landed\n}",
+          "replace": "    same_pool && landed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "is_this_wake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_restore_is_told_committed": {
+      "defect": "A restore whose segment was never fenced counts as committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "Working::Open { decided: false } => Standing::AskFence,",
+          "replace": "Working::Open { decided: false } => Standing::Committed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_open_restore_is_withdrawn": {
+      "defect": "A restore that waits for its fence is withdrawn.",
+      "mutate": [
+        {
+          "file": "verification/verus/head_gives_way/laws.rs",
+          "find": "matches!(standing(unstarted, working), Standing::Withdraw)",
+          "replace": "matches!(standing(unstarted, working), Standing::Withdraw | Standing::AskFence)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/head_gives_way/laws.rs",
+          "function": "a_restore_with_a_writer_is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_park_is_sent_again": {
+      "defect": "A decided park is sent over a moved head.",
+      "mutate": [
+        {
+          "file": "verification/verus/head_gives_way/laws.rs",
+          "find": "Park::Exact => !moved,",
+          "replace": "Park::Exact => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/head_gives_way/laws.rs",
+          "function": "a_decision_stays_with_its_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
