@@ -3,6 +3,11 @@
 use crate::standing::quarantined;
 
 use super::*;
+use rtdb_store::register::{Exchanged, unsettled};
+
+mod step;
+
+pub use step::{QuarantineBound, QuarantineRecord, QuarantineStatus};
 
 /// Create-only quarantine evidence referenced by `Standing::Live { quarantine }` (`ControlFamily::QuarantineEvidence`).
 /// Its key and its body name the database, and nothing deletes it: it outlives the Drop and the disposal of that database.
@@ -34,37 +39,6 @@ impl QuarantineEvidenceRecord {
         hasher.update((self.sent.len() as u32).to_be_bytes());
         hasher.update(&self.sent);
         hasher.finalize().into()
-    }
-}
-
-/// Evidence for the first reported equivocation of a database (`ControlFamily::Quarantine`).
-/// The byte strings use Logkeeper's canonical codecs.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QuarantineRecord {
-    pub genesis: Vec<u8>,
-    pub held: Option<Vec<u8>>,
-    pub sent: Vec<u8>,
-    pub status: QuarantineStatus,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum QuarantineStatus {
-    Pending,
-    Verified(QuarantineBound),
-    Accepted { bound: QuarantineBound, successor: [u8; 16] },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QuarantineBound {
-    pub through: u64,
-    pub seal: Vec<u8>,
-}
-
-impl QuarantineRecord {
-    pub fn active(&self) -> bool {
-        !matches!(self.status, QuarantineStatus::Accepted { .. })
     }
 }
 
@@ -106,21 +80,13 @@ impl ControlRecords {
 
     pub async fn record_quarantine(&self, cell: &Cell, db: Db, incident: &QuarantineRecord) -> Result<()> {
         let key = self.quarantine_key(cell, db)?;
-        let reg = self.quarantines();
-        for _ in 0..DEFAULT_CAS_BUDGET {
-            let current = reg.read(&key).await?;
-            if current.as_ref().is_some_and(|current| current.value.active() || current.value.genesis == incident.genesis) {
-                return Ok(());
-            }
-            let outcome = match current.as_ref() {
-                None => reg.create(&key, incident).await?,
-                Some(current) => reg.cas(&key, Some(&current.tag), incident).await?,
-            };
-            if let CasOutcome::Applied(_) = outcome {
-                return Ok(());
-            }
+        let step = |held: Option<&QuarantineRecord>| step::recording::<std::convert::Infallible>(held, incident).cloned();
+        match self.quarantines().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), step).await? {
+            Exchanged::Written(_) | Exchanged::Kept(_) => Ok(()),
+            Exchanged::Refused(never) => match never {},
+            Exchanged::Contended => Err(quarantined(db)),
+            Exchanged::Unsettled => Err(unsettled(key.as_str())),
         }
-        Err(quarantined(db))
     }
 
     /// Forgets how far a disposed database's quarantine was resolved. The evidence of each incident stays.

@@ -8677,3 +8677,22 @@ verification/verus/purge_proposal/laws.rs	-	verus	keep	r-w1-core	PURGE-RECEIPT-1
 verification/verus/purge_proposal/laws.rs	purge_proposal	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	design	active
 verification/verus/purge_proposal/proof.rs	-	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	design	active
 verification/verus/purge_proposal/proof.rs	purge_proposal	verus	keep	r-w1-core	PURGE-RECEIPT-1..2: a published purge receipt is never written over, and the first proposal wins	design	active
+rust/crates/store/src/register/exchange.rs	raised_time	verus	keep	r-w1-core	RAISED-TIME-1: a census fence and a receipt watermark only rise	design	active
+rust/crates/cell-records/src/records/raise_step.rs	raised_time	verus	keep	r-w1-core	RAISED-TIME-1: a census fence and a receipt watermark only rise	design	active
+rust/crates/cell-records/src/records.rs	raised_time	verus	keep	r-w1-core	RAISED-TIME-1: a census fence and a receipt watermark only rise	inferred	active
+verification/verus/raised_time/area.json	-	verus	keep	r-w1-core	RAISED-TIME-1: a census fence and a receipt watermark only rise	design	active
+verification/verus/raised_time/area.json	raised_time	verus	keep	r-w1-core	RAISED-TIME-1: a census fence and a receipt watermark only rise	design	active
+verification/verus/raised_time/laws.rs	-	verus	keep	r-w1-core	RAISED-TIME-1: a census fence and a receipt watermark only rise	design	active
+verification/verus/raised_time/laws.rs	raised_time	verus	keep	r-w1-core	RAISED-TIME-1: a census fence and a receipt watermark only rise	design	active
+verification/verus/raised_time/proof.rs	-	verus	keep	r-w1-core	RAISED-TIME-1: a census fence and a receipt watermark only rise	design	active
+verification/verus/raised_time/proof.rs	raised_time	verus	keep	r-w1-core	RAISED-TIME-1: a census fence and a receipt watermark only rise	design	active
+rust/crates/store/src/register/exchange.rs	quarantine_record	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
+rust/crates/value/src/lex.rs	quarantine_record	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
+rust/crates/cell-records/src/records/quarantine/step.rs	quarantine_record	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
+rust/crates/cell-records/src/records/quarantine.rs	quarantine_record	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	inferred	active
+verification/verus/quarantine_record/area.json	-	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
+verification/verus/quarantine_record/area.json	quarantine_record	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
+verification/verus/quarantine_record/laws.rs	-	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
+verification/verus/quarantine_record/laws.rs	quarantine_record	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
+verification/verus/quarantine_record/proof.rs	-	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
+verification/verus/quarantine_record/proof.rs	quarantine_record	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active

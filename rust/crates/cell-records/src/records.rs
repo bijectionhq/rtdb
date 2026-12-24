@@ -22,7 +22,7 @@ use futures::{StreamExt, TryStreamExt, stream::{self, FuturesUnordered}};
 pub use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::{Millis, NodeId};
 use rtdb_store::register::{
-    DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, Owner, Register, RegisterKey,
+    Attempts, DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, Owner, Register, RegisterKey,
     RegisterPrefix, RegisterStore, SendOutcome, Tagged, UpdateAction,
     UpdateOutcome, WriteSettlement,
 };
@@ -75,6 +75,7 @@ mod rebuildable;
 mod reads;
 pub use reads::RecordReads;
 pub use rebuildable::Rebuildable;
+mod raise_step;
 mod restore;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod restore_step;
@@ -1025,18 +1026,10 @@ impl ControlRecords {
     /// their media can witness an earlier one to the next writer, which reads the fence once, after the head names it.
     pub async fn advance_census_fence(&self, cell: &Cell, db: Db, at: i64) -> Result<i64> {
         let key = self.census_fence_key(cell, db)?;
-        match self
-            .census_fences()
-            .cas_update(&key, DEFAULT_CAS_BUDGET, |current| {
-                let next = current.map_or(at, |observed| observed.as_of_micros.max(at));
-                if current.is_some_and(|observed| observed.as_of_micros >= next) {
-                    Ok(None)
-                } else {
-                    Ok(Some(CensusFenceRecord { as_of_micros: next }))
-                }
-            })
-            .await?
-        {
+        let raised = self.census_fences().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+            raise_step::raising(held.map(|held| &held.as_of_micros), at).map(|as_of_micros| CensusFenceRecord { as_of_micros })
+        }).await?;
+        match raised.into_update(&key)? {
             UpdateOutcome::Applied(tagged) => Ok(tagged.value.as_of_micros),
             UpdateOutcome::Unchanged(Some(tagged)) => Ok(tagged.value.as_of_micros),
             UpdateOutcome::Unchanged(None) => Ok(at),
@@ -1537,14 +1530,8 @@ impl ControlRecords {
     pub(crate) async fn advance_receipt_watermark(&self, pool: &Pool, through_millis: i64) -> Result<UpdateOutcome<i64>> {
         let key = self.receipt_watermark_key(pool)?;
         self.receipt_watermarks()
-            .cas_update(&key, DEFAULT_CAS_BUDGET, |current| {
-                if current.is_some_and(|&v| v >= through_millis) {
-                    Ok(None)
-                } else {
-                    Ok(Some(through_millis))
-                }
-            })
-            .await
+            .exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| raise_step::raising(held, through_millis))
+            .await?.into_update(&key)
     }
 
     /// Reads the storage domain bound to `pool`, if any.
