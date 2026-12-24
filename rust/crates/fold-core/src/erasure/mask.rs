@@ -246,6 +246,14 @@ pub struct LineageErasures {
     left_out: BTreeMap<([u8; 16], TableRef), LeftOut>,
 }
 
+/// Why masks cannot say which rows of a table are erased: they left the rows of this entry in the ledger. It is no "none", so
+/// whoever asked either reads the ledger first or takes it that the entry may name the row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeftInLedger {
+    pub issuer: [u8; 16],
+    pub position: u64,
+}
+
 /// What masks keep of a table's rows that they left in the ledger.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct LeftOut {
@@ -533,11 +541,38 @@ impl LineageErasures {
         whole
     }
 
-    /// The tables with an erased row.
-    pub fn erased_tables(&self) -> impl Iterator<Item = &TableRef> { self.boundaries.keys() }
+    /// Each entry that names rows of a table which these masks do not hold, with the table.
+    pub fn left_rows(&self) -> impl Iterator<Item = (&TableRef, LeftInLedger)> {
+        self.left_out.iter().flat_map(|((issuer, table), left)| {
+            left.positions.iter().map(move |&position| (table, LeftInLedger { issuer: *issuer, position }))
+        })
+    }
 
-    pub fn boundaries(&self, table: &TableRef) -> Option<&BTreeMap<Iid, RowBoundaries>> {
-        self.boundaries.get(table)
+    /// The tables with an erased row, whether these masks hold it or left it in the ledger. A table can come twice.
+    pub fn erased_tables(&self) -> impl Iterator<Item = &TableRef> {
+        self.boundaries.keys().chain(self.left_out.keys().map(|(_, table)| table))
+    }
+
+    /// Every row of `table` that an erase named, with what each erase took of it. `asks` says which erases the question is
+    /// about. Where these masks left the rows of one of them in the ledger, the answer is that entry: without its rows nobody
+    /// can say that no erase named a row.
+    pub fn named_rows(
+        &self, table: &TableRef, asks: impl Fn(LeftInLedger) -> bool,
+    ) -> Result<Option<&BTreeMap<Iid, RowBoundaries>>, LeftInLedger> {
+        match self.left_rows().find(|(of, left)| *of == table && asks(*left)) {
+            Some((_, left)) => Err(left),
+            None => Ok(self.boundaries.get(table)),
+        }
+    }
+
+    /// Whether an erase named a row of `table`, whether these masks hold it or left it in the ledger.
+    pub fn names_rows_of(&self, table: &TableRef) -> bool {
+        self.table(table).is_some() || self.left_rows().any(|(of, _)| of == table)
+    }
+
+    /// Whether an erase may have named a version of `iid` exactly. Rows of `table` that were left in the ledger may be `iid`.
+    pub fn may_name_version_of(&self, table: &TableRef, iid: Iid) -> bool {
+        self.table(table).is_some_and(|rows| rows.names_version_of(iid)) || self.left_rows().any(|(of, _)| of == table)
     }
 
     /// Keep each authenticated ledger contribution through projection and rewind of the owner history.
@@ -1030,17 +1065,22 @@ impl LineageErasures {
 
     /// The earliest in-flight deadline of an erase these masks hold and `held` does not: an iid `held` masks through
     /// an earlier `t_e`, or not at all, or `held` has yet to close a unit digest. Each erase's own recorded deadline
-    /// counts. Equal high water marks do not identify the contributing boundaries.
+    /// counts. Equal high water marks do not identify the contributing boundaries. An erase that `held` lacks and whose rows
+    /// these masks left in the ledger refuses, since nobody can say here what it took.
     pub fn earliest_unheld_deadline(&self, held: &Self) -> rtdb_value::error::Result<Option<Timestamp>> {
         use std::ops::Bound::{Excluded, Included, Unbounded};
         let recorded = |time| self.inflight_until.get(&time).copied().ok_or_else(||
             rtdb_value::error::Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS,
                 "The missed erase has no recorded in-flight deadline. Re-open the read"));
+        if self.left_rows().any(|(_, left)| !held.holds_erase_of(left.issuer, Version(left.position))) {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS,
+                "The rows of a missed erase lie in its ledger alone. Re-open the read"));
+        }
         let mut earliest = self.closed.iter().filter_map(|(unit, deadline)| {
             (!held.closes(unit)).then_some(*deadline)
         }).min();
         let missed_ledger = self.boundaries.iter().flat_map(|(table, rows)| {
-            let known = held.boundaries(table);
+            let known = held.boundaries.get(table);
             rows.iter().flat_map(move |(iid, boundaries)| {
                 let known = known.and_then(|rows| rows.get(iid));
                 boundaries.iter().filter(move |boundary| known.is_none_or(|known| !known.contains(*boundary)))
@@ -1331,6 +1371,18 @@ mod tests {
         assert!(short.holds_erase_of([1; 16], Version(4)));
         assert_eq!(short.inherited_t_e(&table), whole.inherited_t_e(&table));
 
+        // Nobody gets a "none" for the table. A question about later erases alone, or of the other table, is answered.
+        let left = LeftInLedger { issuer: [1; 16], position: 4 };
+        assert_eq!(short.named_rows(&table, |_| true), Err(left));
+        assert_eq!(short.named_rows(&table, |left| left.position > 4), Ok(None));
+        assert_eq!(short.named_rows(&other, |_| true).unwrap().unwrap().len(), 1);
+        assert!(short.names_rows_of(&table) && short.may_name_version_of(&table, Iid([9; 16])));
+        assert!(!short.may_name_version_of(&other, Iid([9; 16])));
+        assert_eq!(short.erased_tables().collect::<BTreeSet<_>>(), whole.erased_tables().collect::<BTreeSet<_>>());
+        // A read that opened without the erase is refused, and one whose masks know of it is not.
+        assert_eq!(short.earliest_unheld_deadline(&LineageErasures::default()).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
+        assert_eq!(short.earliest_unheld_deadline(&short).unwrap(), None);
+
         let mut rows = LineageErasures::default();
         rows.record_boundaries([1; 16], &old);
         assert_eq!(short.with_left_rows(None, &rows), whole);
@@ -1463,11 +1515,11 @@ mod tests {
         let expected = [5, 6].map(|version| LedgerBoundary {
             issuer: [1; 16], version: Version(version), time, target: LedgerTarget::Whole { ordinal: 0 },
         });
-        assert_eq!(masks.boundaries(&table).unwrap()[&iid].to_vec(), expected.to_vec());
+        assert_eq!(masks.named_rows(&table, |_| true).unwrap().unwrap()[&iid].to_vec(), expected.to_vec());
         assert_eq!(masks.subjects(), 5, "a mask, two boundaries and two entries");
         let mut descendant = LineageErasures::default();
         descendant.extend_inherited(&own);
-        assert_eq!(descendant.boundaries(&table).unwrap()[&iid].to_vec(), expected.to_vec());
+        assert_eq!(descendant.named_rows(&table, |_| true).unwrap().unwrap()[&iid].to_vec(), expected.to_vec());
     }
 
     #[test]
@@ -1486,7 +1538,7 @@ mod tests {
         child.extend_inherited(&ancestor);
         let target = LedgerTarget::Exact(Arc::new([version]));
         let inherited = LedgerBoundary { issuer: [1; 16], version: Version(8), time: Timestamp(20), target: target.clone() };
-        assert_eq!(child.boundaries(&table).unwrap()[&iid].to_vec(), [inherited.clone()]);
+        assert_eq!(child.named_rows(&table, |_| true).unwrap().unwrap()[&iid].to_vec(), [inherited.clone()]);
         assert_eq!(child.table(&table).unwrap().tombstoned_at(iid, version.time, version.version, version.ordinal), Some((Timestamp(20), 8)));
 
         let resolution = ErasedSubjects { t_e: Timestamp(30), version: 11, ..subjects };
@@ -1496,7 +1548,7 @@ mod tests {
         let own = LedgerBoundary { issuer: [2; 16], version: Version(11), time: Timestamp(30), target };
         let mut both = [inherited, own];
         both.sort();
-        assert_eq!(child.boundaries(&table).unwrap()[&iid].to_vec(), both);
+        assert_eq!(child.named_rows(&table, |_| true).unwrap().unwrap()[&iid].to_vec(), both);
         assert_eq!(child.table(&table).unwrap().tombstoned_at(iid, version.time, version.version, version.ordinal), Some((Timestamp(20), 8)));
     }
 

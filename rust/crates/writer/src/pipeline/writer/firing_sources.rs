@@ -237,11 +237,20 @@ impl WriterCore {
         // admission cannot bound the observation, so it never reaches the port, and a writer without a port fails closed.
         let submit_admission = request.write_admission.as_ref().ok_or_else(unadmitted)?;
         let authority = self.options.firing_authority.clone().ok_or_else(authority_unavailable)?;
-        let masks = rtdb_fold_persisted::read::masks(&head);
+        let asked = rtdb_fold_persisted::read::WholeHeads::default();
         let mut sources = unnamed;
         sources.reserve(prefix.len());
         for source in prefix {
-            let evidence = self.source_evidence(&head, &masks, &source).await?;
+            // The log can still name a row whose erase left its rows in the ledger, and no reaction fires for an erased row.
+            // So the names of such an erase are read first, once for this gate.
+            let whole = if head.tables_left_since(source.version).contains(&source.table) {
+                asked.of(&head, &source.table, &self.options.memory).await?
+            } else {
+                None
+            };
+            let head = whole.as_deref().unwrap_or(&head);
+            let masks = rtdb_fold_persisted::read::masks(head);
+            let evidence = self.source_evidence(head, &masks, &source).await?;
             sources.push(GatedSource {
                 edit: source.edit, enrollment: source.enrollment, firing: source.firing, cursor: source.cursor, hash: source.hash,
                 evidence,

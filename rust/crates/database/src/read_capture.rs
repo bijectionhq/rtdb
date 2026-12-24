@@ -48,6 +48,20 @@ impl OwnerReadEvidence {
 impl CapturedHead {
     /// The head's state: what a node that runs a shard of this database reads home's placement and roots from.
     pub fn state(&self) -> &HeadState { &self.0 }
+
+    /// This head for a page that tells of the versions from `from` on, over the tables that `asked` takes. Where its masks left
+    /// rows of an erase since then in the ledger, they are read first, for this page alone, and the second value holds their
+    /// memory. A page without them would pass the erase, and its reader would keep the row. A ledger that cannot be read refuses
+    /// `rtdb.erasure/erases-not-known`.
+    pub(crate) async fn telling(
+        &self, storage: &DatabaseFiles, asked: impl Fn(&TableRef) -> bool, from: u64,
+    ) -> Result<(std::borrow::Cow<'_, Self>, Option<rtdb_fold_persisted::snapshot::LeftRows>)> {
+        let mut left = self.0.tables_left_since(Version(from));
+        left.retain(|table| asked(table));
+        if left.is_empty() { return Ok((std::borrow::Cow::Borrowed(self), None)); }
+        let (whole, rows) = self.0.whole(&left, storage.engine_files().read_memory()).await?;
+        Ok((std::borrow::Cow::Owned(Self(whole.into_owned())), rows))
+    }
 }
 
 /// The named hold of a feed, as one page finds it.

@@ -223,7 +223,7 @@ pub(super) fn staged_absence_rows(
         || !definition_at_or_before(view, &table, through)
         || view.meta().restored_after(through)
         || mask != view.head.snapshot().lineage_erasures().read_fingerprint()
-        || change_basis_time(view, Version(through))?.is_err()
+        || change_basis_time(view, &table, Version(through))?.is_err()
     {
         return sought_rows(view, defined, predicate);
     }
@@ -248,14 +248,15 @@ pub(super) fn staged_place_changes(
     place_changes(view, defined, predicate, since, commit)
 }
 
-/// The time of `since`, also where a restore undid it. The guard then answers a conflict, since a restore is a change of every
-/// table ([`whole_change`]), so its version is not refused here as undone.
-pub(super) fn change_basis_time(view: &View<'_>, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
+/// The time of `since`, for a guard over `table`, also where a restore undid it. The guard then answers a conflict, since a
+/// restore is a change of every table ([`whole_change`]), so its version is not refused here as undone.
+pub(super) fn change_basis_time(view: &View<'_>, table: &TableRef, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
     let head = view.cut;
     // No entry names the rows that an erase took once its entry is retired, so nothing here can tell whether a reader at `since`
-    // saw one of them. The frontier names no table either.
+    // saw one of them. The frontier names no table either. Rows of `table` that the masks left in the ledger are as unknown here:
+    // the reader reads again and the write needs no ledger.
     let raised = view.meta().raised_floor().map(|floor| floor.position);
-    let retired = view.head.erases_named_from().map(|named| named.0);
+    let retired = view.head.erases_named_from(|named| named == table).map(|named| named.0);
     if let Some(floor) = basis_held::retired_floor(since.0, raised, retired, head.basis.position()) {
         return Ok(Err(ChangeError::Retired { floor: Version(floor) }));
     }
@@ -379,13 +380,13 @@ fn place_changes_after(
 ) -> Result<std::result::Result<TableChanges, ChangeError>> {
     let def = &defined.def;
     let head = view.cut;
-    let after = match change_basis_time(view, since)? {
+    let table = def.table.table_ref();
+    let after = match change_basis_time(view, &table, since)? {
         Ok(after) => after,
         Err(error) => return Ok(Err(error)),
     };
     let basis = Cut { basis: Basis::new(head.basis.database_id(), since.0), system_time: after };
     let latest = Version(head.basis.position());
-    let table = def.table.table_ref();
     // What an erase, a redaction or compaction took from the history after the basis does not come back.
     let untold = ChangeError::untold(since, latest);
     if inherited_erase_since(view, &table, predicate, since) {
@@ -394,8 +395,10 @@ fn place_changes_after(
     let erasures = view.head.snapshot().lineage_erasures();
     let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
     let erased = erasures.table(&table);
-    let boundaries = erasures.boundaries(&table);
     let meta = view.meta();
+    let Ok(boundaries) = erasures.named_rows(&table, |left| ledger_erase_after(meta, left.issuer, left.position, since)) else {
+        return Ok(Err(untold));
+    };
     let mut changes = TableChanges::default();
     let erased_addresses = predicate.erased_addresses();
     for (key, events) in changed_points(view, &table, changed_rows(view, &def.table, predicate, changed_after)?, since)? {

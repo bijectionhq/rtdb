@@ -1595,7 +1595,7 @@ impl DurableSnapshotStats<'_> {
     fn has_active_erasure(&self, table_ref: &TableRef) -> bool {
         let snapshot = self.head.fold().snapshot();
         let erasures = snapshot.lineage_erasures();
-        if erasures.table(table_ref).is_some()
+        if erasures.names_rows_of(table_ref)
             || erasures.inherits_erase_of(table_ref)
             || erasures.has_inherited_unit_masks()
         {

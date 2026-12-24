@@ -766,8 +766,9 @@ class TransactionShellTests(ShellCase):
     def test_witness_admission_requires_its_cut_above_both_floors(self):
         law = "both witness modes require a retained floor and the authenticated exact cut"
         for original, mutants in (
-            ("meta.raised_floor().map(|floor| floor.position), view.head.erases_named_from()", ("None, view.head.erases_named_from()",)),
-            ("view.head.erases_named_from().map(|named| named.0))", ("None)",)),
+            ("meta.raised_floor().map(|floor| floor.position), view.head.erases_named_from(", ("None, view.head.erases_named_from(",)),
+            ("erases_named_from(|table| *table == selected)", ("erases_named_from(|_| false)",)),
+            ("view.head.erases_named_from(|table| *table == selected).map(|named| named.0))", ("None)",)),
             ("rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()", ("false",)),
             ("match view.exact(at.basis) {", ("match Ok(at) {",)),
             ("if confirmed != at {", ("if false {",)),

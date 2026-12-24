@@ -477,7 +477,8 @@ impl Forks<'_> {
     /// The edge goes into this database's lineage manifest first, pinning its newest root by name while it is pending;
     /// then the root is chosen and recorded on the edge, which alone pins it in collection until the edge closes
     /// A repeat keeps the edge and adds the root it reads. Where an earlier attempt had the birth admitted, it takes the root
-    /// of that attempt ([`RegisteredRetainedRoot::of_unfinished_birth`]).
+    /// of that attempt ([`RegisteredRetainedRoot::of_unfinished_birth`]). A caller that may retry names a position: the head is
+    /// another cut on another day, and the register refuses that one.
     /// The child's basis names the checkpoint the chosen root's object carries ([`ChildBasis`]).
     /// Refuses as [`Forks::cold_fork_point`] does, and [`crate::errors::FORK_UNCHECKED`] when the chosen root's object is
     /// uncheckpointed.

@@ -419,13 +419,13 @@ impl HostedDatabase {
     }
 
     /// The feed projects from the captured head under its admitted history floor, and from no version before the last erase
-    /// whose ledger entry is retired.
+    /// whose ledger entry is retired. Rows that the masks left in the ledger are read by the page ([`ChangeSource::erase_end`]).
     pub fn change_source<'a>(&'a self, head: &'a CapturedHead, floor: u64) -> ChangeSource<'a> {
         self.change_source_with(head, &self.storage, floor)
     }
 
     fn change_source_with<'a>(&'a self, head: &'a CapturedHead, storage: &'a DatabaseFiles, floor: u64) -> ChangeSource<'a> {
-        let named = head.fold().erases_named_from().map_or(0, |at| at.0);
+        let named = head.fold().erases_named_from(|_| false).map_or(0, |at| at.0);
         ChangeSource { head, storage, memory: &self.memory, floor: floor.max(named) }
     }
 

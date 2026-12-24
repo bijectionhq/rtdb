@@ -1636,11 +1636,13 @@ class HistoryShellTests(ShellCase):
             ("the receiving version orders a tied whole erase after a divergent source arm",
              "source.version < at.0", ("source.version <= at.0", "source.version < boundary.version.0")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",
-             "entry_after(since.0, meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0))",
-             ("boundary.version > since", "meta.erase_on_history(boundary.issuer, boundary.version.0).is_some_and(|at| at > since)")),
+             "entry_after(since.0, erase_position(meta, issuer, position))",
+             ("position > since.0", "erase_position(meta, issuer, position).is_some_and(|at| at > since.0)")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",
-             "&& ledger_erase_after(meta, boundary, since)",
-             ("&& boundary.version > since",)),
+             "&& ledger_erase_after(meta, issuer, position, since)",
+             ("&& position > since.0",)),
+            ("a typed proof checks an erase after its basis on the receiving line even before reflection",
+             "Err(left) => return vec![erase_position(meta, left.issuer, left.position)],", ("Err(_) => return Vec::new(),",)),
             ("a typed proof refuses an intersecting inherited erase before using row changes",
              "if inherited_erase_since(view, &table, predicate, since) {", ("if false {",)),
             ("a rebuild ends the deadlines of the row whose version at the cut is erased",
@@ -2070,7 +2072,9 @@ class HistoryShellTests(ShellCase):
             (shell, "both scan and covered-page pruning respect the selected position",
              "if !self.read.snapshot.admits_event_position(&head.header)", "if false"),
             (shell, "published text epochs cannot cover an exact erase later than the selected version",
-             "head.meta.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|erased_at| erased_at > at)", "boundary.version > at"),
+             "head.meta.erase_on_history(issuer, position).is_none_or(|erased_at| erased_at > at)", "position > at.0"),
+            (shell, "published text epochs cannot cover an exact erase later than the selected version",
+             "|left| later(left.issuer, left.position)) else { return Ok(None) };", "|_| false) else { return Ok(None) };"),
             ("text-statistics-epoch", "an unapplied ancestor mask refuses the old text statistics",
              "head.meta.definition_at_version(&key.table, at)?.visibility.as_ref()",
              "head.meta.visibility_at(&key.table, system_time)"),
@@ -3464,6 +3468,14 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked",
             "let deadline = recorded(boundary.time)?;", ("let deadline = Timestamp::MAX;",),
+        )
+        self.check_rejected_replacements(
+            shell, "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked",
+            "if self.left_rows().any(|(_, left)| !held.holds_erase_of(left.issuer, Version(left.position))) {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            shell, "masks never answer that no erase named a row while they left a row of the table in the ledger",
+            "Some((_, left)) => Err(left),", ("Some(_) => Ok(None),",),
         )
         self.check_rejected_replacements(
             shell, "closed and straddling spans refuse delivery",

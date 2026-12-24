@@ -10,7 +10,7 @@ pub mod policy;
 
 pub use held_step::Held;
 pub use ledger_mark::{LedgerMark, admit_publication};
-pub use mask::{EraseMark, ErasedIids, ErasedSubjects, FamilyErase, LedgerBoundary, LedgerTarget, LineageErasures, MissingPage, ResolutionParts, RowBoundaries};
+pub use mask::{EraseMark, ErasedIids, ErasedSubjects, FamilyErase, LedgerBoundary, LedgerTarget, LeftInLedger, LineageErasures, MissingPage, ResolutionParts, RowBoundaries};
 pub use mask_step::{EventMask, PublicationAdmission, Slot};
 pub use policy::{
     ERASE_REWRITE_BOUND, ERASE_REWRITE_THROUGHPUT, ERASE_WINDOW, EraseBasis, EraseInflight, ErasurePolicy,
