@@ -312,6 +312,12 @@ pub(crate) fn condition_below_join(query: &Arc<Relation>) -> Result<Option<Rewri
     Ok(Some(Rewrite::to(query, Arc::new(Relation::join(left, right, kind, condition)?))))
 }
 
+/// Whether two conditions are written alike. A NaN equals none, so an expression that holds one does not equal its copy, and
+/// is compared as text.
+fn written_alike(first: &Expr, second: &Expr) -> bool {
+    first == second || !first.eq(&first.clone()) && format!("{first:?}") == format!("{second:?}")
+}
+
 /// `Rule.joinComm`, `Rule.joinAssoc`: a run of inner joins in another order.
 ///
 /// The order comes from a search that this function does not trust. It checks that `plan` joins the same inputs under the
@@ -355,7 +361,7 @@ pub(crate) fn joins_reordered(query: &Arc<Relation>, plan: &Arc<Relation>) -> Re
             _ => return Err(wrong()),
         };
         for condition in tested.into_iter().flat_map(conjuncts) {
-            match conditions.iter().position(|known| *known == condition) {
+            match conditions.iter().position(|known| written_alike(known, &condition)) {
                 Some(at) => { conditions.swap_remove(at); }
                 None if classes.imply(&condition) => {}
                 None => return Err(wrong()),

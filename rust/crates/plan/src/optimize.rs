@@ -636,6 +636,22 @@ mod tests {
     }
 
     #[test]
+    fn a_join_condition_with_a_nan_keeps_its_place_in_a_new_order() {
+        let float = |id| Field { data_type: LogicalType::Scalar(ScalarType::F64).maybe(), ..field(id) };
+        let (keys, values) = ([field(1), field(2), field(3)], [float(4), float(5), float(6)]);
+        let scans = [0, 1, 2].map(|at| base_scan(vec![keys[at].clone(), values[at].clone()]));
+        let [first, second, third] = scans;
+        let equal = |a: usize, b: usize| Expr::binary(BinaryOp::Eq, keys[a].expression(), keys[b].expression());
+        let filled = Expr::Coalesce(vec![values[0].expression(), Expr::Literal(Value::F64(f64::NAN))]);
+        let below = Expr::binary(BinaryOp::Lt, filled, values[1].expression());
+        assert!(infallible(&below));
+        let pair = Arc::new(Relation::join(first, second, JoinKind::Inner, Some(equal(0, 1))).unwrap());
+        let run = Arc::new(Relation::join(pair, third, JoinKind::Inner, Some(equal(1, 2))).unwrap());
+        let plan = prepare(Arc::new(run.filter(below).unwrap())).unwrap();
+        assert!(format!("{plan:?}").contains("NaN"));
+    }
+
+    #[test]
     fn only_positional_projections_commute_with_an_ordered_slice() {
         let key = field(1);
         let scan = base_scan(vec![key.clone()]);
