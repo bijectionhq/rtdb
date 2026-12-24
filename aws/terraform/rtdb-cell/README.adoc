@@ -384,6 +384,7 @@ A keeper that starts in the outage publishes `logkeeper_up` 0 and names the buck
 Nothing has to be done by hand: once the bucket answers, each keeper writes its entry again within about 10 seconds and answers, and the nodes retry by themselves.
 `LogkeeperHintBucketFailing` warns while the entries still stand, and `LogkeeperHintBucketOutage` fires when they run out in two zones. Both name the bucket and count a keeper that waits for it at its start.
 A keeper whose store stops ends its unit with status 75 if the disk hangs and 74 for any other reason, and says so in the host's journal.
+The unit gives that status to the next process, which exports it as `logkeeper_last_exit_status`, and one exit with 74 alerts (`LogkeeperStoreStopped`).
 Neither shows that the disk is lost: never empty or replace it for that, and name no such keeper in a declared loss.
 The unit starts it again on the same disk. If the disk still hangs, reboot the host.
 The request memory of a keeper (`in_flight_memory_mib`) must be at least 96 MiB. The fleet does not set it, so Logkeeper's default of 256 MiB holds.

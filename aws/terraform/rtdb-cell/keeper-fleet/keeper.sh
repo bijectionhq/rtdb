@@ -422,9 +422,12 @@ may_leave() {
 # instance metadata service (whose hop limit stays 1) and listens on the
 # host's ports.
 run_keeper() {
-    local deployment=$1 runtime=$2 store=$3 image=$4 stream=$5 region log_group
+    local deployment=$1 runtime=$2 store=$3 image=$4 stream=$5 region log_group last_exit
     shift 5
     region=$(jq -er '.region' "$deployment") && log_group=$(jq -er '.log_group' "$deployment") || return 1
+    # What logkeeper.service noted when the last process ended. A host that just
+    # booted has none.
+    last_exit=$(cat /run/logkeeper-last-exit 2>/dev/null) || last_exit=""
     docker run --detach --name logkeeper --pull never --read-only --cap-drop ALL \
         --log-driver awslogs --log-opt "awslogs-region=$region" --log-opt "awslogs-group=$log_group" \
         --log-opt "awslogs-stream=$stream" --log-opt mode=non-blocking \
@@ -432,6 +435,7 @@ run_keeper() {
         --mount "type=bind,source=$store/keeper/data,target=/var/lib/logkeeper" \
         --mount "type=bind,source=$runtime,target=/etc/logkeeper,readonly" \
         --env "AWS_REGION=$region" \
+        --env "LOGKEEPER_LAST_EXIT=$last_exit" \
         "$image" "$@" >/dev/null
 }
 

@@ -10,6 +10,7 @@
 #   logkeeper_pools_short_of_space, logkeeper_pools_without_appends  data pools at these limits
 #   logkeeper_volume_free_bytes, logkeeper_volume_reserve_held  each volume by `volume`
 #   logkeeper_start_time_seconds  when the process started
+#   logkeeper_last_exit_status  the exit status of the process before, if the supervisor told it
 #   logkeeper_connections_active  active TCP connections held by the keeper
 #   logkeeper_owner_pending_handoffs  owner handoffs awaiting acknowledgement
 #   logkeeper_entry_remaining_seconds, logkeeper_entry_lifetime_seconds  how long the
@@ -249,6 +250,17 @@ groups:
         annotations:
           summary: "The disk of keeper {{ $labels.instance }} failed a sync"
           description: "The keeper acknowledged nothing of that sync, and its store stops for good. Look for disk errors in the kernel log of the host before it starts again. This does not show that the disk is lost, so do not empty or replace it on this alert alone."
+
+      - alert: LogkeeperStoreStopped
+        # A counter of the failure would end with the process. The next one
+        # exports how the last one ended, also while its start waits. The alert
+        # ends an hour after that start.
+        expr: logkeeper_last_exit_status{job="logkeeper"} == 74 and on (instance) time() - logkeeper_start_time_seconds{job="logkeeper"} < 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "The store of keeper {{ $labels.instance }} stopped, and it started again"
+          description: "The last keeper process on {{ $labels.instance }} ended with status 74: a write, a sync, a rotation, a checkpoint or a publication of its store failed. It acknowledged nothing that the disk did not keep. Its supervisor started it again, and it replays its WAL before it serves. Check the host: the reason in the last lines of the keeper's log before the restart, disk errors in the kernel log, the health of the disk, and its free space. This does not show that the disk is lost, so do not empty or replace it on this alert alone."
 
       - alert: LogkeeperRestarting
         expr: changes(logkeeper_start_time_seconds{job="logkeeper"}[15m]) >= 3

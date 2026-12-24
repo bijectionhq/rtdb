@@ -16,6 +16,8 @@ ExecStartPre=-/usr/bin/docker rm -f logkeeper
 ExecStart=/usr/local/sbin/logkeeper-keeper
 ExecStop=/usr/local/sbin/logkeeper-keeper stop
 ExecStopPost=-/usr/bin/docker rm -f logkeeper
+# The next start tells the keeper, which exports it. Outside RuntimeDirectory, which goes at each stop.
+ExecStopPost=-/bin/sh -c 'echo "$$EXIT_STATUS" > /run/logkeeper-last-exit'
 TimeoutStopSec=90
 Restart=on-failure
 RestartSec=15
