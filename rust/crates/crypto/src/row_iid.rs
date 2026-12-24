@@ -3,7 +3,7 @@ use rtdb_value::id::{EntityId, Iid, TableRef};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-use crate::symmetric::{HmacSha256, hkdf_sha256};
+use crate::{keyed_message, symmetric::{HmacSha256, hkdf_sha256}};
 
 /// The IID subkey shared by the databases of a lineage.
 pub struct RowIidKey {
@@ -36,39 +36,23 @@ impl RowIidKey {
 
     /// The identity of an erased key range in the typed change feed. The start is length-prefixed.
     pub fn change_range(&self, table: &TableRef, start: &[u8], end: &[u8]) -> [u8; 32] {
-        let bounds = [&(start.len() as u64).to_be_bytes()[..], start, end].concat();
-        self.derive_digest(b"rtdb/change-range/v1\0", table, 0, &bounds)
+        self.derive_digest(b"rtdb/change-range/v1\0", table, 0, &keyed_message::range(start, end))
     }
 
     /// The reaction coordinate of a canonical typed value, separated by table and column.
     pub fn change_column_coordinate(&self, table: &TableRef, column: &str, value: &[u8]) -> u32 {
-        let mut context = self.hmac.context();
-        context.update(b"rtdb/change-column/v1\0");
-        for part in [table.schema.as_bytes(), table.table.as_bytes(), column.as_bytes(), value] {
-            context.update(&(part.len() as u64).to_be_bytes());
-            context.update(part);
-        }
-        coordinate(context.sign())
+        coordinate(keyed_message::value(
+            &self.hmac, b"rtdb/change-column/v1\0", table.schema.as_bytes(), table.table.as_bytes(), column.as_bytes(), value,
+        ))
     }
 
     fn derive_iid(&self, domain: &[u8], table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
         let digest = self.derive_digest(domain, table, tag, payload);
-        let mut iid = [0; 16];
-        for (byte, digest_byte) in iid.iter_mut().zip(digest) { *byte = digest_byte; }
-        Iid(iid)
+        Iid(keyed_message::first_sixteen(digest))
     }
 
     fn derive_digest(&self, domain: &[u8], table: &TableRef, tag: u8, payload: &[u8]) -> [u8; 32] {
-        let mut context = self.hmac.context();
-        context.update(domain);
-        for part in [table.schema.as_bytes(), table.table.as_bytes()] {
-            context.update(&(part.len() as u64).to_be_bytes());
-            context.update(part);
-        }
-        context.update(&(payload.len() as u64 + 1).to_be_bytes());
-        context.update(&[tag]);
-        context.update(payload);
-        context.sign()
+        keyed_message::row(&self.hmac, domain, table.schema.as_bytes(), table.table.as_bytes(), tag, payload)
     }
 
     /// The complete digest of a typed storage key under the existing IID domain.

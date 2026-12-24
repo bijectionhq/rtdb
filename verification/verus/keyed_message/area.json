@@ -1,0 +1,200 @@
+{
+  "summary": "What the keyed digests of rows, places, ranges and column values are taken over. Every name follows its length, so two rows, two places, two ranges or two values never give one message. That the digest is HMAC-SHA256 is the premise.",
+  "caller_sources": [
+    "rust/crates/crypto/src/row_iid.rs",
+    "rust/crates/keys/src/lineage.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::keyed_message::take_framed": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::take_tagged": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::row": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::place": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::value": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::range": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::first_sixteen": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::first_four": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::framed_apart": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::tagged_apart": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::keyed_message::behind_domain": "rust/crates/crypto/src/keyed_message.rs",
+    "proof::laws::two_rows_have_two_messages": "verification/verus/keyed_message/laws.rs",
+    "proof::laws::two_places_have_two_messages": "verification/verus/keyed_message/laws.rs",
+    "proof::laws::two_ranges_have_two_payloads": "verification/verus/keyed_message/laws.rs",
+    "proof::laws::two_values_have_two_messages": "verification/verus/keyed_message/laws.rs",
+    "proof::laws::a_shared_row_digest_is_a_collision": "verification/verus/keyed_message/laws.rs"
+  },
+  "controls": {
+    "a_name_has_no_length": {
+      "defect": "The rows of the tables ab.c and a.bc share their identities.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "run.take(&length);\n    run.take(bytes);",
+          "replace": "run.take(bytes);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "take_framed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_payload_has_no_kind": {
+      "defect": "A number and a text with the same bytes name one row.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "run.take(&kind);",
+          "replace": "run.take(payload);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "take_tagged",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_length_leaves_out_the_kind": {
+      "defect": "The stored identities of all rows change.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "{ length + 1 }",
+          "replace": "{ length }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "take_tagged",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_row_forgets_its_schema": {
+      "defect": "Rows of two schemas share their identities.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "take_framed(&mut run, schema);\n    take_framed(&mut run, table);\n    take_tagged",
+          "replace": "take_framed(&mut run, table);\n    take_framed(&mut run, table);\n    take_tagged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_place_has_no_domain": {
+      "defect": "The digest of a place is one of another use of the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "run.take(domain);\n    take_framed(&mut run, group);",
+          "replace": "take_framed(&mut run, group);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_value_forgets_its_column": {
+      "defect": "Equal values of two columns share their coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "take_framed(&mut run, name);",
+          "replace": "take_framed(&mut run, table);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "value",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_range_forgets_its_start": {
+      "defect": "The erase of one key range is taken for that of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "payload.extend_from_slice(start);",
+          "replace": "payload.extend_from_slice(end);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "range",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_identity_repeats_a_byte": {
+      "defect": "An identity holds other bytes than the digest begins with.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "digest[15],",
+          "replace": "digest[14],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "first_sixteen",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_prefix_takes_a_later_byte": {
+      "defect": "The prefix of a place is not where its rows are looked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "digest[2], digest[3]];",
+          "replace": "digest[2], digest[4]];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "function": "first_four",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "nothing_says_what_a_row_digest_is_of": {
+      "defect": "Nothing ties the digest of a row to the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "ensures out@ == key.digest(row_message(domain@, schema@, table@, tag, payload@)),",
+          "replace": "ensures out@.len() == 32,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_message/laws.rs",
+          "function": "a_shared_row_digest_is_a_collision",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
