@@ -996,7 +996,9 @@ Any other statement is refused. One over history that the writer can name entire
 So a cursor passes changes that its caller never saw only over a loss that the writer confirms (Verus area `stated_loss`).
 The changes after the loss are judged as always, and only they count against the 4,096. The recorded request keeps the statement.
 Only an Advance beside an effect can state a loss.
-In a fork, the first firing of each inherited place of a non-keyed reaction needs one, because the place starts at its enrollment. A keyed reaction starts at the birth cut and needs none.
+In a fork, the first firing of each inherited place of a non-keyed reaction needs one, because the place starts at its enrollment. A keyed lane with a pending wake needs one too: the birth keeps the wake and the cursor, so the first page names the loss through the birth.
+A keyed lane without a wake was owed nothing. It starts at the birth and loses nothing (Verus area `lane_birth`).
+A wake that has seen a loss does not end before its lane has passed it, also when the layout changes first (`NamedLine::lost_work`).
 Every Changes page says in `left_out` what its start leaves out, whether it is live, sealed, inherited by a fork or read after a restore.
 A keyed page that starts before the signed line names the last version that nobody can name, holds the changes after it, and so tells the reader how far to rebuild. It is the loss that a firing over the same range states.
 A line that records no start names no version: the page says that the loss is unrecorded.

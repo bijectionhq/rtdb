@@ -9536,3 +9536,14 @@ verification/verus/ended_slot/laws.rs	-	verus	keep	r-w1-core	A deadline has ende
 verification/verus/ended_slot/laws.rs	ended_slot	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
 verification/verus/ended_slot/proof.rs	-	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
 verification/verus/ended_slot/proof.rs	ended_slot	verus	keep	r-w1-core	A deadline has ended once its row showed an erased version since the arm, and each reader asks the one function (ended_slot)	design	active
+rust/crates/typed/src/changes/lane_birth.rs	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
+rust/crates/fold-persisted/src/history/named_line/named_step.rs	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
+rust/crates/typed/src/changes/lanes.rs	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
+rust/crates/row-deadlines/src/lanes.rs	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
+rust/crates/typed-memory/src/memory/deadlines.rs	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
+verification/verus/lane_birth/area.json	-	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
+verification/verus/lane_birth/area.json	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
+verification/verus/lane_birth/laws.rs	-	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
+verification/verus/lane_birth/laws.rs	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
+verification/verus/lane_birth/proof.rs	-	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active
+verification/verus/lane_birth/proof.rs	lane_birth	verus	keep	r-w2-fold	no change that a keyed lane was owed at a birth is passed in silence	design	active

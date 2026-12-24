@@ -313,8 +313,11 @@ impl MemoryDatabase {
         let undone = |version| rtdb_history::basis::UndoneSpan::newest(
             self.restores.as_slice(), version, |&(cap, marker)| rtdb_history::basis::UndoneSpan { cap, marker },
         ).is_some();
-        Ok(self.unnamed_erases(&table, place, key, after, observed.0.min(self.head)).rev()
-            .find(|(version, _)| !undone(*version)).map(|(version, _)| LaneWork::Erase(Version(version))))
+        let erased = self.unnamed_erases(&table, place, key, after, observed.0.min(self.head)).rev()
+            .find(|(version, _)| !undone(*version)).map(|(version, _)| LaneWork::Erase(Version(version)));
+        // What a birth cut off is lost. The floor does not decide here, since it can differ between engines.
+        let lost = ChangeCursor::Commit(observed.min(Version(self.birth)));
+        Ok(erased.or_else(|| (lost > lane.retained_after()).then_some(LaneWork::Lost(lost.version()))))
     }
 
     fn newest_lane_receipt(
@@ -484,7 +487,8 @@ impl State {
     pub(super) fn reaction_history_after(&self) -> Option<Version> { self.reaction_frontier().map(ChangeCursor::version) }
 
     /// The oldest cursor that a keyed reaction still has to read from: that of a lane with a pending wake. A lane without one is
-    /// owed nothing, and the commit that wakes it moves it up. A wake of an older layout stands for its whole place.
+    /// owed nothing, and the commit that wakes it moves it up. A wake of an older layout stands for its whole place. A lane that
+    /// a birth left below it reads from the birth.
     pub(super) fn reaction_frontier(&self) -> Option<ChangeCursor> {
         self.deadlines.iter().filter_map(|(row, slots)| {
             slots.get(REACTION_PURPOSE)?;
@@ -493,7 +497,8 @@ impl State {
             let layout = enrollment.layout()?;
             let progress = self.reaction_progress(&ReactionAddress::new(row.table.clone(), place, id)?, enrollment);
             let lane = (generation == layout.generation).then(|| progress.lane(layout, start)).flatten();
-            Some(lane.map_or_else(|| progress.retained_after(), |lane| lane.retained_after()))
+            let after = lane.map_or_else(|| progress.retained_after(), |lane| lane.retained_after());
+            Some(self.reaction_lane_origin.holds_after(after))
         }).min()
     }
 
@@ -694,22 +699,39 @@ impl State {
     pub(super) fn continue_deadlines(
         &mut self, child: DatabaseId, birth: [u8; 32], at: Version, masked: &BTreeSet<Uuid>,
     ) -> Result<()> {
+        let mut waiting = BTreeMap::<_, BTreeSet<_>>::new();
+        let mut woken = BTreeMap::new();
+        for (row, held) in self.deadlines.iter() {
+            let Some((_, id)) = ReactionAddress::parts(&row.row_key) else { continue; };
+            let held = held.fork_reaction(birth);
+            if held.is_empty() { continue; }
+            let layout = self.reactions.enrollment(id).and_then(AdmittedInterest::layout);
+            if let Some((place, lane)) = layout.and_then(|layout| ReactionAddress::waiting_lane(row, layout)) {
+                waiting.entry(place).or_default().insert(lane);
+            }
+            woken.insert(ReactionAddress::reopened_lane(row, layout, at).unwrap_or_else(|| row.clone()), held);
+        }
+        // A lane that waits stays where it stood, so that its page says what it lost.
+        let mut started = BTreeMap::new();
+        for (place, lanes) in waiting {
+            let (_, id) = ReactionAddress::parts(&place.row().row_key).ok_or_else(stale_lane)?;
+            let enrollment = self.reactions.enrollment(id).ok_or_else(stale_lane)?;
+            let layout = enrollment.layout().ok_or_else(stale_lane)?;
+            let progress = self.reaction_progress(&place, enrollment).taken_over(layout, &lanes, at);
+            started.insert(place, progress);
+        }
         let enrollments = self.reactions.enrollments().cloned().map(|mut entry| {
             entry.reopen(at);
             entry
         });
         self.reactions = Arc::new(ReactionRegistry::from_enrollments(enrollments)?);
         self.reaction_lane_origin = LaneOrigin::at_birth(at);
-        self.reaction_progress.clear();
+        self.reaction_progress = started.into_iter().collect();
         let is_reaction = |row: &RowAddress| ReactionAddress::parts(&row.row_key).is_some();
         let rows = self.deadlines.iter().filter(|(row, _)| !is_reaction(row));
         let live = snapshot_armings(rows, |armed| !masked.contains(&armed.event_id));
         let mut slots = continued_slots(live, Uuid::from_bytes(child.0), birth, at.0);
-        // No parent receipt can be delivered on the child's keyed receipt line, so a lane's wake stays behind.
-        slots.extend(self.deadlines.iter()
-            .filter(|(row, _)| is_reaction(row) && ReactionAddress::lane_parts(&row.row_key).is_none())
-            .map(|(row, slots)| (row.clone(), slots.fork_reaction(birth)))
-            .filter(|(_, slots)| !slots.is_empty()));
+        slots.extend(woken);
         self.deadlines = DeadlineSlots::from_rows(slots);
         Ok(())
     }

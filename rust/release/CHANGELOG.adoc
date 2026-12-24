@@ -326,6 +326,9 @@ The refusal counts in `rtdb_open_refused_total`. It leaves the head as it is, so
 A pass that runs without an open database and meets such a record answers `rtdb/lineage-manifest-format`, `rtdb/seal-index-format` or `rtdb/staged-payload-format`. None of them means damage.
 Let each open erase of such a database end under the build that wrote it, take its receipt, and start from new databases.
 
+* The deadlines in a certified image have format 13. They name where the lanes of each waiting keyed place start.
+An image of an earlier build is refused, so take a new one after the upgrade.
+
 * The stored suspension of a head, the order of a drop, the receipts of `Suspend` and `Resume` and the frozen members of a fence rebuild name the fence by its version, in a required field.
 A record of an earlier build is refused, and nothing is deleted by that. Start the cell anew, and never run nodes of both builds across this step.
 
@@ -1634,6 +1637,12 @@ An `Advance` that gives up history in `lost` where the writer can name every cha
 A live feed of a fork that an ancestor's erase overtakes ends with `read_overtaken` (`ABORTED`), and no longer with `incomplete_history` (`UNAVAILABLE`). It is no loss of history. Read the rows that you keep again, and open the feed at the same cursor.
 A client that does not know the two answers must not take them for lost history.
 The embedded engine has no such call.
+
+A database that continues another one, after a declared loss, as a regional replacement or as a fork, keeps each keyed wake that was pending at the cut.
+Its lane goes on from the old cursor, so the first page says in `left_out` what is lost through the birth. Rebuild through there and send the `Advance` with that loss.
+Before this the lane started at the birth and nobody told its handler that something was missing.
+A wake above the cut is lost with the change that caused it: neither of the two is in the new database.
+The embedded engine answers such a lane as expired, as it does below a floor.
 
 The embedded engine follows the same rule now. An erase there no longer waits for a quiet lane, only for one that has a wake.
 There a lane stops at every definition of its table, so after `reclaim` it states a loss also for a harmless change of the definition.

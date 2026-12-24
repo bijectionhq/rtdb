@@ -1412,7 +1412,7 @@ Clients use `ReactionEdit.enroll_keyed` to select the key and `ReactionEdit.lane
 The signed Submit arm retains the generation, lane revision, exact firing and consumed writer cursor of an advance.
 The hosted append stages the selected arm's lane edits with the handler's signed receipts and row-deadline effects.
 The embedded writer applies the same lane decision to the passive transaction snapshot before publishing it.
-Embedded cursors resolve the original receipt to its ordinal, and a fork binds the inherited lane ranges to the child birth position.
+Embedded cursors resolve the original receipt to its ordinal, and a fork opens the inherited lanes under its birth version. A lane with a pending wake keeps its cursor, and any other starts at the birth.
 The Data capability `typed.keyed-reactions` advertises live enrollment, delivery and atomic cursor settlement for base history.
 The `typed.reaction-lane-lookup` capability exposes `LookupReactionLane` to an enroller with unrestricted database read authority.
 Under `typed.reaction-member-start` the same call takes the cursor of a host whose reaction has no key and says where that host can start to read.
@@ -1476,7 +1476,7 @@ Restore seeks the last reaction checkpoint through the selected version and rein
 A firing that survives the target cut stays pending, and a wake undone above the cut is eligible again under the restore-derived event id.
 A retained terminal head keeps the inactive slot-root reference for forks.
 A fork opens the last parent checkpoint through the inherited version of its registered birth.
-Its projection filters the registry and ordinary wakes, checks that each projected slot contains only the reaction purpose and targets an empty slot, and records one child checkpoint.
+Its projection carries the registry, the ordinary wakes, and the keyed wakes with the start of each lane of their places, checks that each projected slot contains only the reaction purpose and targets an empty slot, and records one child checkpoint.
 Each inherited wake has a child-specific generation, and the Cold birth CAS installs its slots before the pool reconciles their invitations.
 
 An enrolled member selector uses explicit places or a place family.

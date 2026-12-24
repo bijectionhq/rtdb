@@ -29,7 +29,8 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "the writer checks prefix retention and owed firing bounds at its accepted predecessor": "(?s)async fn require_cursor.*?if matches!\\(self\\.commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{.*?let oldest = lane\\.retained_after\\(\\)\\.version\\(\\);\\s*self\\.predecessor\\.check_not_undone\\(oldest\\.0\\)\\?;\\s*self\\.predecessor\\.check_retained_version\\(oldest\\)\\?;\\s*if lane\\.is_retired\\(through\\)\\s*\\|\\| !self\\.receipts\\.contains_keyed_firing_cursor\\(table, self\\.place_digest, key, lane, through\\)"
+        "the writer checks prefix retention and owed firing bounds at its accepted predecessor": "(?s)async fn require_cursor.*?if matches!\\(self\\.commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{.*?let oldest = lane\\.retained_after\\(\\)\\.version\\(\\);\\s*self\\.predecessor\\.check_not_undone\\(oldest\\.0\\)\\?;\\s*self\\.predecessor\\.check_retained_version\\(oldest\\)\\?;\\s*if lane\\.is_retired\\(through\\)\\s*\\|\\| !self\\.receipts\\.contains_keyed_firing_cursor\\(table, self\\.place_digest, key, lane, through\\)",
+        "an advance that leaves a part of a loss behind wakes its lane again": "Ok\\(work\\.or_else\\(\\|\\| self\\.predecessor\\.named_line\\(\\)\\.lost_work\\(lane, observed\\.min\\(self\\.at\\)\\)\\)\\)"
       }
     },
     {
@@ -37,7 +38,8 @@
         "rust/crates/typed-memory/src/memory/deadlines.rs"
       ],
       "require": {
-        "embedded firing requires an owed retained posting through its exact bound": "(?s)fn require_firing_cursor.*?lane\\.windows\\(\\)\\.filter\\(\\|\\(_, after\\)\\| \\*after < through\\).*?if through\\.ordinal\\(\\)\\.is_some\\(\\) \\{ Bound::Included\\(last\\) \\}.*?if !postings\\.read_windows\\(windows, last\\)\\.any\\(\\|\\(version, _\\)\\| self\\.retained\\(version\\)\\.is_ok\\(\\)\\).*?LaneCommit::CheckFiring \\{ \\.\\. \\} => db\\.require_firing_cursor\\(address, key, lane, through\\)"
+        "embedded firing requires an owed retained posting through its exact bound": "(?s)fn require_firing_cursor.*?lane\\.windows\\(\\)\\.filter\\(\\|\\(_, after\\)\\| \\*after < through\\).*?if through\\.ordinal\\(\\)\\.is_some\\(\\) \\{ Bound::Included\\(last\\) \\}.*?if !postings\\.read_windows\\(windows, last\\)\\.any\\(\\|\\(version, _\\)\\| self\\.retained\\(version\\)\\.is_ok\\(\\)\\).*?LaneCommit::CheckFiring \\{ \\.\\. \\} => db\\.require_firing_cursor\\(address, key, lane, through\\)",
+        "an embedded birth keeps the wake and the start of each keyed lane that owes a change": "let progress = self\\.reaction_progress\\(&place, enrollment\\)\\.taken_over\\(layout, &lanes, at\\);[\\s\\S]*?self\\.reaction_progress = started\\.into_iter\\(\\)\\.collect\\(\\);[\\s\\S]*?slots\\.extend\\(woken\\);"
       }
     },
     {
@@ -61,7 +63,8 @@
         "rust/crates/typed/src/changes/lanes.rs"
       ],
       "require": {
-        "CheckFiring validates the retained prefix under the exact pending guard": "(?s)let lane = Self::pending_lane\\(layout, prior, guard, firing, pending\\.get\\(REACTION_PURPOSE\\)\\)\\?;\\s*let through = commit\\.through\\(\\);\\s*if matches!\\(commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{\\s*LaneProgress::require_consumed_prefix\\(&lane, through, at\\)\\?;\\s*return Ok\\(\\(lane, None\\)\\);.*?pub fn stage\\(.*?validate_cursor\\(&lane, commit\\.through\\(\\)\\)\\?;"
+        "CheckFiring validates the retained prefix under the exact pending guard": "(?s)let lane = Self::pending_lane\\(layout, prior, guard, firing, pending\\.get\\(REACTION_PURPOSE\\)\\)\\?;\\s*let through = commit\\.through\\(\\);\\s*if matches!\\(commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{\\s*LaneProgress::require_consumed_prefix\\(&lane, through, at\\)\\?;\\s*return Ok\\(\\(lane, None\\)\\);.*?pub fn stage\\(.*?validate_cursor\\(&lane, commit\\.through\\(\\)\\)\\?;",
+        "a lane passes the birth only by the proved step": "let \\(Some\\(through\\), Some\\(lane\\)\\) = \\(passed_at_birth\\(waits, birth\\.0\\), taken\\.lane\\(layout, range\\.start\\(\\)\\)\\) else \\{ continue; \\};"
       }
     },
     {
@@ -356,7 +359,8 @@
       ],
       "require": {
         "conversion seeks from each exclusive window of surviving history (R74)": "(?s)pub fn newest_keyed_lane_row_address.*?let windows = lane\\.windows\\(\\)\\.map\\(\\|\\(range, after\\)\\| \\(range, after\\.unconsumed\\(\\)\\)\\);\\s*self\\.row_addresses\\.newest_keyed\\(table, place, key, windows, through,.*?pub fn newest_lane_work.*?= self\\.newest_keyed_lane_row_address\\(table, place, key, lane, through\\) else.*?self\\.index\\(\\)\\.newest_lane_work\\(table, place, key, lane, observed, at\\)\\?;.*?self\\.check_not_undone\\(work\\.version\\(\\)\\.0\\)\\?;",
-        "a lane without an owed change still owes the newest erase that names no lane and that its wake observed (R74)": "(?s)pub fn newest_lane_work.*?return Ok\\(self\\.newest_unnamed_erase\\(table, place, key, after, through\\.min\\(observed\\)\\)\\.map\\(LaneWork::Erase\\)\\);"
+        "a lane without an owed change still owes the newest erase that names no lane and that its wake observed (R74)": "(?s)pub fn newest_lane_work.*?return Ok\\(self\\.newest_unnamed_erase\\(table, place, key, after, through\\.min\\(observed\\)\\)\\.map\\(LaneWork::Erase\\)\\);",
+        "a woken lane without a named change still hears of the loss that its wake has seen": "Ok\\(work\\.or_else\\(\\|\\| self\\.named_line\\(\\)\\.lost_work\\(lane, observed\\.min\\(at\\)\\)\\)\\)"
       }
     },
     {
@@ -364,7 +368,7 @@
         "rust/crates/row-deadlines/src/reaction_cuts.rs"
       ],
       "require": {
-        "fork reopens the selected keyed layout at birth without parent receipt wakes": "let slots = if enrollment\\.layout\\(\\)\\.is_some\\(\\) \\{ BTreeMap::new\\(\\) \\} else \\{ self\\.reaction_slots\\(source, &enrollment\\)\\.await\\? \\};[\\s\\S]*?let mut entry = enrollment\\.clone\\(\\);\\s*entry\\.reopen\\(position\\);\\s*child = self\\.stage_admitted_reaction\\(child, entry\\)\\.await\\?;\\s*for \\(row, archived\\) in inherited \\{"
+        "a birth keeps the wake and the start of each keyed lane that owes a change under the layout that it opens": "let slots = self\\.reaction_slots\\(source, &enrollment\\)\\.await\\?;\\s*let places = self\\.inherited_places\\(source, &enrollment, &slots, position\\)\\.await\\?;[\\s\\S]*?entry\\.reopen\\(position\\);\\s*child = self\\.stage_admitted_reaction\\(child, entry\\)\\.await\\?;\\s*child = self\\.stage_inherited_places\\(child, places, position\\)\\.await\\?;[\\s\\S]*?let row = &ReactionAddress::reopened_lane\\(row, enrollment\\.layout\\(\\), position\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\);"
       }
     }
   ]

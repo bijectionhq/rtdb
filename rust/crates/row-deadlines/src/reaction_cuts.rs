@@ -82,9 +82,9 @@ impl RowDeadlineIndex<'_> {
         let Some((_, source)) = self.reaction_cut(roots, position).await? else { return Ok(Vec::new()); };
         let mut reactions = Vec::new();
         for enrollment in self.reaction_enrollments(source).await? {
-            // No parent receipt can be delivered on the child's keyed receipt line.
-            let slots = if enrollment.layout().is_some() { BTreeMap::new() } else { self.reaction_slots(source, &enrollment).await? };
-            reactions.push(InheritedReaction { enrollment, slots: slots.into_iter().collect() });
+            let slots = self.reaction_slots(source, &enrollment).await?;
+            let places = self.inherited_places(source, &enrollment, &slots, position).await?;
+            reactions.push(InheritedReaction { enrollment, slots: slots.into_iter().collect(), places });
         }
         Ok(reactions)
     }
@@ -95,11 +95,20 @@ impl RowDeadlineIndex<'_> {
         let position = parent.at;
         let mut child = RowDeadlineRoots::default();
         let mut slots = BTreeMap::new();
-        for InheritedReaction { enrollment, slots: inherited } in &parent.reactions {
+        for InheritedReaction { enrollment, slots: inherited, places } in &parent.reactions {
+            let started: BTreeSet<_> = places.iter().map(|(place, _)| place).collect();
             let mut entry = enrollment.clone();
             entry.reopen(position);
             child = self.stage_admitted_reaction(child, entry).await?;
+            child = self.stage_inherited_places(child, places, position).await?;
             for (row, archived) in inherited {
+                if let Some((place, _)) = enrollment.layout().and_then(|layout| ReactionAddress::waiting_lane(row, layout))
+                    && archived.get(REACTION_PURPOSE).is_some() && !started.contains(&place)
+                {
+                    return Err(invalid("An inherited keyed wake has no place progress"));
+                }
+                // The lane keeps its wake under the layout that the birth opens. One of an older layout is converted there.
+                let row = &ReactionAddress::reopened_lane(row, enrollment.layout(), position).unwrap_or_else(|| row.clone());
                 let forked = archived.fork_reaction(birth);
                 if forked.arming_events().count() != usize::from(forked.get(REACTION_PURPOSE).is_some()) {
                     return Err(invalid("The fork reaction projection contains another deadline purpose"));

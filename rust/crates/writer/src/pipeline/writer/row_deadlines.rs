@@ -71,7 +71,8 @@ impl LaneHistory for OwnerLaneEdit {
     async fn newest_work(
         &self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, observed: Version,
     ) -> Result<Option<LaneWork<WriterChangeCursor>>> {
-        self.receipts.newest_lane_work(&self.address.row().table, self.place_digest, key, lane, observed, self.at)
+        let work = self.receipts.newest_lane_work(&self.address.row().table, self.place_digest, key, lane, observed, self.at)?;
+        Ok(work.or_else(|| self.predecessor.named_line().lost_work(lane, observed.min(self.at))))
     }
 }
 

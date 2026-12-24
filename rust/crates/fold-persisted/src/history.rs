@@ -1125,7 +1125,7 @@ impl DbHead {
     ) -> Result<Option<rtdb_typed::changes::lanes::LaneWork<rtdb_typed::changes::WriterChangeCursor>>> {
         let work = self.index().newest_lane_work(table, place, key, lane, observed, at)?;
         if let Some(work) = work { self.check_not_undone(work.version().0)?; }
-        Ok(work)
+        Ok(work.or_else(|| self.named_line().lost_work(lane, observed.min(at))))
     }
 }
 

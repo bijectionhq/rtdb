@@ -2314,7 +2314,8 @@ rule AttachPublishesAReservedFork {
     -- A continuing child opens only the last parent reaction checkpoint through the inherited version folded from the registered birth.
     -- If the parent's floor passed that version before the child has a head, the birth is refused as a retired cut.
     -- The child projection checks that each inherited slot contains only the reaction purpose and its target is empty.
-    -- The slots and child origin precede the single reaction checkpoint in the Cold birth.
+    -- A keyed lane whose wake is pending at that checkpoint keeps the wake and its cursor in the child. Its first page there says what is lost through the birth. Any other keyed lane was owed nothing and starts at the birth.
+    -- The slots, the starts of the keyed lanes and the child origin precede the single reaction checkpoint in the Cold birth.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
     -- A successful reply must prove the fork birth of that child.
     -- An Attach of a child that its fork retry key did not fork is refused as one of an unknown child, whatever the grant covers: ForkNeverAdmitted, or ReceiptExpired for a key at or below the watermark of the pool that was asked.

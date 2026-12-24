@@ -7,7 +7,7 @@ mod judged_step;
 mod named_step;
 mod unwoken_step;
 
-use rtdb_typed::changes::{LeftOut, LossReason, LostHistory, WriterChangeCursor};
+use rtdb_typed::changes::{LeftOut, LossReason, LostHistory, WriterChangeCursor, lanes::{Lane, LaneWork}};
 use rtdb_value::{coord::Version, id::TableRef};
 
 use super::DbHead;
@@ -107,6 +107,12 @@ impl NamedLine {
         self.line().lost(after.first_version().0, through.0).map(told)
     }
 
+    /// What `lane` still has to hear of although no change after its frontier is named: the loss up to `observed`, the newest
+    /// commit that its wake has observed. Without it the wake would end, and the next commit would move the lane past the loss.
+    pub fn lost_work(self, lane: &Lane<WriterChangeCursor>, observed: Version) -> Option<LaneWork<WriterChangeCursor>> {
+        self.lost(lane.retained_after(), observed).map(|lost| LaneWork::Lost(lost.through))
+    }
+
     /// Where the judged part of the range `(after, through]` starts, if `stated` is exactly what the range lost. A loss that
     /// nobody states, one stated short, long or for another reason, and one stated where nothing is lost do not pass.
     pub fn judged(
@@ -136,6 +142,25 @@ mod tests {
     use super::*;
 
     fn at(version: u64) -> WriterChangeCursor { WriterChangeCursor::commit(Version(version)) }
+
+    #[test]
+    fn a_woken_lane_owes_the_loss_that_its_wake_has_seen_until_it_passes_it() {
+        let line = NamedLine { floor: Version(0), inherited: Version(5), signed_from: Some(Version(6)) };
+        let lane = |after| Lane::uniform(rtdb_typed::changes::lanes::LaneCount::ONE.covering(0), after, Version(5));
+        for (after, observed, expected) in [
+            (at(1), 4, Some(LaneWork::Lost(Version(4)))),
+            (at(1), 9, Some(LaneWork::Lost(Version(5)))),
+            (WriterChangeCursor::event(Version(5), [1; 32]), 5, Some(LaneWork::Lost(Version(5)))),
+            (at(4), 4, None),
+            (at(5), 9, None),
+            // No wake is pending.
+            (at(1), 0, None),
+        ] {
+            let work = line.lost_work(&lane(after), Version(observed));
+            assert_eq!(work, expected, "after {after:?} with a wake that saw {observed}");
+            assert!(work.is_none_or(|work| work.is_owed(&lane(after), Version(9))));
+        }
+    }
 
     fn lost(through: u64, reason: LossReason) -> Option<LostHistory> { Some(LostHistory { through: Version(through), reason }) }
 

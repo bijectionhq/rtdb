@@ -7594,14 +7594,31 @@ fn a_repartition_keeps_the_wake_of_an_erase_without_a_lane() {
 
 #[test]
 fn an_erase_that_a_fork_inherits_wakes_each_lane_of_a_row_that_had_two_key_values() {
-    let mut parent = TwoValues::new();
-    let db = parent.db.fork([2; 16], 5, [8; 32], ForkShare::Continue).unwrap();
+    let mut parent = TwoValues::consumed();
+    let db = parent.db.fork([2; 16], parent.db.head, [8; 32], ForkShare::Continue).unwrap();
     let mut child = TwoValues { db, reaction: parent.reaction };
     assert!(child.woken().is_empty());
     parent.erase(b"fixture/a");
     let observed = Timestamp(parent.db.cut().system_time.0 + 1);
     child.db.purge(observed).unwrap();
     assert_eq!(child.woken(), [(0, true), (UPPER, true)]);
+}
+
+#[test]
+fn a_fork_tells_each_lane_that_owes_a_change_of_its_loss_and_a_new_layout_keeps_it() {
+    use rtdb_typed::changes::lanes::LaneCount;
+
+    let mut parent = TwoValues::new();
+    parent.advance(0, 5, false);
+    let birth = parent.db.head;
+    let db = parent.db.fork([2; 16], birth, [8; 32], ForkShare::Continue).unwrap();
+    let mut child = TwoValues { db, reaction: parent.reaction };
+    assert_eq!(child.woken(), [(UPPER, true)], "the lower lane owes nothing");
+    commit_embedded_repartition(&mut child.db, child.reaction, Version(birth), LaneCount::try_from(4).unwrap());
+    assert_eq!(child.woken(), [(UPPER, true), (UPPER + (1 << 30), true)]);
+    child.advance(UPPER, birth, true);
+    child.advance(UPPER + (1 << 30), birth, true);
+    assert!(child.woken().is_empty());
 }
 
 #[test]
@@ -8231,11 +8248,22 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
         Kind::Conflict(ConflictKind::ReactionFiringNotPending));
     assert!(dues(&db).is_empty());
 
-    let child = db.fork([2; 16], 4, [8; 32], ForkShare::Continue).unwrap();
-    let child_guard = LaneGuard { layout_generation: Version(4), revised_at: Version(4), ..guard };
+    let child = db.fork([2; 16], 5, [8; 32], ForkShare::Continue).unwrap();
+    let child_guard = LaneGuard { layout_generation: Version(5), revised_at: Version(5), ..guard };
     assert_eq!(child.open_reaction_lane([4; 32], reaction, &selection, child_guard).unwrap().retained_after(),
-        ChangeCursor::Commit(Version(4)));
+        ChangeCursor::Commit(Version(5)));
     assert!(dues(&child).is_empty());
+    // At the cut below, the lane still waited. Its child cannot name what it owed, and says so.
+    let mut child = db.fork([3; 16], 4, [8; 32], ForkShare::Continue).unwrap();
+    child.fire_due_deadlines(Timestamp(5)).unwrap();
+    let owed = dues(&child);
+    assert_eq!(owed.len(), 1);
+    assert_ne!(owed[0].slot.armed.event_id, event);
+    let owed = ReactionFiring::new(owed[0].row.table.clone(), &owed[0].row.row_key, owed[0].slot.armed.event_id).unwrap();
+    let inherited = child.reaction_lane_for_firing(&owed, [4; 32], &scope).unwrap().lane;
+    assert_eq!(inherited.guard(), LaneGuard { layout_generation: Version(4), revised_at: Version(4), ..guard });
+    assert_eq!(inherited.retained_after(), lookup.lane.retained_after());
+    assert!(matches!(child.keyed_lane_changes(&inherited, None, ChangeLimits::default(), &selection, &scope).unwrap(), Changes::Expired(_)));
 
     let restored = db.restore(4, Timestamp(6)).unwrap().basis.version();
     let reopened = LaneGuard { layout_generation: restored, revised_at: restored, ..guard };
