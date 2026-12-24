@@ -3,6 +3,7 @@ import RTDB.Query.Apply
 import RTDB.Query.Arithmetic
 import RTDB.Query.Binary64
 import RTDB.Query.ByteKeyRange
+import RTDB.Query.Columns
 import RTDB.Query.Controls
 import RTDB.Query.Decorrelate
 import RTDB.Query.DelegatedScan

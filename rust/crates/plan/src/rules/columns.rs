@@ -1,4 +1,9 @@
 //! Drops each column that nothing above it reads.
+//!
+//! `prune` gives a plan that shows its reader the `required` columns of the same rows, as often and in the same order. Each
+//! operator asks its input for what it reads and for what its own reader requires. Lean `RTDB.Query.Columns` has the law of
+//! each (`shows_select`, `shows_project`, `shows_join` and so on). One that compares or counts whole rows asks for every
+//! column (`whole`, `a_distinct_needs_every_column`).
 
 use std::{collections::BTreeSet, sync::Arc};
 use rtdb_value::error::Result;

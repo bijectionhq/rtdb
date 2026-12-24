@@ -12,7 +12,7 @@
 //! (`rule_refines`), wherever and however often they are made (`Rewrites`, `rewrites_refine`). `RTDB.Query.Failures` has
 //! them over predicates that can fail (`Step`), with the conditions that a rule here checks, and proves that the plan fails
 //! only if its query could (`step_faithful`, `steps_faithful`). Each rule here names its Lean law. `without_unused_columns`
-//! holds a whole pass and has no single law.
+//! is a whole pass, and `RTDB.Query.Columns` has a law for each operator that it meets.
 //! The rules that move tests, reorder joins and fuse bounds build their plans through `test_places`, `join_order` and
 //! `one_page`, whose contracts say that no test, column or input is lost or added. That a rule here builds the plan of its
 //! Lean namesake is otherwise by reading and by test.
@@ -421,9 +421,11 @@ pub(crate) fn count_presence(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     }
 }
 
-/// Drops each column that nothing above it reads.
+/// `Columns.a_pruned_plan_refines`: drops each column that nothing above it reads.
 pub(crate) fn without_unused_columns(query: &Arc<Relation>) -> Result<Rewrite> {
-    Ok(Rewrite::to(query, columns::prune(Arc::clone(query), &query.schema().ids())?))
+    let plan = columns::prune(Arc::clone(query), &query.schema().ids())?;
+    if plan.schema() != query.schema() { return Err(broken("A plan without its unused columns lost a column that is read")); }
+    Ok(Rewrite::to(query, plan))
 }
 
 /// `Rule.restateCondition`: a condition whose tests stand in stages (`Tests::condition`) as conjuncts, so that a join finds
