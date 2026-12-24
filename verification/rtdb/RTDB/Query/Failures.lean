@@ -264,6 +264,24 @@ inductive Step : Fallible Row → Fallible Row → Prop where
         (.join .inner second outer (.join .inner first make l m) r)
   | fuseProjects (f g : Row → Row) (ok ok' : Row → Bool) (q : Fallible Row) :
       Step (.project (fun r => f (g r)) (fun r => ok' r && ok (g r)) q) (.project f ok (.project g ok' q))
+  /-- Each side drops only rows of no pair that the selection passes, so neither may fail for a row of its own. -/
+  | selectBelowInner (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row) (p left right : Test Row)
+      (never : Never left) (never' : Never right)
+      (splits : ∀ a b, admits (value (on a b)) = true → admits (value (p (make (some a, some b)))) =
+        (admits (value (left a)) && admits (value (right b)))) (l r : Fallible Row) :
+      Step (.join .inner on make (.select left l) (.select right r)) (.select p (.join .inner on make l r))
+  /-- Both sides give all their rows to the selection, so it may be one that can fail. Each side must have an answer, as
+  every plan of production has. -/
+  | selectBelowAppend (p : Test Row) (l r : Fallible Row) (answers : ∃ x, Allows l.settled x)
+      (answers' : ∃ y, Allows r.settled y) :
+      Step (.append (.select p l) (.select p r)) (.select p (.append l r))
+  | selectMembership (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row) (member : Test Row)
+      (never : Never member) (list : List Row)
+      (says : ∀ a, admits (value (member a)) = RTDB.Query.OuterJoin.matched (fun a b => value (on a b)) a list)
+      (l : Fallible Row) :
+      Step (.project (fun a => make (some a, none)) (fun _ => true) (.select member l))
+        (.join .semi on make l (.rows list))
+  | distinctOnce (q : Fallible Row) : Step (.distinct q) (.distinct (.distinct q))
 
 /-- Every step keeps the rows, and its plan fails only if the query could. -/
 theorem step_faithful {new old : Fallible Row} (step : Step new old) : Faithful new old := by
@@ -442,6 +460,32 @@ theorem step_faithful {new old : Fallible Row} (step : Step new old) : Faithful 
           have e : (ok' r && ok (g r)) = false := e
           rwa [first, Bool.true_and] at e
         exact Or.inr ⟨x.map g, g r, ⟨x, hx, rfl⟩, List.mem_map.mpr ⟨r, m, rfl⟩, second⟩
+  | selectBelowInner on make p left right never never' splits l r =>
+    refine ⟨rule_refines (.selectBelowInner (fun a b => value (on a b)) make (fun r => value (p r))
+      (fun a => value (left a)) (fun b => value (right b)) splits l.settled r.settled), ?_⟩
+    rintro (((h | ⟨_, a, _, _, e⟩) | (h | ⟨_, b, _, _, e⟩)) | ⟨_, _, a, b, ⟨x, hx, rfl⟩, ⟨y, hy, rfl⟩, ma, mb, e⟩)
+    · exact Or.inl (Or.inl (Or.inl h))
+    · exact absurd e (never a)
+    · exact Or.inl (Or.inl (Or.inr h))
+    · exact absurd e (never' b)
+    · exact Or.inl (Or.inr ⟨x, y, a, b, hx, hy, (List.mem_filter.mp ma).1, (List.mem_filter.mp mb).1, e⟩)
+  | selectBelowAppend p l r answers answers' =>
+    refine ⟨rule_refines (.selectBelowAppend (fun r => value (p r)) l.settled r.settled), ?_⟩
+    rintro ((h | ⟨x, a, hx, m, e⟩) | (h | ⟨y, b, hy, m, e⟩))
+    · exact Or.inl (Or.inl h)
+    · obtain ⟨y, hy⟩ := answers'
+      exact Or.inr ⟨x ++ y, a, ⟨x, y, hx, hy, List.Perm.refl _⟩, List.mem_append_left y m, e⟩
+    · exact Or.inl (Or.inr h)
+    · obtain ⟨x, hx⟩ := answers
+      exact Or.inr ⟨x ++ y, b, ⟨x, y, hx, hy, List.Perm.refl _⟩, List.mem_append_right x m, e⟩
+  | selectMembership on make member never list says l =>
+    refine ⟨rule_refines (.selectMembership (fun a b => value (on a b)) make (fun a => value (member a)) list says
+      l.settled), ?_⟩
+    rintro ((h | ⟨_, a, _, _, e⟩) | ⟨_, _, _, _, e⟩)
+    · exact Or.inl (Or.inl h)
+    · exact absurd e (never a)
+    · exact nomatch e
+  | distinctOnce q => exact ⟨rule_refines (.distinctOnce q.settled), fun h => h⟩
 
 /-- Steps made one after the other, each anywhere in the plan (Rust `Rewrite::then`, `Rewrite::beneath`). -/
 inductive Steps : Fallible Row → Fallible Row → Prop where
