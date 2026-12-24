@@ -119,7 +119,7 @@ pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan:
     visibility.clear_table(snapshot.label_column(&scan.table.name.table).is_some())?;
     let confined = context.scan_iid_range;
     Ok(PartitionRead { snapshot, storage, scan, evaluator: execution, source, policy, bounds,
-        pushdowns: None, canonical_entity_iids: false, visibility, confined })
+        pushdowns: None, canonical_entity_iids: false, visibility, confined, asked: Arc::default() })
 }
 
 /// The scan another node asked this one for: its fragment's rows within the bounds that node evaluated.

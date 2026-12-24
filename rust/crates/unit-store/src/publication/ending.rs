@@ -140,7 +140,7 @@ mod tests {
             (WriterKind::EraseLedger, format!("data/d/erase-ledger/{id}/0000000000000001")),
             (WriterKind::EraseLedger, format!("data/d/erase-ledger/pages/{id}/0000000000000001/00000001.00000001")),
             (WriterKind::EraseLedger, format!("data/d/erase-ledger/punctured/{id}/0000000000000001/{}", Uuid::from_u128(9).simple())),
-            (WriterKind::EraseLedger, format!("data/d/erase-ledger/settled/{id}/0000000000000001.0000000000000001")),
+            (WriterKind::EraseLedger, format!("data/d/erase-ledger/settled/{id}/fffffffffffffffe.0000000000000001")),
             (WriterKind::EraseProgress, format!("data/d/erase-progress/{id}/0000000000000001/{}", "ab".repeat(32))),
         ].map(|(kind, name)| (kind, ObjectKey::new(name).unwrap()))
     }

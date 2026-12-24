@@ -29,7 +29,7 @@ The closed unit is of use for ever. It is what refuses a later write under the e
 | | |
 |---|---|
 | Name | one empty marker for each settled entry, in the ledger of its issuer |
-| Content | none. The name gives the position X, and the number of the entry at X |
+| Content | none. The name gives the position X, inverted so that the newest comes first where a provider lists by name, and the number of the entry at X |
 | Written by | the collector, which creates the next marker. The newest name is X |
 | Missing | nothing is settled, and everything is held as today |
 | Entries of the ledger | stay in the bucket, all of them |
@@ -60,7 +60,7 @@ The review has five readings, not four: between 2 and 3 it asks that no database
 | Part | Where |
 |---|---|
 | The order of the five readings, and that X never passes an erase that is not settled | `erase-ledger` `settled::{Review, Step}` and `order::raised`, Verus area `settled_erases` |
-| The record: an empty marker for each settled entry, of which the newest name counts. A disposal ends its writers with those of the ledger | `settled::{frontier, raise}`, `data/<domain>/erase-ledger/settled/<database>/<position>.<number>` |
+| The record: an empty marker for each settled entry, of which the newest name counts. A disposal ends its writers with those of the ledger | `settled::{frontier, raise}`, `data/<domain>/erase-ledger/settled/<database>/<inverted position>.<number>` |
 | The readings | `Reclamation::review_in_order`, for the record and for the retirement alike |
 | When | each collection of a database, and the timer that reviews an archived erase asks for one while X is below that erase |
 
@@ -85,7 +85,14 @@ So these readers need the rows too, beside the ones in the table [below](#a-requ
 | Whether a deadline ended (`has_ended`), whose row the erase took | the deadline of a fork from a cut before the erase counts as ended and never fires. The review asks for deadlines, but a fork can be born after it |
 | The sketches of a table that an ancestor erased from (`inherited_t_e`) | an old sketch is used again. One time for each table is enough and can stay in memory |
 
-Each of them can read the ledger from the bucket when it asks. Until each does, an opening must keep the rows.
+Each of them reads the ledger from the bucket when it asks, where the masks say that they left rows of its table out (`LineageErasures::leave_out`, `Snapshot::whole_masks`):
+
+- The read counts against the memory of the question. It is kept for that question and dropped with it, so a scan over many such pages reads each entry once. A question over a table with N settled erases reads up to 2N small objects, 16 at a time.
+- A ledger that cannot be read refuses `rtdb.erasure/erases-not-known`: not known now, try again. It is never "no erase" and never "erased". Verus area `settled_erases` proves that a reader of a page without a key then sees the same as with the whole ledger.
+- The sketches need no read. The time of the latest erase of each table stays in memory.
+- The audit goes on counting a page without a key as clean. To wait until no kept root names one would let a history window, a pin or a kept copy hold X back for as long as it lasts.
+
+**Not done:** a write that asks whether a deadline of its row ended (`asked_row` in `tx/src/transact/adapter_resolve/deadlines.rs`) still takes the masks of its head. It decides without a wait, so its head has to be made whole before, like that of the guards [below](#a-request-that-starts-before-the-erase). No opening leaves a row out until both are built.
 
 ## Three checks, read to the end
 

@@ -80,7 +80,7 @@
         "rust/crates/cell/src/head_access/listed_deadlines.rs"
       ],
       "require": {
-        "a listed deadline leaves only while its row stands under the family mask in force": "let Some\\(deadline\\) = listed\\.get\\(at\\) else \\{ return Ok\\(Judgement::Unjudged\\) \\};\\s*if let Some\\(slot\\) = index\\.named_slot\\(roots, deadline\\.id\\(\\)\\)\\.await\\? && admits\\(&slot\\.row\\) \\{ standing\\.insert\\(at, slot\\); \\}\\s*\\}\\s*if standing\\.is_empty\\(\\) \\|\\| lineage == \\*db\\.0\\.as_bytes\\(\\) \\{[\\s\\S]*?reads\\.fresh_read\\(DatabaseId::from\\(db\\.0\\), observed\\.writer_epoch\\.0, pool\\.as_str\\(\\)\\)\\.await\\?;[\\s\\S]*?let head = view\\.admission\\(\\)\\.mask\\(&view\\.handle\\(\\)\\.applied_head\\(\\)\\.await\\?\\);[\\s\\S]*?row_deadlines::row_event_stands\\(&head, &files, &slot\\.row, \\|_\\| true\\)\\.await\\?\\s*&& !row_deadlines::deadline_has_ended\\(&head, &files, &slot\\.row, &slot\\.role, seen_at\\)\\.await\\?[\\s\\S]*?source\\.handle\\(\\)\\.clear_family\\(&InflightBasis::of\\(&head\\), None, judged\\)\\.await\\?\\.split\\(\\)"
+        "a listed deadline leaves only while its row stands under the family mask in force": "let Some\\(deadline\\) = listed\\.get\\(at\\) else \\{ return Ok\\(Judgement::Unjudged\\) \\};\\s*if let Some\\(slot\\) = index\\.named_slot\\(roots, deadline\\.id\\(\\)\\)\\.await\\? && admits\\(&slot\\.row\\) \\{ standing\\.insert\\(at, slot\\); \\}\\s*\\}\\s*if standing\\.is_empty\\(\\) \\|\\| lineage == \\*db\\.0\\.as_bytes\\(\\) \\{[\\s\\S]*?reads\\.fresh_read\\(DatabaseId::from\\(db\\.0\\), observed\\.writer_epoch\\.0, pool\\.as_str\\(\\)\\)\\.await\\?;[\\s\\S]*?let head = view\\.admission\\(\\)\\.mask\\(&view\\.handle\\(\\)\\.applied_head\\(\\)\\.await\\?\\);[\\s\\S]*?row_deadlines::row_event_stands\\(&head, &files, &slot\\.row, \\|_\\| true\\)\\.await\\?\\s*&& !row_deadlines::deadline_has_ended\\(&head, &files, &slot\\.row, &slot\\.role, seen_at, &asked, &reader\\.views\\.opener\\(\\)\\.settings\\(\\)\\.memory\\)\\.await\\?[\\s\\S]*?source\\.handle\\(\\)\\.clear_family\\(&InflightBasis::of\\(&head\\), None, judged\\)\\.await\\?\\.split\\(\\)"
       }
     },
     {
@@ -112,7 +112,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a due that ended because its row showed an erased version is not listed": "Ok\\(self\\.row_visible\\(&due\\.row\\)\\.await\\?\\s*&& !deadline_has_ended\\(&self\\.head, &self\\.read\\.view\\.handle\\(\\)\\.files\\(\\), &due\\.row, &due\\.role, due\\.slot\\.fired_at_micros\\)\\.await\\?\\)",
+        "a due that ended because its row showed an erased version is not listed": "Ok\\(self\\.row_visible\\(&due\\.row\\)\\.await\\?\\s*&& !deadline_has_ended\\(\\s*&self\\.head, &self\\.read\\.view\\.handle\\(\\)\\.files\\(\\), &due\\.row, &due\\.role, due\\.slot\\.fired_at_micros,\\s*&self\\.asked, &self\\.reader\\.views\\.opener\\(\\)\\.settings\\(\\)\\.memory,\\s*\\)\\.await\\?\\)",
         "pending due disclosure uses the selected owner image and its captured reader scope": "let scope = \\(\\*self\\.scope\\.reader != ReaderScope::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.view\\.handle\\(\\)\\.files\\(\\), row, scope\\)\\.await"
       }
     },

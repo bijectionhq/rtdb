@@ -3285,8 +3285,9 @@ class HistoryShellTests(ShellCase):
             self.check_rejected_replacements(shell, remask_law, original, (replacement,))
         page_law = "an unexplained missing page refreshes ancestor erase masks once before failing with unit-unreadable"
         for original, replacement in (
-            ("Some(remasked) if remasked.explains(table, page) => Ok(()),", "Some(_) => Ok(()),"),
-            ("_ => Err(missing_page(table)),", "_ => Ok(()),"),
+            ("snapshot.remasked().await?.is_some_and(|remasked| remasked.explains(table, page))", "snapshot.remasked().await?.is_some()"),
+            ("Err(unread) => (LeftRows::NotKnown, unread),", "Err(_) => (LeftRows::Nothing, missing_page(table)),"),
+            ("KeylessPage::Lost | KeylessPage::NotKnown => Err(refused),", "KeylessPage::Lost | KeylessPage::NotKnown => Ok(()),"),
         ):
             self.check_rejected_replacements(shell, page_law, original, (replacement,))
 

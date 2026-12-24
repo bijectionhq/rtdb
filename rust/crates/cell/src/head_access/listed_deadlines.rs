@@ -185,7 +185,7 @@ impl HeadAccess {
                 (head, ForkSource::Viewed(view))
             }
         };
-        let mut unmasked = BTreeMap::new();
+        let (mut unmasked, asked) = (BTreeMap::new(), rtdb_fold_persisted::read::WholeHeads::default());
         for (at, slot) in standing {
             let files = source.handle().files();
             let seen_at = match slot.slot {
@@ -193,7 +193,7 @@ impl HeadAccess {
                 Slot::Armed(_) => i64::MIN,
             };
             if row_deadlines::row_event_stands(&head, &files, &slot.row, |_| true).await?
-                && !row_deadlines::deadline_has_ended(&head, &files, &slot.row, &slot.role, seen_at).await?
+                && !row_deadlines::deadline_has_ended(&head, &files, &slot.row, &slot.role, seen_at, &asked, &reader.views.opener().settings().memory).await?
             {
                 unmasked.insert(at, slot);
             }

@@ -50,7 +50,13 @@ pub async fn count_rows_erased_after(
     use crate::census::{NewestImage, Returned, newest_image, returned};
 
     let mut gone = BTreeMap::new();
-    let Some((others, erased)) = crate::read::masks(head).without_rows_erased_above(parent, cut.basis.position()) else { return Ok(gone) };
+    // Another erase can hide such a row too, so the masks are asked whole. The rows are read only where an erase above the cut
+    // names one.
+    let (cut_at, held) = (cut.basis.position(), crate::read::masks(head));
+    let left_above = held.left_out(None).iter().any(|&(issuer, position)| issuer == parent && position > cut_at);
+    if !left_above && held.without_rows_erased_above(parent, cut_at).is_none() { return Ok(gone); }
+    let (masks, _left) = head.snapshot().whole_masks(None, memory).await?;
+    let Some((others, erased)) = masks.without_rows_erased_above(parent, cut_at) else { return Ok(gone) };
     let others = head.meta.source_erasures(&others).into_owned();
     let open = head.without_masks();
     for (table, iids) in erased {
@@ -221,6 +227,9 @@ pub async fn folded_row_deadlines(
         }
         folded.entry(row.table).or_default().insert(row.iid, slots);
     }
+    // Whether a deadline ended is asked of the time of the erase, which only its rows give.
+    let (whole, _left) = head.whole(&folded.keys().cloned().collect(), memory).await?;
+    let head: &crate::HeadState = &whole;
     let mut rows = Armings::new();
     for (table, mut slots) in folded {
         let resident = head.make_resident(std::slice::from_ref(&table)).await?;

@@ -13,6 +13,9 @@ mod order;
 #[path = "../../../rust/crates/erase-ledger/src/settled/family.rs"]
 mod family;
 
+#[path = "../../../rust/crates/erase-ledger/src/settled/page.rs"]
+mod page;
+
 mod laws;
 
 fn main() {}

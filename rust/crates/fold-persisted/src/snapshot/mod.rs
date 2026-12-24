@@ -7,7 +7,7 @@ mod snapshot;
 pub(crate) use drops::TableDrops;
 pub use drops::ShownRows;
 pub use hold::{ReadHolds, SnapshotMemos};
-pub use snapshot::Snapshot;
+pub use snapshot::{LeftRows, Snapshot};
 pub(crate) use snapshot::SnapshotMasks;
 pub use basis::ReadBasis;
 

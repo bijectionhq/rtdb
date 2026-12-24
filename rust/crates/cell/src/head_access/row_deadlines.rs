@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use rtdb_fold_persisted::history::RestoreCoverage;
+use rtdb_fold_persisted::{history::RestoreCoverage, read::WholeHeads};
 use rtdb_writer::cut_evidence::{CutOpening, HOME_OWNER};
 use rtdb_row_deadlines::{EventTimer, NamedSlot, RowDeadlineIndex, TimerId};
 use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress, RowRange};
@@ -422,7 +422,7 @@ impl HeadAccess {
         let admission = read.view.handle().admit_replica_read(&head, Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
         let suspended = !read.terminal && Standing::read_live(&read.log, &read.observed.head).await?.is_suspended();
-        Ok(PendingDuesRead { access: self, reader, database, scope, read, head, suspended })
+        Ok(PendingDuesRead { access: self, reader, database, scope, read, head, suspended, asked: WholeHeads::default() })
     }
 
 }
@@ -436,6 +436,8 @@ pub struct PendingDuesRead<'a> {
     read: RowDeadlineRead,
     head: CapturedHead,
     suspended: bool,
+    /// The rows of old erases that this capture read from the ledger, to judge which deadlines ended.
+    asked: WholeHeads,
 }
 
 impl PendingDuesRead<'_> {
@@ -463,7 +465,10 @@ impl PendingDuesRead<'_> {
     /// Whether the row of `due` is visible to this reader and its deadline has not ended.
     async fn due_stands(&self, due: &FiredRow) -> Result<bool> {
         Ok(self.row_visible(&due.row).await?
-            && !deadline_has_ended(&self.head, &self.read.view.handle().files(), &due.row, &due.role, due.slot.fired_at_micros).await?)
+            && !deadline_has_ended(
+                &self.head, &self.read.view.handle().files(), &due.row, &due.role, due.slot.fired_at_micros,
+                &self.asked, &self.reader.views.opener().settings().memory,
+            ).await?)
     }
 
     async fn row_visible(&self, row: &RowAddress) -> Result<bool> {
@@ -698,16 +703,19 @@ pub(super) async fn row_event_stands(
 /// the arm ([`has_ended`]). A row can come to show one by the clock alone, so the slot can still stand in the index.
 ///
 /// Only a row of which an erase names a version costs a read: its versions, and its entries of the folded deadline table,
-/// which say when the deadline was armed.
+/// which say when the deadline was armed. Where the masks left rows of old erases in the ledger, `asked` reads those of the table
+/// first: without them a deadline would end that stands, or stand though it ended.
 pub(super) async fn deadline_has_ended(
     head: &rtdb_database::read_capture::CapturedHead,
     storage: &rtdb_database::read_files::DatabaseFiles,
-    row: &RowAddress, role: &str, seen_at: i64,
+    row: &RowAddress, role: &str, seen_at: i64, asked: &WholeHeads, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
     use rtdb_history::row_deadline::{armings::{SlotWrite, armed_times, live_folded_slots}, ended_slot::has_ended};
     use rtdb_row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, folded_row_ranges, row_deadlines_table};
 
-    let Some(folded) = head.state().erased_deadline_row(row)? else { return Ok(false) };
+    let whole = asked.of(head.state(), &row.table, memory).await?;
+    let state = whole.as_deref().unwrap_or(head.state());
+    let Some(folded) = state.erased_deadline_row(row)? else { return Ok(false) };
     let current = head.cut();
     let mut budget = rtdb_database::read_files::ReadBudget::new(ROW_DEADLINE_VISIBILITY_READ_BYTES)?;
     let table = row_deadlines_table();
@@ -733,7 +741,7 @@ pub(super) async fn deadline_has_ended(
     let histories = storage.range_histories(head, current, &row.table, &[(row.row_key.clone(), Some(through.clone()))], &mut budget).await?;
     let events = histories.range(&row.table, &row.row_key, &through)?.iter().find(|(key, _)| *key == row.row_key)
         .map_or(&[][..], |(_, events)| events.as_slice());
-    Ok(has_ended(armed_at, seen_at.max(current.system_time.0), &head.state().row_slices(&row.table, events, current)))
+    Ok(has_ended(armed_at, seen_at.max(current.system_time.0), &state.row_slices(&row.table, events, current)))
 }
 
 #[cfg(test)]
@@ -833,15 +841,23 @@ mod tests {
         let through = TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(10) };
         let head = CapturedHead::from(base.state().clone().with_snapshot(rows.snapshot())
             .with_meta(Arc::new(base.state().meta.advance(through).unwrap())));
-        assert!(!deadline_has_ended(&head, &storage, &row, "expire", 150).await.unwrap(), "no erase names the row");
+        let budget = MemoryBudget::new(1 << 20);
+        assert!(!deadline_has_ended(&head, &storage, &row, "expire", 150, &WholeHeads::default(), &budget).await.unwrap(), "no erase names the row");
         let mut masks = LineageErasures::default();
         masks.erase_version(&table, version.iid, EraseMark {
             time: version.system_from, version: version.version().transaction_version().0, ordinal: version.ordinal(),
         }, (Timestamp(30), 3));
         let masked = CapturedHead::from(head.state().with_lineage_erasures(Arc::new(masks)));
         for (seen_at, ended) in [(50, false), (99, false), (100, true), (500, true)] {
-            assert_eq!(deadline_has_ended(&masked, &storage, &row, "expire", seen_at).await.unwrap(), ended, "at {seen_at}");
+            assert_eq!(deadline_has_ended(&masked, &storage, &row, "expire", seen_at, &WholeHeads::default(), &budget).await.unwrap(), ended, "at {seen_at}");
         }
-        assert!(deadline_has_ended(&masked, &storage, &row, "other", 50).await.unwrap(), "no arm of it stands");
+        assert!(deadline_has_ended(&masked, &storage, &row, "other", 50, &WholeHeads::default(), &budget).await.unwrap(), "no arm of it stands");
+
+        // The erase is settled and its rows stay in the ledger, which this head cannot read. (Unrun.)
+        let mut short = LineageErasures::default();
+        short.leave_out(database, 3, Timestamp(30), [&table]);
+        let short = CapturedHead::from(head.state().with_lineage_erasures(Arc::new(short)));
+        let refused = deadline_has_ended(&short, &storage, &row, "expire", 150, &WholeHeads::default(), &budget).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
     }
 }

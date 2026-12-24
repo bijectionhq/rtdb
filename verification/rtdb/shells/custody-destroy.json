@@ -61,7 +61,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "an unexplained missing page refreshes ancestor erase masks once before failing with unit-unreadable": "pub\\s+async\\s+fn\\s+explain_missing_page_remasked\\(snapshot:\\s+\\&Snapshot,\\s+table:\\s+\\&TableRef,\\s+page:\\s+\\&MissingPage\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+snapshot\\.lineage_erasures\\(\\)\\.explains\\(table,\\s+page\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+match\\s+snapshot\\.remasked\\(\\)\\.await\\?\\s+\\{\\s+Some\\(remasked\\)\\s+if\\s+remasked\\.explains\\(table,\\s+page\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+_\\s+=>\\s+Err\\(missing_page\\(table\\)\\),\\s+\\}\\s+\\}"
+        "an unexplained missing page refreshes ancestor erase masks once before failing with unit-unreadable": "pub\\s+async\\s+fn\\s+explain_missing_page_remasked\\([^)]*\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+snapshot\\.lineage_erasures\\(\\)\\.explains\\(table,\\s+page\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+if\\s+snapshot\\.remasked\\(\\)\\.await\\?\\.is_some_and\\(\\|remasked\\|\\s+remasked\\.explains\\(table,\\s+page\\)\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+\\(left,\\s+refused\\)\\s+=\\s+match\\s+asked\\.rows\\(snapshot,\\s+table,\\s+memory\\)\\.await\\s+\\{\\s+Ok\\(None\\)\\s+=>\\s+\\(LeftRows::Nothing,\\s+missing_page\\(table\\)\\),\\s+Ok\\(Some\\(rows\\)\\)\\s+=>\\s+\\(LeftRows::Read\\(rows\\.explains\\(table,\\s+page\\)\\),\\s+missing_page\\(table\\)\\),\\s+Err\\(unread\\)\\s+=>\\s+\\(LeftRows::NotKnown,\\s+unread\\),\\s+\\};\\s+match\\s+judged\\(false,\\s+left\\)\\s+\\{\\s+KeylessPage::Erased\\s+=>\\s+Ok\\(\\(\\)\\),\\s+KeylessPage::Lost\\s+\\|\\s+KeylessPage::NotKnown\\s+=>\\s+Err\\(refused\\),\\s+\\}\\s+\\}"
       }
     }
   ]

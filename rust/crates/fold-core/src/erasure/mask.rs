@@ -242,6 +242,16 @@ pub struct LineageErasures {
     inflight_until: BTreeMap<Timestamp, Timestamp>,
     /// How far each ledger retired its entries. The rows they erased are gone, and nothing here names them any more.
     retired: BTreeMap<[u8; 16], u64>,
+    /// The entries whose rows these masks do not hold, by issuer and table. Whoever asks for such a row reads them first.
+    left_out: BTreeMap<([u8; 16], TableRef), LeftOut>,
+}
+
+/// What masks keep of a table's rows that they left in the ledger.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct LeftOut {
+    /// The latest `t_e` among the entries.
+    t_e: Timestamp,
+    positions: BTreeSet<u64>,
 }
 
 /// What receipt dependencies these masks close ([`dependency`]), derived on first use and dropped by every change.
@@ -490,6 +500,37 @@ impl LineageErasures {
                 });
             }
         }
+    }
+
+    /// Notes the entry of `issuer` at `position`, an erase at `t_e` that names rows of `tables`, without those rows. All else
+    /// that the entry says is recorded as for any other. The masks then hide none of its rows by themselves
+    /// ([`Self::left_out`]).
+    pub fn leave_out<'t>(&mut self, issuer: [u8; 16], position: u64, t_e: Timestamp, tables: impl IntoIterator<Item = &'t TableRef>) {
+        self.projected = None;
+        self.projected_entries = None;
+        self.dependents = Dependents::default();
+        self.issuers.insert(issuer);
+        self.entries.insert((issuer, Version(position)));
+        for table in tables {
+            let left = self.left_out.entry((issuer, table.clone())).or_insert_with(|| LeftOut { t_e, positions: BTreeSet::new() });
+            left.t_e = left.t_e.max(t_e);
+            left.positions.insert(position);
+        }
+    }
+
+    /// The entries that name rows of `tables`, or of any table, which these masks do not hold, by issuer and position.
+    pub fn left_out(&self, tables: Option<&BTreeSet<TableRef>>) -> BTreeSet<([u8; 16], u64)> {
+        self.left_out.iter().filter(|((_, table), _)| tables.is_none_or(|tables| tables.contains(table)))
+            .flat_map(|((issuer, _), left)| left.positions.iter().map(|&position| (*issuer, position))).collect()
+    }
+
+    /// These masks with `rows`, all the rows of `tables` that they left out, or of every table. The caller binds the masks
+    /// to its history again ([`Self::on_history`]).
+    pub fn with_left_rows(&self, tables: Option<&BTreeSet<TableRef>>, rows: &Self) -> Self {
+        let mut whole = self.clone();
+        whole.left_out.retain(|(_, table), _| tables.is_some_and(|tables| !tables.contains(table)));
+        whole.merge(rows);
+        whole
     }
 
     /// The tables with an erased row.
@@ -928,6 +969,11 @@ impl LineageErasures {
         self.projected_entries = None;
         self.dependents = Dependents::default();
         self.closings.extend(&other.closings);
+        for ((issuer, table), left) in &other.left_out {
+            let known = self.left_out.entry((*issuer, table.clone())).or_insert_with(|| left.clone());
+            known.t_e = known.t_e.max(left.t_e);
+            known.positions.extend(&left.positions);
+        }
     }
 
     /// Adds every erase `other`, another database's ledger, holds, as erases this database's own log never folds.
@@ -943,6 +989,11 @@ impl LineageErasures {
             let Some(latest) = whole.chain(iids.exact().map(|(_, _, (t_e, _))| t_e)).max() else { continue };
             let t_e = self.inherited.entry(table.clone()).or_insert(latest);
             *t_e = (*t_e).max(latest);
+        }
+        // The time is known without the rows, so no question about a sketch reads the ledger.
+        for ((_, table), left) in &other.left_out {
+            let t_e = self.inherited.entry(table.clone()).or_insert(left.t_e);
+            *t_e = (*t_e).max(left.t_e);
         }
     }
 
@@ -1084,7 +1135,9 @@ impl LineageErasures {
         self.table(table).is_some_and(|iids| iids.explain(page))
     }
 
-    pub fn is_empty(&self) -> bool { self.tables.values().all(ErasedIids::is_empty) && !self.has_closed_units() }
+    pub fn is_empty(&self) -> bool {
+        self.tables.values().all(ErasedIids::is_empty) && !self.has_closed_units() && self.left_out.is_empty()
+    }
 
     /// What the ledger view holds, by kind. The tables, the ledgers of the chain and how far each was read or retired are not
     /// counted: no erase adds one without end.
@@ -1096,8 +1149,9 @@ impl LineageErasures {
                 LedgerTarget::Exact(sources) => 1 + sources.len(),
             }
         }).sum();
+        let left_out: usize = self.left_out.values().map(|left| 1 + left.positions.len()).sum();
         Held {
-            rows: masked + boundaries,
+            rows: masked + boundaries + left_out,
             entries: self.entries.len(),
             custody: self.custody_edeps.len(),
             closed: self.closed.len(),
@@ -1254,6 +1308,33 @@ mod tests {
         assert_eq!(named, BTreeMap::from([(table.clone(), BTreeSet::from([iid(2), iid(3)]))]));
         assert_eq!(hidden(&others), [true, false, true, true], "a row that another issuer erased too stays hidden");
         assert!(masks.without_rows_erased_above([1; 16], 8).is_none());
+    }
+
+    /// Unrun. Masks that left rows in the ledger and read them back are the masks that never did, and before that they still know
+    /// each entry and the time of its table.
+    #[test]
+    fn rows_that_were_left_out_and_read_back_make_the_masks_whole() {
+        let (table, other) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
+        let (old, new) = (ErasedSubjects { version: 4, ..erase(40, &table, &[1]) }, ErasedSubjects { version: 8, ..erase(80, &other, &[2]) });
+        let ledger = |record: &dyn Fn(&mut LineageErasures)| {
+            let (mut read, mut masks) = (LineageErasures::default(), LineageErasures::default());
+            record(&mut read);
+            masks.extend_inherited(&read);
+            masks
+        };
+        let whole = ledger(&|read| { read.record_boundaries([1; 16], &old); read.record_boundaries([1; 16], &new); });
+        let short = ledger(&|read| { read.leave_out([1; 16], 4, old.t_e, [&table]); read.record_boundaries([1; 16], &new); });
+
+        assert!(short.table(&table).is_none());
+        assert_eq!(short.left_out(None), [([1; 16], 4)].into());
+        assert!(short.left_out(Some(&[other.clone()].into())).is_empty(), "nothing of this table was left out");
+        assert!(short.holds_erase_of([1; 16], Version(4)));
+        assert_eq!(short.inherited_t_e(&table), whole.inherited_t_e(&table));
+
+        let mut rows = LineageErasures::default();
+        rows.record_boundaries([1; 16], &old);
+        assert_eq!(short.with_left_rows(None, &rows), whole);
+        assert_eq!(short.with_left_rows(Some(&[table].into()), &rows), whole);
     }
 
     /// The issuer erased the posting of the unit and the row whole at version 8. The member forked at 5 and posted the same key

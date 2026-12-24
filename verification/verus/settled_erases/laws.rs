@@ -1,5 +1,6 @@
 use crate::family::{Joined, answered, second_reading};
 use crate::order::{Review, Settled, Step, is_next, raised};
+use crate::page::{KeylessPage, LeftRows, judged};
 use vstd::prelude::*;
 
 verus! {
@@ -102,6 +103,46 @@ fn a_fork_that_was_not_asked_keeps_the_times_of_the_entry(review: Review, later:
 {
     let over = review.passed(Step::Family, second_reading(later, true));
     assert(over is None);
+}
+
+/// Some erase from entry `from` up to entry `to` hides all that a page may hold. `hides[i]` says it of entry `i`.
+spec fn explained(hides: Seq<bool>, from: int, to: int) -> bool {
+    exists|i: int| from <= i < to && #[trigger] hides[i]
+}
+
+/// A reader before X sees the same as today. Today every row of the ledger is in memory. Here the first `cut` entries stay in
+/// the bucket. A page without a key, which the audit counted as clean, is then answered as with the whole ledger. Where the
+/// bucket was not read the answer is "not known", and never "lost" or "erased" without an erase.
+fn a_reader_before_x_sees_the_same_as_today(
+    held: bool, left: LeftRows, Ghost(hides): Ghost<Seq<bool>>, Ghost(cut): Ghost<int>,
+) -> (out: KeylessPage)
+    requires
+        0 <= cut <= hides.len(),
+        held == explained(hides, cut, hides.len() as int),
+        left is Nothing ==> !explained(hides, 0, cut),
+        left matches LeftRows::Read(says) ==> says == explained(hides, 0, cut),
+    ensures
+        out is Erased ==> explained(hides, 0, hides.len() as int),
+        out is Lost ==> !explained(hides, 0, hides.len() as int),
+        out is NotKnown ==> left is NotKnown,
+{
+    let out = judged(held, left);
+    proof {
+        let end = hides.len() as int;
+        if explained(hides, cut, end) {
+            let i = choose|i: int| cut <= i < end && #[trigger] hides[i];
+            assert(0 <= i < end && hides[i]);
+        }
+        if explained(hides, 0, cut) {
+            let i = choose|i: int| 0 <= i < cut && #[trigger] hides[i];
+            assert(0 <= i < end && hides[i]);
+        }
+        if explained(hides, 0, end) {
+            let i = choose|i: int| 0 <= i < end && #[trigger] hides[i];
+            if i < cut { assert(0 <= i < cut && hides[i]); } else { assert(cut <= i < end && hides[i]); }
+        }
+    }
+    out
 }
 
 }

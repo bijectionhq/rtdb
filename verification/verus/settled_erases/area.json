@@ -1,8 +1,9 @@
 {
-  "summary": "How far the ledger of a database is settled. A review makes five readings in one order, and one that fails or comes before its turn ends it. The record rises by one finished review of the next entry, so it never passes an erase that is not settled. A database that joined the family after the receipt ended or was born clean, so none holds the record for ever, and one that nobody asked for its deadlines keeps an entry that names versions. That a reading says what its step names, and that the record is written by conditional exchange, stays with the callers.",
+  "summary": "How far the ledger of a database is settled. A review makes five readings in one order, and one that fails or comes before its turn ends it. The record rises by one finished review of the next entry, so it never passes an erase that is not settled. A database that joined the family after the receipt ended or was born clean, so none holds the record for ever, and one that nobody asked for its deadlines keeps an entry that names versions. That a reading says what its step names, and that the record is written by conditional exchange, stays with the callers. A page without a key is answered as with the whole ledger, although the first entries stay in the bucket. That the rows are the ones that were left out, and that a failed read is passed as such, stays with the callers.",
   "caller_sources": [
     "rust/crates/erase-ledger/src/settled.rs",
-    "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
+    "rust/crates/erasure/src/passes/collection/erase_retirement.rs",
+    "rust/crates/fold-persisted/src/read.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -19,7 +20,9 @@
     "proof::family::all_answered": "rust/crates/erase-ledger/src/settled/family.rs",
     "proof::family::second_reading": "rust/crates/erase-ledger/src/settled/family.rs",
     "proof::laws::the_record_rises_once_each_fork_that_joined_was_read_or_ended": "verification/verus/settled_erases/laws.rs",
-    "proof::laws::a_fork_that_was_not_asked_keeps_the_times_of_the_entry": "verification/verus/settled_erases/laws.rs"
+    "proof::laws::a_fork_that_was_not_asked_keeps_the_times_of_the_entry": "verification/verus/settled_erases/laws.rs",
+    "proof::page::judged": "rust/crates/erase-ledger/src/settled/page.rs",
+    "proof::laws::a_reader_before_x_sees_the_same_as_today": "verification/verus/settled_erases/laws.rs"
   },
   "controls": {
     "the_family_is_read_before_the_images": {
@@ -137,6 +140,57 @@
         {
           "file": "rust/crates/erase-ledger/src/settled/family.rs",
           "function": "second_reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_audits_keyless_page_is_lost": {
+      "defect": "The rows that were read back are not asked, so a page that the audit counted as clean is a loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/page.rs",
+          "find": "LeftRows::Read(true) => KeylessPage::Erased,",
+          "replace": "LeftRows::Read(true) => KeylessPage::Lost,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/page.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_ledger_is_no_mask": {
+      "defect": "A ledger that could not be read counts as one that names nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/page.rs",
+          "find": "LeftRows::NotKnown => KeylessPage::NotKnown,",
+          "replace": "LeftRows::NotKnown => KeylessPage::Lost,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/page.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_ledger_is_an_erase": {
+      "defect": "A ledger that could not be read explains the loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/page.rs",
+          "find": "LeftRows::NotKnown => KeylessPage::NotKnown,",
+          "replace": "LeftRows::NotKnown => KeylessPage::Erased,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/page.rs",
+          "function": "judged",
           "category": "postcondition not satisfied"
         }
       ]

@@ -358,6 +358,16 @@ impl HeadState {
         self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(erased))
     }
 
+    /// This head under masks that hold every erased row of `tables` ([`Snapshot::whole_masks`]), and what holds the memory of the
+    /// rows that were read for it. It is the head itself where its masks left out none of them.
+    pub async fn whole(
+        &self, tables: &std::collections::BTreeSet<TableRef>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<(std::borrow::Cow<'_, Self>, Option<crate::snapshot::LeftRows>)> {
+        let (masks, left) = self.snapshot().whole_masks(Some(tables), memory).await?;
+        if left.is_none() { return Ok((std::borrow::Cow::Borrowed(self), None)); }
+        Ok((std::borrow::Cow::Owned(self.with_lineage_erasures(masks)), left))
+    }
+
     /// This head as [`Snapshot::without_masks`] reads it.
     pub fn without_masks(&self) -> Self {
         self.clone().with_snapshot(self.snapshot().clone().without_masks())

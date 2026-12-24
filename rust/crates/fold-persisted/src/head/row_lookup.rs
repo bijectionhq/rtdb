@@ -317,7 +317,7 @@ impl HeadState {
         &self, storage: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
         tables: &BTreeSet<TableRef>, cut: rtdb_value::coord::TimedCut,
     ) -> Result<ConsumedRows> {
-        let masks = crate::read::masks(self);
+        let (masks, _left) = self.snapshot().whole_masks(Some(tables), memory).await?;
         let mut consumed = ConsumedRows::default();
         for table in tables {
             if !self.snapshot().contains_table(table) { continue; }

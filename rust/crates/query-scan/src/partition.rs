@@ -409,6 +409,8 @@ pub struct PartitionRead<W: ScanEvaluator> {
     pub visibility: ReadVisibility,
     /// The inclusive IID range the scan is confined to, by its fragment's prefix and its `_id` range predicates; every IID, otherwise.
     pub confined: Option<(Iid, Iid)>,
+    /// The rows of old erases that the scan reads from the ledger, once for all its partitions, where a page has no key.
+    pub asked: Arc<rtdb_fold_persisted::read::AskedLedger>,
 }
 
 pub struct PartitionScan<W: ScanEvaluator> {
@@ -808,10 +810,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     system_from: (temporal.min_system_from, temporal.max_system_from),
                     valid: (temporal.min_valid_from, temporal.max_valid_to),
                 };
-                rtdb_fold_persisted::read::explain_missing_page_remasked(&self.read.snapshot, &self.read.scan.table.name.table, &missing).await
+                rtdb_fold_persisted::read::explain_missing_page_remasked(
+                    &self.read.snapshot, &self.read.scan.table.name.table, &missing, &self.read.asked, self.read.evaluator.memory(),
+                ).await
                     .map_err(|refused| match error.context.get(rtdb_fold_persisted::errors::LOST_FILE) {
-                        Some(file) => refused.with_context(rtdb_fold_persisted::errors::LOST_FILE, file.clone()),
-                        None => refused,
+                        // A ledger that could not be read says nothing against the file.
+                        Some(file) if refused.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => refused.with_context(rtdb_fold_persisted::errors::LOST_FILE, file.clone()),
+                        _ => refused,
                     })?;
                 let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
                 self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, _reservation: reservation });
@@ -1947,6 +1952,7 @@ mod pruning_tests {
             canonical_entity_iids: false,
             visibility,
             confined: None,
+            asked: Arc::default(),
         };
         let obs = RecordingObservation::new();
         let mut partition_scan = PartitionScan::new(read, obs.clone());

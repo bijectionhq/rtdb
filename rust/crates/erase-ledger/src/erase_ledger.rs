@@ -1158,10 +1158,18 @@ pub async fn subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: u
 
 /// Opens an entry and its pages for a scan whose caller fences retirement across the whole read.
 async fn open_subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<(Entry, ErasedSubjects)> {
+    open_subjects_of(store, domain, issuer, position, None).await
+}
+
+/// [`open_subjects`] with the pages of `wanted` alone, or of every table.
+async fn open_subjects_of(
+    store: &UnitStore, domain: &str, issuer: Uuid, position: u64, wanted: Option<&BTreeSet<TableRef>>,
+) -> Result<(Entry, ErasedSubjects)> {
     let entry = open_entry(store, domain, issuer, position).await?;
     let mut tables: BTreeMap<TableRef, BTreeMap<Iid, u64>> = BTreeMap::new();
     let mut versions: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<EraseMark>>> = BTreeMap::new();
     for (index, (table, pages)) in entry.tables.iter().enumerate() {
+        if wanted.is_some_and(|wanted| !wanted.contains(table)) { continue; }
         for number in 0..*pages {
             let PageSubjects { whole, exact, .. } = page(store, domain, issuer, position, entry.page_set, index, number).await?;
             if !whole.is_empty() { tables.entry(table.clone()).or_default().extend(whole); }
@@ -1946,6 +1954,23 @@ impl ErasureReader {
         Ok(erasures)
     }
 
+    /// The rows of `tables`, or of every table, that the entry of `issuer` at `position` names, for masks that left them in the
+    /// ledger ([`LineageErasures::leave_out`]). An entry or a page that does not open refuses
+    /// `rtdb.erasure/erases-not-known`, whatever the cause, so that nobody takes it for "no erase names the row".
+    pub async fn left_out_rows(
+        &self, issuer: [u8; 16], position: u64, tables: Option<&BTreeSet<TableRef>>,
+    ) -> Result<([u8; 16], ErasedSubjects)> {
+        let (store, domain, database) = (self.store.as_ref(), self.domain.as_str(), Uuid::from_bytes(issuer));
+        let read = open_subjects_of(store, domain, database, position, tables).await;
+        // A retired entry is gone for good. That has an answer of its own.
+        match retirement::require_entry(store, domain, database, position).await {
+            Err(retired) if retired.code == crate::errors::ERASE_RETIRED => return Err(retired),
+            Err(error) => return Err(not_known(error)),
+            Ok(()) => {}
+        }
+        read.map(|(_, subjects)| (issuer, subjects)).map_err(not_known)
+    }
+
     /// Re-reads each ancestor's masking mark once afresh past `ledgers` and returns updated lineage erasures if any
     /// ancestor moved. Returns `Ok(None)` when no masking marks are configured or no ancestor moved.
     pub async fn remasked(
@@ -1979,6 +2004,11 @@ impl ErasureReader {
         remasked.extend_inherited(&delta);
         Ok(Some(Arc::new(remasked)))
     }
+}
+
+/// The refusal of a question that needs rows of the ledger which could not be read.
+pub fn not_known(cause: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(crate::errors::ERASES_NOT_KNOWN, format!("Which rows the older erases name is not known now. Try again: {cause}"))
 }
 
 /// The newest erase of each ledger of `chain` that counts now, for a rewrite as for a read ([`ErasureReader::refresh`]).
@@ -2720,6 +2750,21 @@ mod tests {
         reader.refresh(line(&[fresh]), AncestorMarks::Fresh).await?;
         assert!(reader.require_reading()?.erasures().closes(&[7; 32]));
         Ok(())
+    }
+
+    /// Unrun. Only the pages of the asked table are read, and an entry that does not open is never "no erase".
+    #[tokio::test]
+    async fn rows_left_in_the_ledger_are_read_by_table_or_are_not_known() {
+        let (store, issuer) = (rtdb_unit_store::memory::writer(), Uuid::from_u128(72));
+        let (docs, notes) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
+        write(store.as_ref(), "test", issuer, 4, Timestamp(10), Timestamp(20), &[(docs.clone(), Iid([1; 16]), 0), (notes.clone(), Iid([2; 16]), 0)],
+            &[], &[], &[], &[issuer], None, EraseInflight::default()).await.unwrap();
+        let reader = ErasureReader::new(store, "test".into(), issuer, None);
+        let (_, read) = reader.left_out_rows(*issuer.as_bytes(), 4, Some(&[docs.clone()].into())).await.unwrap();
+        assert_eq!(read.tables.keys().collect::<Vec<_>>(), [&docs]);
+        let (_, read) = reader.left_out_rows(*issuer.as_bytes(), 4, None).await.unwrap();
+        assert_eq!(read.tables.keys().collect::<Vec<_>>(), [&docs, &notes]);
+        assert_eq!(reader.left_out_rows(*issuer.as_bytes(), 5, None).await.unwrap_err().code, crate::errors::ERASES_NOT_KNOWN);
     }
 
     #[tokio::test]

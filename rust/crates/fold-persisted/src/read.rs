@@ -9,14 +9,17 @@
 //! 3. the fork and restore caps, which the root's file view carries per file;
 //! 4. lineage erasures;
 //! 5. the missing-key law: a page whose key is lost reads as absent only where the masks of this read hide every
-//!    version it may hold, and refuses `rtdb/unit-unreadable` otherwise.
+//!    version it may hold, and refuses `rtdb/unit-unreadable` otherwise. Where the masks left rows of old erases in the
+//!    ledger, those are read first, and a ledger that cannot be read refuses `rtdb.erasure/erases-not-known`.
 
 use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_erase_ledger::settled::page::{KeylessPage, LeftRows, judged};
 pub mod capture;
 pub mod partition_share;
 pub use capture::{AdmittedCut, CapturePins, DatabaseCapture, HeldOwner, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for_read};
 
-use std::{ops::Deref, sync::Arc};
+use std::{collections::BTreeMap, ops::Deref, sync::Arc};
 
 use rtdb_value::{coord::{Cut, TimedCut, Version}, cut_selection::FloorHeld, error::{Anomaly, Result}, id::TableRef, order_time::OrderTime, timestamp::Timestamp};
 
@@ -327,12 +330,52 @@ pub fn explain_missing_page(snapshot: &Snapshot, table: &TableRef, page: &Missin
 }
 
 /// [`explain_missing_page`], and where it refuses, once more under [`Snapshot::remasked`]: an ancestor's erase may
-/// have punctured the page's key while the snapshot's read of the ancestor's mark was still leased.
-pub async fn explain_missing_page_remasked(snapshot: &Snapshot, table: &TableRef, page: &MissingPage) -> Result<()> {
+/// have punctured the page's key while the snapshot's read of the ancestor's mark was still leased. Where the masks left rows
+/// of old erases in the ledger, `asked` reads those of the table before the page counts as lost.
+pub async fn explain_missing_page_remasked(
+    snapshot: &Snapshot, table: &TableRef, page: &MissingPage, asked: &AskedLedger, memory: &Arc<MemoryBudget>,
+) -> Result<()> {
     if snapshot.lineage_erasures().explains(table, page) { return Ok(()); }
-    match snapshot.remasked().await? {
-        Some(remasked) if remasked.explains(table, page) => Ok(()),
-        _ => Err(missing_page(table)),
+    if snapshot.remasked().await?.is_some_and(|remasked| remasked.explains(table, page)) { return Ok(()); }
+    let (left, refused) = match asked.rows(snapshot, table, memory).await {
+        Ok(None) => (LeftRows::Nothing, missing_page(table)),
+        Ok(Some(rows)) => (LeftRows::Read(rows.explains(table, page)), missing_page(table)),
+        Err(unread) => (LeftRows::NotKnown, unread),
+    };
+    match judged(false, left) {
+        KeylessPage::Erased => Ok(()),
+        KeylessPage::Lost | KeylessPage::NotKnown => Err(refused),
+    }
+}
+
+/// The ledger as one question over one table reads it: once, however many pages without a key it meets, and dropped with it.
+/// A failed read is not kept.
+#[derive(Debug, Default)]
+pub struct AskedLedger(tokio::sync::OnceCell<Option<crate::snapshot::LeftRows>>);
+
+/// One head under the whole masks of each table that one question asks of ([`HeadState::whole`]). Each table is read once, and all
+/// of them are dropped with the question. A failed read is not kept.
+#[derive(Debug, Default)]
+pub struct WholeHeads(tokio::sync::Mutex<BTreeMap<TableRef, (Arc<HeadState>, crate::snapshot::LeftRows)>>);
+
+impl WholeHeads {
+    /// `head`, always the same one, under the whole masks of `table`. `None` where it holds them already.
+    pub async fn of(&self, head: &HeadState, table: &TableRef, memory: &Arc<MemoryBudget>) -> Result<Option<Arc<HeadState>>> {
+        let asked = [table.clone()].into();
+        if masks(head).left_out(Some(&asked)).is_empty() { return Ok(None); }
+        let mut read = self.0.lock().await;
+        if let Some((whole, _)) = read.get(table) { return Ok(Some(Arc::clone(whole))); }
+        let (whole, left) = head.whole(&asked, memory).await?;
+        let Some(left) = left else { return Ok(None) };
+        let whole = Arc::new(whole.into_owned());
+        read.insert(table.clone(), (Arc::clone(&whole), left));
+        Ok(Some(whole))
+    }
+}
+
+impl AskedLedger {
+    async fn rows(&self, snapshot: &Snapshot, table: &TableRef, memory: &Arc<MemoryBudget>) -> Result<Option<&crate::snapshot::LeftRows>> {
+        self.0.get_or_try_init(|| async { snapshot.left_rows(Some(&[table.clone()].into()), memory).await }).await.map(Option::as_ref)
     }
 }
 
@@ -400,7 +443,6 @@ pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
 #[cfg(test)]
 mod tests {
     use rtdb_value::error::HISTORY_WINDOW;
-    use std::collections::BTreeMap;
 
     use {rtdb_value::{id::Iid, coord::Cut as Basis}, rtdb_value::coord::SpaceId};
 
@@ -566,5 +608,18 @@ mod tests {
             "the erase masks only some of the page's versions, and a lost key forbids decrypting the rest");
         assert_eq!(read.explain_missing_page(&TableRef::new("public", "notes"), &page(5, 5, (10, 19))).unwrap_err().code.name,
             UNIT_UNREADABLE, "an erase names its table");
+    }
+
+    /// Unrun. The erase that explains the page is settled and its rows stay in the ledger, which this head cannot read.
+    #[tokio::test]
+    async fn a_punctured_page_whose_erase_stays_in_the_ledger_is_not_known_without_it() {
+        let head = head();
+        let mut short = LineageErasures::default();
+        short.leave_out([1; 16], 4, Timestamp(20), [&docs()]);
+        let read = read(&head.with_lineage_erasures(Arc::new(short)), None, head.cut()).unwrap();
+        let (asked, memory) = (AskedLedger::default(), MemoryBudget::new(1 << 20));
+        let refused = async |table: TableRef| explain_missing_page_remasked(read.snapshot(), &table, &page(5, 5, (10, 19)), &asked, &memory).await.unwrap_err().code;
+        assert_eq!(refused(docs()).await, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+        assert_eq!(refused(TableRef::new("public", "notes")).await.name, UNIT_UNREADABLE, "no erase of this table was left out");
     }
 }

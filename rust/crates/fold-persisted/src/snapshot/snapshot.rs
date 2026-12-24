@@ -87,6 +87,22 @@ struct RemaskHandle {
     ledgers: rtdb_fold_core::erasure::LedgerMark,
 }
 
+/// How many entries of a ledger one question reads at a time.
+const LEDGER_READS: usize = 16;
+
+/// Rows of old erases that one question read from the ledger ([`Snapshot::left_rows`]).
+#[derive(Debug)]
+pub struct LeftRows {
+    rows: Arc<LineageErasures>,
+    /// Held for as long as the rows are.
+    charges: Vec<Arc<rtdb_budget::memory::MemoryReservation>>,
+}
+
+impl LeftRows {
+    /// Whether an erase among them hides every version that `page` of `table` may hold.
+    pub fn explains(&self, table: &TableRef, page: &rtdb_fold_core::erasure::MissingPage) -> bool { self.rows.explains(table, page) }
+}
+
 impl std::fmt::Debug for RemaskHandle {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("RemaskHandle").finish_non_exhaustive()
@@ -278,6 +294,53 @@ impl Snapshot {
             }
             None => Ok(None),
         }
+    }
+
+    /// The rows of `tables`, or of every table, that this snapshot's masks left in the ledger, bound to its history. `None`
+    /// where they left out none of them, which costs nothing. The rows are charged to `memory` and stay for as long as the
+    /// caller keeps them, which is one question. A ledger that cannot be read refuses `rtdb.erasure/erases-not-known`.
+    pub async fn left_rows(&self, tables: Option<&BTreeSet<TableRef>>, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Option<LeftRows>> {
+        use futures::StreamExt as _;
+        use rtdb_erase_ledger::erase_ledger::{SUBJECT_BYTES, not_known};
+
+        let left = self.visible.erased.left_out(tables);
+        if left.is_empty() { return Ok(None); }
+        let handle = self.visible.remask.as_ref().ok_or_else(|| not_known("this view has no reader of its ledgers"))?;
+        let reads: Vec<_> = left.into_iter().map(|(issuer, position)| handle.reader.left_out_rows(issuer, position, tables)).collect();
+        let mut reads = futures::stream::iter(reads).buffered(LEDGER_READS);
+        let (mut rows, mut charges) = (LineageErasures::default(), Vec::new());
+        while let Some(read) = reads.next().await {
+            let (issuer, subjects) = read?;
+            let exact = subjects.versions.values().flat_map(BTreeMap::values).map(BTreeSet::len).sum::<usize>();
+            let named = subjects.tables.values().map(BTreeMap::len).sum::<usize>().saturating_add(exact);
+            // A named version takes a mask, a boundary and its place in the boundary.
+            charges.push(memory.reserve(named.saturating_mul(3).saturating_mul(SUBJECT_BYTES as usize))?);
+            rows.record_boundaries(issuer, &subjects);
+        }
+        let rows = Arc::new(rows);
+        let rows = match &self.mask_history {
+            Some(history) => project_masks(history, rows),
+            None => rows,
+        };
+        Ok(Some(LeftRows { rows, charges }))
+    }
+
+    /// This snapshot's masks with the rows of `tables` that they left in the ledger, or of every table, and what holds the
+    /// memory of those rows.
+    pub async fn whole_masks(
+        &self, tables: Option<&BTreeSet<TableRef>>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<(Arc<LineageErasures>, Option<LeftRows>)> {
+        use rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
+
+        let Some(mut left) = self.left_rows(tables, memory).await? else { return Ok((Arc::clone(&self.visible.erased), None)) };
+        // The copy is for this question alone and counts against it, beside the rows.
+        left.charges.push(memory.reserve(self.visible.erased.subjects().saturating_mul(SUBJECT_BYTES as usize))?);
+        let whole = Arc::new(self.visible.erased.with_left_rows(tables, &left.rows));
+        let whole = match &self.mask_history {
+            Some(history) => project_masks(history, whole),
+            None => whole,
+        };
+        Ok((whole, Some(left)))
     }
 
     /// `table`'s column sketches as planning reads them: none where an erase another database of the lineage issued
