@@ -111,8 +111,6 @@ impl Bucket for SecondKeyBucket {
         self.noted(self.bucket.put_retired(key, condition))
     }
 
-    fn delete<'a>(&'a self, key: &'a str) -> Reply<'a, ()> { self.noted(self.bucket.delete(key)) }
-
     fn list<'a>(&'a self, prefix: &'a str) -> Reply<'a, Vec<String>> { self.noted(self.bucket.list(prefix)) }
 
     fn list_sizes<'a>(&'a self, prefix: &'a str) -> Reply<'a, Vec<(String, Option<u64>)>> {
@@ -144,7 +142,6 @@ mod tests {
     impl Bucket for Unreachable {
         fn name(&self) -> &str { "unreachable" }
         fn versioning(&self) -> Reply<'_, Versioning> { Box::pin(std::future::pending()) }
-        fn delete<'a>(&'a self, _: &'a str) -> Reply<'a, ()> { Box::pin(std::future::pending()) }
         fn list<'a>(&'a self, _: &'a str) -> Reply<'a, Vec<String>> { Box::pin(std::future::pending()) }
     }
 

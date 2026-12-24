@@ -116,7 +116,6 @@
         "rust/crates/cell/src/disposal.rs",
         "rust/crates/erase-ledger/src/masking_mark.rs",
         "rust/crates/fold-persisted/src/persisted/page_reader.rs",
-        "rust/crates/host/src/logkeeper_logs.rs",
         "rust/crates/lineage/src/lineage.rs",
         "rust/crates/lineage/src/lineage/hold_fence.rs",
         "rust/crates/lineage/src/lineage_secrets.rs",

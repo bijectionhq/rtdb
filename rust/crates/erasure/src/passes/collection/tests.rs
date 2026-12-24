@@ -490,15 +490,6 @@ impl Bucket for RecoveryBucket {
     fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         self.objects.list(prefix)
     }
-
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
-        Box::pin(async move {
-            if self.refuse_writes.load(std::sync::atomic::Ordering::SeqCst) {
-                return Err(RegisterError::Busy);
-            }
-            self.objects.delete(path).await
-        })
-    }
 }
 
 async fn keyrings_with_interruptible_recovery() -> (Arc<rtdb_keys::keyrings::UnitKeyrings>, Arc<RecoveryBucket>) {

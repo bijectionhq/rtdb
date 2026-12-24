@@ -1397,13 +1397,6 @@ impl Bucket for CrashingBucket {
     fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         self.inner.list(prefix)
     }
-
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
-        if self.crashed.load(Ordering::SeqCst) {
-            return Box::pin(async { Err(RegisterError::Failed("the pass crashed".into())) });
-        }
-        self.inner.delete(path)
-    }
 }
 
 /// A cell whose key home crashes where the returned [`Crash`] says, and a way to recover it.
@@ -1459,10 +1452,6 @@ impl Bucket for HeldBucket {
 
     fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         self.inner.list(prefix)
-    }
-
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
-        self.inner.delete(path)
     }
 }
 
@@ -1754,8 +1743,6 @@ impl Bucket for RecoveryRefusing {
     fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         self.inner.list(prefix)
     }
-
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> { self.inner.delete(path) }
 }
 
 #[tokio::test]
@@ -1828,10 +1815,6 @@ impl Bucket for ServingOutage {
 
     fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         Box::pin(async move { self.reached()?; self.inner.list(prefix).await })
-    }
-
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
-        Box::pin(async move { self.reached()?; self.inner.delete(path).await })
     }
 }
 
@@ -3495,8 +3478,6 @@ impl Bucket for HoldingBucket {
     fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         self.inner.list(prefix)
     }
-
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> { self.inner.delete(path) }
 }
 
 #[tokio::test]
@@ -3632,8 +3613,6 @@ impl Bucket for ContendingBucket {
     fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         self.inner.list(prefix)
     }
-
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> { self.inner.delete(path) }
 }
 
 /// A small file's erase whose every swap loses to a rival successor: the cell, and the erase's deadline.

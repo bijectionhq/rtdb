@@ -3608,10 +3608,6 @@ use rtdb_adapter_server::data::service::DataRoutes;
             fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
                 self.bucket.list(prefix)
             }
-
-            fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
-                self.bucket.delete(path)
-            }
         }
 
         let recovery = Arc::new(LaggingRecovery {

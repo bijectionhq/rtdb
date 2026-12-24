@@ -1455,13 +1455,6 @@ impl Bucket for FailingBucket {
     fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         self.inner.list(prefix)
     }
-
-    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, std::result::Result<(), RegisterError>> {
-        if self.failing.load(Ordering::SeqCst) {
-            return Box::pin(async { Err(RegisterError::Failed("the key home refuses writes".into())) });
-        }
-        self.inner.delete(path)
-    }
 }
 
 /// Keyrings in memory whose key home refuses every write while the returned flag is set.

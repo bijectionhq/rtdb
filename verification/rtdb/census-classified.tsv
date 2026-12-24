@@ -1348,7 +1348,6 @@ rust/crates/host/src/health.rs	shutdown	shell	one cancellation
 rust/crates/host/src/host_effects.rs	install_logging	shell	installs one subscriber for the process; open callees: build_subscriber (host/src/logging.rs)
 rust/crates/host/src/logging.rs	incident_lines	shell	one atomic load; open callees: load (host/src/logging/template.rs)
 rust/crates/host/src/logkeeper_logs.rs	client	shell	takes the log of the tier
-rust/crates/host/src/logkeeper_logs.rs	delete	shell	passes the call to the inner bucket
 rust/crates/host/src/logkeeper_logs.rs	encode_cursor_token	shell	passes the cursor to encode_keeper_cursor
 rust/crates/host/src/logkeeper_logs.rs	get	shell	passes the call to the inner bucket
 rust/crates/host/src/logkeeper_logs.rs	list	shell	passes the call to the inner bucket

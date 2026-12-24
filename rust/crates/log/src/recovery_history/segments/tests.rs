@@ -30,10 +30,6 @@ impl Bucket for Archive {
         Box::pin(async { Ok(Versioning::Unversioned) })
     }
 
-    fn delete<'a>(&'a self, _: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
-        panic!("history retirement keeps the object name")
-    }
-
     fn list<'a>(&'a self, _: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
         panic!("segment shipping opens exact names")
     }

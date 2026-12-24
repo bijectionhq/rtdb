@@ -1446,10 +1446,6 @@ mod tests {
         fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
             self.inner.list(prefix)
         }
-
-        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
-            self.inner.delete(path)
-        }
     }
 
     async fn pausing_keyring_reads(
@@ -1796,8 +1792,6 @@ mod tests {
         fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
 
         fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> { self.inner.list(prefix) }
-
-        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> { self.inner.delete(path) }
     }
 
     /// A refusal as moved tells an erase job that it may destroy the patches it was about to name, so a swap that
@@ -2046,10 +2040,6 @@ mod tests {
         fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
             self.inner.list(prefix)
         }
-
-        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
-            self.inner.delete(path)
-        }
     }
 
     /// Keyrings over a serving-region bucket and a recovery-region bucket the test can take out of reach.
@@ -2256,7 +2246,6 @@ mod tests {
         fn name(&self) -> &str { self.inner.name() }
         fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> { self.inner.versioning() }
         fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> { self.inner.list(prefix) }
-        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> { self.inner.delete(path) }
     }
 
     #[tokio::test]

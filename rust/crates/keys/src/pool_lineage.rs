@@ -223,10 +223,6 @@ mod tests {
         fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
             self.bucket.list(prefix)
         }
-
-        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
-            self.bucket.delete(path)
-        }
     }
 
     #[tokio::test]

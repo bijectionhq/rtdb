@@ -123,10 +123,6 @@ impl logkeeper_proto::Bucket for RecoveryKeyBucket {
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
         self.inner.put_retired(path, condition)
     }
-
-    fn delete<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_proto::RegisterError>> {
-        self.inner.delete(path)
-    }
 }
 
 /// What the process's certificate lets it write through its log tier (premise X-23).

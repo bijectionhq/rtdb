@@ -242,7 +242,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     }
 
     let root = hint_members_key("cell", &logkeeper_contract::Zone::new("euw1-az1").unwrap(), HintBucket::ROOT);
-    objects.delete(&root).await.unwrap();
+    objects.lose(&root);
     assert_eq!(tier.refresh_keepers().await, Err(Refusal::Corrupted),
         "a provisioned zone root the store answers absent fails the refresh, never reads as an empty zone");
 }
