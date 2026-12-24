@@ -14,7 +14,7 @@ use {
     crate::expressions::{ArrowPredicate, ArrowPredicateAdmission},
     rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, expression_value, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, periods, poll_nested_batch},
 };
-use crate::expression_execution::{ExpressionExecution, is_of_the_query};
+use crate::expression_execution::ExpressionExecution;
 use crate::flat_keys::KeyColumn;
 use crate::hash_split::{Step, Walk};
 use crate::invalid;
@@ -963,7 +963,7 @@ impl Spec {
                 };
                 match passes {
                     Ok(false) => {}
-                    Err(error) if is_of_the_query(&error) => return Err(error),
+                    Err(error) if !rtdb_lang::is_of_a_row(&error.kind) => return Err(error),
                     _ => {
                         self.work.check_cancelled()?;
                         return Err(error.clone());

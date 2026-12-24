@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_value::error::Result;
-use crate::{expression_execution::{ExpressionExecution, is_of_the_query}, expressions::{BatchRow, project_batch}, invalid};
+use crate::{expression_execution::ExpressionExecution, expressions::{BatchRow, project_batch}, invalid};
 use rtdb_budget::paid::PaidVec;
 use rtdb_columnar::{BoxBatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}, poll_nested_batch};
 use rtdb_value::{error::Anomaly, value::Value};
@@ -158,7 +158,7 @@ impl KeyedBatches {
         batch.validate_readable(context.as_ref())?;
         match project_batch(&self.programs, 0, &self.execution, &batch) {
             Ok(keyed) => Ok(Some((keyed, None))),
-            Err(error) if !self.can_fail || is_of_the_query(&error) => Err(error),
+            Err(error) if !self.can_fail || !rtdb_lang::is_of_a_row(&error.kind) => Err(error),
             Err(_) => self.row_by_row(&batch).await.map(Some),
         }
     }
@@ -184,7 +184,7 @@ impl KeyedBatches {
                 let input = BatchRow { batch, row, admit_dates: true };
                 let value = match self.execution.evaluate_invocation_row(&scope, key, rtdb_eval::ExpressionRow::Borrowed(&input)).await {
                     Ok(value) => value,
-                    Err(error) if is_of_the_query(&error) => return Err(error),
+                    Err(error) if !rtdb_lang::is_of_a_row(&error.kind) => return Err(error),
                     Err(error) => {
                         context.check_cancelled()?;
                         if failure.is_none() { *failure = Some(error); }

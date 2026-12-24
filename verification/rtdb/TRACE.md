@@ -1360,6 +1360,7 @@ The table says what is registered. A run record says what passed.
 | [`row_chains`](../verus/row_chains/area.json) | 22 | 13 | `rust/crates/query-operators/src/row_chains.rs` |
 | [`row_envelopes`](../verus/row_envelopes/area.json) | 7 | 6 | `rust/crates/typed/src/changes/envelope.rs`, `rust/crates/typed/src/changes/window_step.rs` |
 | [`row_estimate`](../verus/row_estimate/area.json) | 3 | 3 | `rust/crates/plan/src/row_estimate.rs` |
+| [`row_failure`](../verus/row_failure/area.json) | 1 | 3 | `rust/crates/lang/src/row_failure.rs` |
 | [`row_identity`](../verus/row_identity/area.json) | 34 | 34 | `rust/crates/value/src/id/entity.rs`, `rust/crates/value/src/id/iid.rs`, `rust/crates/value/src/id/placement_rule.rs`, `rust/crates/value/src/id/table.rs` |
 | [`row_mask`](../verus/row_mask/area.json) | 2 | 2 | `rust/crates/eval/src/row_mask.rs` |
 | [`row_need`](../verus/row_need/area.json) | 5 | 5 | `rust/crates/plan/src/row_need.rs` |

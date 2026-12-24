@@ -108,7 +108,7 @@ async fn text_to_varbinary_uses_hexadecimal_digits_and_reports_utf16_offsets() {
         ("😀", "Illegal hexadecimal character 0x3D at index 0."),
     ] {
         let error = query("SELECT CAST($1 AS VARBINARY)", vec![V::Utf8(input.into())]).await.unwrap_err();
-        assert_eq!(error.code.name, "rtdb.query-operators/unknown");
+        assert_eq!(error.code.name, "rtdb.lang/cast-error");
         assert_eq!(error.message.as_deref(), Some(expected));
     }
 }

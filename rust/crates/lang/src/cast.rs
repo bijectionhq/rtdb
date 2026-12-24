@@ -499,7 +499,7 @@ fn cast_to_logical(value: &Value, ty: &LogicalType, ctx: &EvalContext<'_>) -> Re
 }
 
 fn cast_hex(text: &str) -> Result<Vec<u8>> {
-    let error = |message| Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, message);
+    let error = |message: String| cast_err(message);
     let len = text.encode_utf16().count();
     if len % 2 != 0 {
         return Err(error(format!("Odd number of characters {len}.")));

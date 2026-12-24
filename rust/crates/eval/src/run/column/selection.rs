@@ -194,7 +194,7 @@ impl ProgramRun<'_> {
                     });
                 }
                 match self.eval_vector_case(None, branches, otherwise, data_type, batch, mask, ctx) {
-                    Err(error) if len > 1 && is_of_a_row(&error) => {
+                    Err(error) if len > 1 && is_of_a_row(&error.kind) => {
                         // A branch-wide pass can reach a later row first. Replay nonvolatile branches
                         // in input order to report the first reached value error.
                         for row in mask.iter() {
@@ -357,12 +357,12 @@ impl ProgramRun<'_> {
         // The truth that decides alone (`truth::absorbs`): false for AND, true for OR.
         let absorbing = if and { Definite::IsFalse } else { Definite::IsTrue };
         let first = match self.operand(Some(connective), left, batch, mask, ctx) {
-            Err(error) if is_of_a_row(&error) => {
+            Err(error) if is_of_a_row(&error.kind) => {
                 ctx.check_cancelled()?;
                 if len == 1 {
                     return match self.operand(Some(connective), right, batch, mask, ctx) {
                         Ok(right) if truth::connected(and, None, right.iter().next()).is_some() => Ok(right),
-                        Err(other) if !is_of_a_row(&other) => Err(other),
+                        Err(other) if !is_of_a_row(&other.kind) => Err(other),
                         _ => Err(error),
                     };
                 }

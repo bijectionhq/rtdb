@@ -1,0 +1,69 @@
+{
+  "summary": "Which failures belong to a row, so that a false conjunct or another row can let them go, and which stop the query (is_of_a_row). Read, not proved: that each reader asks it, and that the code of a failure has the right kind.",
+  "caller_sources": [
+    "rust/crates/eval/src/run.rs",
+    "rust/crates/eval/src/run/column/selection.rs",
+    "rust/crates/query-operators/src/expression_execution.rs",
+    "rust/crates/query-operators/src/join_key.rs",
+    "rust/crates/query-operators/src/batch_join.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_failure::is_of_a_row": "rust/crates/lang/src/row_failure.rs"
+  },
+  "controls": {
+    "memory_that_runs_out_is_let_go": {
+      "defect": "A query without memory answers as if a row had failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/row_failure.rs",
+          "find": "        Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)) => false,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/row_failure.rs",
+          "function": "is_of_a_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_broken_invariant_is_let_go": {
+      "defect": "A false conjunct hides a fault of the engine.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/row_failure.rs",
+          "find": "| Kind::Interrupted(_)\n        | Kind::Fault(_) | Kind::Route(_) => false",
+          "replace": "| Kind::Interrupted(_)\n        | Kind::Route(_) => false,\n        Kind::Fault(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/row_failure.rs",
+          "function": "is_of_a_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_form_that_is_not_supported_stops_the_query": {
+      "defect": "A pattern that is not supported fails a query whose other conjunct is false for the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/row_failure.rs",
+          "find": "Kind::Incorrect(_) | Kind::Unsupported(_) => true,",
+          "replace": "Kind::Incorrect(_) => true,\n        Kind::Unsupported(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/row_failure.rs",
+          "function": "is_of_a_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -14,7 +14,7 @@ use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
 use rtdb_columnar::ArrowCell;
 #[cfg(test)]
 use rtdb_columnar::ChargedColumn;
-use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, ScalarId};
+use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, ScalarId, is_of_a_row};
 use rtdb_lang::kernel::{ArgumentOrder, LiteralNull, OperandAccess};
 use rtdb_plan::{BinaryOp, SubscriptBase, UnaryOp};
 use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
@@ -198,9 +198,9 @@ impl<'a> ProgramRun<'a> {
         };
         crate::nested(|| match self.passes(left, input, ctx) {
             Ok(true) => self.passes(right, input, ctx),
-            Err(error) if is_of_a_row(&error) => match self.passes(right, input, ctx) {
+            Err(error) if is_of_a_row(&error.kind) => match self.passes(right, input, ctx) {
                 Ok(false) => Ok(false),
-                Err(other) if !is_of_a_row(&other) => Err(other),
+                Err(other) if !is_of_a_row(&other.kind) => Err(other),
                 _ => Err(error),
             },
             result => result,
@@ -976,7 +976,7 @@ impl<'a> ProgramRun<'a> {
                 // The truth of an operand, or the error with which it fails for this row. An error that stops the query leaves here.
                 let mut operand = |node: &ProgramNode| -> Result<Result<Option<bool>>> {
                     match value(node).and_then(|value| boolean(&value)) {
-                        Err(error) if !is_of_a_row(&error) => Err(error),
+                        Err(error) if !is_of_a_row(&error.kind) => Err(error),
                         truth => Ok(truth),
                     }
                 };
@@ -1058,12 +1058,6 @@ fn conjuncts(node: &ProgramNode) -> Option<(&ProgramNode, &ProgramNode)> {
 
 fn no_truth_value() -> Anomaly {
     Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Predicate must evaluate to a boolean")
-}
-
-/// Whether `error` says that an expression has no value for a row, and not that the query stops, such as for want of memory.
-fn is_of_a_row(error: &Anomaly) -> bool {
-    use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
-    matches!(error.kind, Kind::Incorrect(_)) && !matches!(error.kind, Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)))
 }
 
 fn row_missing() -> Anomaly {
