@@ -342,7 +342,7 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
     let node = PartnerRecovery::new(PartnerRecoveryPorts {
         active, cell: name.clone(), region: RECOVERY.into(), clock: Arc::new(KeeperAt(clock.clone())),
         view: partner_witness.clone(), source: Arc::new(surviving),
-        plane: ReplacementPlane::new(name, partner.store().clone(), families, Arc::new(roots)),
+        plane: ReplacementPlane::new(name, partner.store().clone(), families, Arc::new(roots), Arc::new(KeeperAt(clock.clone()))),
     });
     let (certificate, view) = partner_witness.latest(SOURCE_CELL).await.unwrap().unwrap();
     let point = verify_cell_cut(&certificate, SOURCE_CELL, &view).unwrap();

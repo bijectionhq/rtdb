@@ -1,4 +1,4 @@
-use minicbor::{Decoder, Encoder, data::Type};
+use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::signed::SigningDomain;
 use rtdb_trust::capability::Attestable;
 use rtdb_value::id::TableRef;
@@ -23,44 +23,40 @@ impl Attestable for RowDueStatement {
     const DOMAIN: SigningDomain = SigningDomain::RowDue;
     const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
 
-    #[allow(clippy::expect_used, reason = "Writing to a Vec cannot fail.")]
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut buffer = Encoder::new(Vec::new());
-        buffer.array(13).and_then(|b| {
-            b.str(&self.cell)?.str(&self.pool)?.bytes(&self.database)?.u64(self.writer_epoch)?
-                .str(&self.table.schema)?.str(&self.table.table)?.bytes(&self.row_key)?.str(&self.purpose)?
-                .i64(self.at_micros)?.i64(self.fired_at_micros)?.bytes(&self.event_id)?.bytes(&self.edit_generation)?;
-            match &self.certificate {
-                Some(certificate) => b.bytes(certificate),
-                None => b.null(),
-            }
-        }).expect("Vec write");
-        buffer.into_writer()
+        let mut buffer = Writer::new();
+        buffer.array(13).str(&self.cell).str(&self.pool).bytes(&self.database).u64(self.writer_epoch)
+            .str(&self.table.schema).str(&self.table.table).bytes(&self.row_key).str(&self.purpose)
+            .i64(self.at_micros).i64(self.fired_at_micros).bytes(&self.event_id).bytes(&self.edit_generation);
+        match &self.certificate {
+            Some(certificate) => buffer.bytes(certificate),
+            None => buffer.null(),
+        };
+        buffer.finish()
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(13) {
+        let mut decoder = Reader::new(bytes);
+        if decoder.array()? != 13 {
             return None;
         }
-        let cell = decoder.str().ok()?.to_owned();
-        let pool = decoder.str().ok()?.to_owned();
-        let database = decoder.bytes().ok()?.try_into().ok()?;
-        let writer_epoch = decoder.u64().ok()?;
-        let table = TableRef::new(decoder.str().ok()?, decoder.str().ok()?);
-        let row_key = decoder.bytes().ok()?.to_vec();
-        let purpose = decoder.str().ok()?.to_owned();
-        let at_micros = decoder.i64().ok()?;
-        let fired_at_micros = decoder.i64().ok()?;
-        let event_id = decoder.bytes().ok()?.try_into().ok()?;
-        let edit_generation = decoder.bytes().ok()?.try_into().ok()?;
-        let certificate = if decoder.datatype().ok()? == Type::Null {
-            decoder.null().ok()?;
+        let cell = decoder.str()?.to_owned();
+        let pool = decoder.str()?.to_owned();
+        let database = decoder.bytes()?.try_into().ok()?;
+        let writer_epoch = decoder.u64()?;
+        let table = TableRef::new(decoder.str()?, decoder.str()?);
+        let row_key = decoder.bytes()?.to_vec();
+        let purpose = decoder.str()?.to_owned();
+        let at_micros = decoder.i64()?;
+        let fired_at_micros = decoder.i64()?;
+        let event_id = decoder.bytes()?.try_into().ok()?;
+        let edit_generation = decoder.bytes()?.try_into().ok()?;
+        let certificate = if decoder.absent()? {
             None
         } else {
-            Some(decoder.bytes().ok()?.try_into().ok()?)
+            Some(decoder.bytes()?.try_into().ok()?)
         };
-        if decoder.position() != bytes.len() {
+        if !decoder.finished() {
             return None;
         }
         Some(Self {

@@ -30,7 +30,7 @@ use rtdb_cell_due::database_dues::DatabaseDue;
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::awaited_births::AwaitedBirths;
-use crate::lifecycle::acts::{LifecycleActs, UnboundEnd, WakeBasis};
+use crate::lifecycle::acts::{ImportEnd, LifecycleActs, UnboundEnd, WakeBasis};
 use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::seat::SeatKind;
 use rtdb_cell_due::due_store::DueStore;
@@ -127,6 +127,9 @@ pub trait PoolDueWork: Send + Sync {
     /// Removes what a birth attempt wrote for `db` after its disposal finished. Does nothing for any other database.
     /// Answers false while the disposal is under way, which reads both records and then can no longer remove them.
     async fn withdraw_late_birth(&self, db: Db) -> Result<bool>;
+    /// Until when the family of `db` can be imported, for a `db` that recorded its birth as an import from a lost region and
+    /// was never admitted to disposal. `None` for any other database.
+    async fn import_window(&self, db: Db) -> Result<Option<rtdb_reclaim::ImportWindow>>;
     /// Drains and settles an abandoned fork staging attempt (T9a). Returns [`FireOutcome::NotYet`]
     /// when logical closure completed while unfenced provider handles still retain durable physical
     /// reclamation obligations, or [`FireOutcome::Done`] once the attempt is physically settled.
@@ -771,6 +774,21 @@ impl PoolDueWork for NodePoolDueWork {
         Ok(true)
     }
 
+    async fn import_window(&self, db: Db) -> Result<Option<rtdb_reclaim::ImportWindow>> {
+        use rtdb_lineage::{lineage, lineage_secrets};
+
+        let store = self.databases.opener().store();
+        let store = store.as_ref();
+        if rtdb_reclaim_ledger::collection::CollectionRecords::new(store).disposal_admitted(db.0).await?
+            || !lineage_secrets::family_root(store, db.0).await?.is_some_and(|founder| founder != db.0)
+            // The successor of a lost replacement joins the family too, and its own birth timers settle it.
+            || lineage::lineage(store, db.0).await?.parent().is_some()
+        {
+            return Ok(None);
+        }
+        Ok(lineage_secrets::replaced_regions(store, db.0).await?.images_end().map(rtdb_reclaim::ImportWindow::until))
+    }
+
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome> {
         let stages = self.databases.collection().fork_staging(child)?;
         let Some(mut observed) = stages.observe_identified(attempt).await? else {
@@ -1321,6 +1339,18 @@ impl DueExecutor for NodeDueExecutor {
                     Some(rtdb_value::timestamp::Timestamp(lo)),
                 ) {
                     return Ok(FireOutcome::NotYet);
+                }
+                // The attempt is over. It may have recorded an import and stopped before the database was born.
+                if let Some(images) = self.work.import_window(db).await? {
+                    match self.acts.end_unborn_import(db, images).await? {
+                        ImportEnd::Open => return Ok(FireOutcome::NotYet),
+                        ImportEnd::Unrecorded => {
+                            tracing::error!(target: "rtdb::incident", %db,
+                                "An imported database was born and no import record admits it; it keeps its family's lineage key until an operator drops it");
+                            return Ok(FireOutcome::NotYet);
+                        }
+                        ImportEnd::Settled | ImportEnd::Unborn => {}
+                    }
                 }
                 Ok(if self.work.withdraw_late_birth(db).await? { FireOutcome::Done } else { FireOutcome::NotYet })
             }

@@ -665,6 +665,22 @@ async fn due_report_record_and_typed_receipt_round_trip() {
     assert!(matches!(records.advance_receipt_watermark(&pool, 500).await.unwrap(), UpdateOutcome::Applied(_)));
 }
 
+/// The first report created the row and its caller never got the answer, so it did not ask for the end. The repeat finds the
+/// row that stands.
+#[tokio::test]
+async fn a_repeated_report_takes_back_the_row_of_an_ended_database() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let (cell, pool, db) = (Cell::new("c"), Pool::new("p1"), Db(Uuid::from_u128(42)));
+    let key = records.due_report_key(&pool, db).unwrap();
+    let position = ReportPosition::cover(2);
+    records.due_reports().create(&key, &DueReportRecord { position, set: DueSet::empty() }).await.unwrap();
+    let ended = format!(r#"{{"birth_key":{},"end":"dropped"}}"#, serde_json::to_string(&[7_u8; 32]).unwrap());
+    records.record_end(&cell, db, &serde_json::from_str(&ended).unwrap()).await.unwrap();
+    let repeated = records.apply_due_report(&cell, &pool, db, position, DueSet::empty()).await.unwrap();
+    assert_eq!(repeated, ApplyReportOutcome::Ignored);
+    assert!(records.due_reports().read(&key).await.unwrap().is_none());
+}
+
 #[tokio::test]
 async fn control_names_enforce_transitions_and_envelope_format() {
     let records = ControlRecords::on(RegisterStore::in_memory());

@@ -16,7 +16,7 @@ use rtdb_keys::{
     StorageDomain,
     family_head::recovery::{
         RecoveryActivation, RecoveryAuthority, RecoveryCustody,
-        cell::CellRecoveryRead,
+        cell::{CellRecoveryRead, KeeperClock},
         buckets::{BucketGenerations, BucketSchedule},
         family_state::FamilyHeads,
         witness::{RecoveryWitness, authority::WriterTenures, tenure::KeeperTenures},
@@ -71,15 +71,15 @@ impl PartnerOpeningPorts {
         logs: PoolLog,
     ) -> PartnerRecovery {
         let Self { active, region, view, source } = self;
-        let clock = Arc::new(PoolKeeperClock::new(logs));
+        let clock: Arc<dyn KeeperClock> = Arc::new(PoolKeeperClock::new(logs));
         PartnerRecovery::new(PartnerRecoveryPorts {
             active,
             cell: cell.clone(),
             region,
-            clock,
+            clock: Arc::clone(&clock),
             view,
             source,
-            plane: ReplacementPlane::new(cell, units, families, root),
+            plane: ReplacementPlane::new(cell, units, families, root, clock),
         })
     }
 }

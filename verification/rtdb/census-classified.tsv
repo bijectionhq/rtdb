@@ -2098,7 +2098,7 @@ rust/crates/store/src/register.rs	get_tagged	shell	one tagged read of the regist
 rust/crates/store/src/register.rs	law_outcome	shell	passes its tagged form to settled_tagged_write of the law, which decides; open callees: tagged (this file)
 rust/crates/store/src/register.rs	list_page	shell	one listing of the register space after the family check; open callees: check_family (this file), list (this file)
 rust/crates/store/src/register.rs	or_contended	shell	passes on the outcome of cas_update and turns Contended into its error
-rust/crates/store/src/register.rs	prepare_delete	shell	copies the observed tag and write id into the prepared delete after the family checks; open callees: check_family (this file), require_delete (this file)
+rust/crates/store/src/register.rs	prepare_delete	shell	copies the observed tag and write id into the prepared delete after the family checks; open callees: check_family (this file)
 rust/crates/store/src/register.rs	read	shell	drops the write id from what read_identified returns; open callees: read_identified (this file)
 rust/crates/store/src/register.rs	read_identified	shell	one tagged read; decode_envelope_with_id decides whether the bytes are a value of the family; open callees: check_family (this file), decode_envelope_with_id (this file)
 rust/crates/store/src/register.rs	read_if_changed	shell	drops the write id from what read_if_changed_identified returns; open callees: read_if_changed_identified (this file)

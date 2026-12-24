@@ -144,6 +144,11 @@
           "file": "rust/crates/value/src/order/key.rs",
           "find": "OrderKey::Set(_) => 21,",
           "replace": "OrderKey::Set(_) => 20,"
+        },
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "find": "Self::Set(_) => 21,",
+          "replace": "Self::Set(_) => 20,"
         }
       ],
       "expect": [
@@ -161,6 +166,11 @@
           "file": "rust/crates/value/src/order/key.rs",
           "find": "        OrderKey::Instant(instant) => Some(place_at(instant)),\n",
           "replace": "        OrderKey::Instant(instant) => Some(place_at(instant)),\n        OrderKey::TimeNanos(nanos) => Some(TimePlace::At { seconds: nanos, nanos: 0 }),\n"
+        },
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "find": "            Self::Instant(instant) => Some(TimePlace::at(*instant)),\n",
+          "replace": "            Self::Instant(instant) => Some(TimePlace::at(*instant)),\n            Self::TimeNanos(nanos) => Some(TimePlace::At { seconds: *nanos, nanos: 0 }),\n"
         }
       ],
       "expect": [

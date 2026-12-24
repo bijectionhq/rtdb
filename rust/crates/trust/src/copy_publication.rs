@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use minicbor::{Decoder, Encoder, data::Type};
+use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::{KeyDigest, PublicKey, signed::{Signable, Signed, SigningDomain}};
 use rtdb_domain::{
     names::CellName,
@@ -16,7 +16,6 @@ use rtdb_domain::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::capability::written;
 
 /// The exact publication a client consents to.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -48,76 +47,73 @@ impl Signable for CopyPublication {
     const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut encoder = Encoder::new(Vec::new());
-        written(encode(&mut encoder, self));
-        encoder.into_writer()
+        let mut encoder = Writer::new();
+        encode(&mut encoder, self);
+        encoder.finish()
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
+        let mut decoder = Reader::new(bytes);
         let publication = decode(&mut decoder)?;
-        (decoder.position() == bytes.len()).then_some(publication)
+        decoder.finished().then_some(publication)
     }
 }
 
-type Encoded<'a> = std::result::Result<&'a mut Encoder<Vec<u8>>, minicbor::encode::Error<std::convert::Infallible>>;
-
-fn encode<'a>(encoder: &'a mut Encoder<Vec<u8>>, publication: &CopyPublication) -> Encoded<'a> {
-    encoder.array(6)?.str(publication.cell.as_str())?.bytes(&publication.child)?.bytes(&publication.fork_retry_key)?;
+fn encode<'a>(encoder: &'a mut Writer, publication: &CopyPublication) -> &'a mut Writer {
+    encoder.array(6).str(publication.cell.as_str()).bytes(&publication.child).bytes(&publication.fork_retry_key);
     match &publication.name {
-        Some(name) => encoder.str(name)?,
-        None => encoder.null()?,
+        Some(name) => encoder.str(name),
+        None => encoder.null(),
     };
-    encoder.array(publication.audience.selectors().len() as u64)?;
+    encoder.array(publication.audience.selectors().len() as u64);
     for selector in publication.audience.selectors() {
-        encode_selector(encoder, selector)?;
+        encode_selector(encoder, selector);
     }
     let ceilings = publication.ceilings.entries();
-    encoder.array(ceilings.len() as u64)?;
+    encoder.array(ceilings.len() as u64);
     for ceiling in ceilings {
-        encoder.array(3)?;
-        encode_selector(encoder, &ceiling.identity)?.bool(ceiling.rights.erase)?.bool(ceiling.rights.export)?;
+        encoder.array(3);
+        encode_selector(encoder, &ceiling.identity).bool(ceiling.rights.erase).bool(ceiling.rights.export);
     }
-    Ok(encoder)
+    encoder
 }
 
-fn encode_selector<'a>(encoder: &'a mut Encoder<Vec<u8>>, selector: &TenantSelector) -> Encoded<'a> {
+fn encode_selector<'a>(encoder: &'a mut Writer, selector: &TenantSelector) -> &'a mut Writer {
     match selector {
         TenantSelector::Local { realm, subject, incarnation } =>
-            encoder.array(4)?.u8(0)?.str(realm.as_str())?.str(subject)?.bytes(incarnation.as_bytes()),
-        TenantSelector::Oidc { issuer, subject } => encoder.array(3)?.u8(1)?.str(issuer)?.str(subject),
-        TenantSelector::CapabilityKey { cell, key_digest } => encoder.array(3)?.u8(2)?.str(cell.as_str())?.bytes(key_digest),
+            encoder.array(4).u8(0).str(realm.as_str()).str(subject).bytes(incarnation.as_bytes()),
+        TenantSelector::Oidc { issuer, subject } => encoder.array(3).u8(1).str(issuer).str(subject),
+        TenantSelector::CapabilityKey { cell, key_digest } => encoder.array(3).u8(2).str(cell.as_str()).bytes(key_digest),
     }
 }
 
-fn decode(decoder: &mut Decoder<'_>) -> Option<CopyPublication> {
-    if decoder.array().ok()? != Some(6) {
+fn decode(decoder: &mut Reader<'_>) -> Option<CopyPublication> {
+    if decoder.array()? != 6 {
         return None;
     }
     let cell = cell_name(decoder)?;
-    let child = decoder.bytes().ok()?.try_into().ok()?;
-    let fork_retry_key = decoder.bytes().ok()?.try_into().ok()?;
-    let name = if decoder.datatype().ok()? == Type::Null {
-        decoder.null().ok()?;
+    let child = decoder.bytes()?.try_into().ok()?;
+    let fork_retry_key = decoder.bytes()?.try_into().ok()?;
+    let name = if decoder.absent()? {
         None
     } else {
-        Some(decoder.str().ok()?.to_owned())
+        Some(decoder.str()?.to_owned())
     };
-    let selectors = decoder.array().ok()??;
+    let selectors = decoder.array()?;
     let mut audience = BTreeSet::new();
     for _ in 0..selectors {
         if !audience.insert(decode_selector(decoder)?) {
             return None;
         }
     }
-    let entries = decoder.array().ok()??;
+    let entries = decoder.array()?;
     let mut ceilings = Vec::new();
     for _ in 0..entries {
-        if decoder.array().ok()? != Some(3) {
+        if decoder.array()? != 3 {
             return None;
         }
         let identity = decode_selector(decoder)?;
-        let rights = ExtendedRights { erase: decoder.bool().ok()?, export: decoder.bool().ok()? };
+        let rights = ExtendedRights { erase: decoder.bool()?, export: decoder.bool()? };
         ceilings.push(ExplicitCeiling { identity, rights });
     }
     let audience = TenantSelectors::try_from(audience).ok()?;
@@ -125,21 +121,21 @@ fn decode(decoder: &mut Decoder<'_>) -> Option<CopyPublication> {
     Some(CopyPublication { cell, child, fork_retry_key, name, audience, ceilings })
 }
 
-fn decode_selector(decoder: &mut Decoder<'_>) -> Option<TenantSelector> {
-    let fields = decoder.array().ok()??;
-    match (decoder.u8().ok()?, fields) {
+fn decode_selector(decoder: &mut Reader<'_>) -> Option<TenantSelector> {
+    let fields = decoder.array()?;
+    match (decoder.u8()?, fields) {
         (0, 4) => Some(TenantSelector::Local {
-            realm: cell_name(decoder)?, subject: decoder.str().ok()?.to_owned(),
-            incarnation: AccountIncarnation::from_bytes(decoder.bytes().ok()?.try_into().ok()?),
+            realm: cell_name(decoder)?, subject: decoder.str()?.to_owned(),
+            incarnation: AccountIncarnation::from_bytes(decoder.bytes()?.try_into().ok()?),
         }),
-        (1, 3) => Some(TenantSelector::Oidc { issuer: decoder.str().ok()?.to_owned(), subject: decoder.str().ok()?.to_owned() }),
-        (2, 3) => Some(TenantSelector::CapabilityKey { cell: cell_name(decoder)?, key_digest: decoder.bytes().ok()?.try_into().ok()? }),
+        (1, 3) => Some(TenantSelector::Oidc { issuer: decoder.str()?.to_owned(), subject: decoder.str()?.to_owned() }),
+        (2, 3) => Some(TenantSelector::CapabilityKey { cell: cell_name(decoder)?, key_digest: decoder.bytes()?.try_into().ok()? }),
         _ => None,
     }
 }
 
-fn cell_name(decoder: &mut Decoder<'_>) -> Option<CellName> {
-    CellName::try_from(decoder.str().ok()?.to_owned()).ok()
+fn cell_name(decoder: &mut Reader<'_>) -> Option<CellName> {
+    CellName::try_from(decoder.str()?.to_owned()).ok()
 }
 
 fn refused() -> Anomaly {

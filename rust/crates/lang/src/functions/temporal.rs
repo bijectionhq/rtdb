@@ -501,7 +501,7 @@ fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let nanos = nanos.checked_mul(i128::from(bins)).ok_or_else(overflow)?;
     let ticks = nanos.div_euclid(i128::from(1_000_000_000 / output_unit.units_per_second()));
     let value = i64::try_from(i128::from(shifted) + ticks).map_err(|_| overflow())?;
-    Ok(Value::Timestamp { value, unit: output_unit, timezone: origin_zone.map(str::to_owned) })
+    Value::timestamp(value, output_unit, origin_zone.map(str::to_owned))
 }
 
 /// SQL DATE_BIN: the start of the bin that holds the source, at or before it. A day of the stride has 24 hours in every
@@ -537,7 +537,7 @@ fn eval_sql_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let origin_nanos = i128::from(bin_ticks(origin, origin_unit, None)?) * nanos_per(origin_unit);
     let ticks = (origin_nanos + shift).div_euclid(nanos_per(output_unit));
     let value = i64::try_from(ticks).map_err(|_| overflow())?;
-    Ok(Value::Timestamp { value, unit: output_unit, timezone: origin_zone.map(str::to_owned) })
+    Value::timestamp(value, output_unit, origin_zone.map(str::to_owned))
 }
 
 fn eval_integer_date_bin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {

@@ -11,6 +11,9 @@
 //! - [`Direction`] and [`OrderBound`] provide the `(OrderKey, Iid)` total order used by sorts, cursors, and side-index
 //!   bounds.
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod coefficient;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -97,52 +100,11 @@ impl<'a> DecimalCoeff<'a> {
         }
     }
 
-    pub fn as_i128(&self) -> Option<i128> {
-        match self {
-            Self::I128(v) => Some(*v),
-            Self::Bytes(bytes) => {
-                let Some(first) = bytes.first() else {
-                    return Some(0);
-                };
-                let sign_byte = if first & 0x80 != 0 { 0xff } else { 0x00 };
-                let Some((prefix, low)) = bytes.split_last_chunk::<16>() else {
-                    let mut buf = [sign_byte; 16];
-                    for (slot, byte) in buf.iter_mut().rev().zip(bytes.iter().rev()) {
-                        *slot = *byte;
-                    }
-                    return Some(i128::from_be_bytes(buf));
-                };
-                (prefix.iter().all(|&b| b == sign_byte) && ((low[0] & 0x80 != 0) == (sign_byte != 0)))
-                    .then(|| i128::from_be_bytes(*low))
-            }
-        }
-    }
-
     pub fn to_bigint(&self) -> BigInt {
         match self {
             Self::I128(v) => BigInt::from(*v),
             Self::Bytes(bytes) if bytes.is_empty() => BigInt::zero(),
             Self::Bytes(bytes) => BigInt::from_signed_bytes_be(bytes),
-        }
-    }
-
-    fn sign(&self) -> Ordering {
-        if let Some(v) = self.as_i128() {
-            return scalar_order::integers(v, 0).into();
-        }
-        match self {
-            Self::I128(v) => scalar_order::integers(*v, 0).into(),
-            Self::Bytes(bytes) => {
-                if bytes.is_empty() {
-                    Ordering::Equal
-                } else if bytes.first().is_some_and(|byte| byte & 0x80 != 0) {
-                    Ordering::Less
-                } else if bytes.iter().any(|&b| b != 0) {
-                    Ordering::Greater
-                } else {
-                    Ordering::Equal
-                }
-            }
         }
     }
 }

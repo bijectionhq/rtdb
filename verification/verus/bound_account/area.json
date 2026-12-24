@@ -1,5 +1,5 @@
 {
-  "summary": "The account of an escrowed bound: its parent, one owner's block, and every movement between the two. What the blocks hold and what is free are the maximum and the debt after every movement of a sound account, a spend is refused only where it does not fit (BOUND-ACCOUNT-1), and a loan that is folded back leaves no trace (BOUND-ACCOUNT-2). The amounts by owner rest on one fact of a tally: a change of one key changes the total by just that much.",
+  "summary": "The account of an escrowed bound: its parent, one owner's block, and every movement between the two. What the blocks hold and what is free are the maximum and the debt after every movement of a sound account, a spend is refused only where it does not fit (BOUND-ACCOUNT-1), and a loan that is folded back leaves no trace (BOUND-ACCOUNT-2). After a debt a credit goes to the parent (BOUND-ACCOUNT-3). The amounts by owner rest on one fact of a tally: a change of one key changes the total by just that much.",
   "caller_sources": [
     "rust/crates/typed/src/bound/ledger.rs",
     "rust/crates/typed/src/judge/bounds.rs"
@@ -43,7 +43,12 @@
     "proof::tally::take": "rust/crates/value/src/tally.rs",
     "proof::pool::size": "rust/crates/typed/src/bound/pool.rs",
     "proof::laws::a_refused_spend_does_not_fit": "verification/verus/bound_account/laws.rs",
-    "proof::laws::a_loan_folds_back": "verification/verus/bound_account/laws.rs"
+    "proof::laws::a_loan_folds_back": "verification/verus/bound_account/laws.rs",
+    "proof::account::BlockRow::credits_the_parent": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::owe": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::borrow": "rust/crates/typed/src/bound/account.rs",
+    "proof::account::BoundRow::settle_exact": "rust/crates/typed/src/bound/account.rs",
+    "proof::laws::a_credit_after_a_debt_pays_the_parent": "verification/verus/bound_account/laws.rs"
   },
   "controls": {
     "a_lapsed_lease_still_lives": {
@@ -195,6 +200,40 @@
         {
           "file": "rust/crates/value/src/tally.rs",
           "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_debt_leaves_the_lease": {
+      "defect": "A block whose spend was committed as debt keeps its lease, so a refund becomes headroom while the debt stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "        self.mode = Mode::Exact;\n        block.lapse(i64::MIN);\n",
+          "replace": "        self.mode = Mode::Exact;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "owe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fitting_spend_is_refused": {
+      "defect": "An exact bound refuses the spend that takes the last of what is free.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "find": "if refuses && amount > self.free {",
+          "replace": "if refuses && amount >= self.free {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/account.rs",
+          "function": "settle_exact",
           "category": "postcondition not satisfied"
         }
       ]

@@ -194,7 +194,7 @@ fn shift_timestamp(op: TemporalArithOp, timestamp: &Value, offset: &Value) -> Re
         (base, i128::from(subday))
     };
     let value = timestamp_ticks(base + offset * i128::from(direction), output)?;
-    Ok(Value::Timestamp { value, unit: output, timezone })
+    Value::timestamp(value, output, timezone)
 }
 
 fn eval_timestamp_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {

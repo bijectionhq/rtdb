@@ -354,7 +354,11 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
         }).await.unwrap();
         match after {
             After::Nothing => {}
-            After::FamilyKeyGone => cell.erasure.families().destroy_last_member(CHILD, CHILD).await.unwrap(),
+            After::FamilyKeyGone => {
+                let child = rtdb_value::coord::DatabaseId::from_uuid(CHILD);
+                let condemned = rtdb_reclaim::CondemnedFamily::decide(child, rtdb_reclaim::FamilyEvidence::FoundedHere).unwrap();
+                cell.erasure.families().destroy_last_member(condemned).await.unwrap();
+            }
             After::DamagedUpload => { cell.raw.overwrite(&damaged, Bytes::from_static(b"no header")).await; }
             After::UploadNotLanded => cell.erasure.object_retirement().retire(&store, &upload).await.map(drop).unwrap(),
             After::KeyringNotCreated => {

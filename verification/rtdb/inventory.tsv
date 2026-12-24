@@ -8908,6 +8908,21 @@ verification/verus/fence_step/laws.rs	-	verus	keep	r-w1-core	FENCE-1..4: a fence
 verification/verus/fence_step/laws.rs	fence_step	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	design	active
 verification/verus/fence_step/proof.rs	-	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	design	active
 verification/verus/fence_step/proof.rs	fence_step	verus	keep	r-w1-core	FENCE-1..4: a fence write without an answer stays open, and a rebuild never lowers the epoch	design	active
+rust/crates/blob/src/object/gathering.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
+rust/crates/value/src/timestamp.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
+rust/crates/value/src/coord/line.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
+rust/crates/value/src/coord/cut.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
+rust/crates/reclaim/src/family_end.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
+rust/crates/erasure/src/passes/collection.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	inferred	active
+rust/crates/lineage/src/lineage_secrets.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	inferred	active
+rust/crates/cell/src/lifecycle/region_recovery/partner.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	inferred	active
+rust/crates/cell/src/lifecycle/acts/terminal.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	inferred	active
+verification/verus/family_end/area.json	-	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
+verification/verus/family_end/area.json	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
+verification/verus/family_end/laws.rs	-	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
+verification/verus/family_end/laws.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
+verification/verus/family_end/proof.rs	-	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
+verification/verus/family_end/proof.rs	family_end	verus	keep	r-w1-core	The lineage key of a family goes after its last member and its last import (no Lean rule) (family_end)	design	active
 rust/crates/value/src/lex.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
 rust/crates/value/src/index_key/bound.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
 rust/crates/value/src/algebra/heap.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	design	active
@@ -9070,3 +9085,45 @@ verification/verus/settled_keys/laws.rs	-	verus	keep	r-w1-core	The order of two 
 verification/verus/settled_keys/laws.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
 verification/verus/settled_keys/proof.rs	-	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
 verification/verus/settled_keys/proof.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/typed/src/model/declared_name.rs	declared_name	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	design	active
+rust/crates/typed/src/model.rs	declared_name	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	inferred	active
+verification/verus/declared_name/area.json	-	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	design	active
+verification/verus/declared_name/area.json	declared_name	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	design	active
+verification/verus/declared_name/proof.rs	-	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	design	active
+verification/verus/declared_name/proof.rs	declared_name	verus	keep	r-w1-core	The bytes of a declared name (no Lean rule) (declared_name)	design	active
+rust/crates/tx/src/replay/newest_fact.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+rust/crates/tx/src/replay.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+rust/crates/value/src/timestamp.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+rust/crates/fold-persisted/src/history/witness.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+rust/crates/value/src/truth.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/float_bits.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/scalar_order.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/timestamp.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/instant_text/instant.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/native_order.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/order/local_time.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/order/key.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/order/coefficient.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/order.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	inferred	active
+verification/verus/decimal_coefficient/area.json	-	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+verification/verus/decimal_coefficient/area.json	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+verification/verus/decimal_coefficient/laws.rs	-	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+verification/verus/decimal_coefficient/laws.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+verification/verus/decimal_coefficient/proof.rs	-	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+verification/verus/decimal_coefficient/proof.rs	decimal_coefficient	verus	keep	r-w1-core	What the bytes of a decimal coefficient spell, read as an i128 or as a sign (decimal_coefficient)	design	active
+rust/crates/value/src/coercion.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/value/src/calendar/civil_date.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/value/src/logical/time_unit.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/columnar/src/client_input.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/lang/src/cast.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/lang/src/functions/arithmetic.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/lang/src/series.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/native-api/src/transact.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/tx/src/transact/candidate.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/value/src/numeric.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/value/src/value.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+verification/verus/coercion/area.json	-	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+verification/verus/coercion/area.json	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+verification/verus/coercion/proof.rs	-	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+verification/verus/coercion/proof.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+verification/rtdb/shells/one-refusal.json	-	shell	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active

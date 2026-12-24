@@ -20,7 +20,7 @@ use super::{
     Group,
     equijoin::{JoinedRow, SIDE_LIMIT},
     group_page::{GroupOrder, GroupTerm, sort_complete_groups},
-    window::window_nulls_last as nulls_last,
+    window::{compare_window_keys, window_nulls_last as nulls_last},
 };
 use crate::{errors::INVALID_PREDICATE, model::Value};
 use rtdb_value::error::{Anomaly, Result};
@@ -362,11 +362,7 @@ pub fn compare_partition_value(a: &Value, b: &Value) -> Ordering {
 
 /// Compare two group keys in `order_groups` tiebreak order (ascending, nulls last).
 pub fn compare_group_keys(a: &[Value], b: &[Value]) -> Ordering {
-    a.iter()
-        .zip(b.iter())
-        .map(|(left, right)| nulls_last(left, right, false))
-        .find(|ordering| ordering.is_ne())
-        .unwrap_or_else(|| a.len().cmp(&b.len()))
+    compare_window_keys(a, b)
 }
 
 /// One borrowed slice of an [`OrderedGroups`] snapshot.

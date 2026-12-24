@@ -644,6 +644,9 @@ entity PublicationReceipt {
 -- A replacement is born once per source in the replacement Cell's import registers; an exact retry returns the first committed birth digest and any other cut or birth facts are fenced.
 -- A ledger is never succeeded from regional history.
 -- A replacement inherits its source's fork family: the family's lineage key reaches the replacement Cell only behind a settled writer fence, is wrapped under that Cell's own key home, and is destroyed there with the family's last member.
+-- The replacement is recorded in the family before the key is adopted, and it goes on only by a keeper round, begun after that record, by which the family's recovery images have certainly not ended.
+-- The key is destroyed only after a keeper round by which they certainly have, when every member that is then listed has spent its id.
+-- An import that recorded its birth and was refused is ended unborn once the images have ended.
 -- No source bucket key generation or credential reaches the replacement, and a lineage key for any founder but the certified one is refused before anything is written.
 -- The certified base image carries the family founder's stale-work bound as the source Cell's Control held it, and the replacement Cell re-establishes the founder entry at that bound under its own Control, never at a caller's.
 -- A born replacement has no Control birth record and serves nothing until its signed receipt admits it with the birth facts its birth fixed.

@@ -42,6 +42,19 @@ pub enum UnboundEnd {
     Awaited { asked_micros: Option<i64> },
 }
 
+/// What the timer of an import attempt found ([`LifecycleActs::end_unborn_import`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportEnd {
+    /// The images have not certainly ended, so a repeat of the import can still bear the database.
+    Open,
+    /// The database is born, or it has ended.
+    Settled,
+    /// It is born and Control has no record of it. A record of the import can still admit it, so nothing ends it here.
+    Unrecorded,
+    /// This call fenced its unborn id and ordered its disposal.
+    Unborn,
+}
+
 fn terminal_unsettled(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, format!("{db}: no terminal seal is recorded; retry"))
 }
@@ -598,6 +611,40 @@ impl LifecycleActs {
         // Only after the successor's turn is given back: the loss is finished under the lost database's own.
         if ended == UnboundEnd::Settled { self.finish_loss_into(db).await?; }
         Ok(ended)
+    }
+
+    /// Settles an import from a lost region that recorded its birth, once the images of its family have certainly ended. From
+    /// then on every attempt is refused at the keepers' clock, so without a head the database is never born. The head slot
+    /// decides that against a create that is still on its way. Its disposal then gives up its place in the family, which
+    /// would keep the family's lineage key for good.
+    pub async fn end_unborn_import(&self, db: Db, images: rtdb_reclaim::ImportWindow) -> Result<ImportEnd> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        let now = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
+        match self.heads.head_view(db).await {
+            Ok(Some(view)) => {
+                if matches!(view.standing, Standing::Ended(_)) || self.records.named(&self.cell, db).await?.is_some() {
+                    return Ok(ImportEnd::Settled);
+                }
+                return Ok(if images.has_ended(Timestamp(now.lo_micros()), Timestamp(now.hi_micros())) {
+                    ImportEnd::Unrecorded
+                } else {
+                    ImportEnd::Open
+                });
+            }
+            Ok(None) => {}
+            Err(error) if error.is_gone() => {}
+            Err(error) => return Err(error),
+        }
+        if !images.has_ended(Timestamp(now.lo_micros()), Timestamp(now.hi_micros())) { return Ok(ImportEnd::Open); }
+        Ok(match self.heads.retire_abandoned_unborn(db).await? {
+            super::AbandonedUnborn::Retired => {
+                self.heads.arm_unborn_disposal(db).await?;
+                ImportEnd::Unborn
+            }
+            // A create won the slot since the head was read. The next review judges what it bore.
+            super::AbandonedUnborn::Occupied => ImportEnd::Open,
+        })
     }
 
     /// The fork timer is armed before Named exists. Serialize expiry with Attach and

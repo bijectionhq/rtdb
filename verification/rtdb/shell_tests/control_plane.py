@@ -4232,6 +4232,8 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutants in (
             ("an import records the regions its image carries and then the lost source",
              "image.base().replaced.followed_by((*lost).clone())?", ("ReplacedRegions::default().followed_by((*lost).clone())?",)),
+            ("an import records the regions its image carries and then the lost source",
+             "        self.require_images(*replacement).await?;\n", ("",)),
             ("an image carries every region its source was imported from",
              "            replaced,\n            destroyed,\n        };", ("            replaced: Default::default(),\n            destroyed,\n        };",)),
             ("an image carries the checked statements about those regions",

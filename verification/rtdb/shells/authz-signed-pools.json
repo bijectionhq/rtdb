@@ -6,7 +6,13 @@
         "every signed link intersects its parent's pool ceiling": "(?s)fn admit_delegation\\(.*?!parent\\.pool_ceiling\\.contains\\(&link\\.pool_ceiling\\).*?fn verify_links\\(.*?!parent\\.pool_ceiling\\.contains\\(&leaf\\.pool_ceiling\\)",
         "the presented pool must belong to both the root and the final leaf": "(?s)fn verify_at_root<T>\\(.*?if self\\.root_version == observed_version && ceiling\\.pool_ceiling\\.admits\\(roots\\.pool\\(\\)\\).*?fn verify_member\\(.*?verified\\.0\\.pool_ceiling\\.admits\\(roots\\.pool\\(\\)\\)\\.then_some\\(verified\\)",
         "a pool signer issues a leaf fixed to its one logical pool": "(?s)fn ceiling\\(&self, pool: PoolName\\).*?pool_ceiling: PoolCeiling::only\\(pool\\).*?fn issue\\(.*?RootRef::PoolSigner \\{ pool: pool\\.clone\\(\\) \\}.*?pool_ceiling: PoolCeiling::only\\(pool\\.clone\\(\\)\\)",
-        "the signed root ceiling requires version one and canonical nonempty pool sets": "(?s)fn decode_ceiling\\(.*?decoder\\.array\\(\\)\\.ok\\(\\)\\? != Some\\(4\\) \\|\\| decoder\\.u8\\(\\)\\.ok\\(\\)\\? != 1.*?let pool_ceiling = decode_pool_ceiling\\(decoder\\)\\?;.*?fn decode_pool_ceiling\\(.*?if count == 0 \\|\\| count > decoder\\.input\\(\\)\\.len\\(\\)\\.saturating_sub\\(decoder\\.position\\(\\)\\).*?pools\\.last\\(\\)\\.is_some_and\\(\\|prior\\| prior >= &pool\\)"
+        "the signed root ceiling requires version one and canonical nonempty pool sets": "(?s)fn decode_ceiling\\(.*?decoder\\.array\\(\\)\\? != 4 \\|\\| decoder\\.u8\\(\\)\\? != 1.*?let pool_ceiling = decode_pool_ceiling\\(decoder\\)\\?;.*?fn decode_pool_ceiling\\(.*?decoder\\.array\\(\\)\\?\\)\\.ok\\(\\)\\?;\\s*if count == 0 \\{.*?pools\\.last\\(\\)\\.is_some_and\\(\\|prior\\| prior >= &pool\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/crypto/src/cbor.rs"],
+      "require": {
+        "a list in signed CBOR claims no more items than bytes are left": "(?s)fn left\\(&self\\) -> usize \\{ self\\.0\\.input\\(\\)\\.len\\(\\)\\.saturating_sub\\(self\\.0\\.position\\(\\)\\) \\}.*?pub fn array\\(&mut self\\) -> Option<u64> \\{\\s*let items = self\\.0\\.array\\(\\)\\.ok\\(\\)\\?\\?;\\s*\\(items <= self\\.left\\(\\) as u64\\)\\.then_some\\(items\\)"
       }
     },
     {

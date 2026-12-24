@@ -3098,7 +3098,7 @@ async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
 
     cell.keyrings.lineages().revoke_custody(rtdb_keys::names::LineageId(DATABASE.into_bytes()), DATABASE.into_bytes(), [1; 16]).await.unwrap();
     assert_eq!(collector.retained_disposal_until_for_test(ended).await, Some(until));
-    cell.erasure().families().destroy(DATABASE).await.unwrap();
+    cell.keyrings.lineages().delete(rtdb_keys::names::LineageId(DATABASE.into_bytes())).await.unwrap();
     assert_eq!(collector.retained_disposal_until_for_test(ended).await, None);
     collector.dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
 }
@@ -5039,11 +5039,17 @@ async fn the_adopted_lineage_key_goes_with_the_last_import_of_the_family() {
         lineage_secrets::forget_birth(store, import).await.unwrap();
         lineage_secrets::inherit_birth(store, import, FOUNDER, &region).await.unwrap();
     }
-    for (import, kept) in [(CHILD, true), (SIBLING, false)] {
-        let ended = cell.end(import).await;
-        Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
-        assert_eq!(families.holds(FOUNDER).await.unwrap(), kept, "{import}");
-    }
+    // A branch can still join a member whose disposal has begun, until its id is spent.
+    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
+    records.write_tombstone(SIBLING, None, rtdb_reclaim_ledger::collection::DisposalEnd::Unborn).await.unwrap();
+    assert!(records.disposal_admitted(SIBLING).await.unwrap() && !rtdb_lineage::lineage::lineage(store, SIBLING).await.unwrap().is_spent());
+    let ended = cell.end(CHILD).await;
+    Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
+    assert!(families.holds(FOUNDER).await.unwrap(), "a disposal that has begun still needs the key");
+    records.forget_tombstones(records.tombstones(SIBLING).await.unwrap()).await.unwrap();
+    let ended = cell.end(SIBLING).await;
+    Collector::over(&erasure, cell.keeper_time(Uuid::from_u128(1))).dispose(&cell.key_retirement, &cell.logs.observer(ended.db()), ended).await.unwrap();
+    assert!(!families.holds(FOUNDER).await.unwrap(), "the last import takes the key along");
 }
 
 /// Unrun. A family has two databases in the lost region. The first import is dropped before the second one arrives, and the

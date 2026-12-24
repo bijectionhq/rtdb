@@ -46,7 +46,8 @@ async fn a_float_cast_to_an_integer_takes_the_nearest_and_a_half_goes_to_the_eve
 async fn the_range_of_an_integer_is_judged_after_the_rounding() {
     assert_eq!(answer("CAST(32767.4 AS SMALLINT)", vec![]).await.unwrap(), Value::I16(i16::MAX));
     assert_eq!(answer("CAST(-32768.5 AS SMALLINT)", vec![]).await.unwrap(), Value::I16(i16::MIN));
-    for refused in ["CAST(32767.5 AS SMALLINT)", "CAST(-32768.6 AS SMALLINT)", "CAST(2147483647.5 AS INTEGER)", "CAST(9223372036854775807.0 AS BIGINT)"] {
+    for refused in ["CAST(32767.5 AS SMALLINT)", "CAST(-32768.6 AS SMALLINT)", "CAST(2147483647.5 AS INTEGER)", "CAST(9223372036854775807.0 AS BIGINT)",
+        "CAST(1e30 AS BIGINT)", "CAST(1e39 AS BIGINT)", "CAST(CAST(1e300 AS DOUBLE PRECISION) AS INTEGER)"] {
         assert_eq!(answer(refused, vec![]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR, "{refused}");
     }
 }

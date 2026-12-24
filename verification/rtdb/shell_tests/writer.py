@@ -4196,7 +4196,7 @@ class WriterShellTests(ShellCase):
         for original, mutants in (
             ("at: Lsn(image.anchor)", ("at: end",)),
             ("decoded.first().filter(|first| first.at == floor)", ("decoded.first()",)),
-            ("fork.catalog().through.0.checked_add(1) == Some(floor.0)", ("true",)),
+            ("rtdb_value::counter::follows(floor.0, fork.catalog().through.0)", ("true",)),
             ("if root.is_none() && forked.is_none() && floor != Lsn(1) {",
              ("if root.is_none() && floor != Lsn(1) {", "if false {")),
         ):

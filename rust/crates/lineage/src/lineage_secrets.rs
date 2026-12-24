@@ -2,6 +2,7 @@
 //!
 //! Each database's birth record contains the founder of its fork family.
 
+use rtdb_reclaim::CondemnedFamily;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -352,17 +353,17 @@ impl KeyHomeLineageSecrets {
 }
 
 impl KeyHomeLineageSecrets {
-    /// Destroys the lineage key of the fork family `founder` founded, once its last member is disposed and every birth
-    /// record of the family is gone: every keyring and keyed iid of the family becomes underivable.
-    pub async fn destroy(&self, founder: Uuid) -> Result<()> {
+    /// Destroys the lineage key of the fork family `founder` founded: every keyring and keyed iid of the family becomes
+    /// underivable, and no import adopts the key again. Only [`Self::destroy_last_member`] calls it.
+    async fn destroy(&self, founder: Uuid) -> Result<()> {
         self.0.founders.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, known| *known != founder);
         self.0.keys.delete(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 
-    /// Destroys the family secret and retires the idle hold fence after `database`, the family's last member here
-    /// ([`family_root`]), is removed. An inherited root releases its own member lease first, since no founder record
-    /// here will.
-    pub async fn destroy_last_member(&self, database: Uuid, founder: Uuid) -> Result<()> {
+    /// Destroys the family secret and retires the idle hold fence after the family's last member here is removed. An
+    /// inherited root releases its own member lease first, since no founder record here will.
+    pub async fn destroy_last_member(&self, condemned: CondemnedFamily) -> Result<()> {
+        let [database, founder] = [condemned.last(), condemned.founder()].map(|id| id.uuid());
         if database != founder {
             super::lineage::hold_fence::delete_lease(self.0.store.as_ref(), founder, database).await?;
         }
@@ -370,7 +371,8 @@ impl KeyHomeLineageSecrets {
     }
 
     /// Holds a recovered fork family's lineage key in this domain's key home, wrapped under its own KMS, so that a
-    /// regional replacement can inherit the family and this Cell's disposal destroys the key with its last member.
+    /// regional replacement can inherit the family and this Cell's disposal destroys the key with its last member. The
+    /// caller recorded that replacement in the family first ([`inherit_birth`]), so a member leads to every adopted key.
     pub async fn adopt(&self, key: &rtdb_keys::keyrings::LineageKey) -> Result<()> {
         let founder = key.founder();
         self.0.keys.adopt_recovered(key).await.map_err(|error| key_home_error(founder, error))
@@ -410,8 +412,11 @@ impl Families {
             return Ok(founder);
         }
         let founder = lineage_of(self.store.as_ref(), database).await?;
-        // A family's key is created when its first publication is sealed, which can come after its first open.
-        self.keys.create(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))?;
+        // A family's key is created when its first publication is sealed, which can come after its first open. The key of an
+        // imported family is only ever adopted. A member recorded before that finds none, and never makes another one.
+        if read_replaced(self.store.as_ref(), founder).await?.is_none() {
+            self.keys.create(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))?;
+        }
         self.founders.lock().unwrap_or_else(PoisonError::into_inner).insert(database, founder, 1);
         Ok(founder)
     }
@@ -535,7 +540,9 @@ mod tests {
         assert!(HoldLease::read(&store, ROOT, CHILD).await.unwrap().is_none());
         lease.write(&store, ROOT, CHILD, None).await.unwrap().unwrap();
 
-        secrets.destroy_last_member(ROOT, ROOT).await.unwrap();
+        let root = rtdb_value::coord::DatabaseId::from_uuid(ROOT);
+        let condemned = CondemnedFamily::decide(root, rtdb_reclaim::FamilyEvidence::FoundedHere).unwrap();
+        secrets.destroy_last_member(condemned).await.unwrap();
         assert!(secrets.database_destroyed(ROOT).await.unwrap());
         assert!(HoldLease::read(&store, ROOT, CHILD).await.unwrap().is_none());
     }
@@ -592,6 +599,19 @@ mod tests {
         for database in [OTHER, CHILD] {
             assert_eq!(secret(&secrets, database).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
         }
+    }
+
+    /// An import records its birth before it adopts the key. What opens the member in between must not make a key of its own,
+    /// which the adoption would then refuse for good.
+    #[tokio::test]
+    async fn an_imported_family_never_makes_a_key_of_its_own() {
+        let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
+        let secrets = secrets(Arc::clone(&store)).await;
+        inherit_birth(store.as_ref(), CHILD, ROOT, &lost_from("east", 1, 17)).await.unwrap();
+        assert!(secret(&secrets, CHILD).await.is_err());
+        assert!(!secrets.holds(ROOT).await.unwrap());
+        secrets.adopt(&rtdb_keys::keyrings::LineageKey::new(ROOT, Key32::new([6; 32]))).await.unwrap();
+        secret(&secrets, CHILD).await.unwrap();
     }
 
     fn lost_from(region: &str, loss: u128, since: i64) -> ReplacedRegions {

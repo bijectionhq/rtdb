@@ -10,7 +10,6 @@ pub const CANONICAL_SIZE_OVERFLOW: Code = Code::new("rtdb.value/canonical-size-o
 pub const DATE_OUT_OF_RANGE: Code = Code::new("rtdb.value/date-out-of-range", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DATE_TIME_PARSE: Code = Code::new("rtdb/date-time-parse", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DECIMAL_METADATA: Code = Code::new("rtdb/decimal-metadata", Kind::Incorrect(IncorrectKind::Invalid));
-pub const EXPRESSION_OVERFLOW: Code = Code::new("rtdb.expression/overflow-error", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FOLLOWER_UNAVAILABLE: Code =
     Code::new("rtdb/follower-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FUNCTION_TYPE_MISMATCH: Code = Code::new("rtdb.lang/function-type-mismatch", Kind::Incorrect(IncorrectKind::Invalid));
@@ -72,6 +71,7 @@ pub const TYPE_RENDERING: Code = Code::new("rtdb.value/unsupported-type-renderin
 pub const TYPE_SIZE: Code = Code::new("rtdb/type-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const TZDB_UNAVAILABLE: Code = Code::new("rtdb/tzdb-unavailable", Kind::Fault(FaultKind::Internal));
 pub const UNKNOWN_ARROW_EXTENSION: Code = Code::new("rtdb/unknown-arrow-extension", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const UNSIGNED_RANGE: Code = Code::new("rtdb/unsigned-range", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 pub const VALUE_SIZE_OVERFLOW: Code = Code::new("rtdb/value-size-overflow", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const ZONE_TIME_OVERFLOW: Code = Code::new("rtdb/time-overflow", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 
@@ -98,3 +98,24 @@ pub const STRUCTURAL_EPOCHS_ANCESTRY: Code = Code::new("rtdb.epochs/ancestor-era
 /// An expectation naming a dependency domain no table declares at the checked cut, or naming it in a shape it does not
 /// take; nothing was applied, and no domain is ever defaulted.
 pub const STRUCTURAL_EPOCHS_UNDECLARED: Code = Code::new("rtdb.epochs/undeclared-domain", Kind::Unsupported(UnsupportedKind::Unsupported));
+
+impl crate::coercion::Refusal {
+    /// The one code of a refusal, whichever door gives it.
+    pub fn code(self) -> Code {
+        match self {
+            Self::Overflow => OVERFLOW_ERROR,
+            Self::AboveSigned => UNSIGNED_RANGE,
+            Self::OutsideCalendar => INVALID_DATE,
+        }
+    }
+}
+
+impl From<crate::coercion::Refusal> for crate::error::Anomaly {
+    fn from(refusal: crate::coercion::Refusal) -> Self {
+        Self::from_code(refusal.code(), match refusal {
+            crate::coercion::Refusal::Overflow => "data exception - overflow error",
+            crate::coercion::Refusal::AboveSigned => "The value is above the largest signed integer of its width",
+            crate::coercion::Refusal::OutsideCalendar => "Date is outside the ISO proleptic Gregorian calendar",
+        })
+    }
+}

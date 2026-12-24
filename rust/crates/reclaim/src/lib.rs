@@ -13,6 +13,7 @@ mod condemned;
 pub mod disposal;
 pub mod due;
 pub mod evidence;
+mod family_end;
 pub mod history;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod kernel_step;
@@ -43,6 +44,7 @@ pub use evidence::{
     BirthReference, CatalogRoot, CheckedEnding, ClaimEvidence, ClaimantKind,
     Claims, Coverage, EndingKind, LineageEvidence, RootObjectInfo, RootSet, Witness, admitted_drop_coverage,
 };
+pub use family_end::{CondemnedFamily, FamilyEvidence, FamilyKept, ImportWindow};
 pub use history::{Refusal, check_history_floor};
 pub use kernel_step::{DroppedOriginal, EndedBranch, FamilyReaders, HoldOrigin, HoldRuling, LaterHolds, OwedFacts, RootDecision, later_holds_step};
 pub use outside::{BirthUnderWay, OutsideMember, OutsideStep, OutsideWalk, PunctureScope, Visited};

@@ -15,6 +15,7 @@ use arrow_array::{
 use num_bigint::BigInt;
 use rtdb_columnar::{ChargedColumn, FundedColumnBuilder, FundedStringBuilder};
 use rtdb_value::{
+    coercion::{Width, narrowed},
     calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
     cut_tick::{Cut, cut_tick},
     decimal_float::decimal_bytes_to_f64,
@@ -142,16 +143,16 @@ impl CastPlan {
             return Ok(None);
         };
         macro_rules! checked {
-            ($arrow:ty, $native:ty) => {
+            ($arrow:ty, $native:ty, $width:expr) => {
                 primitive_column::<$arrow>(len, ctx, |row| {
-                    input.get(row).map(|v| <$native>::try_from(v).map_err(|_| overflow())).transpose()
+                    input.get(row).map(|v| narrowed(v.into(), $width).map(|v| v as $native).map_err(Anomaly::from)).transpose()
                 })
             };
         }
         let column = match target {
-            S::I8 => checked!(Int8Type, i8),
-            S::I16 => checked!(Int16Type, i16),
-            S::I32 => checked!(Int32Type, i32),
+            S::I8 => checked!(Int8Type, i8, Width::W8),
+            S::I16 => checked!(Int16Type, i16, Width::W16),
+            S::I32 => checked!(Int32Type, i32, Width::W32),
             S::I64 => primitive_column::<Int64Type>(len, ctx, |row| Ok(input.get(row))),
             _ => return Ok(None),
         };
@@ -477,10 +478,7 @@ fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> 
     use ScalarType as S;
     match scalar {
         S::Bool => cast_to_bool(value),
-        S::I8 => cast_to_i128(value).and_then(|v| i8::try_from(v).map(Value::I8).map_err(|_| overflow())),
-        S::I16 => cast_to_i128(value).and_then(|v| i16::try_from(v).map(Value::I16).map_err(|_| overflow())),
-        S::I32 => cast_to_i128(value).and_then(|v| i32::try_from(v).map(Value::I32).map_err(|_| overflow())),
-        S::I64 => cast_to_i128(value).and_then(|v| i64::try_from(v).map(Value::I64).map_err(|_| overflow())),
+        S::I8 | S::I16 | S::I32 | S::I64 => rtdb_value::numeric::integer_value(cast_to_i128(value)?, scalar),
         S::U8 => cast_to_i128(value).and_then(|v| u8::try_from(v).map(Value::U8).map_err(|_| overflow())),
         S::U16 => cast_to_i128(value).and_then(|v| u16::try_from(v).map(Value::U16).map_err(|_| overflow())),
         S::U32 => cast_to_i128(value).and_then(|v| u32::try_from(v).map(Value::U32).map_err(|_| overflow())),
@@ -569,12 +567,7 @@ fn cast_to_sql_integer(value: &Value, integer: SqlInteger) -> Result<Value> {
         Value::Decimal(number) => rtdb_value::numeric::nearest_decimal_integer(number)?,
         _ => cast_to_i128(value)?,
     };
-    match integer {
-        SqlInteger::I8 => i8::try_from(nearest).map(Value::I8),
-        SqlInteger::I16 => i16::try_from(nearest).map(Value::I16),
-        SqlInteger::I32 => i32::try_from(nearest).map(Value::I32),
-        SqlInteger::I64 => i64::try_from(nearest).map(Value::I64),
-    }.map_err(|_| overflow())
+    rtdb_value::numeric::integer_value(nearest, &integer.scalar_type())
 }
 
 fn cast_to_f64(value: &Value) -> Result<f64> {
@@ -803,11 +796,7 @@ fn cast_to_timestamp(
         Value::Utf8(s) => truncate_fraction(text_timestamp_ticks(s, unit, zone)?, unit, precision)?,
         _ => return Err(cast_err("Cannot cast value to timestamp")),
     };
-    Ok(Value::Timestamp {
-        value: ticks,
-        unit,
-        timezone: target_tz.map(ToOwned::to_owned),
-    })
+    Value::timestamp(ticks, unit, target_tz.map(ToOwned::to_owned))
 }
 
 fn truncate_fraction(ticks: i64, unit: TimeUnit, precision: Option<i64>) -> Result<i64> {

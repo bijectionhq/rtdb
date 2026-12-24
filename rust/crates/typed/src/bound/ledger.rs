@@ -37,7 +37,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_value::byte_reader::Reader;
 
 pub use super::account::{Accounts, BlockRow, BoundRow, LEASE_MICROS, Mode, Refused, Short};
-use super::{account::refusal, pool};
+use super::{account::{Loan, Settled, refusal}, pool};
 
 /// What a spend does that does not fit once every other owner's headroom is folded back at one cut (SHARD-v2 R59 with R45).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,20 +133,13 @@ pub fn judge(
     if let Some(bound) = bound.filter(|bound| bound.mode == Mode::Exact) {
         let mut parent = bound.clone();
         parent.set_max(max);
-        let mut block = block;
-        if delta < 0 {
-            parent.credit_exact(owner, &mut block, delta.unsigned_abs());
-        } else if delta as u64 > parent.free && on_full == OnFull::Refuse {
-            return refusal(&parent, &block, delta as u64).map_or(Judged::Unrepresentable, Judged::Refused);
-        } else {
-            if parent.overdraw(owner, &mut block, delta as u64).is_none() {
-                return Judged::Unrepresentable;
-            }
-            block.lapse(i64::MIN);
-        }
-        return Judged::Borrowed { bound: parent, block };
+        return match parent.settle_exact(owner, block, delta, on_full == OnFull::Refuse) {
+            Settled::Spent(block) => Judged::Borrowed { bound: parent, block },
+            Settled::Refused(refused) => Judged::Refused(refused),
+            Settled::Unrepresentable => Judged::Unrepresentable,
+        };
     }
-    if delta < 0 && block.spent != 0 && block.lease_until == i64::MIN && bound.is_none() {
+    if bound.is_none() && block.credits_the_parent(delta) {
         return Judged::NeedsParent;
     }
     if let Ok(spent) = block.spend(delta, max, now) {
@@ -157,9 +150,10 @@ pub fn judge(
     let mut parent = bound.clone();
     parent.set_max(max);
     let mut block = block;
-    if parent.lend(owner, &mut block, add, now).is_some() {
-        let Ok(spent) = block.spend(delta, max, now) else { return Judged::Unrepresentable };
-        return Judged::Borrowed { bound: parent, block: spent };
+    match parent.borrow(owner, &mut block, delta, now) {
+        Loan::Spent(block) => return Judged::Borrowed { bound: parent, block },
+        Loan::NoEnd => return Judged::Unrepresentable,
+        Loan::Full => {}
     }
     let Some(others) = others else {
         let owners: Vec<_> = parent.owners().filter(|other| *other != owner).collect();
@@ -172,9 +166,10 @@ pub fn judge(
     if let Err(missing) = parent.reclaim(owner, folded.iter_mut().map(|(other, block)| (*other, block))) {
         return Judged::NeedsBlocks(missing);
     }
-    if parent.lend(owner, &mut block, add, now).is_some() {
-        let Ok(spent) = block.spend(delta, max, now) else { return Judged::Unrepresentable };
-        return Judged::Reclaimed { bound: parent, block: spent, others: folded };
+    match parent.borrow(owner, &mut block, delta, now) {
+        Loan::Spent(block) => return Judged::Reclaimed { bound: parent, block, others: folded },
+        Loan::NoEnd => return Judged::Unrepresentable,
+        Loan::Full => {}
     }
     past_full(on_full, owner, parent, block, add, folded)
 }
@@ -189,11 +184,7 @@ fn past_full(
     match on_full {
         OnFull::Refuse => refusal(&parent, &block, add).map_or(Judged::Unrepresentable, Judged::Refused),
         OnFull::Owe => {
-            if parent.overdraw(owner, &mut block, add).is_none() {
-                return Judged::Unrepresentable;
-            }
-            parent.mode = Mode::Exact;
-            block.lapse(i64::MIN);
+            if !parent.owe(owner, &mut block, add) { return Judged::Unrepresentable; }
             others.values_mut().for_each(|other| other.lapse(i64::MIN));
             Judged::Owed { bound: parent, block, others }
         }

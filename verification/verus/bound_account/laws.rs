@@ -45,4 +45,18 @@ pub fn a_loan_folds_back(parent: &mut BoundRow, owner: u64, block: &mut BlockRow
     let _ = parent.fold(owner, block);
 }
 
+// LAW BOUND-ACCOUNT-3. Once a spend was committed as debt, a credit of its block goes to the parent, which pays the debt first.
+pub fn a_credit_after_a_debt_pays_the_parent(parent: &mut BoundRow, owner: u64, block: &mut BlockRow, add: u64, delta: i64)
+    requires
+        old(parent).sound(),
+        old(block).headroom <= old(parent).lists(owner),
+        add > 0,
+        delta < 0,
+{
+    if parent.owe(owner, block, add) {
+        let asked = block.credits_the_parent(delta);
+        assert(asked);
+    }
+}
+
 }

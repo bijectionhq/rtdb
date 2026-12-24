@@ -6,8 +6,8 @@ use uuid::Uuid;
 use crate::{
     fork_upload::{ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler},
     register::{CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement,
-        GrantClass, Identified, Millis, Register, RegisterFamily, RegisterKey, RegisterPrefix,
-        RegisterStore, Tagged, WriteDiscipline, is_outcome_unknown},
+        GrantClass, Identified, Millis, RegisterFamily, RegisterKey, RegisterPrefix,
+        RegisterStore, RemovableRegister, Tagged, WriteDiscipline, is_outcome_unknown},
 };
 use rtdb_blob::{ForkUploadId, ForkUploadToken, Tag};
 use rtdb_value::error::{Anomaly, Result};
@@ -241,7 +241,7 @@ impl WritingForkStaging {
 
 #[derive(Clone)]
 pub struct ForkStaging {
-    register: Register<ForkStagingPhase>,
+    register: RemovableRegister<ForkStagingPhase>,
     domain: String,
     child: String,
     prefix: RegisterPrefix,
@@ -250,7 +250,7 @@ pub struct ForkStaging {
 impl ForkStaging {
     pub fn new(store: &RegisterStore, domain: &str, child: Db) -> Result<Self> {
         let child = child.to_string();
-        let register = store.family(FAMILY);
+        let register = store.removable(crate::removable_family!(FAMILY));
         let prefix = register.prefix(domain, &[&child])?;
         Ok(Self { register, domain: domain.to_owned(), child, prefix })
     }

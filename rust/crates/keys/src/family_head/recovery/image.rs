@@ -20,9 +20,9 @@
 //! family head after them is applied to the checked image as the family erase its effect encodes
 //! ([`super::family_state::FamilyEraseEffect`]), and the replacement owes each a resolution of its own history.
 
-use std::{collections::BTreeMap, convert::Infallible, num::NonZeroU64};
+use std::{collections::BTreeMap, num::NonZeroU64};
 
-use minicbor::{Decoder, Encoder, encode::Error};
+use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::Signer;
 use rtdb_domain::{
     names::CellName,
@@ -53,8 +53,6 @@ const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v11";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v2";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 
-type Cbor = Encoder<Vec<u8>>;
-
 /// What makes the inventoried digest of an image object hide the object. The digest of the base and the digest of the
 /// certificate, which covers every object's digest, stay in the birth of a replacement after the bucket has expired and the
 /// objects are gone. A suffix object can hold one small batch, so an unsalted digest would confirm a guess of an erased row.
@@ -75,10 +73,10 @@ impl ImageSalt {
 
     fn checked(salt: [u8; 32]) -> Option<Self> { (salt != [0; 32]).then_some(Self(salt)) }
 
-    fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> { out.bytes(&self.0).map(|_| ()) }
+    fn write(&self, out: &mut Writer) { out.bytes(&self.0); }
 
     /// Nothing reads a salt after the digest of the object was checked, so a reader only refuses an object without one.
-    fn skip(input: &mut Decoder<'_>) -> Option<()> { Self::checked(fixed(input)?).map(|_| ()) }
+    fn skip(input: &mut Reader<'_>) -> Option<()> { Self::checked(fixed(input)?).map(|_| ()) }
 }
 
 impl std::fmt::Debug for ImageSalt {
@@ -206,19 +204,18 @@ const FOUNDER_UNREGISTERED: u8 = 0;
 const FOUNDER_UNDECLARED: u8 = 1;
 const FOUNDER_DECLARED: u8 = 2;
 
-fn write_founder(out: &mut Cbor, founder: FounderBound) -> std::result::Result<(), Error<Infallible>> {
+fn write_founder(out: &mut Writer, founder: FounderBound) {
     let (tag, micros) = match founder {
         FounderBound::Unregistered => (FOUNDER_UNREGISTERED, 0),
         FounderBound::Undeclared => (FOUNDER_UNDECLARED, 0),
         FounderBound::Declared(micros) => (FOUNDER_DECLARED, micros),
     };
-    out.array(2)?.u8(tag)?.u64(micros)?;
-    Ok(())
+    out.array(2).u8(tag).u64(micros);
 }
 
-fn read_founder(input: &mut Decoder<'_>) -> Option<FounderBound> {
+fn read_founder(input: &mut Reader<'_>) -> Option<FounderBound> {
     array(input, 2)?;
-    match (input.u8().ok()?, input.u64().ok()?) {
+    match (input.u8()?, input.u64()?) {
         (FOUNDER_UNREGISTERED, 0) => Some(FounderBound::Unregistered),
         (FOUNDER_UNDECLARED, 0) => Some(FounderBound::Undeclared),
         (FOUNDER_DECLARED, micros) => Some(FounderBound::Declared(micros)),
@@ -245,15 +242,15 @@ pub struct ImageSuffix {
 impl ImageBase {
     pub fn encode(&self, salt: &ImageSalt) -> Result<Zeroizing<Vec<u8>>> {
         self.check()?;
-        let mut out = Encoder::new(Vec::new());
-        self.write(salt, &mut out).map_err(|_| fault("Recovery image base could not be encoded"))?;
-        Ok(Zeroizing::new(out.into_writer()))
+        let mut out = Writer::new();
+        self.write(salt, &mut out);
+        Ok(Zeroizing::new(out.finish()))
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut input = Decoder::new(bytes);
+        let mut input = Reader::new(bytes);
         let decoded = Self::read(&mut input)
-            .filter(|_| input.position() == bytes.len())
+            .filter(|_| input.finished())
             .ok_or_else(|| fault("Recovery image base is not canonical"))?;
         decoded.check()?;
         Ok(decoded)
@@ -277,48 +274,48 @@ impl ImageBase {
         Ok(())
     }
 
-    fn write(&self, salt: &ImageSalt, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(14)?.str(BASE_DOMAIN)?;
-        salt.write(out)?;
-        out.bytes(self.database.as_bytes())?
-            .u64(self.position)?;
-        write_cut(out, self.cut)?;
-        out.array(self.retired_effects.len() as u64)?;
+    fn write(&self, salt: &ImageSalt, out: &mut Writer) {
+        out.array(14).str(BASE_DOMAIN);
+        salt.write(out);
+        out.bytes(self.database.as_bytes())
+            .u64(self.position);
+        write_cut(out, self.cut);
+        out.array(self.retired_effects.len() as u64);
         for effect in &self.retired_effects {
-            out.bytes(effect)?;
+            out.bytes(effect);
         }
-        out.bytes(&self.catalog_root)?.bytes(&self.root_publish)?.array(self.units.len() as u64)?;
+        out.bytes(&self.catalog_root).bytes(&self.root_publish).array(self.units.len() as u64);
         for unit in &self.units {
-            out.array(3)?.str(&unit.name)?.bytes(&unit.sealed_digest)?.bytes(&unit.bytes)?;
+            out.array(3).str(&unit.name).bytes(&unit.sealed_digest).bytes(&unit.bytes);
         }
-        out.bytes(&self.deadlines)?;
-        write_birth(out, &self.birth)?;
-        write_founder(out, self.founder)?;
-        self.replaced.write(out)?;
-        out.array(self.destroyed.len() as u64)?;
+        out.bytes(&self.deadlines);
+        write_birth(out, &self.birth);
+        write_founder(out, self.founder);
+        self.replaced.write(out);
+        out.array(self.destroyed.len() as u64);
         self.destroyed.iter().try_for_each(|stated| stated.write(out))
     }
 
-    fn read(input: &mut Decoder<'_>) -> Option<Self> {
+    fn read(input: &mut Reader<'_>) -> Option<Self> {
         array(input, 14)?;
-        (input.str().ok()? == BASE_DOMAIN).then_some(())?;
+        (input.str()? == BASE_DOMAIN).then_some(())?;
         ImageSalt::skip(input)?;
         Some(Self {
             database: uuid(input)?,
-            position: input.u64().ok()?,
+            position: input.u64()?,
             cut: read_cut(input)?,
             retired_effects: list(input, fixed::<32>)?,
             catalog_root: fixed(input)?,
-            root_publish: input.bytes().ok()?.to_vec(),
+            root_publish: input.bytes()?.to_vec(),
             units: list(input, |input| {
                 array(input, 3)?;
                 Some(ImageUnit {
-                    name: input.str().ok()?.to_owned(),
+                    name: input.str()?.to_owned(),
                     sealed_digest: fixed(input)?,
-                    bytes: Zeroizing::new(input.bytes().ok()?.to_vec()),
+                    bytes: Zeroizing::new(input.bytes()?.to_vec()),
                 })
             })?,
-            deadlines: Zeroizing::new(input.bytes().ok()?.to_vec()),
+            deadlines: Zeroizing::new(input.bytes()?.to_vec()),
             birth: read_birth(input)?,
             founder: read_founder(input)?,
             replaced: ReplacedRegions::read(input)?,
@@ -337,54 +334,52 @@ const SELECTOR_LOCAL: u8 = 0;
 const SELECTOR_OIDC: u8 = 1;
 const SELECTOR_KEY: u8 = 2;
 
-fn write_birth(out: &mut Cbor, birth: &ImageBirth) -> std::result::Result<(), Error<Infallible>> {
+fn write_birth(out: &mut Writer, birth: &ImageBirth) {
     let class = match birth.class {
         ImageClass::Data => CLASS_DATA,
         ImageClass::Ledger => CLASS_LEDGER,
     };
-    out.array(4)?.str(birth.realm.as_str())?.u8(class)?.bytes(&birth.statement.bytes())?;
+    out.array(4).str(birth.realm.as_str()).u8(class).bytes(&birth.statement.bytes());
     match &birth.access {
-        ImageAccess::Closed => { out.array(1)?.u8(ACCESS_CLOSED)?; }
-        ImageAccess::Hidden => { out.array(1)?.u8(ACCESS_HIDDEN)?; }
-        ImageAccess::Open => { out.array(1)?.u8(ACCESS_OPEN)?; }
+        ImageAccess::Closed => { out.array(1).u8(ACCESS_CLOSED); }
+        ImageAccess::Hidden => { out.array(1).u8(ACCESS_HIDDEN); }
+        ImageAccess::Open => { out.array(1).u8(ACCESS_OPEN); }
         ImageAccess::Restricted { identities, ceilings } => {
-            out.array(3)?.u8(ACCESS_RESTRICTED)?.array(identities.selectors().len() as u64)?;
+            out.array(3).u8(ACCESS_RESTRICTED).array(identities.selectors().len() as u64);
             for selector in identities.selectors() {
-                write_selector(out, selector)?;
+                write_selector(out, selector);
             }
-            out.array(ceilings.entries().len() as u64)?;
+            out.array(ceilings.entries().len() as u64);
             for ceiling in ceilings.entries() {
-                out.array(3)?;
-                write_selector(out, &ceiling.identity)?;
-                out.bool(ceiling.rights.erase)?.bool(ceiling.rights.export)?;
+                out.array(3);
+                write_selector(out, &ceiling.identity);
+                out.bool(ceiling.rights.erase).bool(ceiling.rights.export);
             }
         }
     }
-    Ok(())
 }
 
-fn write_selector(out: &mut Cbor, selector: &TenantSelector) -> std::result::Result<(), Error<Infallible>> {
+fn write_selector(out: &mut Writer, selector: &TenantSelector) {
     match selector {
         TenantSelector::Local { realm, subject, incarnation } =>
-            out.array(4)?.u8(SELECTOR_LOCAL)?.str(realm.as_str())?.str(subject)?.bytes(incarnation.as_bytes())?,
-        TenantSelector::Oidc { issuer, subject } => out.array(3)?.u8(SELECTOR_OIDC)?.str(issuer)?.str(subject)?,
+            out.array(4).u8(SELECTOR_LOCAL).str(realm.as_str()).str(subject).bytes(incarnation.as_bytes()),
+        TenantSelector::Oidc { issuer, subject } => out.array(3).u8(SELECTOR_OIDC).str(issuer).str(subject),
         TenantSelector::CapabilityKey { cell, key_digest } =>
-            out.array(3)?.u8(SELECTOR_KEY)?.str(cell.as_str())?.bytes(key_digest)?,
+            out.array(3).u8(SELECTOR_KEY).str(cell.as_str()).bytes(key_digest),
     };
-    Ok(())
 }
 
-fn read_birth(input: &mut Decoder<'_>) -> Option<ImageBirth> {
+fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
     array(input, 4)?;
-    let realm = CellName::try_from(input.str().ok()?.to_owned()).ok()?;
-    let class = match input.u8().ok()? {
+    let realm = CellName::try_from(input.str()?.to_owned()).ok()?;
+    let class = match input.u8()? {
         CLASS_DATA => ImageClass::Data,
         CLASS_LEDGER => ImageClass::Ledger,
         _ => return None,
     };
-    let statement = BirthStatement::from_slice(input.bytes().ok()?)?;
-    let fields = input.array().ok()??;
-    let access = match (input.u8().ok()?, fields) {
+    let statement = BirthStatement::from_slice(input.bytes()?)?;
+    let fields = input.array()?;
+    let access = match (input.u8()?, fields) {
         (ACCESS_CLOSED, 1) => ImageAccess::Closed,
         (ACCESS_HIDDEN, 1) => ImageAccess::Hidden,
         (ACCESS_OPEN, 1) => ImageAccess::Open,
@@ -393,7 +388,7 @@ fn read_birth(input: &mut Decoder<'_>) -> Option<ImageBirth> {
             let ceilings = list(input, |input| {
                 array(input, 3)?;
                 let identity = read_selector(input)?;
-                Some(ExplicitCeiling { identity, rights: ExtendedRights { erase: input.bool().ok()?, export: input.bool().ok()? } })
+                Some(ExplicitCeiling { identity, rights: ExtendedRights { erase: input.bool()?, export: input.bool()? } })
             })?;
             // Canonical: both lists strictly in the order their sets keep.
             if !selectors.is_sorted_by(|a, b| a < b) || !ceilings.is_sorted_by(|a, b| a < b) {
@@ -409,16 +404,16 @@ fn read_birth(input: &mut Decoder<'_>) -> Option<ImageBirth> {
     Some(ImageBirth { realm, class, access, statement })
 }
 
-fn read_selector(input: &mut Decoder<'_>) -> Option<TenantSelector> {
-    let fields = input.array().ok()??;
-    Some(match (input.u8().ok()?, fields) {
+fn read_selector(input: &mut Reader<'_>) -> Option<TenantSelector> {
+    let fields = input.array()?;
+    Some(match (input.u8()?, fields) {
         (SELECTOR_LOCAL, 4) => TenantSelector::Local {
-            realm: CellName::try_from(input.str().ok()?.to_owned()).ok()?, subject: input.str().ok()?.to_owned(),
+            realm: CellName::try_from(input.str()?.to_owned()).ok()?, subject: input.str()?.to_owned(),
             incarnation: AccountIncarnation::from_bytes(fixed(input)?),
         },
-        (SELECTOR_OIDC, 3) => TenantSelector::Oidc { issuer: input.str().ok()?.to_owned(), subject: input.str().ok()?.to_owned() },
+        (SELECTOR_OIDC, 3) => TenantSelector::Oidc { issuer: input.str()?.to_owned(), subject: input.str()?.to_owned() },
         (SELECTOR_KEY, 3) => TenantSelector::CapabilityKey {
-            cell: CellName::try_from(input.str().ok()?.to_owned()).ok()?, key_digest: fixed(input)?,
+            cell: CellName::try_from(input.str()?.to_owned()).ok()?, key_digest: fixed(input)?,
         },
         _ => return None,
     })
@@ -437,65 +432,63 @@ impl ImageSuffix {
         if self.database.is_nil() || self.records.is_empty() {
             return Err(fault("Recovery image suffix needs its database and at least one batch"));
         }
-        let mut out = Encoder::new(Vec::new());
-        self.write(salt, &mut out).map_err(|_| fault("Recovery image suffix could not be encoded"))?;
-        Ok(Zeroizing::new(out.into_writer()))
+        let mut out = Writer::new();
+        self.write(salt, &mut out);
+        Ok(Zeroizing::new(out.finish()))
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut input = Decoder::new(bytes);
+        let mut input = Reader::new(bytes);
         Self::read(&mut input)
-            .filter(|suffix| input.position() == bytes.len() && !suffix.database.is_nil() && !suffix.records.is_empty())
+            .filter(|suffix| input.finished() && !suffix.database.is_nil() && !suffix.records.is_empty())
             .ok_or_else(|| fault("Recovery image suffix is not canonical"))
     }
 
-    fn write(&self, salt: &ImageSalt, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(4)?.str(SUFFIX_DOMAIN)?;
-        salt.write(out)?;
-        out.bytes(self.database.as_bytes())?
-            .array(self.records.len() as u64)?;
+    fn write(&self, salt: &ImageSalt, out: &mut Writer) {
+        out.array(4).str(SUFFIX_DOMAIN);
+        salt.write(out);
+        out.bytes(self.database.as_bytes())
+            .array(self.records.len() as u64);
         for record in &self.records {
-            out.array(4)?
-                .u64(record.position)?
-                .u64(record.version)?
-                .i64(record.system_time.0)?
-                .bytes(&record.batch)?;
+            out.array(4)
+                .u64(record.position)
+                .u64(record.version)
+                .i64(record.system_time.0)
+                .bytes(&record.batch);
         }
-        Ok(())
     }
 
-    fn read(input: &mut Decoder<'_>) -> Option<Self> {
+    fn read(input: &mut Reader<'_>) -> Option<Self> {
         array(input, 4)?;
-        (input.str().ok()? == SUFFIX_DOMAIN).then_some(())?;
+        (input.str()? == SUFFIX_DOMAIN).then_some(())?;
         ImageSalt::skip(input)?;
         Some(Self {
             database: uuid(input)?,
             records: list(input, |input| {
                 array(input, 4)?;
                 Some(ImageRecord {
-                    position: input.u64().ok()?,
-                    version: input.u64().ok()?,
-                    system_time: Timestamp(input.i64().ok()?),
-                    batch: Zeroizing::new(input.bytes().ok()?.to_vec()),
+                    position: input.u64()?,
+                    version: input.u64()?,
+                    system_time: Timestamp(input.i64()?),
+                    batch: Zeroizing::new(input.bytes()?.to_vec()),
                 })
             })?,
         })
     }
 }
 
-fn write_cut(out: &mut Cbor, cut: TimedCut) -> std::result::Result<(), Error<Infallible>> {
-    out.array(3)?
-        .bytes(&cut.basis.database_id())?
-        .u64(cut.basis.version().0)?
-        .i64(cut.system_time.0)?;
-    Ok(())
+fn write_cut(out: &mut Writer, cut: TimedCut) {
+    out.array(3)
+        .bytes(&cut.basis.database_id())
+        .u64(cut.basis.version().0)
+        .i64(cut.system_time.0);
 }
 
-fn read_cut(input: &mut Decoder<'_>) -> Option<TimedCut> {
+fn read_cut(input: &mut Reader<'_>) -> Option<TimedCut> {
     array(input, 3)?;
     let database = fixed::<16>(input)?;
-    let version = input.u64().ok()?;
-    Some(TimedCut { basis: Cut::new(database, version), system_time: Timestamp(input.i64().ok()?) })
+    let version = input.u64()?;
+    Some(TimedCut { basis: Cut::new(database, version), system_time: Timestamp(input.i64()?) })
 }
 
 /// One closure applied to the certified image after its basis, in committed issuer order: the family erase by unit its
@@ -600,19 +593,19 @@ pub struct ImageBinding {
 impl ImageBinding {
     /// The domain-separated digest of the canonical binding, which a birth root and a birth record carry.
     pub fn digest(&self) -> Result<[u8; 32]> {
-        let mut out = Encoder::new(Vec::new());
-        self.write(&mut out).map_err(|_| fault("Recovery image binding could not be encoded"))?;
-        Ok(Sha256::digest(out.into_writer()).into())
+        let mut out = Writer::new();
+        self.write(&mut out);
+        Ok(Sha256::digest(out.finish()).into())
     }
 
-    fn write(&self, out: &mut Cbor) -> std::result::Result<(), Error<Infallible>> {
-        out.array(7)?
-            .str(BINDING_DOMAIN)?
-            .bytes(self.source.as_bytes())?
-            .bytes(self.lineage.as_bytes())?
-            .bytes(&self.certificate_digest)?
-            .bytes(&self.base_digest)?
-            .u64(self.position)?;
+    fn write(&self, out: &mut Writer) {
+        out.array(7)
+            .str(BINDING_DOMAIN)
+            .bytes(self.source.as_bytes())
+            .bytes(self.lineage.as_bytes())
+            .bytes(&self.certificate_digest)
+            .bytes(&self.base_digest)
+            .u64(self.position);
         write_cut(out, self.cut)
     }
 }

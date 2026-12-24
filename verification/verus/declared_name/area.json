@@ -1,0 +1,31 @@
+{
+  "summary": "The bytes of a declared table, column or index name: a small letter first, then small letters, digits and `_`, up to a greatest length.",
+  "caller_sources": [
+    "rust/crates/typed/src/model.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::declared_name::is_declared": "rust/crates/typed/src/model/declared_name.rs"
+  },
+  "controls": {
+    "a_name_of_one_letter_is_refused": {
+      "defect": "A name of one letter is refused, though a table may have it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/declared_name.rs",
+          "find": "if name.len() == 0 || name.len() > longest { return false; }",
+          "replace": "if name.len() <= 1 || name.len() > longest { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/declared_name.rs",
+          "function": "is_declared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

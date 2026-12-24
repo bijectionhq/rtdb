@@ -1,7 +1,7 @@
 //! The commitment and pool signature shared by the pages of a Publish reply.
 
 use bytes::Bytes;
-use minicbor::Decoder;
+use rtdb_crypto::cbor::Reader;
 use prost::Message as _;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
@@ -39,17 +39,17 @@ impl Signable for PublicationReplySeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.commitment))
+        super::cbor(|b| b.array(4).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.commitment))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(4) { return None; }
-        let activation = decoder.u64().ok()?;
-        let cell = decoder.str().ok()?.to_owned();
-        let pool = decoder.str().ok()?.to_owned();
-        let commitment = decoder.bytes().ok()?.try_into().ok()?;
-        (decoder.position() == bytes.len()).then_some(Self { activation, cell, pool, commitment })
+        let mut decoder = Reader::new(bytes);
+        if decoder.array()? != 4 { return None; }
+        let activation = decoder.u64()?;
+        let cell = decoder.str()?.to_owned();
+        let pool = decoder.str()?.to_owned();
+        let commitment = decoder.bytes()?.try_into().ok()?;
+        decoder.finished().then_some(Self { activation, cell, pool, commitment })
     }
 }
 

@@ -7,7 +7,7 @@
 //! The seal does not expire: a receipt is evidence for as long as the activation's key is known.
 
 use bytes::Bytes;
-use minicbor::Decoder;
+use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
@@ -44,19 +44,19 @@ impl Signable for PurgeSeal {
     const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        super::cbor(|b| b.array(4)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.receipt))
+        super::cbor(|b| b.array(4).u64(self.activation).str(&self.cell).str(&self.pool).bytes(&self.receipt))
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(4) {
+        let mut decoder = Reader::new(bytes);
+        if decoder.array()? != 4 {
             return None;
         }
-        let activation = decoder.u64().ok()?;
-        let cell = decoder.str().ok()?.to_owned();
-        let pool = decoder.str().ok()?.to_owned();
-        let receipt = decoder.bytes().ok()?.try_into().ok()?;
-        (decoder.position() == bytes.len()).then_some(Self { activation, cell, pool, receipt })
+        let activation = decoder.u64()?;
+        let cell = decoder.str()?.to_owned();
+        let pool = decoder.str()?.to_owned();
+        let receipt = decoder.bytes()?.try_into().ok()?;
+        decoder.finished().then_some(Self { activation, cell, pool, receipt })
     }
 }
 

@@ -7,7 +7,9 @@ mod step;
 use std::{collections::BTreeSet, num::NonZeroU64};
 
 use rtdb_blob::ListContinuation;
-use rtdb_store::register::{Attempts, CasOutcome, Cell, Exchanged, Register, RegisterKey, RegisterStore, Ruling, Tagged};
+use rtdb_store::{removable_family, register::{
+    Attempts, CasOutcome, Cell, Exchanged, Register, RegisterKey, RegisterStore, RemovableRegister, Ruling, Tagged,
+}};
 use rtdb_typed::fence::{FenceIssuer, FenceLineage, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_lineage::lineage;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -82,8 +84,8 @@ fn parse_namespace(text: &str) -> Option<FenceNamespace> {
 /// A passive directory over the cell's conditional register store.
 #[derive(Clone)]
 pub struct FenceEnrollments {
-    store: Register<HeldEnrollment>,
-    disposal_index: Register<()>,
+    store: RemovableRegister<HeldEnrollment>,
+    disposal_index: RemovableRegister<()>,
     cutover: Register<EnrollmentCutover>,
     rebuilds: Register<rebuild::RebuildStatus>,
     cell: Cell,
@@ -107,10 +109,10 @@ enum EnrollmentCutover {
 
 impl FenceEnrollments {
     pub fn new(store: RegisterStore, cell: Cell) -> Self {
-        let family = ControlFamily::FenceEnrollment.declaration();
+        let family = removable_family!(ControlFamily::FenceEnrollment.declaration());
         Self {
-            store: Register::new(store.clone(), family),
-            disposal_index: Register::new(store.clone(), family),
+            store: RemovableRegister::new(store.clone(), family),
+            disposal_index: RemovableRegister::new(store.clone(), family),
             cutover: Register::new(store.clone(), ControlFamily::FenceRebuild.declaration()),
             rebuilds: Register::new(store, ControlFamily::FenceRebuild.declaration()),
             cell,

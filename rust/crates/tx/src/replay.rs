@@ -62,6 +62,7 @@ mod decided;
 mod evidence;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod frame_index;
+mod newest_fact;
 mod quiet;
 mod roots;
 mod packet;
@@ -789,6 +790,15 @@ fn observed_roots(
         }
     }
     Ok(history)
+}
+
+/// Folds one witness of a frame into the `newest` fact and answers the bound of a head that held `bound` before
+/// ([`newest_fact::fold`]). The already-widened lower bound never falls, as the writer that folded it kept it.
+fn fold_fact(
+    newest: &mut Option<logkeeper_contract::DurableTimeFact>, bound: Option<Timestamp>, folded: &rtdb_log::FoldedWitness,
+) -> Timestamp {
+    let fact = folded.durable_fact();
+    newest_fact::fold(newest, bound, fact, fact.safe_lower_us(), logkeeper_contract::DurableTimeFact::max_floor)
 }
 
 fn invalid_import(reason: birth::Refusal) -> Anomaly {
@@ -2009,15 +2019,9 @@ impl Committed {
 
     fn fold_witnesses(&mut self, entry: &Entry<Record>) -> Result<()> {
         for folded in &entry.witnessed {
-            let fact = folded.durable_fact();
-            // The already-widened lower bound never falls, as the writer that folded it kept it.
-            self.witnessed = Some(match self.witnessed {
-                Some(prev) => prev.max_floor(fact),
-                None => fact,
-            });
             // Keeper witnesses are physical facts about the log. Each shard's witnesses belong to its own database's log,
             // and home's log holds home's frames alone, so home folds only its own log's, as the single writer does.
-            let safe_lo = Timestamp(folded.safe_lower().as_micros());
+            let safe_lo = fold_fact(&mut self.witnessed, self.transactions.head().meta.witnessed_lo(), folded);
             self.transactions.fold_control(|meta| Ok(meta.witnessed(safe_lo)))?;
         }
         Ok(())
@@ -2062,13 +2066,7 @@ impl Committed {
         for frame in frames.iter() {
             candidate.charge(frame.charge)?;
             for folded in &frame.entry.witnessed {
-                let fact = folded.durable_fact();
-                candidate.prefix.witnessed = Some(match candidate.prefix.witnessed {
-                    Some(prev) => prev.max_floor(fact),
-                    None => fact,
-                });
-                let safe_lo = Timestamp(folded.safe_lower().as_micros());
-                witness_lo = Some(witness_lo.map_or(safe_lo, |prev| prev.max(safe_lo)));
+                witness_lo = Some(fold_fact(&mut candidate.prefix.witnessed, witness_lo, folded));
             }
         }
         let receipts = candidate.prefix.transactions.adopt_staged_group(frames, &rows, witness_lo)?;

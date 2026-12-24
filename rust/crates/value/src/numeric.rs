@@ -1,7 +1,7 @@
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 
-use crate::{decimal_text::DecimalValue, error::{Anomaly, Result}, nearest_integer::{Tie, takes_next}, numeric_list::NumericCell, logical::ScalarType, truth::Order, value::Value, whole_part::{WholePart, whole_part}};
+use crate::{coercion::{Width, narrowed}, decimal_text::DecimalValue, error::{Anomaly, Result}, nearest_integer::{Tie, takes_next}, numeric_list::NumericCell, logical::ScalarType, truth::Order, value::Value, whole_part::{WholePart, whole_part}};
 
 pub fn integer(value: &Value) -> Option<i128> {
     match value {
@@ -54,13 +54,14 @@ pub fn integer_cell(value: i128, ty: &ScalarType) -> Result<NumericCell> {
         ($ty:ty, $variant:ident) => { <$ty>::try_from(value).map(N::$variant).map_err(|_| overflow()) };
     }
     match ty {
-        S::I8 => checked!(i8, I8), S::I16 => checked!(i16, I16), S::I32 => checked!(i32, I32), S::I64 => checked!(i64, I64),
+        S::I8 => Ok(N::I8(narrowed(value, Width::W8)? as i8)), S::I16 => Ok(N::I16(narrowed(value, Width::W16)? as i16)),
+        S::I32 => Ok(N::I32(narrowed(value, Width::W32)? as i32)), S::I64 => Ok(N::I64(narrowed(value, Width::W64)?)),
         S::U8 => checked!(u8, U8), S::U16 => checked!(u16, U16), S::U32 => checked!(u32, U32), S::U64 => checked!(u64, U64),
         _ => Err(crate::compat::type_edn::function_type_mismatch("integer conversion", &[])),
     }
 }
 
-fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::EXPRESSION_OVERFLOW, "data exception - overflow error") }
+fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error") }
 fn number_format(message: String) -> Anomaly { Anomaly::from_code(crate::errors::NUMBER_FORMAT, message) }
 fn inapplicable(name: &str, values: &[&Value]) -> Anomaly {
     crate::compat::type_edn::function_type_mismatch(name, &values.iter().map(|value| value.logical_type()).collect::<Vec<_>>())

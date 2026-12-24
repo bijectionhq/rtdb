@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 use logkeeper_contract::{Head, Versioned};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_store::register::{CasOutcome, Register, RegisterKey, Tagged};
+use rtdb_store::{removable_family, register::{CasOutcome, Register, RegisterKey, RemovableRegister, Tagged}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -594,8 +594,8 @@ impl ControlRecords {
         Ok(())
     }
 
-    pub(super) fn declared_losses(&self) -> Register<super::LossRecord> {
-        self.store().family(ControlFamily::DeclaredLoss.declaration())
+    pub(super) fn declared_losses(&self) -> RemovableRegister<super::LossRecord> {
+        self.store().removable(removable_family!(ControlFamily::DeclaredLoss.declaration()))
     }
 
     pub(super) fn declared_loss_key(&self, cell: &Cell, lost: Db) -> Result<RegisterKey> {

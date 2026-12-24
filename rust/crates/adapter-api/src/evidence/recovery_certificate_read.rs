@@ -1,9 +1,9 @@
 //! Attestation of a verified recovery certificate projection for one outstanding Data read.
 
-use std::{convert::Infallible, num::NonZeroU64};
+use std::num::NonZeroU64;
 
 use bytes::Bytes;
-use minicbor::{Decoder, Encoder};
+use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::{SignatureAlgorithm, signed::{Signable, Signed, SigningDomain}};
 use rtdb_keys::family_head::{HeadIdentity, recovery::{CertificateReadReport, VerifiedCertificateRead}};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
@@ -140,30 +140,30 @@ impl Signable for Statement {
 
     fn encode_cbor(&self) -> Vec<u8> {
         super::cbor(|wire| {
-            wire.array(9)?.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?
-                .u64(self.route_generation)?.bytes(&self.challenge)?;
-            put_family(wire, self.checked)?;
-            wire.i64(self.now)?;
-            self.certified.encode(wire)?;
+            wire.array(9).u64(self.activation).str(&self.cell).str(&self.pool)
+                .u64(self.route_generation).bytes(&self.challenge);
+            put_family(wire, self.checked);
+            wire.i64(self.now);
+            self.certified.encode(wire);
             wire.bytes(&self.sealed_digest)
         })
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut wire = Decoder::new(bytes);
-        if wire.array().ok()? != Some(9) { return None; }
+        let mut wire = Reader::new(bytes);
+        if wire.array()? != 9 { return None; }
         let statement = Self {
-            activation: wire.u64().ok()?,
-            cell: wire.str().ok()?.into(),
-            pool: wire.str().ok()?.into(),
-            route_generation: wire.u64().ok()?,
-            challenge: wire.bytes().ok()?.try_into().ok()?,
+            activation: wire.u64()?,
+            cell: wire.str()?.into(),
+            pool: wire.str()?.into(),
+            route_generation: wire.u64()?,
+            challenge: wire.bytes()?.try_into().ok()?,
             checked: read_family(&mut wire)?,
-            now: wire.i64().ok()?,
+            now: wire.i64()?,
             certified: Certified::decode(&mut wire)?,
-            sealed_digest: wire.bytes().ok()?.try_into().ok()?,
+            sealed_digest: wire.bytes()?.try_into().ok()?,
         };
-        (wire.position() == bytes.len()).then_some(statement)
+        wire.finished().then_some(statement)
     }
 }
 
@@ -230,49 +230,48 @@ impl Certified {
         })
     }
 
-    fn encode(&self, wire: &mut Encoder<Vec<u8>>) -> std::result::Result<(), minicbor::encode::Error<Infallible>> {
-        wire.array(14)?.array(3)?.bytes(&self.database)?.u64(self.version)?.i64(self.cut_time)?;
-        wire.u64(self.writer_epoch)?.str(&self.domain)?.bytes(&self.founder)?.str(&self.class)?.u64(self.format_epoch)?;
-        wire.i64(self.start)?.i64(self.end)?.i64(self.expires_at)?.array(2)?;
+    fn encode(&self, wire: &mut Writer) {
+        wire.array(14).array(3).bytes(&self.database).u64(self.version).i64(self.cut_time);
+        wire.u64(self.writer_epoch).str(&self.domain).bytes(&self.founder).str(&self.class).u64(self.format_epoch);
+        wire.i64(self.start).i64(self.end).i64(self.expires_at).array(2);
         for key in &self.regional_keys {
-            wire.array(2)?.str(&key.region)?.u64(key.generation)?;
+            wire.array(2).str(&key.region).u64(key.generation);
         }
-        wire.u64(self.escrow)?;
-        put_family(wire, self.family)?;
-        wire.u64(self.log_position)?.i64(self.bucket_time)?;
-        Ok(())
+        wire.u64(self.escrow);
+        put_family(wire, self.family);
+        wire.u64(self.log_position).i64(self.bucket_time);
     }
 
-    fn decode(wire: &mut Decoder<'_>) -> Option<Self> {
-        if wire.array().ok()? != Some(14) || wire.array().ok()? != Some(3) { return None; }
+    fn decode(wire: &mut Reader<'_>) -> Option<Self> {
+        if wire.array()? != 14 || wire.array()? != 3 { return None; }
         Some(Self {
-            database: wire.bytes().ok()?.try_into().ok()?,
-            version: wire.u64().ok()?,
-            cut_time: wire.i64().ok()?,
-            writer_epoch: wire.u64().ok()?,
-            domain: wire.str().ok()?.into(),
-            founder: wire.bytes().ok()?.try_into().ok()?,
-            class: wire.str().ok()?.into(),
-            format_epoch: wire.u64().ok()?,
-            start: wire.i64().ok()?,
-            end: wire.i64().ok()?,
-            expires_at: wire.i64().ok()?,
+            database: wire.bytes()?.try_into().ok()?,
+            version: wire.u64()?,
+            cut_time: wire.i64()?,
+            writer_epoch: wire.u64()?,
+            domain: wire.str()?.into(),
+            founder: wire.bytes()?.try_into().ok()?,
+            class: wire.str()?.into(),
+            format_epoch: wire.u64()?,
+            start: wire.i64()?,
+            end: wire.i64()?,
+            expires_at: wire.i64()?,
             regional_keys: {
-                if wire.array().ok()? != Some(2) { return None; }
+                if wire.array()? != 2 { return None; }
                 [RegionalKey::decode(wire)?, RegionalKey::decode(wire)?]
             },
-            escrow: wire.u64().ok()?,
+            escrow: wire.u64()?,
             family: read_family(wire)?,
-            log_position: wire.u64().ok()?,
-            bucket_time: wire.i64().ok()?,
+            log_position: wire.u64()?,
+            bucket_time: wire.i64()?,
         })
     }
 }
 
 impl RegionalKey {
-    fn decode(wire: &mut Decoder<'_>) -> Option<Self> {
-        if wire.array().ok()? != Some(2) { return None; }
-        Some(Self { region: wire.str().ok()?.into(), generation: wire.u64().ok()? })
+    fn decode(wire: &mut Reader<'_>) -> Option<Self> {
+        if wire.array()? != 2 { return None; }
+        Some(Self { region: wire.str()?.into(), generation: wire.u64()? })
     }
 }
 
@@ -284,14 +283,13 @@ pub fn encode_family_head(head: HeadIdentity) -> proto::RecoveryFamilyHead {
     proto::RecoveryFamilyHead { revision: head.revision, digest: Bytes::copy_from_slice(&head.digest) }
 }
 
-fn put_family(wire: &mut Encoder<Vec<u8>>, head: HeadIdentity) -> std::result::Result<(), minicbor::encode::Error<Infallible>> {
-    wire.array(2)?.u64(head.revision)?.bytes(&head.digest)?;
-    Ok(())
+fn put_family(wire: &mut Writer, head: HeadIdentity) {
+    wire.array(2).u64(head.revision).bytes(&head.digest);
 }
 
-fn read_family(wire: &mut Decoder<'_>) -> Option<HeadIdentity> {
-    if wire.array().ok()? != Some(2) { return None; }
-    Some(HeadIdentity { revision: wire.u64().ok()?, digest: wire.bytes().ok()?.try_into().ok()? })
+fn read_family(wire: &mut Reader<'_>) -> Option<HeadIdentity> {
+    if wire.array()? != 2 { return None; }
+    Some(HeadIdentity { revision: wire.u64()?, digest: wire.bytes()?.try_into().ok()? })
 }
 
 #[cfg(test)]

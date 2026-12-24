@@ -9,7 +9,7 @@ pub use super::pair_page::{Pair, Resume, emissions};
 use super::{
     Group, LiveRows, MeasureFold, NULL, admit_group,
     pair_page::{PairPage, StalePosition},
-    tuple_expr::{GroupKey, ScalarError, ScalarExpr, compare_values},
+    tuple_expr::{GroupKey, ScalarError, ScalarExpr, compare_key, compare_values},
     tuple_predicate::TuplePredicate,
 };
 use crate::{
@@ -78,12 +78,7 @@ impl PartialOrd for JoinKey {
 
 impl Ord for JoinKey {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.0
-            .iter()
-            .zip(&other.0)
-            .map(|(left, right)| compare_values(left, right))
-            .find(|ordering| ordering.is_ne())
-            .unwrap_or_else(|| self.0.len().cmp(&other.0.len()))
+        compare_key(&self.0, &other.0)
     }
 }
 

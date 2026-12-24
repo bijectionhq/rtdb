@@ -427,6 +427,8 @@ class TrustShellTests(ShellCase):
              "pool_ceiling: PoolCeiling::only(pool.clone()),", "pool_ceiling: PoolCeiling::CellWide,"),
             ("the signed root ceiling requires version one and canonical nonempty pool sets",
              "pools.last().is_some_and(|prior| prior >= &pool)", "pools.last().is_some_and(|prior| prior > &pool)"),
+            ("a list in signed CBOR claims no more items than bytes are left",
+             "(items <= self.left() as u64).then_some(items)", "Some(items)"),
             ("owner feeds require the signed Home pool and exact admission in the serving owner pool",
              "authorize_database(owner_pool, self.database().0, &birth_key,\n            &rtdb_domain::tenant::ExplicitCeilings::NONE,",
              "authorize_database(capability.pool().as_str(), self.database().0, &birth_key,\n            &rtdb_domain::tenant::ExplicitCeilings::NONE,"),

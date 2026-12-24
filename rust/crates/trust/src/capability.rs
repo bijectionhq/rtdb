@@ -1,12 +1,11 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    convert::Infallible,
     future::Future,
 };
 
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use minicbor::{Decoder, Encoder, encode};
+use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::{
     KeyDigest, PublicKey, SignatureAlgorithm, Signer,
     signed::{Signable, Signed, SigningDomain},
@@ -344,33 +343,32 @@ impl<T: Signable> RootSigned<T> {
     }
 
     /// One signature encodes as its COSE_Sign1 bytes, the single-key form; several as an array of them.
-    fn encode(&self, encoder: &mut Encoder<Vec<u8>>) -> std::result::Result<(), encode::Error<Infallible>> {
+    fn encode(&self, encoder: &mut Writer) {
         match self.signatures.as_slice() {
             [one] => {
-                encoder.bytes(one.as_bytes())?;
+                encoder.bytes(one.as_bytes());
             }
             several => {
-                encoder.array(several.len() as u64)?;
+                encoder.array(several.len() as u64);
                 for signed in several {
-                    encoder.bytes(signed.as_bytes())?;
+                    encoder.bytes(signed.as_bytes());
                 }
             }
         }
-        Ok(())
     }
 
     /// Decodes the canonical form only: an array holds at least two signatures, in strictly ascending byte order.
-    fn decode(decoder: &mut Decoder<'_>) -> Option<Self> {
-        if decoder.datatype().ok()? == minicbor::data::Type::Bytes {
-            return Some(Signed::<T>::from_bytes(decoder.bytes().ok()?).ok()?.into());
+    fn decode(decoder: &mut Reader<'_>) -> Option<Self> {
+        if decoder.at_bytes()? {
+            return Some(Signed::<T>::from_bytes(decoder.bytes()?).ok()?.into());
         }
-        let count = usize::try_from(decoder.array().ok()??).ok()?;
+        let count = usize::try_from(decoder.array()?).ok()?;
         if !(2..=MAX_KEYS).contains(&count) {
             return None;
         }
         let mut signatures: Vec<Signed<T>> = Vec::with_capacity(count);
         for _ in 0..count {
-            let signed = Signed::<T>::from_bytes(decoder.bytes().ok()?).ok()?;
+            let signed = Signed::<T>::from_bytes(decoder.bytes()?).ok()?;
             if signatures.last().is_some_and(|prior| prior.as_bytes() >= signed.as_bytes()) {
                 return None;
             }
@@ -966,34 +964,32 @@ impl Signable for Delegation {
     const MAX_PAYLOAD_BYTES: usize = 8 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut encoder = Encoder::new(Vec::new());
-        written(encoder.array(link_len(self.access)));
-        written(encoder.str(self.cell.as_str()));
-        written(encode_root_ref(&mut encoder, &self.root));
-        written(encoder.u64(self.root_version)
-            .and_then(|e| e.bytes(&self.parent_digest))
-            .and_then(|e| e.bytes(self.delegate.spki())));
-        written(encode_pool_ceiling(&mut encoder, &self.pool_ceiling));
-        written(encode_coverage(&mut encoder, &self.coverage));
-        written(encoder.u16(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)));
-        written(encode_access(&mut encoder, self.access));
-        encoder.into_writer()
+        let mut encoder = Writer::new();
+        encoder.array(link_len(self.access));
+        encoder.str(self.cell.as_str());
+        encode_root_ref(&mut encoder, &self.root);
+        encoder.u64(self.root_version).bytes(&self.parent_digest).bytes(self.delegate.spki());
+        encode_pool_ceiling(&mut encoder, &self.pool_ceiling);
+        encode_coverage(&mut encoder, &self.coverage);
+        encoder.u16(self.rights.bits()).i64(self.expires_at.0);
+        encode_access(&mut encoder, self.access);
+        encoder.finish()
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        let len = decoder.array().ok()??;
-        let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
+        let mut decoder = Reader::new(bytes);
+        let len = decoder.array()?;
+        let cell = CellName::try_from(decoder.str()?.to_owned()).ok()?;
         let root = decode_root_ref(&mut decoder)?;
-        let root_version = decoder.u64().ok()?;
-        let parent_digest = decoder.bytes().ok()?.try_into().ok()?;
-        let delegate = PublicKey::from_spki(decoder.bytes().ok()?).ok()?;
+        let root_version = decoder.u64()?;
+        let parent_digest = decoder.bytes()?.try_into().ok()?;
+        let delegate = PublicKey::from_spki(decoder.bytes()?).ok()?;
         let pool_ceiling = decode_pool_ceiling(&mut decoder)?;
         let coverage = decode_coverage(&mut decoder)?;
-        let rights = RightSet::from_bits(decoder.u16().ok()?)?;
-        let expires_at = Timestamp(decoder.i64().ok()?);
+        let rights = RightSet::from_bits(decoder.u16()?)?;
+        let expires_at = Timestamp(decoder.i64()?);
         let access = decode_access(&mut decoder, len)?;
-        if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
+        if !decoder.finished() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
             return None;
         }
         Some(Self { cell, root, root_version, parent_digest, delegate, pool_ceiling, coverage, rights, expires_at, access })
@@ -1033,34 +1029,32 @@ impl Signable for Leaf {
     const MAX_PAYLOAD_BYTES: usize = 8 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut encoder = Encoder::new(Vec::new());
-        written(encoder.array(link_len(self.access)));
-        written(encoder.str(self.cell.as_str()));
-        written(encode_root_ref(&mut encoder, &self.root));
-        written(encoder.u64(self.root_version)
-            .and_then(|e| e.bytes(&self.parent_digest))
-            .and_then(|e| e.bytes(&self.subject_key)));
-        written(encode_pool_ceiling(&mut encoder, &self.pool_ceiling));
-        written(encode_coverage(&mut encoder, &self.coverage));
-        written(encoder.u16(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)));
-        written(encode_access(&mut encoder, self.access));
-        encoder.into_writer()
+        let mut encoder = Writer::new();
+        encoder.array(link_len(self.access));
+        encoder.str(self.cell.as_str());
+        encode_root_ref(&mut encoder, &self.root);
+        encoder.u64(self.root_version).bytes(&self.parent_digest).bytes(&self.subject_key);
+        encode_pool_ceiling(&mut encoder, &self.pool_ceiling);
+        encode_coverage(&mut encoder, &self.coverage);
+        encoder.u16(self.rights.bits()).i64(self.expires_at.0);
+        encode_access(&mut encoder, self.access);
+        encoder.finish()
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        let len = decoder.array().ok()??;
-        let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
+        let mut decoder = Reader::new(bytes);
+        let len = decoder.array()?;
+        let cell = CellName::try_from(decoder.str()?.to_owned()).ok()?;
         let root = decode_root_ref(&mut decoder)?;
-        let root_version = decoder.u64().ok()?;
-        let parent_digest = decoder.bytes().ok()?.try_into().ok()?;
-        let subject_key = decoder.bytes().ok()?.try_into().ok()?;
+        let root_version = decoder.u64()?;
+        let parent_digest = decoder.bytes()?.try_into().ok()?;
+        let subject_key = decoder.bytes()?.try_into().ok()?;
         let pool_ceiling = decode_pool_ceiling(&mut decoder)?;
         let coverage = decode_coverage(&mut decoder)?;
-        let rights = RightSet::from_bits(decoder.u16().ok()?)?;
-        let expires_at = Timestamp(decoder.i64().ok()?);
+        let rights = RightSet::from_bits(decoder.u16()?)?;
+        let expires_at = Timestamp(decoder.i64()?);
         let access = decode_access(&mut decoder, len)?;
-        if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
+        if !decoder.finished() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
             return None;
         }
         Some(Self { cell, root, root_version, parent_digest, subject_key, pool_ceiling, coverage, rights, expires_at, access })
@@ -1097,16 +1091,16 @@ impl Coordinates {
         Ok(Self { cell, root, root_version })
     }
 
-    fn encode(&self, encoder: &mut Encoder<Vec<u8>>) {
-        written(encoder.str(self.cell.as_str()));
-        written(encode_root_ref(encoder, &self.root));
-        written(encoder.u64(self.root_version));
+    fn encode(&self, encoder: &mut Writer) {
+        encoder.str(self.cell.as_str());
+        encode_root_ref(encoder, &self.root);
+        encoder.u64(self.root_version);
     }
 
-    fn decode(decoder: &mut Decoder<'_>) -> Option<Self> {
-        let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
+    fn decode(decoder: &mut Reader<'_>) -> Option<Self> {
+        let cell = CellName::try_from(decoder.str()?.to_owned()).ok()?;
         let root = decode_root_ref(decoder)?;
-        Self::new(cell, root, decoder.u64().ok()?).ok()
+        Self::new(cell, root, decoder.u64()?).ok()
     }
 
     fn assigned(&self) -> bool {
@@ -1176,22 +1170,22 @@ impl Delegations {
         1 + self.rest.len()
     }
 
-    fn encode(&self, encoder: &mut Encoder<Vec<u8>>) {
-        written(encoder.array(self.len() as u64));
-        written(self.first.encode(encoder));
+    fn encode(&self, encoder: &mut Writer) {
+        encoder.array(self.len() as u64);
+        self.first.encode(encoder);
         for link in &self.rest {
-            written(encoder.bytes(link.as_bytes()));
+            encoder.bytes(link.as_bytes());
         }
     }
 
-    fn decode(decoder: &mut Decoder<'_>, count: usize) -> Option<Self> {
+    fn decode(decoder: &mut Reader<'_>, count: usize) -> Option<Self> {
         if !(1..=MAX_DELEGATIONS).contains(&count) {
             return None;
         }
         let first = RootSigned::decode(decoder)?;
         let mut rest = Vec::with_capacity(count - 1);
         for _ in 1..count {
-            rest.push(Signed::<Delegation>::from_bytes(decoder.bytes().ok()?).ok()?);
+            rest.push(Signed::<Delegation>::from_bytes(decoder.bytes()?).ok()?);
         }
         Some(Self { first, rest })
     }
@@ -1300,24 +1294,24 @@ impl Prefix {
 
     /// The prefix's canonical CBOR: [cell, root, root_version, [delegation links...]].
     pub fn encode_cbor(&self) -> Vec<u8> {
-        let mut encoder = Encoder::new(Vec::new());
-        written(encoder.array(4));
+        let mut encoder = Writer::new();
+        encoder.array(4);
         self.coordinates.encode(&mut encoder);
         self.delegations.encode(&mut encoder);
-        encoder.into_writer()
+        encoder.finish()
     }
 
     pub fn decode_cbor(bytes: &[u8]) -> Result<Self> {
         check_chain_size(bytes.len())?;
         let parsed = (|| -> Option<Self> {
-            let mut decoder = Decoder::new(bytes);
-            if decoder.array().ok()? != Some(4) {
+            let mut decoder = Reader::new(bytes);
+            if decoder.array()? != 4 {
                 return None;
             }
             let coordinates = Coordinates::decode(&mut decoder)?;
-            let count = usize::try_from(decoder.array().ok()??).ok()?;
+            let count = usize::try_from(decoder.array()?).ok()?;
             let delegations = Delegations::decode(&mut decoder, count)?;
-            if decoder.position() != bytes.len() {
+            if !decoder.finished() {
                 return None;
             }
             Self::from_parts(coordinates, delegations)
@@ -1393,39 +1387,39 @@ impl Chain {
     /// A link the root signs is its one COSE_Sign1's bytes, or under a threshold root an array of two or more in
     /// ascending byte order; a link a delegate signs is its one COSE_Sign1's bytes.
     pub fn encode_cbor(&self) -> Vec<u8> {
-        let mut encoder = Encoder::new(Vec::new());
-        written(encoder.array(5));
+        let mut encoder = Writer::new();
+        encoder.array(5);
         self.coordinates.encode(&mut encoder);
         match &self.links {
             Links::Leaf(leaf) => {
-                written(encoder.array(0));
-                written(leaf.encode(&mut encoder));
+                encoder.array(0);
+                leaf.encode(&mut encoder);
             }
             Links::Delegated { delegations, leaf } => {
                 delegations.encode(&mut encoder);
-                written(encoder.bytes(leaf.as_bytes()));
+                encoder.bytes(leaf.as_bytes());
             }
         }
-        encoder.into_writer()
+        encoder.finish()
     }
 
     pub fn decode_cbor(bytes: &[u8]) -> Result<Self> {
         check_chain_size(bytes.len())?;
         let parsed = (|| -> Option<Self> {
-            let mut decoder = Decoder::new(bytes);
-            if decoder.array().ok()? != Some(5) {
+            let mut decoder = Reader::new(bytes);
+            if decoder.array()? != 5 {
                 return None;
             }
             let coordinates = Coordinates::decode(&mut decoder)?;
-            let delegation_count = usize::try_from(decoder.array().ok()??).ok()?;
+            let delegation_count = usize::try_from(decoder.array()?).ok()?;
             let links = if delegation_count == 0 {
                 Links::Leaf(RootSigned::decode(&mut decoder)?)
             } else {
                 let delegations = Delegations::decode(&mut decoder, delegation_count)?;
-                let leaf = Signed::<Leaf>::from_bytes(decoder.bytes().ok()?).ok()?;
+                let leaf = Signed::<Leaf>::from_bytes(decoder.bytes()?).ok()?;
                 Links::Delegated { delegations, leaf }
             };
-            (decoder.position() == bytes.len()).then_some(Self { coordinates, links })
+            decoder.finished().then_some(Self { coordinates, links })
         })()
         .ok_or_else(invalid_capability)?;
         if parsed.encode_cbor().as_slice() != bytes {
@@ -1558,22 +1552,20 @@ impl<S: Attestable> Signable for Attestation<S> {
     const MAX_PAYLOAD_BYTES: usize = S::MAX_PAYLOAD_BYTES.saturating_add(32);
 
     fn encode_cbor(&self) -> Vec<u8> {
-        let mut buffer = Encoder::new(Vec::new());
-        written(buffer
-            .array(3)
-            .and_then(|b| b.u64(self.activation)?.i64(self.expires_at.0)?.bytes(&self.statement.encode_cbor())));
-        buffer.into_writer()
+        let mut buffer = Writer::new();
+        buffer.array(3).u64(self.activation).i64(self.expires_at.0).bytes(&self.statement.encode_cbor());
+        buffer.finish()
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(3) {
+        let mut decoder = Reader::new(bytes);
+        if decoder.array()? != 3 {
             return None;
         }
-        let activation = decoder.u64().ok()?;
-        let expires_at = Timestamp(decoder.i64().ok()?);
-        let encoded = decoder.bytes().ok()?;
-        if encoded.len() > S::MAX_PAYLOAD_BYTES || decoder.position() != bytes.len() {
+        let activation = decoder.u64()?;
+        let expires_at = Timestamp(decoder.i64()?);
+        let encoded = decoder.bytes()?;
+        if encoded.len() > S::MAX_PAYLOAD_BYTES || !decoder.finished() {
             return None;
         }
         let statement = S::decode_cbor(encoded)?;
@@ -1673,84 +1665,76 @@ impl Signer for PoolSigner {
 
 /// A signed link carries nine mandatory fields and an optional assignment access bitset.
 /// Ends a write of CBOR into a vector.
-#[allow(clippy::expect_used, reason = "A vector takes every write. A payload cut short must not be signed or sent.")]
-pub(crate) fn written<T>(write: std::result::Result<T, encode::Error<Infallible>>) {
-    write.expect("Vec write");
-}
-
 fn link_len(access: Option<Access>) -> u64 {
     if access.is_some() { 10 } else { 9 }
 }
 
 fn encode_access(
-    encoder: &mut Encoder<Vec<u8>>,
+    encoder: &mut Writer,
     access: Option<Access>,
-) -> std::result::Result<(), encode::Error<Infallible>> {
+) {
     if let Some(access) = access {
-        encoder.u16(access.bits())?;
+        encoder.u16(access.bits());
     }
-    Ok(())
 }
 
 /// A link with ten fields must carry a valid assignment access bitset.
-fn decode_access(decoder: &mut Decoder<'_>, len: u64) -> Option<Option<Access>> {
+fn decode_access(decoder: &mut Reader<'_>, len: u64) -> Option<Option<Access>> {
     match len {
         9 => Some(None),
-        10 => Access::from_bits(decoder.u16().ok()?).map(Some),
+        10 => Access::from_bits(decoder.u16()?).map(Some),
         _ => None,
     }
 }
 
 pub(crate) fn encode_root_ref(
-    encoder: &mut Encoder<Vec<u8>>,
+    encoder: &mut Writer,
     root: &RootRef,
-) -> std::result::Result<(), encode::Error<Infallible>> {
+) {
     match root {
         RootRef::PoolSigner { pool } => {
-            encoder.array(2)?.u8(0)?.str(pool.as_str())?;
+            encoder.array(2).u8(0).str(pool.as_str());
         }
         RootRef::Operator(id) => {
-            encoder.array(2)?.u8(1)?.str(id.as_str())?;
+            encoder.array(2).u8(1).str(id.as_str());
         }
     }
-    Ok(())
 }
 
-pub(crate) fn decode_root_ref(decoder: &mut Decoder<'_>) -> Option<RootRef> {
-    let count = decoder.array().ok()??;
-    match (decoder.u8().ok()?, count) {
-        (0, 2) => Some(RootRef::PoolSigner { pool: PoolName::try_from(decoder.str().ok()?.to_owned()).ok()? }),
-        (1, 2) => Some(RootRef::Operator(RootId::try_from(decoder.str().ok()?.to_owned()).ok()?)),
+pub(crate) fn decode_root_ref(decoder: &mut Reader<'_>) -> Option<RootRef> {
+    let count = decoder.array()?;
+    match (decoder.u8()?, count) {
+        (0, 2) => Some(RootRef::PoolSigner { pool: PoolName::try_from(decoder.str()?.to_owned()).ok()? }),
+        (1, 2) => Some(RootRef::Operator(RootId::try_from(decoder.str()?.to_owned()).ok()?)),
         _ => None,
     }
 }
 
 pub(crate) fn encode_label_coverage(
-    encoder: &mut Encoder<Vec<u8>>,
+    encoder: &mut Writer,
     labels: &LabelCoverage,
-) -> std::result::Result<(), encode::Error<Infallible>> {
+) {
     match labels {
         LabelCoverage::All => {
-            encoder.array(1)?.u8(0)?;
+            encoder.array(1).u8(0);
         }
         LabelCoverage::Only(scope) => {
-            encoder.array(3)?.u8(1)?;
-            encoder.array(scope.read.len() as u64)?;
+            encoder.array(3).u8(1);
+            encoder.array(scope.read.len() as u64);
             for label in &scope.read {
-                encoder.bytes(label)?;
+                encoder.bytes(label);
             }
-            encoder.array(scope.write.len() as u64)?;
+            encoder.array(scope.write.len() as u64);
             for label in &scope.write {
-                encoder.bytes(label)?;
+                encoder.bytes(label);
             }
         }
     }
-    Ok(())
 }
 
-pub(crate) fn decode_label_coverage(decoder: &mut Decoder<'_>) -> Option<LabelCoverage> {
-    let count = decoder.array().ok()??;
-    match (decoder.u8().ok()?, count) {
+pub(crate) fn decode_label_coverage(decoder: &mut Reader<'_>) -> Option<LabelCoverage> {
+    let count = decoder.array()?;
+    match (decoder.u8()?, count) {
         (0, 1) => Some(LabelCoverage::All),
         (1, 3) => {
             let read = decode_label_set(decoder)?;
@@ -1762,15 +1746,15 @@ pub(crate) fn decode_label_coverage(decoder: &mut Decoder<'_>) -> Option<LabelCo
     }
 }
 
-fn decode_label_set(decoder: &mut Decoder<'_>) -> Option<BTreeSet<Vec<u8>>> {
-    let len = usize::try_from(decoder.array().ok()??).ok()?;
+fn decode_label_set(decoder: &mut Reader<'_>) -> Option<BTreeSet<Vec<u8>>> {
+    let len = usize::try_from(decoder.array()?).ok()?;
     if len > MAX_LABELS {
         return None;
     }
     let mut set = BTreeSet::new();
     let mut previous: Option<Vec<u8>> = None;
     for _ in 0..len {
-        let label = decoder.bytes().ok()?.to_vec();
+        let label = decoder.bytes()?.to_vec();
         if label.is_empty() || label.len() > MAX_LABEL_BYTES {
             return None;
         }
@@ -1784,50 +1768,49 @@ fn decode_label_set(decoder: &mut Decoder<'_>) -> Option<BTreeSet<Vec<u8>>> {
 }
 
 pub(crate) fn encode_coverage(
-    encoder: &mut Encoder<Vec<u8>>,
+    encoder: &mut Writer,
     coverage: &Coverage,
-) -> std::result::Result<(), encode::Error<Infallible>> {
+) {
     match coverage {
         Coverage::Cell => {
-            encoder.array(1)?.u8(0)?;
+            encoder.array(1).u8(0);
         }
         Coverage::KeyRanges { ranges } => {
-            encoder.array(2)?.u8(1)?.array(ranges.len() as u64)?;
+            encoder.array(2).u8(1).array(ranges.len() as u64);
             for range in ranges {
                 match range.end() {
                     Some(end) => {
-                        encoder.array(2)?.bytes(range.start())?.bytes(end)?;
+                        encoder.array(2).bytes(range.start()).bytes(end);
                     }
                     None => {
-                        encoder.array(1)?.bytes(range.start())?;
+                        encoder.array(1).bytes(range.start());
                     }
                 }
             }
         }
         Coverage::Database { id, birth_key, labels } => {
-            encoder.array(4)?.u8(2)?.bytes(id)?.bytes(birth_key)?;
-            encode_label_coverage(encoder, labels)?;
+            encoder.array(4).u8(2).bytes(id).bytes(birth_key);
+            encode_label_coverage(encoder, labels);
         }
     }
-    Ok(())
 }
 
-pub(crate) fn decode_coverage(decoder: &mut Decoder<'_>) -> Option<Coverage> {
-    let count = decoder.array().ok()??;
-    match (decoder.u8().ok()?, count) {
+pub(crate) fn decode_coverage(decoder: &mut Reader<'_>) -> Option<Coverage> {
+    let count = decoder.array()?;
+    match (decoder.u8()?, count) {
         (0, 1) => Some(Coverage::Cell),
         (1, 2) => {
-            let len = usize::try_from(decoder.array().ok()??).ok()?;
+            let len = usize::try_from(decoder.array()?).ok()?;
             if !(1..=MAX_COVERAGE_RANGES).contains(&len) {
                 return None;
             }
             let mut ranges = Vec::with_capacity(len);
             for _ in 0..len {
-                let bounds = decoder.array().ok()??;
-                let start = decoder.bytes().ok()?.to_vec();
+                let bounds = decoder.array()?;
+                let start = decoder.bytes()?.to_vec();
                 let end = match bounds {
                     1 => None,
-                    2 => Some(decoder.bytes().ok()?.to_vec()),
+                    2 => Some(decoder.bytes()?.to_vec()),
                     _ => return None,
                 };
                 ranges.push(KeyRange::new(start, end).ok()?);
@@ -1835,8 +1818,8 @@ pub(crate) fn decode_coverage(decoder: &mut Decoder<'_>) -> Option<Coverage> {
             Some(Coverage::KeyRanges { ranges })
         }
         (2, 4) => {
-            let id = decoder.bytes().ok()?.try_into().ok()?;
-            let birth_key = decoder.bytes().ok()?.to_vec();
+            let id = decoder.bytes()?.try_into().ok()?;
+            let birth_key = decoder.bytes()?.to_vec();
             let labels = decode_label_coverage(decoder)?;
             let coverage = Coverage::Database { id, birth_key, labels };
             coverage.valid().then_some(coverage)
@@ -1846,54 +1829,52 @@ pub(crate) fn decode_coverage(decoder: &mut Decoder<'_>) -> Option<Coverage> {
 }
 
 pub(crate) fn encode_ceiling(
-    encoder: &mut Encoder<Vec<u8>>,
+    encoder: &mut Writer,
     ceiling: &RootCeiling,
-) -> std::result::Result<(), encode::Error<Infallible>> {
-    encoder.array(4)?.u8(1)?;
-    encode_pool_ceiling(encoder, &ceiling.pool_ceiling)?;
-    encode_coverage(encoder, &ceiling.coverage)?;
-    encoder.u16(ceiling.rights.bits())?;
-    Ok(())
+) {
+    encoder.array(4).u8(1);
+    encode_pool_ceiling(encoder, &ceiling.pool_ceiling);
+    encode_coverage(encoder, &ceiling.coverage);
+    encoder.u16(ceiling.rights.bits());
 }
 
-pub(crate) fn decode_ceiling(decoder: &mut Decoder<'_>) -> Option<RootCeiling> {
-    if decoder.array().ok()? != Some(4) || decoder.u8().ok()? != 1 {
+pub(crate) fn decode_ceiling(decoder: &mut Reader<'_>) -> Option<RootCeiling> {
+    if decoder.array()? != 4 || decoder.u8()? != 1 {
         return None;
     }
     let pool_ceiling = decode_pool_ceiling(decoder)?;
     let coverage = decode_coverage(decoder)?;
-    let rights = RightSet::from_bits(decoder.u16().ok()?)?;
+    let rights = RightSet::from_bits(decoder.u16()?)?;
     let ceiling = RootCeiling { pool_ceiling, coverage, rights };
     ceiling.valid().then_some(ceiling)
 }
 
 pub(crate) fn encode_pool_ceiling(
-    encoder: &mut Encoder<Vec<u8>>, ceiling: &PoolCeiling,
-) -> std::result::Result<(), encode::Error<Infallible>> {
+    encoder: &mut Writer, ceiling: &PoolCeiling,
+) {
     match ceiling {
-        PoolCeiling::CellWide => { encoder.array(1)?.u8(0)?; }
+        PoolCeiling::CellWide => { encoder.array(1).u8(0); }
         PoolCeiling::Pools { pools } => {
-            encoder.array(2)?.u8(1)?.array(pools.0.len() as u64)?;
+            encoder.array(2).u8(1).array(pools.0.len() as u64);
             for pool in &pools.0 {
-                encoder.str(pool.as_str())?;
+                encoder.str(pool.as_str());
             }
         }
     }
-    Ok(())
 }
 
-fn decode_pool_ceiling(decoder: &mut Decoder<'_>) -> Option<PoolCeiling> {
-    let length = decoder.array().ok()??;
-    match (decoder.u8().ok()?, length) {
+fn decode_pool_ceiling(decoder: &mut Reader<'_>) -> Option<PoolCeiling> {
+    let length = decoder.array()?;
+    match (decoder.u8()?, length) {
         (0, 1) => Some(PoolCeiling::CellWide),
         (1, 2) => {
-            let count = usize::try_from(decoder.array().ok()??).ok()?;
-            if count == 0 || count > decoder.input().len().saturating_sub(decoder.position()) {
+            let count = usize::try_from(decoder.array()?).ok()?;
+            if count == 0 {
                 return None;
             }
             let mut pools = Vec::new();
             for _ in 0..count {
-                let pool = PoolName::try_from(decoder.str().ok()?.to_owned()).ok()?;
+                let pool = PoolName::try_from(decoder.str()?.to_owned()).ok()?;
                 if pools.last().is_some_and(|prior| prior >= &pool) {
                     return None;
                 }
@@ -1906,36 +1887,35 @@ fn decode_pool_ceiling(decoder: &mut Decoder<'_>) -> Option<PoolCeiling> {
 }
 
 pub(crate) fn encode_rule(
-    encoder: &mut Encoder<Vec<u8>>,
+    encoder: &mut Writer,
     rule: &RootRule,
-) -> std::result::Result<(), encode::Error<Infallible>> {
+) {
     match rule {
         RootRule::Single { key } => {
-            encoder.array(2)?.u8(0)?.bytes(key.spki())?;
+            encoder.array(2).u8(0).bytes(key.spki());
         }
         RootRule::Threshold(rule) => {
-            encoder.array(3)?.u8(1)?.u64(rule.k as u64)?.array(rule.keys.len() as u64)?;
+            encoder.array(3).u8(1).u64(rule.k as u64).array(rule.keys.len() as u64);
             for key in &rule.keys {
-                encoder.bytes(key.spki())?;
+                encoder.bytes(key.spki());
             }
         }
     }
-    Ok(())
 }
 
-pub(crate) fn decode_rule(decoder: &mut Decoder<'_>) -> Option<RootRule> {
-    let count = decoder.array().ok()??;
-    match (decoder.u8().ok()?, count) {
-        (0, 2) => Some(RootRule::Single { key: PublicKey::from_spki(decoder.bytes().ok()?).ok()? }),
+pub(crate) fn decode_rule(decoder: &mut Reader<'_>) -> Option<RootRule> {
+    let count = decoder.array()?;
+    match (decoder.u8()?, count) {
+        (0, 2) => Some(RootRule::Single { key: PublicKey::from_spki(decoder.bytes()?).ok()? }),
         (1, 3) => {
-            let k = usize::try_from(decoder.u64().ok()?).ok()?;
-            let key_count = usize::try_from(decoder.array().ok()??).ok()?;
+            let k = usize::try_from(decoder.u64()?).ok()?;
+            let key_count = usize::try_from(decoder.array()?).ok()?;
             if key_count > MAX_KEYS {
                 return None;
             }
             let mut keys = Vec::with_capacity(key_count);
             for _ in 0..key_count {
-                let key = PublicKey::from_spki(decoder.bytes().ok()?).ok()?;
+                let key = PublicKey::from_spki(decoder.bytes()?).ok()?;
                 if keys.last().is_some_and(|prior: &PublicKey| prior.spki() >= key.spki()) {
                     return None;
                 }

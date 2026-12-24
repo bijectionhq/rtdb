@@ -2,7 +2,8 @@
 //!
 //! `rtdb-store::register` owns only the generic primitive:
 //! - format-versioned JSON envelope and decode refusal,
-//! - [`Tagged<T>`], [`Register<T>`], create-once and tagged delete,
+//! - [`Tagged<T>`], [`Register<T>`] and create-once,
+//! - [`RemovableRegister<T>`], which alone can delete, and which only a family declared with deletion has,
 //! - [`Register::exchange`], the one way to change a record by a rule: read it, let a step rule on it, and write over
 //!   exactly that reading. [`Register::update`] and [`Register::cas_update`] are older forms over the same loop,
 //! - [`RegisterFamily`] declarations whose constructors are the sole key builders, emitting
@@ -541,7 +542,7 @@ pub enum DeleteSendOutcome {
     Conflict,
     /// Unknown outcome: either this send answered `OUTCOME_UNKNOWN`, or an earlier send was
     /// already in doubt so a later `Conflict` or provider error cannot rule out an intervening
-    /// delete-and-recreate. Call [`Register::settle_delete`] to classify against a fresh read.
+    /// delete-and-recreate. Call [`RemovableRegister::settle_delete`] to classify against a fresh read.
     Unknown,
 }
 
@@ -873,6 +874,10 @@ impl RegisterStore {
         Register::new(self.clone(), family)
     }
 
+    pub fn removable<T>(&self, family: RemovableFamily) -> RemovableRegister<T> {
+        RemovableRegister::new(self.clone(), family)
+    }
+
     pub async fn get_tagged(&self, key: &str) -> Result<Option<(Bytes, Tag)>> {
         self.space.get_tagged(&register_object_key(key)?, &self.context.current()).await.map_err(read_error)
     }
@@ -1126,75 +1131,8 @@ impl<T> Register<T> {
         RecordPlace { key: key.as_str(), format: self.family.format, discipline: self.family.write_discipline }
     }
 
-    fn require_delete(&self) -> Result<()> {
-        if self.family.write_discipline.allows_delete() {
-            Ok(())
-        } else {
-            Err(Anomaly::from_code(crate::errors::WRITE_DISCIPLINE, "Register family prohibits deletion"))
-        }
-    }
-
     fn require_replace(&self) -> Result<()> {
         check_replace(self.family.write_discipline)
-    }
-
-    pub async fn delete(&self, key: &RegisterKey) -> Result<()> {
-        self.check_family(key.1)?;
-        self.require_delete()?;
-        self.store.delete(key.as_str()).await
-    }
-
-    pub async fn delete_tagged(&self, key: &RegisterKey, tag: &Tag) -> Result<DeleteOutcome> {
-        self.check_family(key.1)?;
-        self.require_delete()?;
-        self.store.delete_tagged(key.as_str(), tag).await
-    }
-
-    /// Prepares one conditional tagged delete targeting `observed`'s exact `(tag, write)`.
-    pub fn prepare_delete(&self, key: &RegisterKey, observed: &Identified<T>) -> Result<PreparedDelete> {
-        self.check_family(key.1)?;
-        self.require_delete()?;
-        Ok(PreparedDelete {
-            key: key.clone(),
-            target_tag: observed.tag.clone(),
-            target_write: observed.write,
-            sends: MutationSends::default(),
-        })
-    }
-
-    /// Sends one conditional tagged delete attempt for `prepared`.
-    ///
-    /// Cancellation while awaiting the provider or an `OUTCOME_UNKNOWN` failure latches `prepared.in_doubt() == true` via [`MutationSends`]
-    /// and returns [`DeleteSendOutcome::Unknown`]. Once `in_doubt` is latched, a later `Conflict`
-    /// or provider error stays [`DeleteSendOutcome::Unknown`] because an earlier send may have
-    /// deleted the object and a peer may have recreated it; call [`Self::settle_delete`] to
-    /// classify by read-back.
-    pub async fn send_delete(&self, prepared: &mut PreparedDelete) -> Result<DeleteSendOutcome> {
-        self.check_family(prepared.key.1)?;
-        self.require_delete()?;
-        let pending = prepared.sends.begin();
-        match self.store.delete_tagged(prepared.key.as_str(), &prepared.target_tag).await {
-            Ok(DeleteOutcome::Deleted) => {
-                let _ = pending.finish(Sent::Committed);
-                Ok(DeleteSendOutcome::Deleted)
-            }
-            Ok(DeleteOutcome::Missing) => {
-                let _ = pending.finish(Sent::Refused);
-                Ok(DeleteSendOutcome::Absent)
-            }
-            Ok(DeleteOutcome::Conflict) => match pending.finish(Sent::Refused) {
-                Attempt::Refused => Ok(DeleteSendOutcome::Conflict),
-                Attempt::Settle | Attempt::Committed => Ok(DeleteSendOutcome::Unknown),
-            },
-            Err(error) if is_outcome_unknown(&error) => {
-                let _ = pending.finish(Sent::Unknown);
-                Ok(DeleteSendOutcome::Unknown)
-            }
-            Err(error) => match pending.finish(Sent::Refused) {
-                Attempt::Settle => Ok(DeleteSendOutcome::Unknown),
-                Attempt::Refused | Attempt::Committed => Err(error),
-            },
-        }
     }
 
     pub async fn list_all(&self, prefix: &RegisterPrefix) -> Result<Vec<String>> {
@@ -1293,7 +1231,119 @@ impl<T: DeserializeOwned> Register<T> {
         };
         Ok(prepared.settle_observed(observed))
     }
+}
 
+/// A family whose declaration lets a register be deleted. Only [`removable_family!`](crate::removable_family) makes one.
+#[derive(Clone, Copy)]
+pub struct RemovableFamily(RegisterFamily);
+
+impl RemovableFamily {
+    /// Internal constructor used only by [`removable_family!`](crate::removable_family), which calls it while compiling.
+    #[doc(hidden)]
+    pub const fn __from_macro_family(family: RegisterFamily) -> Self {
+        assert!(family.write_discipline.allows_delete(), "The declaration of this register family has no deletion");
+        Self(family)
+    }
+}
+
+/// The [`RemovableFamily`](crate::register::RemovableFamily) of a declaration. A family that is declared without deletion
+/// does not compile here.
+///
+/// ```
+/// use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
+/// const KEPT: RegisterFamily = RegisterFamily::new(
+///     GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(persisted "doc"), "slot", 1,
+/// );
+/// let _ = rtdb_store::removable_family!(KEPT);
+/// ```
+///
+/// ```compile_fail,E0080
+/// use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
+/// const KEPT: RegisterFamily = RegisterFamily::new(
+///     GrantClass::PoolMutable, WriteDiscipline::Cas, rtdb_store::register_owner!(persisted "doc"), "slot", 1,
+/// );
+/// let _ = rtdb_store::removable_family!(KEPT);
+/// ```
+#[macro_export]
+macro_rules! removable_family {
+    ($family:expr) => {
+        const { $crate::register::RemovableFamily::__from_macro_family($family) }
+    };
+}
+
+/// A [`Register`] whose family is declared with deletion. The typed deletions are here and nowhere else.
+pub struct RemovableRegister<T>(Register<T>);
+
+impl<T> Clone for RemovableRegister<T> {
+    fn clone(&self) -> Self { Self(self.0.clone()) }
+}
+
+impl<T> std::ops::Deref for RemovableRegister<T> {
+    type Target = Register<T>;
+
+    fn deref(&self) -> &Register<T> { &self.0 }
+}
+
+impl<T> RemovableRegister<T> {
+    pub fn new(store: RegisterStore, family: RemovableFamily) -> Self { Self(Register::new(store, family.0)) }
+
+    pub async fn delete(&self, key: &RegisterKey) -> Result<()> {
+        self.check_family(key.1)?;
+        self.store.delete(key.as_str()).await
+    }
+
+    pub async fn delete_tagged(&self, key: &RegisterKey, tag: &Tag) -> Result<DeleteOutcome> {
+        self.check_family(key.1)?;
+        self.store.delete_tagged(key.as_str(), tag).await
+    }
+
+    /// Prepares one conditional tagged delete targeting `observed`'s exact `(tag, write)`.
+    pub fn prepare_delete(&self, key: &RegisterKey, observed: &Identified<T>) -> Result<PreparedDelete> {
+        self.check_family(key.1)?;
+        Ok(PreparedDelete {
+            key: key.clone(),
+            target_tag: observed.tag.clone(),
+            target_write: observed.write,
+            sends: MutationSends::default(),
+        })
+    }
+
+    /// Sends one conditional tagged delete attempt for `prepared`.
+    ///
+    /// Cancellation while awaiting the provider or an `OUTCOME_UNKNOWN` failure latches `prepared.in_doubt() == true` via [`MutationSends`]
+    /// and returns [`DeleteSendOutcome::Unknown`]. Once `in_doubt` is latched, a later `Conflict`
+    /// or provider error stays [`DeleteSendOutcome::Unknown`] because an earlier send may have
+    /// deleted the object and a peer may have recreated it; call [`Self::settle_delete`] to
+    /// classify by read-back.
+    pub async fn send_delete(&self, prepared: &mut PreparedDelete) -> Result<DeleteSendOutcome> {
+        self.check_family(prepared.key.1)?;
+        let pending = prepared.sends.begin();
+        match self.store.delete_tagged(prepared.key.as_str(), &prepared.target_tag).await {
+            Ok(DeleteOutcome::Deleted) => {
+                let _ = pending.finish(Sent::Committed);
+                Ok(DeleteSendOutcome::Deleted)
+            }
+            Ok(DeleteOutcome::Missing) => {
+                let _ = pending.finish(Sent::Refused);
+                Ok(DeleteSendOutcome::Absent)
+            }
+            Ok(DeleteOutcome::Conflict) => match pending.finish(Sent::Refused) {
+                Attempt::Refused => Ok(DeleteSendOutcome::Conflict),
+                Attempt::Settle | Attempt::Committed => Ok(DeleteSendOutcome::Unknown),
+            },
+            Err(error) if is_outcome_unknown(&error) => {
+                let _ = pending.finish(Sent::Unknown);
+                Ok(DeleteSendOutcome::Unknown)
+            }
+            Err(error) => match pending.finish(Sent::Refused) {
+                Attempt::Settle => Ok(DeleteSendOutcome::Unknown),
+                Attempt::Refused | Attempt::Committed => Err(error),
+            },
+        }
+    }
+}
+
+impl<T: DeserializeOwned> RemovableRegister<T> {
     /// Settles an ambiguous [`PreparedDelete`] by reading the register back and applying
     /// [`logkeeper_law::settle_tagged_delete`] via [`PreparedDelete::settle_observed`].
     ///
@@ -1301,7 +1351,6 @@ impl<T: DeserializeOwned> Register<T> {
     /// into [`crate::errors::OUTCOME_UNKNOWN`] so an interrupted read-back never erases doubt.
     pub async fn settle_delete(&self, prepared: &PreparedDelete) -> Result<DeleteSettlement<T>> {
         self.check_family(prepared.key.1)?;
-        self.require_delete()?;
         let observed = match self.read_identified(&prepared.key).await {
             Ok(observed) => observed,
             Err(error) if prepared.in_doubt() => {
@@ -1597,7 +1646,7 @@ mod tests {
         assert_eq!(pending.tagged(), TaggedSettlement::Resend);
         assert_eq!(pending.law_outcome(), logkeeper_law::Verdict::Pending);
 
-        let cas_reg: Register<Counter> = store.family(TEST_FAMILY);
+        let cas_reg: RemovableRegister<Counter> = store.removable(crate::removable_family!(TEST_FAMILY));
         let cas_key = cas_reg.key("pool-a", &["d"]).unwrap();
         let prev = Identified {
             value: Counter { n: 1 },
@@ -1630,7 +1679,7 @@ mod tests {
     #[tokio::test]
     async fn register_create_cas_update_and_tagged_delete() {
         let store = RegisterStore::in_memory();
-        let reg: Register<Counter> = store.family(TEST_FAMILY);
+        let reg: RemovableRegister<Counter> = store.removable(crate::removable_family!(TEST_FAMILY));
         let key = reg.key("pool-a", &["c1"]).unwrap();
 
         let created = reg.create(&key, &Counter { n: 1 }).await.unwrap();

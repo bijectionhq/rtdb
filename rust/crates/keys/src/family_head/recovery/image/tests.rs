@@ -143,12 +143,12 @@ fn the_base_carries_the_founder_bound_exactly_and_refuses_a_bound_on_an_unregist
         let carried = ImageBase { founder, ..base() };
         assert_eq!(ImageBase::decode(&carried.encode(&ImageSalt::FIXTURE).unwrap()).unwrap().founder, founder);
     }
-    let mut out = Encoder::new(Vec::new());
-    write_founder(&mut out, FounderBound::Declared(7)).unwrap();
-    let declared = out.into_writer();
+    let mut out = Writer::new();
+    write_founder(&mut out, FounderBound::Declared(7));
+    let declared = out.finish();
     let unregistered_with_bound = [&declared[..1], &[FOUNDER_UNREGISTERED], &declared[2..]].concat();
-    assert_eq!(read_founder(&mut Decoder::new(&declared)), Some(FounderBound::Declared(7)));
-    assert_eq!(read_founder(&mut Decoder::new(&unregistered_with_bound)), None);
+    assert_eq!(read_founder(&mut Reader::new(&declared)), Some(FounderBound::Declared(7)));
+    assert_eq!(read_founder(&mut Reader::new(&unregistered_with_bound)), None);
 }
 
 #[tokio::test]

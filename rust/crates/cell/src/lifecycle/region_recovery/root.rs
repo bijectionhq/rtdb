@@ -33,7 +33,8 @@ use crate::{databases::WriterDatabases, lifecycle::{birth_deadlines, seats::{BIR
 ///
 /// An import arms no birth timer. That timer ends a database that no name binds, and a lost source can be imported into
 /// one replacement only, so ending an unfinished one would lose the source for good. The import record in Control stays
-/// claimed until a retry of the same import installs it, however late.
+/// claimed until a retry of the same import installs it. Once the images of the family have ended no retry can, and the timer
+/// of its last attempt ends one that has no head ([`crate::lifecycle::acts::LifecycleActs::end_unborn_import`]).
 /// What an attempt writes for a replacement that another one bore, and that was disposed since, is taken back by a timer of
 /// its own ([`Self::recording`]).
 pub struct ImportedRoots {

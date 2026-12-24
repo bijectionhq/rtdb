@@ -17,7 +17,6 @@ http.workspace = true
 hyper = { version = "=1.12.0", features = ["http2", "server"] }
 hyper-util = { version = "=0.1.18", features = ["tokio"] }
 logkeeper-contract.workspace = true
-minicbor = { version = "=2.3.1", features = ["alloc"] }
 parking_lot.workspace = true
 prost.workspace = true
 rtdb-adapter-api.workspace = true

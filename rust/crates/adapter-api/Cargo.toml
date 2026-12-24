@@ -15,7 +15,6 @@ arrow-ipc.workspace = true
 arrow-schema.workspace = true
 bytes.workspace = true
 http-body = "=1.1.0"
-minicbor = { version = "=2.3.1", features = ["alloc"] }
 prost.workspace = true
 prost-types.workspace = true
 rtdb-crypto.workspace = true

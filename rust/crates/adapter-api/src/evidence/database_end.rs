@@ -4,6 +4,7 @@
 //! can leak, a node can read wrongly, and the decision can be wrong. Whoever deletes data because a database ended also reads
 //! the End on the head of the database, with credentials of its own and without asking any pool or node.
 
+use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::{
@@ -98,48 +99,48 @@ impl Signable for DatabaseEnd {
             StatedCause::Lost { successor, shared } => (LOST, None, None, None, Some(successor), shared),
         };
         super::cbor(|out| {
-            out.array(FIELDS)?.str(&stated.cell)?.str(&stated.pool)?.u64(*signer_version)?
-                .bytes(stated.database.as_bytes())?.bytes(&stated.birth_key_digest)?.u8(cause)?
-                .u64(stated.head_version)?.u64(stated.position)?;
+            out.array(FIELDS).str(&stated.cell).str(&stated.pool).u64(*signer_version)
+                .bytes(stated.database.as_bytes()).bytes(&stated.birth_key_digest).u8(cause)
+                .u64(stated.head_version).u64(stated.position);
             for time in [unreadable_by, dropped_at] {
-                match time { Some(Timestamp(micros)) => out.i64(micros)?, None => out.null()? };
+                match time { Some(Timestamp(micros)) => out.i64(micros), None => out.null() };
             }
-            match ordered { Some(ordered) => out.bool(ordered)?, None => out.null()? };
-            match stated.recorded_at { Some(Timestamp(micros)) => out.i64(micros)?, None => out.null()? };
-            match successor { Some(successor) => out.bytes(successor.as_bytes())?, None => out.null()? };
+            match ordered { Some(ordered) => out.bool(ordered), None => out.null() };
+            match stated.recorded_at { Some(Timestamp(micros)) => out.i64(micros), None => out.null() };
+            match successor { Some(successor) => out.bytes(successor.as_bytes()), None => out.null() };
             match shared {
                 Some(SharedCut { position, time }) => {
-                    out.array(2)?.u64(position)?;
-                    match time { Some(Timestamp(micros)) => out.i64(micros)?, None => out.null()? };
+                    out.array(2).u64(position);
+                    match time { Some(Timestamp(micros)) => out.i64(micros), None => out.null() };
                 }
-                None => { out.null()?; }
+                None => { out.null(); }
             }
-            out.bytes(&stated.challenge)?.i64(stated.observed_at.0)
+            out.bytes(&stated.challenge).i64(stated.observed_at.0)
         })
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
-        let mut input = minicbor::Decoder::new(bytes);
-        if input.array().ok()? != Some(FIELDS) { return None; }
-        let cell = input.str().ok()?.to_owned();
-        let pool = input.str().ok()?.to_owned();
-        let signer_version = input.u64().ok()?;
-        let database = Uuid::from_slice(input.bytes().ok()?).ok()?;
-        let birth_key_digest = input.bytes().ok()?.try_into().ok()?;
-        let cause = input.u8().ok()?;
-        let (head_version, position) = (input.u64().ok()?, input.u64().ok()?);
+        let mut input = Reader::new(bytes);
+        if input.array()? != FIELDS { return None; }
+        let cell = input.str()?.to_owned();
+        let pool = input.str()?.to_owned();
+        let signer_version = input.u64()?;
+        let database = Uuid::from_slice(input.bytes()?).ok()?;
+        let birth_key_digest = input.bytes()?.try_into().ok()?;
+        let cause = input.u8()?;
+        let (head_version, position) = (input.u64()?, input.u64()?);
         let unreadable_by = or_null(&mut input, time)?;
         let dropped_at = or_null(&mut input, time)?;
-        let ordered = or_null(&mut input, |input| input.bool().ok())?;
+        let ordered = or_null(&mut input, |input| input.bool())?;
         let recorded_at = or_null(&mut input, time)?;
-        let successor = or_null(&mut input, |input| Uuid::from_slice(input.bytes().ok()?).ok())?;
+        let successor = or_null(&mut input, |input| Uuid::from_slice(input.bytes()?).ok())?;
         let shared = or_null(&mut input, |input| {
-            if input.array().ok()? != Some(2) { return None; }
-            Some(SharedCut { position: input.u64().ok()?, time: or_null(input, time)? })
+            if input.array()? != 2 { return None; }
+            Some(SharedCut { position: input.u64()?, time: or_null(input, time)? })
         })?;
-        let challenge = input.bytes().ok()?.try_into().ok()?;
+        let challenge = input.bytes()?.try_into().ok()?;
         let observed_at = time(&mut input)?;
-        if input.position() != bytes.len() { return None; }
+        if !input.finished() { return None; }
         let cause = match (cause, unreadable_by, dropped_at, ordered, successor, shared) {
             (DROPPED, unreadable_by, dropped_at, ordered, None, None) => StatedCause::Dropped { unreadable_by, dropped_at, ordered },
             (ENDED, None, None, None, None, None) => StatedCause::Ended,
@@ -152,13 +153,12 @@ impl Signable for DatabaseEnd {
     }
 }
 
-fn time(input: &mut minicbor::Decoder<'_>) -> Option<Timestamp> { input.i64().ok().map(Timestamp) }
+fn time(input: &mut Reader<'_>) -> Option<Timestamp> { input.i64().map(Timestamp) }
 
 fn or_null<'b, T>(
-    input: &mut minicbor::Decoder<'b>, read: impl FnOnce(&mut minicbor::Decoder<'b>) -> Option<T>,
+    input: &mut Reader<'b>, read: impl FnOnce(&mut Reader<'b>) -> Option<T>,
 ) -> Option<Option<T>> {
-    if input.datatype().ok()? == minicbor::data::Type::Null {
-        input.null().ok()?;
+    if input.absent()? {
         return Some(None);
     }
     read(input).map(Some)

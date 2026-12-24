@@ -5,7 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay folds a frame's witness into its fold metadata": "for\\s*folded\\s*in\\s*&entry\\.witnessed\\s*\\{\\s*let\\s*fact\\s*=\\s*folded\\.durable_fact\\(\\);\\s*//\\s*The\\s*already-widened\\s*lower\\s*bound\\s*never\\s*falls,\\s*as\\s*the\\s*writer\\s*that\\s*folded\\s*it\\s*kept\\s*it\\.\\s*self\\.witnessed\\s*=\\s*Some\\(match\\s*self\\.witnessed\\s*\\{\\s*Some\\(prev\\)\\s*=>\\s*prev\\.max_floor\\(fact\\),\\s*None\\s*=>\\s*fact,\\s*\\}\\);[\\s\\S]*?let\\s*safe_lo\\s*=\\s*Timestamp\\(folded\\.safe_lower\\(\\)\\.as_micros\\(\\)\\);\\s*self\\.transactions\\.fold_control\\(\\|meta\\|\\s*Ok\\(meta\\.witnessed\\(safe_lo\\)\\)\\)\\?;"
+        "a replay folds a frame's witness into its fold metadata": "for\\s*folded\\s*in\\s*&entry\\.witnessed\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*let\\s*safe_lo\\s*=\\s*fold_fact\\(&mut\\s*self\\.witnessed,\\s*self\\.transactions\\.head\\(\\)\\.meta\\.witnessed_lo\\(\\),\\s*folded\\);\\s*self\\.transactions\\.fold_control\\(\\|meta\\|\\s*Ok\\(meta\\.witnessed\\(safe_lo\\)\\)\\)\\?;"
       }
     }
   ]

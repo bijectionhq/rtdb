@@ -1253,7 +1253,7 @@ class TransactionShellTests(ShellCase):
             ("a named place that counts nothing after an erase is not held, whatever versions its record still names",
              "if epochs.counts_nothing() && !place.is_empty() {", ("if epochs.is_emptied() && !place.is_empty() {",)),
             ("a named place that has counted nothing for the readable window leaves by the clock of the commit",
-             "Timestamp(self.head().system_time.0.saturating_sub(window))", ("Timestamp(i64::MIN)",)),
+             "self.head().system_time.before_at_the_earliest(window)", ("Timestamp(i64::MIN)",)),
             ("a restore brings back no named place that counted nothing at the restored cut",
              ".filter(|epochs| key.1.is_empty() || !epochs.sources_count_nothing())", ("",)),
             ("each commit drops the resting places last, in its writer and in every replay",
@@ -1566,6 +1566,9 @@ class TransactionShellTests(ShellCase):
             ("a replay folds a frame's witness into its fold metadata",
              "self.transactions.fold_control(|meta| Ok(meta.witnessed(safe_lo)))?;",
              "let _ = safe_lo;"),
+            ("a replay folds a frame's witness into its fold metadata",
+             "fold_fact(&mut self.witnessed, self.transactions.head().meta.witnessed_lo(), folded)",
+             "fold_fact(&mut self.witnessed, None, folded)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3874,10 +3877,10 @@ class TransactionShellTests(ShellCase):
              ("self.support == self.presence", "self.support > 0", "self.presence > 0")),
             (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
             (no_bit, "disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", ("disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", "disclosure: (!cleared).then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),")),
-            (debt, "if parent.overdraw(owner, &mut block, add).is_none() {",
+            (debt, "if !parent.owe(owner, &mut block, add) {",
              ("if false {",)),
-            (lapse, "block.lapse(i64::MIN);\n            others.values_mut().for_each(|other| other.lapse(i64::MIN));",
-             ("let _ = &mut block;", "block.lapse(i64::MIN);\n            let _ = &mut others;")),
+            (lapse, "others.values_mut().for_each(|other| other.lapse(i64::MIN));",
+             ("let _ = &mut others;", "others.values_mut().for_each(|other| other.lapse(i64::MAX));")),
             (owed, "let (free, debt) = pool::taken(candidate.free, before, add)?;",
              ("let (free, debt) = pool::taken(candidate.free, 0, add)?;",)),
             (owed, "if !candidate.accounts()?.conserved() { return None; }",
