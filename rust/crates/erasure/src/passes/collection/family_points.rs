@@ -3,8 +3,8 @@
 //! A fork shares objects with its relatives. The last complete recovery point of one database can name an object that no
 //! current root names any more, for as long as a newer point of that database is not complete. The point claims every object
 //! that it names, so a pass over any member keeps them. The hold ends when the database that owns the point completes a newer
-//! one. It never outlasts the margin of an erase that waits for the pass ([`super::withdrawal`]): then the claim goes first,
-//! and the object after it.
+//! one. An erase that waits for the pass ends it inside its margin only after the custodian of the legal holds let the point go
+//! ([`super::withdrawal`]): then the claim goes first, and the object after it. No such decision can be recorded yet.
 //!
 //! A pass reads the claims of a member once, and again only after that member published a newer root. This is enough,
 //! although a point can become complete at any time. A sender announces its root object, then reads that its root is still
@@ -16,7 +16,7 @@
 
 use super::*;
 use super::announcement::{answer_holds, can_claim};
-use super::late_erase::Roots;
+use super::late_erase::{Roots, released_by_custody, warn_held};
 use super::withdrawal::{Step, step};
 
 /// What the recovery history can say of the points of one database, read after its register.
@@ -54,7 +54,7 @@ pub(super) struct FamilyPoints {
 impl Reclamation<'_> {
     /// Whether no recovery point of the family of `db` claims `key`, for which `family` just found no reader.
     ///
-    /// Ask this last, because it withdraws the claim where an erase cannot wait for it any longer.
+    /// Ask this last, because it withdraws the claim where an erase is near its deadline and the custodian let the point go.
     pub(super) async fn outlives_points(&self, family: &mut Reachability<'_>, db: Uuid, key: &ObjectKey) -> Result<bool> {
         if !self.storage.store().has_recovery_history() || rtdb_unit_store::unit_name::exclusive_database(key).is_some() {
             return Ok(true);
@@ -68,11 +68,13 @@ impl Reclamation<'_> {
                     Some(late) => late,
                     None => {
                         let waits = Collector::over(self.storage, self.time.clone()).waits_for_collection(db).await?;
+                        if matches!(waits, Some(true)) && !released_by_custody(member) { warn_held(member); }
                         *family.points.late.insert(waits == Some(true))
                     }
                 };
                 // A point is withdrawn once. One that still claims the object after that is left to the next pass.
-                if step(late, true, true) != Step::Withdraw || !family.points.withdrawn.insert(member) { return Ok(false); }
+                let released = released_by_custody(member);
+                if step(late, true, released, true) != Step::Withdraw || !family.points.withdrawn.insert(member) { return Ok(false); }
                 self.withdraw_member_points(member, key).await?;
                 family.points.claims.remove(&member);
             }

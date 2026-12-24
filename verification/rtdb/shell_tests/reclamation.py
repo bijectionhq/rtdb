@@ -536,13 +536,16 @@ class ReclamationShellTests(ShellCase):
 
     def test_an_erase_near_its_deadline_withdraws_a_point_before_it_takes_an_object(self):
         order = "an erase near its deadline takes objects only once no complete point needs them"
+        custody = "no superseded object is released while no custodian of holds can decide"
         point = "the point of the newest root and of a kept root is never withdrawn"
         bound = "a pass over an incomplete point takes no retirement past the oldest kept root"
         unread = "a point whose names are not all read counts as one that needs the objects"
         for law, original, mutant in (
             (order, "            self.withdraw_points(db, &roots).await?;\n", ""),
             (order, "if next == Step::Collect {", "if next != Step::Hold {"),
-            (order, "            next = step(late, !going.is_empty(), self.point_needs(db, &roots, &going).await?);\n", "            next = Step::Collect;\n"),
+            (order, "            next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);\n", "            next = Step::Collect;\n"),
+            (order, "let released = released_by_custody(db);", "let released = true;"),
+            (custody, "fn released_by_custody(_db: Uuid) -> bool { false }", "fn released_by_custody(_db: Uuid) -> bool { true }"),
             (point, "*root != self.newest && ", ""),
             (point, " && !self.kept.contains(root)", ""),
             (point, "store.withdraw_recovery_point(key).await?;", "store.withdraw_recovery_point(key).await.ok();"),
@@ -561,7 +564,8 @@ class ReclamationShellTests(ShellCase):
         noted = "each reading behind a decision notes the newest root of its member"
         announced = "the announcements are read after the register and count until a newer point is complete"
         for law, original, mutant in (
-            (hold, "if step(late, true, true) != Step::Withdraw || ", "if "),
+            (hold, "if step(late, true, released, true) != Step::Withdraw || ", "if "),
+            (hold, "let released = released_by_custody(member);", "let released = true;"),
             (hold, "                self.withdraw_member_points(member, key).await?;\n", ""),
             (hold, "                self.withdraw_member_points(member, key).await?;\n", "                self.withdraw_member_points(member, key).await.ok();\n"),
             (hold, "waits == Some(true)", "waits.is_some()"),

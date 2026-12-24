@@ -1808,8 +1808,8 @@ impl Reclamation<'_> {
                 Ok(true) => {}
                 // The pass stays owed, and `history_writer_needed` asks the writer for the root that replaces the damaged one.
                 Ok(false) => return Ok(Collected { deleted: 0, pending: pending_keys + 1, revisit: None }),
-                // The objects of the last complete point stay, unless an erase near its deadline takes one. The ledger of the
-                // erases is no part of a point.
+                // The objects of the last complete point stay, also past the deadline of an erase, until the custodian of the
+                // legal holds lets them go. The ledger of the erases is no part of a point.
                 Err(error) if error.code == crate::errors::RECOVERY_POINT_INCOMPLETE => {
                     self.tend_ledger(log, head, &mut Collected::default()).await?;
                     self.let_late_erases_go(log, head, &error).await?;

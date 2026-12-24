@@ -263,7 +263,11 @@ The root object goes last, so a recovery point whose root is there is complete.
 A pass therefore starts from the newest root that is there whole (`held_by_last_point`) and sends only what that root's own pages do not name.
 Where an object is damaged, gone or has another copy, the pass ships the rest, sends no root and refuses `rtdb.erasure/recovery-point-incomplete`, whose context names what is missing.
 It then collects nothing, so the last complete point keeps what it names while an operator repairs the object.
-An erase does not wait for that past its deadline. Inside the margin in which `rtdb_erasure_images_held_late_total` is raised, the pass takes what falls under the erase (`let_late_erases_go`): what a root before the oldest kept one named, and ended uploads that no root names.
+An erase waits for that too, also past its deadline. The objects that wait can be the last readable copy of the rows in the damaged one, and a legal hold can cover those rows. RTDB does not know the holds, so nothing goes while nobody knows.
+From the margin of the deadline on, `rtdb_erasure_images_held_late_total` pages. The way out is to repair the damaged object, first from the files that a merge read to write it, which are still there because nothing went. The next pass then completes a point and the erase goes on.
+
+**What would let an erase go before the repair.** A recorded decision of the custodian of the holds for this database, which names the position up to which it read the holds. No stored form carries it yet, so `released_by_custody` answers no and the rest of this paragraph does not happen today. The record of a declared loss (`LossHolds`) cannot carry it: it is decided once, for a log that has ended, and a living database can get a hold afterwards.
+With the decision, and inside the margin, the pass takes what falls under the erase (`let_late_erases_go`): what a root before the oldest kept one named, and ended uploads that no root names.
 Where the last complete point needs one of these objects, the pass first withdraws it: it replaces the copy of each older root object with a tombstone, the last complete point last. Only then do objects go.
 The tombstone is the one record of that step, so a pass that follows a crash finds no complete point and goes on.
 Where the last complete point needs none of them, it stays.
@@ -273,7 +277,7 @@ While no complete point stands, each pass raises `rtdb_erasure_recovery_point_lo
 
 **The points of the relatives.** A fork shares files with its parent, and a pass over either can take a file that no current root of the family names. The last complete point of the other can still name it: its newer root is published, and the point of that root is not complete yet, because its own pass has not run or because an object is damaged.
 So before an object goes, the pass asks the points of each member that its search for a reader visited (`Reclamation::outlives_points`). An object that one of them names stays, with its record or claim. It goes with the first pass after that member completed a newer point.
-Inside the margin of an erase that waits for the pass, the relative's older points are withdrawn first and the object goes after them. The incident names the relative.
+An erase that waits for the pass waits for that newer point, also past its deadline. Only with the decision of the custodian about the relative, and inside the margin, are the relative's older points withdrawn first and the object goes after them. The incident names the relative.
 The pass reads the claims of a member once (`recovery_claims`), and again only when the reading behind a decision shows a newer root of it. What a claimed root names is read once too, because a root has the digest of its content in its name (`RootNames`).
 For a family of 50 that is about 400 requests and one walk of each claimed catalog in a pass, whether it deletes ten objects or ten thousand.
 
@@ -295,10 +299,10 @@ A write whose answer is lost never counts as done. Where the announcement is unc
 | What happened to the sender | What ends its claim |
 |---|---|
 | It stopped, and its root is still the newest | Nothing has to. The newest root is a reader, so the announcement keeps nothing more. The next pass of that database announces and sends again |
-| It stopped, and the root was replaced | The next complete point of that database. An erase that waits for the pass withdraws it inside its margin |
+| It stopped, and the root was replaced | The next complete point of that database. An erase that waits for the pass withdraws it inside its margin only once the custodian of the holds let it go |
 | The database publishes no root any more | The same as in the first row: its newest root stays a reader |
-| The database is suspended. Its passes then ship nothing | The first complete point after the resume, or the withdrawal by an erase |
-| The database was dropped | Its final retirement: from then on its points claim nothing. Before that, the withdrawal by an erase |
+| The database is suspended. Its passes then ship nothing | The first complete point after the resume, or the withdrawal by an erase that the custodian of the holds let go |
+| The database was dropped | Its final retirement: from then on its points claim nothing. Before that, the withdrawal by an erase that the custodian of the holds let go |
 | The announced root does not open, so it could name any object | The same as for one that opens. The withdrawal takes it by its name and does not read it |
 | Its root object was retired | Its admission is closed then and claims nothing |
 
@@ -312,7 +316,7 @@ Upgrade all nodes of a cell that run passes before the serving region may be giv
 A new point becomes complete once the bytes are put back, or once the newest root no longer names the object: its table is dropped, or retention removes the whole file. A merge or a rewrite cannot leave the object out, because it has to read it.
 A process remembers up to 65,536 copies that it saw arrive, so the passes over an incomplete point do not send the whole database each time. After a restart they do once.
 
-**A finer rule, not built.** The pass above treats a damaged object as if every superseded object could matter to it. A rule for each object would keep only what helps to repair that one: the files that a merge read to write it. Such a file still holds the rows, so the damaged one could be written again from it, and everything else could go at once. This needs a recorded link from each merged file to its inputs, which no stored form has today: a retirement record names what one root left, and not which file took its rows. An erase would still win over the link, because an input that holds an erased row has to go by the deadline.
+**A finer rule, not built.** The pass above treats a damaged object as if every superseded object could matter to it. A rule for each object would keep only what helps to repair that one: the files that a merge read to write it. Such a file still holds the rows, so the damaged one could be written again from it, and everything else could go at once. This needs a recorded link from each merged file to its inputs, which no stored form has today: a retirement record names what one root left, and not which file took its rows. An erase would not win over the link by itself: an input that a legal hold can cover stays until the custodian of the holds decided.
 
 **A point that names its loss, not built.** Where the damaged object holds rows that nobody can read any more, a point with a list of what it misses is better than none. It would also make the withdrawal needless, since the newest root could be shipped at once. It is a new stored form that each reader of a point has to understand, so it needs a decision first.
 

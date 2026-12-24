@@ -706,8 +706,8 @@ pub enum ErasureIncident {
         issuer: Uuid, position: u64, database: Uuid, erase_by: Timestamp, held: images::ImagesHeld,
         holders: BTreeSet<holders::RootHolder>, damaged: BTreeSet<ObjectKey>, code: Option<String>,
     },
-    /// No complete recovery point of `database` stands in the recovery history. A pass withdrew the last one, because an erase
-    /// near its deadline took objects that it needed, or none was ever complete. `objects` names the damaged objects that
+    /// No complete recovery point of `database` stands in the recovery history. None was ever complete, or a pass withdrew the last
+    /// one, because an erase near its deadline took objects that it needed and the custodian of the legal holds had let them go. `objects` names the damaged objects that
     /// keep the newest point incomplete. It is empty where a pass over a relative withdrew the point: the next pass of
     /// `database` completes a newer one, or names what that one misses.
     RecoveryPointLost { database: Uuid, objects: String },
@@ -849,7 +849,7 @@ impl ErasureIncident {
             }
             Self::ImagesHeldLate { issuer, position, database, erase_by, held, holders, damaged, code } => {
                 tracing::error!(metric = IncidentKind::ImagesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
-                    ?held, ?holders, ?damaged, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline");
+                    ?held, ?holders, ?damaged, ?code, "Stored state an erase covers is not destroyed within the margin of its deadline. Where a collection pass refuses with rtdb.erasure/recovery-point-incomplete, repair the damaged objects that it names, first from the files that a merge read to write them. Nothing that a legal hold can cover goes before that");
                 (IncidentKind::ImagesHeldLate, Some(*database))
             }
             Self::RecoveryPointLost { database, objects } => {

@@ -1,11 +1,26 @@
 //! What a pass takes for an erase that is near its deadline while a damaged object keeps the recovery point incomplete
-//! ([`super::withdrawal`]).
+//! ([`super::withdrawal`]). Today it takes nothing, because no custodian of legal holds can decide yet
+//! ([`released_by_custody`]).
 //!
 //! No flag records that a point was withdrawn. The tombstone in the recovery history does: a pass that follows a crash
 //! finds no complete point any more, and goes on with the objects.
 
 use super::*;
 use super::withdrawal::{Step, falls_under, step};
+
+/// Whether the custodian of the legal holds recorded that a recovery point of `_db` may go before a newer one is complete, and
+/// with it the objects that it needs. No stored form carries that decision yet, so the answer is no and every such erase waits.
+///
+/// The record of a declared loss ([`rtdb_reclaim_ledger::collection::LossHolds`]) cannot carry it. It is decided once, for a
+/// log that has ended, and this database lives on: a hold can be placed after the decision. A decision for this place has to
+/// name the database and the position up to which the holds were read, and it covers only what was retired by then.
+pub(super) fn released_by_custody(_db: Uuid) -> bool { false }
+
+/// Tells the operator what ends the wait of an erase near its deadline for a newer recovery point of `db`.
+pub(super) fn warn_held(db: Uuid) {
+    tracing::warn!(database = %db,
+        "An erase near its deadline waits for a newer recovery point of this database, because a legal hold can cover what the last one needs. Repair each damaged object that rtdb.erasure/recovery-point-incomplete names, first from the files that a merge read to write it, or put its bytes back from a version that the provider keeps. The next collection pass of the database then ends the wait");
+}
 
 /// The roots of one database as this pass read them.
 pub(super) struct Roots<'a> {
@@ -36,8 +51,8 @@ impl<'a> Roots<'a> {
 
 impl Reclamation<'_> {
     /// Lets the erases go that are inside the margin of their deadline and wait only for superseded objects, after a pass
-    /// found the newest point incomplete. `incomplete` is its refusal, which names the damaged objects. An operator is told
-    /// for as long as the recovery history holds no complete point.
+    /// found the newest point incomplete, where the custodian of the holds released them. `incomplete` is its refusal, which
+    /// names the damaged objects. An operator is told for as long as the recovery history holds no complete point.
     pub(super) async fn let_late_erases_go(&self, log: &DatabaseLog, head: &Versioned<Head>, incomplete: &Anomaly) -> Result<()> {
         let db = log.database();
         let store = self.storage.store();
@@ -79,12 +94,14 @@ impl Reclamation<'_> {
         self.reach(&walked, &mut reached).await?;
         going.retain(|key| !reached.contains(key) && durable_roots::root_key_position(db, key).is_none());
 
-        let mut next = step(late, !going.is_empty(), self.point_needs(db, &roots, &going).await?);
+        let released = released_by_custody(db);
+        let mut next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);
         if next == Step::Withdraw {
             self.withdraw_points(db, &roots).await?;
-            next = step(late, !going.is_empty(), self.point_needs(db, &roots, &going).await?);
+            next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);
         }
         if next == Step::Collect { self.collect_superseded(log, head, oldest).await?; }
+        if late && !going.is_empty() && !released { warn_held(db); }
         Ok(())
     }
 

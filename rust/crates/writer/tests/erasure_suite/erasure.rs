@@ -2517,13 +2517,12 @@ async fn an_unregistered_catalog_page_holds_the_evidence_of_an_erase() {
     assert_eq!(cell.incidents.count(metric), raised + 1);
 }
 
-/// A recovery region in memory. A test can let it refuse the arrival or the removal of some copies, as a pass that stops
-/// there. An empty copy is the tombstone that a removal leaves.
+/// A recovery region in memory. A test can let it refuse the arrival of some copies, as a pass that stops there. An
+/// empty copy is the tombstone that a removal leaves.
 #[derive(Clone, Default)]
 struct RecoveryRegion {
     copies: Arc<std::sync::Mutex<BTreeMap<rtdb_blob::key::ObjectKey, bytes::Bytes>>>,
     stops: Arc<std::sync::Mutex<Option<fn(&rtdb_blob::key::ObjectKey) -> bool>>>,
-    refuses: Arc<std::sync::Mutex<Option<fn(&rtdb_blob::key::ObjectKey) -> bool>>>,
 }
 
 impl RecoveryRegion {
@@ -2536,8 +2535,6 @@ impl RecoveryRegion {
     fn silent(key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Error {
         rtdb_blob::error::Error::Remote { key: key.to_string(), message: "The recovery region does not answer".into() }
     }
-
-    fn refuse(&self, refuses: Option<fn(&rtdb_blob::key::ObjectKey) -> bool>) { *self.refuses.lock().unwrap() = refuses; }
 }
 
 #[async_trait::async_trait]
@@ -2561,7 +2558,6 @@ impl rtdb_unit_store::unit_store::RecoveryCopies for RecoveryRegion {
     }
 
     async fn retire(&self, key: &rtdb_blob::key::ObjectKey) -> rtdb_blob::error::Result<()> {
-        if self.refuses.lock().unwrap().is_some_and(|refuses| refuses(key)) { return Err(Self::silent(key)); }
         self.copies.lock().unwrap().insert(key.clone(), bytes::Bytes::new());
         Ok(())
     }
@@ -2571,11 +2567,10 @@ fn is_root_object(key: &rtdb_blob::key::ObjectKey) -> bool {
     rtdb_fold_persisted::durable_roots::root_key_identity(DATABASE, key).is_some()
 }
 
-/// A file is damaged before its first shipment, so no later recovery point is complete. An erase waits for that until its
-/// deadline is near. Then the older point is withdrawn first, and only then do the objects under the erase go. A pass that
-/// stopped between the two leaves the objects, and the next one goes on. The file's repair gives a complete point again.
+/// A file is damaged before its first shipment, so no later recovery point is complete. What the older point names can be the
+/// last readable copy of rows under a legal hold, so an erase waits for the repair past its deadline, and is told as late.
 #[tokio::test]
-async fn a_damaged_file_holds_an_erase_only_until_its_deadline_is_near_and_the_older_point_goes_first() {
+async fn a_damaged_file_holds_an_erase_past_its_deadline_until_the_file_is_repaired() {
     use rtdb_erasure::{ImageStanding, ImagesHeld, errors::RECOVERY_POINT_INCOMPLETE};
 
     let cell = Cell::new();
@@ -2590,7 +2585,7 @@ async fn a_damaged_file_holds_an_erase_only_until_its_deadline_is_near_and_the_o
     writer.retained_root(None).await.unwrap();
     pass().await.unwrap();
     let point = region.copies();
-    let old_root = point.keys().find(|key| is_root_object(key)).expect("the first point is complete").clone();
+    assert!(point.keys().any(is_root_object), "the first point is complete");
 
     let files = async || -> BTreeSet<_> {
         let prefix = rtdb_blob::key::ObjectKey::new("~objects").unwrap();
@@ -2624,30 +2619,25 @@ async fn a_damaged_file_holds_an_erase_only_until_its_deadline_is_near_and_the_o
         panic!("superseded objects hold the erase");
     };
 
-    cell.at(erase_by.0 - rtdb_erasure::DEADLINE_MARGIN.as_micros() as i64 + 1);
-    region.refuse(Some(is_root_object));
-    assert_ne!(pass().await.unwrap_err().code, RECOVERY_POINT_INCOMPLETE);
-    assert_eq!(kept(&region.copies()), point.len(), "nothing goes while the point cannot be withdrawn");
+    for at in [erase_by.0 - rtdb_erasure::DEADLINE_MARGIN.as_micros() as i64 + 1, erase_by.0 + 1] {
+        cell.at(at);
+        for _ in 0..3 {
+            cell.advance_by(60_000_000);
+            assert_eq!(pass().await.unwrap_err().code, RECOVERY_POINT_INCOMPLETE);
+        }
+        assert_eq!(kept(&region.copies()), point.len(), "nobody decided about the holds, so neither the point nor an object goes");
+        let standing = collector().review_images(&log, DATABASE, position).await.unwrap();
+        assert!(matches!(standing, ImageStanding::Owed { late: true, .. }), "the erase is told as late: {standing:?}");
+    }
     assert_eq!(cell.incidents.count(lost), 0);
 
-    region.refuse(Some(|key| !is_root_object(key)));
-    assert_ne!(pass().await.unwrap_err().code, RECOVERY_POINT_INCOMPLETE);
-    let stopped = region.copies();
-    assert!(!stopped.contains_key(&old_root), "the claim of the point goes first");
-    assert_eq!(kept(&stopped), point.len() - 1, "no object went before it");
-
-    region.refuse(None);
-    for _ in 0..3 {
-        cell.advance_by(60_000_000);
-        assert_eq!(pass().await.unwrap_err().code, RECOVERY_POINT_INCOMPLETE);
-    }
-    assert!(kept(&region.copies()) < point.len() - 1, "the objects under the erase went");
-    assert!(cell.incidents.count(lost) > 0, "an operator is told that no whole point is left");
-    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
-
     cell.plant(&file, whole).await;
-    pass().await.unwrap();
-    assert!(region.copies().keys().any(is_root_object), "the repair gives a complete point again");
+    for _ in 0..4 {
+        cell.advance_by(60_000_000);
+        pass().await.unwrap();
+    }
+    assert!(region.copies().keys().any(is_root_object), "the repair gives a newer complete point");
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
 fn root_copies(region: &RecoveryRegion, database: Uuid) -> BTreeSet<rtdb_blob::key::ObjectKey> {
@@ -2737,10 +2727,10 @@ async fn a_parents_pass_keeps_what_a_point_of_its_fork_names_that_may_still_arri
     assert!(!cell.stored(&file).await && !region.copies().contains_key(&file), "a newer point is complete");
 }
 
-/// The same file holds a row that the parent erased. Near the deadline the pass of the parent withdraws the older point of
-/// the fork, and only then the file goes. The incident is the fork's, whose own next pass makes a new point.
+/// The same file holds a row that the parent erased. The erase waits for a newer point of the fork, also near its deadline,
+/// because the fork can hold what its older point names. The fork's own next pass ends the wait.
 #[tokio::test]
-async fn an_erase_near_its_deadline_withdraws_the_point_of_a_fork_before_it_takes_a_shared_file() {
+async fn an_erase_near_its_deadline_waits_for_a_newer_point_of_a_fork_before_it_takes_a_shared_file() {
     use rtdb_erasure::{ImageStanding, ImagesHeld};
 
     let cell = Cell::new();
@@ -2775,29 +2765,26 @@ async fn an_erase_near_its_deadline_withdraws_the_point_of_a_fork_before_it_take
 
     let lost = rtdb_erasure::incidents::RECOVERY_POINT_LOST_TOTAL;
     cell.at(erase_by.0 - rtdb_erasure::DEADLINE_MARGIN.as_micros() as i64 + 1);
-    region.refuse(Some(|key| rtdb_fold_persisted::durable_roots::root_key_identity(CHILD, key).is_some()));
-    pass(DATABASE).await.unwrap_err();
-    assert!(cell.stored(&file).await && region.copies().contains_key(&file), "nothing goes while the point cannot be withdrawn");
-    assert_eq!(cell.incidents.count(lost), 0);
-
-    region.refuse(None);
     for _ in 0..3 { pass(DATABASE).await.unwrap(); }
-    assert!(root_copies(&region, CHILD).is_disjoint(&older), "the claim of the fork's point went");
-    assert!(!cell.stored(&file).await && !region.copies().contains_key(&file), "and the file after it");
-    assert!(cell.incidents.count(lost) > 0);
-    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+    assert_eq!(root_copies(&region, CHILD), older, "nobody decided about the holds, so the point of the fork stays");
+    assert!(cell.stored(&file).await && region.copies().contains_key(&file), "and so does the file");
+    assert_eq!(cell.incidents.count(lost), 0);
+    assert!(matches!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Owed { late: true, .. }));
 
-    pass(CHILD).await.unwrap();
-    assert_eq!(root_copies(&region, CHILD).len(), 1, "the fork's next pass makes a new point");
+    for _ in 0..4 {
+        pass(CHILD).await.unwrap();
+        pass(DATABASE).await.unwrap();
+    }
+    assert!(root_copies(&region, CHILD).is_disjoint(&older), "the fork has a newer point");
+    assert!(!cell.stored(&file).await && !region.copies().contains_key(&file), "and the file went after it");
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
-/// The fork announced the point of a root and stopped. That root was replaced, and the fork never completes a point again. The
-/// passes of the parent keep the shared file for the announcement until the erase is near its deadline, and then it goes. The
-/// shipment that still arrives is refused.
+/// The fork announced the point of a root and stopped. That root was replaced. The passes of the parent keep the shared
+/// file for the announcement, also near the deadline of the erase, until the fork completes a newer point.
 #[tokio::test]
-async fn an_announcement_whose_sender_never_comes_back_holds_an_erase_only_until_its_margin() {
+async fn an_announcement_whose_sender_stopped_holds_an_erase_until_the_fork_has_a_newer_point() {
     use rtdb_erasure::{ImageStanding, ImagesHeld};
-    use rtdb_unit_store::unit_store::RecoveryCopies;
 
     let cell = Cell::new();
     let region = RecoveryRegion::default();
@@ -2811,10 +2798,6 @@ async fn an_announcement_whose_sender_never_comes_back_holds_an_erase_only_until
     pass(CHILD).await.unwrap_err();
     pass(DATABASE).await.unwrap();
     assert!(root_copies(&region, CHILD).is_empty());
-    let announced: Vec<_> = {
-        let prefix = rtdb_fold_persisted::durable_roots::roots_prefix_key(CHILD).unwrap();
-        cell.store.list(Some(&prefix)).await.unwrap().into_iter().map(|object| object.key).collect()
-    };
 
     cell.at(2_000_000);
     cell.erase(&parent, erase(3, 1)).await.unwrap();
@@ -2838,15 +2821,16 @@ async fn an_announcement_whose_sender_never_comes_back_holds_an_erase_only_until
 
     cell.at(erase_by.0 - rtdb_erasure::DEADLINE_MARGIN.as_micros() as i64 + 1);
     for _ in 0..3 { pass(DATABASE).await.unwrap(); }
-    assert!(!cell.stored(&file).await && !region.copies().contains_key(&file), "the erase waits no longer");
-    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+    assert!(cell.stored(&file).await, "nobody decided about the holds, so the erase waits");
+    assert!(matches!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Owed { late: true, .. }));
 
     region.stop(None);
-    let mut refused = 0;
-    for key in &announced {
-        refused += usize::from(matches!(region.ship(key, bytes::Bytes::from_static(b"late")).await, Err(rtdb_blob::error::Error::ErasedUnderView)));
+    for _ in 0..4 {
+        pass(CHILD).await.unwrap();
+        pass(DATABASE).await.unwrap();
     }
-    assert!(refused > 0, "the late shipment finds the tombstone");
+    assert!(!cell.stored(&file).await && !region.copies().contains_key(&file), "a newer point is complete");
+    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
 /// X08-4: a child's inherited root from before the parent's erase holds the child's evidence and not the parent's.

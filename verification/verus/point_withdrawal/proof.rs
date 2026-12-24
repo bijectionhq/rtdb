@@ -6,21 +6,27 @@ use vstd::prelude::*;
 
 verus! {
 
-fn no_object_goes_while_a_point_claims_it(late: bool, waits: bool) {
-    let next = production::step(late, waits, true);
+fn no_object_goes_while_a_point_claims_it(late: bool, waits: bool, released: bool) {
+    let next = production::step(late, waits, released, true);
     assert(next != Step::Collect);
+}
+
+/// A legal hold can cover what waits, so neither a claim nor an object goes before the custodian decided.
+fn nothing_goes_without_the_custodian(late: bool, waits: bool, claimed: bool) {
+    let next = production::step(late, waits, false, claimed);
+    assert(next == Step::Hold);
 }
 
 /// The withdrawal changes `claimed` alone. So the same pass goes on with the objects after it, and so does the next pass
 /// where that one stopped in between.
-fn a_pass_after_a_withdrawal_goes_on(late: bool, waits: bool) {
-    let first = production::step(late, waits, true);
-    let second = production::step(late, waits, false);
+fn a_pass_after_a_withdrawal_goes_on(late: bool, waits: bool, released: bool) {
+    let first = production::step(late, waits, released, true);
+    let second = production::step(late, waits, released, false);
     assert(first == Step::Withdraw ==> second == Step::Collect);
 }
 
-fn nothing_goes_before_the_margin(waits: bool, claimed: bool) {
-    let next = production::step(false, waits, claimed);
+fn nothing_goes_before_the_margin(waits: bool, released: bool, claimed: bool) {
+    let next = production::step(false, waits, released, claimed);
     assert(next == Step::Hold);
 }
 
