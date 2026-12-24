@@ -1,0 +1,175 @@
+{
+  "summary": "What a key of the total order shows without being compared: whether it is absent, the family that ranks it, the bytes that SQL compares and its place in time. Two keys have one rank exactly when the order compares them within a family. Which of two keys comes first is not part of this area.",
+  "caller_sources": [
+    "rust/crates/value/src/order.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::key::text_of": "rust/crates/value/src/order/key.rs",
+    "proof::key::bytes_of": "rust/crates/value/src/order/key.rs",
+    "proof::key::DecimalCoeff::as_borrowed": "rust/crates/value/src/order/key.rs",
+    "proof::key::OrderKey::is_null": "rust/crates/value/src/order/key.rs",
+    "proof::key::OrderKey::family_rank": "rust/crates/value/src/order/key.rs",
+    "proof::key::OrderKey::byte_buffer": "rust/crates/value/src/order/key.rs",
+    "proof::key::OrderKey::time_place": "rust/crates/value/src/order/key.rs",
+    "proof::laws::one_rank_is_one_family": "verification/verus/order_key/laws.rs",
+    "proof::laws::only_dates_have_a_place": "verification/verus/order_key/laws.rs"
+  },
+  "controls": {
+    "a_text_that_is_owned_is_empty": {
+      "defect": "A text that the key owns is read as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "find": "Cow::Owned(own) => own.as_str(),",
+          "replace": "Cow::Owned(_) => \"\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "function": "text_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_that_are_owned_are_empty": {
+      "defect": "Bytes that the key owns are read as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "find": "Cow::Owned(own) => own.as_slice(),",
+          "replace": "Cow::Owned(_) => &[],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "function": "bytes_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lent_coefficient_is_zero": {
+      "defect": "A small coefficient is lent as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "find": "Self::I128(v) => DecimalCoeff::I128(*v),",
+          "replace": "Self::I128(_) => DecimalCoeff::I128(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "function": "as_borrowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_false_is_null": {
+      "defect": "False is taken for the absent key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "find": "{ matches!(self, Self::Null) }",
+          "replace": "{ matches!(self, Self::Null | Self::Bool(false)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "function": "is_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uris_rank_as_keywords": {
+      "defect": "A URI has the rank of a keyword.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "find": "Self::Uri(_) => 14,",
+          "replace": "Self::Uri(_) => 13,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "function": "family_rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_uuid_has_no_bytes": {
+      "defect": "A UUID does not compare by its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "find": "            Self::Uuid(bytes) => Some(bytes.as_slice()),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "function": "byte_buffer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_has_no_place": {
+      "defect": "An instant has no place in time.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "find": "            Self::Instant(instant) => Some(TimePlace::at(*instant)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "function": "time_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_ranks_a_set_as_a_list": {
+      "defect": "The rule gives a set the rank of a list.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "find": "OrderKey::Set(_) => 21,",
+          "replace": "OrderKey::Set(_) => 20,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/order_key/laws.rs",
+          "function": "one_rank_is_one_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_places_a_time_of_day": {
+      "defect": "The rule gives a time of day a place among instants.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/key.rs",
+          "find": "        OrderKey::Instant(instant) => Some(place_at(instant)),\n",
+          "replace": "        OrderKey::Instant(instant) => Some(place_at(instant)),\n        OrderKey::TimeNanos(nanos) => Some(TimePlace::At { seconds: nanos, nanos: 0 }),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/order_key/laws.rs",
+          "function": "only_dates_have_a_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

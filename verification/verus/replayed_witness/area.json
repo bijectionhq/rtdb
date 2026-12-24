@@ -1,0 +1,71 @@
+{
+  "summary": "The lower bound on now that a writer goes on from after a replay. A replay from a later root reads fewer frames, so the newest fact that it keeps may be older or missing, while the bound that the head folded is the same. The writer takes the later of the two (floor), so the end of a lapsed turn and the refusal of a late append are the same wherever the replay began (no_decision_depends_on_what_a_replay_may_miss), and no bound is forgotten (a_takeover_forgets_no_time). That the head folds every fact that the replay keeps is read in the source and not proved here.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/signed_time.rs"
+  ],
+  "required_functions": {
+    "proof::replayed::floor": "rust/crates/log/src/signed_time/replayed.rs",
+    "proof::laws::no_decision_depends_on_what_a_replay_may_miss": "verification/verus/replayed_witness/laws.rs",
+    "proof::laws::a_takeover_forgets_no_time": "verification/verus/replayed_witness/laws.rs"
+  },
+  "controls": {
+    "the_bound_of_the_head_is_left_out": {
+      "defect": "A replay from a root above every witness knows no time, although its head does.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/replayed.rs",
+          "find": "(None, head) => head,",
+          "replace": "(None, _) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/replayed.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_fact_hides_the_bound_of_the_head": {
+      "defect": "A replay goes on from its own older fact, below the bound that the head folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/replayed.rs",
+          "find": "(Some(fact), Some(head)) => Some(if fact >= head { fact } else { head }),",
+          "replace": "(Some(fact), Some(_)) => Some(fact),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/replayed.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bound_of_the_head_hides_a_newer_fact": {
+      "defect": "The writer forgets a fact that is newer than the bound of its head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/replayed.rs",
+          "find": "(Some(fact), Some(head)) => Some(if fact >= head { fact } else { head }),",
+          "replace": "(Some(_), Some(head)) => Some(head),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/replayed.rs",
+          "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

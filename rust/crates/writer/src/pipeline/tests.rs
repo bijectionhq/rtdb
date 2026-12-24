@@ -771,6 +771,10 @@ async fn park_leaves_no_live_rows_and_a_successor_opens_from_the_parked_root() {
     let mut woken = cell.writer(DATABASE, 2).await;
     assert!(woken.head().live().last_writes().is_empty());
     assert_eq!(woken.head().cut().basis, last.basis);
+    // The parked root lies above every frame that carried a witness, so only its head still knows the bound.
+    let bound = woken.head().meta.witnessed_lo().expect("the parked root holds the bound of its log");
+    let resumed = woken.seat.witnessed.latest_safe_lower().expect("the writer goes on from that bound");
+    assert!(resumed.as_micros() >= bound.0, "a takeover forgets no time that the head has folded");
     woken.apply_transaction(&put(2, 2, "after wake")).await.unwrap();
     assert!(woken.flush_writer().flush().await.unwrap().is_some());
 }

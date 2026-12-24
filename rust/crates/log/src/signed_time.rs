@@ -6,6 +6,7 @@ use rtdb_value::lapse::WitnessedLower;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod carried_marks;
+mod replayed;
 pub(crate) mod witness_step;
 
 /// The writer's latest keeper witness state, keeping live online append
@@ -156,6 +157,28 @@ struct State {
     unfolded: Vec<Unfolded>,
 }
 
+impl State {
+    /// Raises the retained floor to `floor`. An online observation stays one, and replayed evidence never becomes one.
+    fn raise(&mut self, floor: Option<DurableTimeFact>) {
+        let Some(floor) = floor else { return };
+        self.latest = Some(match self.latest {
+            Some(LatestWitness::Online { fact, raw }) => LatestWitness::Online { fact: fact.max_floor(floor), raw },
+            Some(LatestWitness::Replayed(prev)) => LatestWitness::Replayed(prev.max_floor(floor)),
+            None => LatestWitness::Replayed(floor),
+        });
+    }
+}
+
+/// The floor of a replay that kept `fact` and whose head folded `head` ([`replayed::floor`]). The head stores no upper bound
+/// and no clock policy, so a floor that only the head knows has no upper bound.
+fn replayed_floor(fact: Option<DurableTimeFact>, head: Option<WitnessedLower>) -> Option<DurableTimeFact> {
+    let lower = replayed::floor(fact.map(DurableTimeFact::safe_lower_us), head.map(WitnessedLower::as_micros))?;
+    match fact {
+        Some(fact) if fact.safe_lower_us() == lower => Some(fact),
+        _ => DurableTimeFact::from_persisted(lower, None, ClockBounds::DEFAULT),
+    }
+}
+
 struct Unfolded {
     folded: FoldedWitness,
     /// The idle Beacon can still attest to this round before an entry folds it.
@@ -270,38 +293,27 @@ impl WitnessedTime {
     /// Removes only pending witnesses whose `through` position was independently observed folded in a recovered
     /// committed entry (including all rounds carried by an idle Beacon), never pruning by `through <= head`.
     /// Clears stale uncommitted carrying markers on every surviving witness, and monotonically raises the
-    /// retained floor with `replayed_floor` without upgrading replayed evidence to online provenance.
+    /// retained floor to the later of `replayed` and `head`, as [`Self::resume`] does.
     pub fn settle_recovered(
         &self,
         confirmed_folded_through: &std::collections::BTreeSet<Lsn>,
-        replayed_floor: Option<DurableTimeFact>,
+        replayed: Option<DurableTimeFact>,
+        head: Option<WitnessedLower>,
     ) {
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         state.unfolded.retain(|unfolded| !confirmed_folded_through.contains(&unfolded.folded.through));
         for unfolded in &mut state.unfolded {
             unfolded.carried_at.clear();
         }
-        if let Some(replayed) = replayed_floor {
-            state.latest = Some(match state.latest {
-                Some(LatestWitness::Online { fact, raw }) => {
-                    LatestWitness::Online { fact: fact.max_floor(replayed), raw }
-                }
-                Some(LatestWitness::Replayed(prev)) => {
-                    LatestWitness::Replayed(prev.max_floor(replayed))
-                }
-                None => LatestWitness::Replayed(replayed),
-            });
-        }
+        state.raise(replayed_floor(replayed, head));
     }
 
-    /// Resumes from the newest already-widened durable fact replay found folded
-    /// in the log, which no append of this writer has witnessed yet. Stored as
-    /// [`LatestWitness::Replayed`] (offline evidence, never online).
-    pub fn resume(&self, witness: Option<DurableTimeFact>) {
-        let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state.latest.is_none() {
-            state.latest = witness.map(LatestWitness::Replayed);
-        }
+    /// Resumes from what a replay knows of time: `replayed`, the newest already-widened durable fact among the frames that it
+    /// read, and `head`, the bound that the head folded. A replay from a later root read fewer frames and may miss the first
+    /// one, never the second. So the later of the two is taken, and no decision depends on where the replay began. Without an
+    /// append of this writer it is stored as [`LatestWitness::Replayed`] (offline evidence, never online).
+    pub fn resume(&self, replayed: Option<DurableTimeFact>, head: Option<WitnessedLower>) {
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).raise(replayed_floor(replayed, head));
     }
 
     /// The witnesses an entry sealed at `at` folds: every one no committed entry carries yet.
@@ -449,7 +461,7 @@ mod tests {
         let time = WitnessedTime::new();
         let wide = ClockBounds::new(500_000, 10_000_000, 500).unwrap();
         let persisted = DurableTimeFact::from_persisted(50_000_000, Some(60_000_000), wide).unwrap();
-        time.resume(Some(persisted));
+        time.resume(Some(persisted), None);
 
         let resumed = time.latest().expect("resumed fact present");
         assert!(!resumed.is_online(), "replayed evidence must not pose as an online append");
@@ -463,6 +475,33 @@ mod tests {
         assert!(live.is_online());
         assert!(live.online_raw().is_some());
         assert_eq!(live.safe_lower().as_micros(), 50_000_000);
+    }
+
+    #[test]
+    fn a_replay_that_misses_the_newest_fact_goes_on_from_the_bound_of_the_head() {
+        let head = Some(WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(50_000_000)));
+        let fact = |lower| DurableTimeFact::from_persisted(lower, Some(lower + 1), ClockBounds::DEFAULT);
+        let lower = |time: &WitnessedTime| time.latest_safe_lower().map(SafeLowerBound::as_micros);
+        for known in [None, fact(40_000_000), fact(50_000_000)] {
+            let opened = WitnessedTime::new();
+            opened.resume(known, head);
+            assert_eq!(lower(&opened), Some(50_000_000));
+            assert!(!opened.latest().unwrap().is_online());
+
+            let recovered = WitnessedTime::new();
+            recovered.settle_recovered(&std::collections::BTreeSet::new(), known, head);
+            assert_eq!(lower(&recovered), Some(50_000_000));
+        }
+        // An append that came before the replay is raised too, and stays an online observation.
+        let appended = WitnessedTime::new();
+        appended.witnessed(Lsn(4), test_stamps(Lsn(4), 10_000_000, 10_200_000), 1, ClockBounds::DEFAULT);
+        appended.resume(None, head);
+        assert_eq!(lower(&appended), Some(50_000_000));
+        assert!(appended.latest().unwrap().is_online());
+
+        let unknown = WitnessedTime::new();
+        unknown.resume(None, None);
+        assert_eq!(unknown.latest(), None);
     }
 
     #[test]
@@ -510,7 +549,7 @@ mod tests {
         assert_eq!(absent.unfolded(Lsn(6)).len(), 1);
         absent.committed(Lsn(5), Lsn(5));
         absent.witnessed(Lsn(5), test_stamps(Lsn(5), 11_000_000, 11_200_000), 1, bounds);
-        absent.settle_recovered(&BTreeSet::new(), None);
+        absent.settle_recovered(&BTreeSet::new(), None, None);
         // Stale carried_at(6) was cleared, so a non-folding commit at Lsn(6) cannot drop W0 or W1.
         absent.committed(Lsn(6), Lsn(6));
         assert_eq!(
@@ -526,7 +565,7 @@ mod tests {
         committed.committed(Lsn(5), Lsn(5));
         committed.witnessed(Lsn(5), test_stamps(Lsn(5), 11_000_000, 11_200_000), 1, bounds);
         let higher = DurableTimeFact::from_persisted(20_000_000, Some(22_000_000), bounds).unwrap();
-        committed.settle_recovered(&BTreeSet::from([Lsn(4)]), Some(higher));
+        committed.settle_recovered(&BTreeSet::from([Lsn(4)]), Some(higher), None);
         assert_eq!(
             committed.unfolded(Lsn(7)).iter().map(|w| w.through).collect::<Vec<_>>(),
             vec![Lsn(5)],
@@ -538,7 +577,7 @@ mod tests {
 
         // Cold WitnessedTime with no prior online witness stays Replayed when merging a recovered floor.
         let cold = WitnessedTime::new();
-        cold.settle_recovered(&BTreeSet::new(), Some(higher));
+        cold.settle_recovered(&BTreeSet::new(), Some(higher), None);
         let replayed = cold.latest().expect("replayed floor recorded");
         assert!(!replayed.is_online(), "replayed recovery floor must never forge Online provenance");
         assert_eq!(replayed.safe_lower().as_micros(), 20_000_000);

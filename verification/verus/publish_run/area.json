@@ -1,0 +1,89 @@
+{
+  "summary": "The order of one Publish. A run looks first for the decision of an earlier send and sends its own only where there is none. A caller hears that nothing was applied only when that is known, and gets a receipt only once the writer finished what the publication owes.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/publication.rs"
+  ],
+  "required_functions": {
+    "proof::publish_run::begin": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+    "proof::publish_run::PublishRun::step": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+    "proof::laws::a_decision_is_sent_only_where_none_stands": "verification/verus/publish_run/laws.rs",
+    "proof::laws::a_definite_refusal_excludes_every_send": "verification/verus/publish_run/laws.rs"
+  },
+  "controls": {
+    "a_failure_to_settle_says_that_nothing_was_applied": {
+      "defect": "The writer fails to clean up behind an applied publication, and the caller hears that it was not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "find": "Next::Done(Err(Refusal::Unsettled(why))),",
+          "replace": "Next::Done(Err(Refusal::TurnedDown(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_decision_says_that_nothing_was_applied": {
+      "defect": "No answer comes to a decision that was sent, and the caller hears that it was not applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "find": "Next::Done(Err(Refusal::TurnedDown(why))),\n                Outcome::Unknown(why) => Next::Done(Err(Refusal::Open(why))),",
+          "replace": "Next::Done(Err(Refusal::TurnedDown(why))),\n                Outcome::Unknown(why) => Next::Done(Err(Refusal::TurnedDown(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_before_its_settlement": {
+      "defect": "The caller gets the receipt of a fresh decision while released payload keys still stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "find": "Next::Ask(Ask::Retire, PublishRun::Settling { receipt, fresh: true })",
+          "replace": "Next::Done(Ok(receipt))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_receipt_before_its_settlement": {
+      "defect": "The caller gets a retained receipt while the erasure that it owes isn't finished.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "find": "Next::Ask(Ask::Settle, PublishRun::Settling { receipt, fresh: false })",
+          "replace": "Next::Done(Ok(receipt))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

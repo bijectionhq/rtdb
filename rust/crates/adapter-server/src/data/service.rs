@@ -2307,7 +2307,8 @@ impl DataService {
             ),
             data_paths::ABANDON => unary_route!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_INDEX => unary_route!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
-            data_paths::FAMILY_RELAY_CAPABILITIES => unary_route!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities),
+            data_paths::FAMILY_RELAY_CAPABILITIES => unary_route!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities,
+                RequestCodec::default(), Some(crate::cell::service::MAX_PUBLIC_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
             data_paths::FAMILY_SCAN => streaming_route!(
                 streaming, request, move |request: Request<Streaming<proto::FamilyScanCommand>>| async move { service.family_scan(request).await },
                 CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)

@@ -2616,9 +2616,8 @@ class TransactionShellTests(ShellCase):
                 refresh, (refresh + "\n        " + gate,),
             )
         self.check_rejected_replacements(
-            "staged-publication", "Publish classifies the key on its refreshed serving database before checking fresh order",
-            "self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;",
-            ("self.require_publication_order(admission).await?;",),
+            "staged-publication", "Publish looks for its key on the refreshed serving database",
+            "state.retry_publication(reads, &key, intent)", ("state.retry_publication(reads, &key, [0; 32])",),
         )
         self.check_rejected_replacements(
             "staged-publication", "paged Publish routes by the serving writer and leaves its key unsettled on early failures",
@@ -2776,8 +2775,6 @@ class TransactionShellTests(ShellCase):
              ".chain_update(manifest).chain_update(submit)", ".chain_update(submit)"),
             ("Submit and Publish share the principal-scoped receipt key",
              "rtdb_typed::submit::receipt_key(&self.principal, &self.key)", "self.key.clone()"),
-            ("an exact Publish retry answers before opening released staging pages",
-             "state.retry_publication(reads, &key, intent)", "state.retry_publication(reads, &key, [0; 32])"),
             ("the retained Publish intent must match before the original receipt is returned",
              "ReceiptStep::Replay(original) => return Ok(Some(original.into_replay())),",
              "ReceiptStep::Replay(original) => return Ok(None),"),
@@ -2913,9 +2910,6 @@ class TransactionShellTests(ShellCase):
              "digest.update([u8::from(tail.is_some())]);", "digest.update([0]);"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update(Sha256::digest(tail.encode()));", "digest.update([0; 32]);"),
-            ("Publish classifies the key on its refreshed serving database before checking fresh order",
-             "let order = self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;",
-             "let order = self.require_publication_order(admission).await?;"),
             ("queued publication checks both the bound epoch and grant expiry",
              "self.require_grant_unexpired(expiry)?;\n                Ok(TransactionOrder::Granted { epoch, expiry, erases })",
              "Ok(TransactionOrder::Granted { epoch, expiry, erases })"),

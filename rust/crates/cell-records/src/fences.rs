@@ -956,11 +956,15 @@ mod tests {
         LineageStamp::new(FenceIssuer { store_epoch, generation: NonZeroU64::MIN, lineage }, BTreeSet::new(), lineage).unwrap()
     }
 
-    async fn standing(held: &LineageStamp) -> FenceLineages {
-        let lineages = FenceLineages::new(RegisterStore::in_memory(), Cell::new("cell"));
+    async fn stand(lineages: &FenceLineages, held: &LineageStamp) {
         let key = lineages.store.key("cell", &[&hex_bytes(&NAMESPACE.0)]).unwrap();
         lineages.store.create(&key, &HeldFenceLineage::from(held)).await.unwrap().applied().unwrap();
         lineages.settle_installation(NAMESPACE).await.unwrap();
+    }
+
+    async fn standing(held: &LineageStamp) -> FenceLineages {
+        let lineages = FenceLineages::new(RegisterStore::in_memory(), Cell::new("cell"));
+        stand(&lineages, held).await;
         lineages
     }
 
@@ -1011,29 +1015,65 @@ mod tests {
         assert_eq!(drain.publish(None).await.unwrap_err().code, rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
     }
 
+    /// One cell store twice: with every reply, and without the replies named, each by its operation and its place in the order
+    /// of the calls of that operation.
+    fn losing_replies(name: &str, lost: &[(&str, usize)]) -> (rtdb_effects::deterministic::DeterministicEffects, [FenceLineages; 2]) {
+        use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
+        use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+
+        let faults = lost.iter().fold(FaultPlan::empty(), |faults, (operation, occurrence)| faults.with_call_rule(CallRule {
+            process: None, domain: "blob".into(), operation: Some((*operation).into()), detail: None,
+            occurrence: Occurrence::At(*occurrence), fault: CallFault::LoseAck,
+        }));
+        let effects = DeterministicEffects::new(Seed(5), faults).unwrap();
+        let blob = MemoryBlobStore::new(name);
+        let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
+        let (losing, _) = blob.open_decorated(&StorageRoot::root(), |inner| {
+            Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
+        }).unwrap();
+        let both = [plain.registers, losing.registers]
+            .map(|registers| FenceLineages::new(RegisterStore::new(registers), Cell::new("cell")));
+        (effects, both)
+    }
+
+    /// The rebuild replaces two registers: the lineage, then its own mark. It reads one register before the first offer, one
+    /// for the offer, and the third reading settles that offer. A repeat ends with the lineage that landed.
+    #[test]
+    fn a_rebuild_whose_own_write_has_no_answer_ends_with_the_lineage_that_landed() {
+        for (name, lost, open) in [
+            ("lineage-read", &[("replace", 0)][..], false),
+            ("lineage-unread", &[("replace", 0), ("get_tagged", 2)][..], true),
+            ("mark-read", &[("replace", 1)][..], false),
+        ] {
+            let (effects, [plain, losing]) = losing_replies(name, lost);
+            effects.block_on(async {
+                let (older, recovered) = (stamp(7, 1), stamp(8, 1));
+                stand(&plain, &older).await;
+                let rebuild = Uuid::from_u128(9);
+                let told = draining(&losing, rebuild).await.publish(Some(&recovered)).await;
+                if open {
+                    let error = told.unwrap_err();
+                    assert_eq!((error.code.clone(), error.effect()), (rtdb_store::errors::OUTCOME_UNKNOWN, OutcomeEffect::MayHaveApplied));
+                    assert!(plain.current(NAMESPACE).await.is_err(), "the mark still stands");
+                    assert_eq!(draining(&losing, rebuild).await.publish(Some(&recovered)).await.unwrap(), recovered);
+                } else {
+                    assert_eq!(told.unwrap(), recovered, "{name}");
+                }
+                assert_eq!(plain.current(NAMESPACE).await.unwrap(), recovered);
+            });
+        }
+    }
+
     /// The switch lands and its reply is lost. A reading finds it. Where that reading is lost too, the operator learns that the
     /// switch may have happened, and the same proposal answers the lineage that stands.
     #[test]
     fn a_switch_without_an_answer_is_never_told_as_not_applied() {
-        use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
-        use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
-
-        let lose = |operation: &str, occurrence| CallRule {
-            process: None, domain: "blob".into(), operation: Some(operation.into()), detail: None,
-            occurrence: Occurrence::At(occurrence), fault: CallFault::LoseAck,
-        };
         // The switch reads five registers to judge the lineage and one to offer over it. The seventh reading settles the offer.
-        for (reading_lost, name) in [(false, "read"), (true, "unread")] {
-            let mut faults = FaultPlan::empty().with_call_rule(lose("replace", 0));
-            if reading_lost { faults = faults.with_call_rule(lose("get_tagged", 6)); }
-            let effects = DeterministicEffects::new(Seed(5), faults).unwrap();
-            let blob = MemoryBlobStore::new(name);
-            let (plain, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
-            let (losing, _) = blob.open_decorated(&StorageRoot::root(), |inner| {
-                Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
-            }).unwrap();
-            let [plain, losing] = [plain.registers, losing.registers]
-                .map(|registers| FenceLineages::new(RegisterStore::new(registers), Cell::new("cell")));
+        for (reading_lost, name, lost) in [
+            (false, "read", &[("replace", 0)][..]),
+            (true, "unread", &[("replace", 0), ("get_tagged", 6)][..]),
+        ] {
+            let (effects, [plain, losing]) = losing_replies(name, lost);
             effects.block_on(async {
                 let [first, next] = [1, 2].map(|ledger| FenceLineage::first(DatabaseId([ledger; 16])));
                 plain.install(NAMESPACE, first, &mut false).await.unwrap();

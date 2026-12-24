@@ -3931,7 +3931,7 @@ class WriterShellTests(ShellCase):
              "rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket),"),
             ("a hosted Submit compares its retained receipt before fresh ticket admission",
              "self.database.require_keyed_turn(turn)?;", ""),
-            ("a hosted Publish answers its terminal receipt before fresh ticket admission",
+            ("a fresh Publish is prepared only under an admitted order and turn",
              "self.require_keyed_turn(&turn).map_err(Anomaly::with_prior_use_unknown)?;", ""),
             ("the single-log book considers only current-incarnation reservations",
              "if sequence > incarnation && live.lapse > now.0", "if live.lapse > now.0"),
@@ -4220,7 +4220,8 @@ class WriterShellTests(ShellCase):
     def test_r87_owner_page_mark_mutants(self):
         for law, original, mutants in (
             ("the aligned writer resumes at or above the durable Mark floor",
-             "self.database.seat.witnessed.resume(self.database.require_prefix()?.witnessed);", ("",)),
+             "self.database.seat.witnessed.resume(replayed.witnessed, replayed.witnessed_bound());",
+             ("", "self.database.seat.witnessed.resume(replayed.witnessed, None);")),
         ):
             self.check_rejected_replacements("owner-page-mark", law, original, mutants)
 

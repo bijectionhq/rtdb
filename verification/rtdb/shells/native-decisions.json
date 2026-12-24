@@ -154,7 +154,7 @@
     {
       "paths": ["rust/crates/writer/src/pipeline/writer/publication.rs"],
       "require": {
-        "retained publication settles erasure before returning": "state\\.retry_publication\\(reads, &key, intent\\)\\s*\\}\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*//[^\\n]*\\s*let retry = match current \\{\\s*Some\\(current\\) => Recorded::at\\(applied, retry\\)\\.answer\\(&current\\)\\?,\\s*None => return Err\\(no_writer\\(\\)\\.with_prior_use_unknown\\(\\)\\),\\s*\\};\\s*if let Some\\(receipt\\) = retry \\{\\s*self\\.require_admitted\\(RequestKind::Write\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*//[^\\n]*\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*return Ok\\(receipt\\);"
+        "settling a retained publication finishes its erasure": "Ask::Settle => Told::Settled\\(heard\\(db\\.settle_earlier_decision\\(\\)\\.await\\)\\),[\\s\\S]*?async fn settle_earlier_decision\\(&mut self\\) -> Result<\\(\\)> \\{\\s*self\\.require_admitted\\(RequestKind::Write\\)\\?;\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\s*\\}"
       }
     },
     {

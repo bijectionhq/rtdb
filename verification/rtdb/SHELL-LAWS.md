@@ -2595,6 +2595,7 @@ The rebuild freezes a complete member census before publication, and `Operator.D
 | `tenure-fences` · a draining lineage refuses ordinary enrollment | **ADDED** | Mutant: admit enrollment while draining. |
 | `tenure-fences` · the indexed census keeps every enrollment attempt of the lineage | **ADDED** | Mutant: skip the disposal-index backfill. |
 | `tenure-fences` · a rebuild identity binds its lineage before any rebuild effect | **ADDED** | Mutant: skip the binding. |
+| `tenure-fences` · a rebuild that has no lineage to end with is refused before it marks anything | **ADDED** | Mutants: ignore what the ledgers gave; ask nothing. |
 | `tenure-fences` · the census freezes under the drain admission before the directory is restored and the lineage published | **ADDED** | Mutant: restore the directory before freezing. |
 | `tenure-fences` · the census is the union of the disposal index and the complete projection | **ADDED** | Mutants: census from the projection alone or the index alone. |
 | `tenure-fences` · a rebuild identity bound to another lineage is refused | **ADDED** | Mutant: accept any binding. |

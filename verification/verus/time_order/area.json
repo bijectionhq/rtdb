@@ -23,7 +23,8 @@
     "proof::laws::instants_order_as_time": "verification/verus/time_order/laws.rs",
     "proof::laws::a_day_is_its_midnight": "verification/verus/time_order/laws.rs",
     "proof::laws::a_tie_is_one_place": "verification/verus/time_order/laws.rs",
-    "proof::laws::a_place_keeps_the_order_of_instants": "verification/verus/time_order/laws.rs"
+    "proof::laws::a_place_keeps_the_order_of_instants": "verification/verus/time_order/laws.rs",
+    "proof::local_time::LocalTime::reading": "rust/crates/value/src/order/local_time.rs"
   },
   "controls": {
     "nanoseconds_do_not_order": {
@@ -294,6 +295,23 @@
         {
           "file": "rust/crates/value/src/order/local_time.rs",
           "function": "cmp_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reading_is_its_instant": {
+      "defect": "A reading is taken for the instant it resolves to.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "find": "fn reading(self) -> Instant { self.reading }",
+          "replace": "fn reading(self) -> Instant { self.instant }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/local_time.rs",
+          "function": "reading",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,0 +1,188 @@
+{
+  "summary": "The order of two keys by their families and then within a family, wherever no decimal, float, URI or collection decides. Exchanging the keys reverses the answer, two byte buffers of one family tie exactly when their bytes are the same, and it is stated which pairs are left to OrderKey::cmp. The order of those pairs is not proved here.",
+  "caller_sources": [
+    "rust/crates/value/src/order.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::settled::bytes": "rust/crates/value/src/order/settled.rs",
+    "proof::settled::settled": "rust/crates/value/src/order/settled.rs",
+    "proof::laws::what_is_left": "verification/verus/settled_keys/laws.rs",
+    "proof::laws::an_exchange_reverses": "verification/verus/settled_keys/laws.rs",
+    "proof::laws::a_tie_has_the_same_bytes": "verification/verus/settled_keys/laws.rs"
+  },
+  "controls": {
+    "byte_strings_always_tie": {
+      "defect": "Two byte strings always tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "lex_native::compare(left, right)",
+          "replace": "lex_native::compare(left, left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "families_are_left_over": {
+      "defect": "Two families that differ are left to the comparison within one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "    if ranked.is_some() {\n        return ranked;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "integers_exchanged": {
+      "defect": "Integers order downwards.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "=> scalar_order::integers(*a, *b),",
+          "replace": "=> scalar_order::integers(*b, *a),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_beside_a_day_is_not_reversed": {
+      "defect": "An instant beside a day answers as the day beside the instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "=> scalar_order::reversed(day_instant(*day, *instant)),",
+          "replace": "=> day_instant(*day, *instant),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_interval_forgets_its_nanoseconds": {
+      "defect": "Two intervals of the same months and days tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "                scalar_order::integers(*na as i128, *nb as i128),",
+          "replace": "                scalar_order::integers(0, 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_uuid_is_left_over": {
+      "defect": "Two UUIDs get no answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "        (OrderKey::Uuid(a), OrderKey::Uuid(b)) => bytes(a.as_slice(), b.as_slice()),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_ignores_its_end": {
+      "defect": "Two ranges with one start tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "            scalar_order::integers(*ua as i128, *ub as i128),",
+          "replace": "            scalar_order::integers(0, 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_leaves_an_oid": {
+      "defect": "The rule gives two object ids no answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "        (OrderKey::Oid(a), OrderKey::Oid(b)) => Some(int_order(a as int, b as int)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_keys/laws.rs",
+          "function": "what_is_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_reads_an_instant_beside_a_day_forwards": {
+      "defect": "The rule gives a day and an instant one order both ways.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "Some(reverse_order(day_order(day, instant)))",
+          "replace": "Some(day_order(day, instant))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_keys/laws.rs",
+          "function": "an_exchange_reverses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_ties_two_binaries": {
+      "defect": "The rule lets any two binary values tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/settled.rs",
+          "find": "(OrderKey::Binary(a), OrderKey::Binary(b)) => Some(bytes_order(a@, b@)),",
+          "replace": "(OrderKey::Binary(a), OrderKey::Binary(b)) => Some(Order::Equal),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_keys/laws.rs",
+          "function": "a_tie_has_the_same_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

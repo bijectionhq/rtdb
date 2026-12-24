@@ -85,8 +85,17 @@ struct TakenCensus {
 impl FenceRebuilder<'_> {
     /// Binds the rebuild identity, freezes the lineage, drains it, freezes its census at one ordered cut, then
     /// publishes the recovered lineage. A retry under the same identity observes or resumes the same rebuild.
-    /// Once the identity is bound, no error says that nothing was applied: the lineage may be frozen, and the retry goes on.
+    ///
+    /// The ledgers are asked once before anything is marked. A rebuild that they give nothing to end with is refused there,
+    /// and its identity stays free. Once the identity is bound, no error says that nothing was applied: the lineage may be
+    /// frozen, and the retry goes on.
     pub async fn rebuild_declared_loss(&self, identity: &FenceRebuildIdentity, now_millis: i64) -> Result<FenceRebuildOutcome> {
+        let namespace = identity.namespace();
+        if !self.lineages.rebuild_began(namespace, identity.rebuild).await? {
+            let nothing_drained = BTreeMap::new();
+            let known = self.pools.marked_ledgers(namespace, &nothing_drained).await?;
+            self.lineages.require_known(namespace, recover_lineage(namespace, &nothing_drained, &known)?.as_ref()).await?;
+        }
         let bound = self.census.bind(identity).await?;
         self.rebuild_bound(identity, bound, now_millis).await.map_err(after_write)
     }
@@ -243,5 +252,76 @@ mod tests {
         let unstamped = FenceIssuer { generation: NonZeroU64::new(5).unwrap(), ..latest };
         listings[0].fences.record_issuer(ns, &FenceWrite::Confirm { lineage, issued_under: unstamped }).unwrap();
         assert!(recover_lineage(ns, &drained, &listings).is_err());
+    }
+
+    /// Answers the ledgers that hold the lineage. A rebuild that asks for its homes has set its mark.
+    struct LedgersOnly(Option<FenceRegister>);
+
+    #[async_trait::async_trait]
+    impl FenceRebuildPools for LedgersOnly {
+        async fn homes(&self) -> Result<Vec<FenceHome>> { Err(registers_unavailable()) }
+
+        async fn drain(&self, _: &FenceHome, _: FenceNamespace, _: Uuid) -> Result<Lsn> { Err(registers_unavailable()) }
+
+        async fn fence_absent(&self, _: &FenceHome) -> Result<Lsn> { Err(registers_unavailable()) }
+
+        async fn marked_ledgers(&self, _: FenceNamespace, _: &BTreeMap<DatabaseId, Lsn>) -> Result<Vec<FenceLedgerListing>> {
+            Ok(self.0.iter().map(|fences| FenceLedgerListing {
+                database: DatabaseId([6; 16]), through: Lsn(12), fences: fences.clone(),
+            }).collect())
+        }
+
+        async fn census_enrollments(&self, _: FenceNamespace) -> Result<Vec<FenceEnrollment>> { Err(registers_unavailable()) }
+
+        async fn standings(&self) -> Result<BTreeMap<DatabaseId, MemberStanding>> { Err(registers_unavailable()) }
+
+        async fn resume(&self, _: &FenceHome, _: FenceNamespace, _: Uuid) -> Result<()> { Err(registers_unavailable()) }
+    }
+
+    /// A wrong name, and a highest issuer that no ledger holds the stamp of, would leave a mark that no repeat ends.
+    #[tokio::test]
+    async fn a_rebuild_that_could_not_end_is_refused_before_it_marks_anything() {
+        use rtdb_store::register::{Cell, RegisterStore};
+        use rtdb_typed::fence::{FenceActor, FenceLineageName};
+        use rtdb_value::error::OutcomeEffect;
+
+        let store = RegisterStore::in_memory();
+        let cell = Cell::new("cell");
+        let lineages = FenceLineages::new(store.clone(), cell.clone());
+        let directory = FenceEnrollments::new(store.clone(), cell.clone());
+        let census = FenceCensus::new(store, cell);
+        let identity = |name| FenceRebuildIdentity {
+            rebuild: Uuid::from_u128(7), actor: FenceActor::new([4; 32]), lineage: FenceLineageName::new(name).unwrap(),
+        };
+        let (wrong, right) = (identity("ordres"), identity("orders"));
+        let lineage = FenceLineage::first(DatabaseId([6; 16]));
+        let issuer = FenceIssuer { store_epoch: 7, generation: NonZeroU64::MIN, lineage };
+        let stamp = LineageStamp::new(issuer, BTreeSet::new(), lineage).unwrap();
+        let mut stamped = FenceRegister::default();
+        stamped.record_issuer(right.namespace(), &FenceWrite::Stamp { stamp, ledger: true }).unwrap();
+        let mut unstamped = stamped.clone();
+        let later = FenceIssuer { generation: NonZeroU64::new(2).unwrap(), ..issuer };
+        unstamped.record_issuer(right.namespace(), &FenceWrite::Confirm { lineage, issued_under: later }).unwrap();
+
+        for (identity, held, code) in [
+            (&wrong, None, rtdb_typed::errors::FENCE_REBUILD_UNKNOWN),
+            (&right, Some(unstamped), rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE),
+        ] {
+            let pools = LedgersOnly(held);
+            let rebuilder = FenceRebuilder { lineages: &lineages, directory: &directory, census: &census, pools: &pools };
+            let refused = rebuilder.rebuild_declared_loss(identity, 1).await.unwrap_err();
+            assert_eq!((refused.code.clone(), refused.effect()), (code, OutcomeEffect::NotApplied));
+            assert!(lineages.open_rebuilds().await.unwrap().is_empty());
+            assert!(census.identity(identity.rebuild).await.is_err(), "the rebuild id is still free for the right name");
+        }
+
+        // The ledgers know this one, so it sets its mark and goes on. A repeat finds the mark and asks no ledger first.
+        for held in [Some(stamped), None] {
+            let pools = LedgersOnly(held);
+            let rebuilder = FenceRebuilder { lineages: &lineages, directory: &directory, census: &census, pools: &pools };
+            let stopped = rebuilder.rebuild_declared_loss(&right, 1).await.unwrap_err();
+            assert_eq!(stopped.effect(), OutcomeEffect::MayHaveApplied);
+            assert_eq!(lineages.open_rebuilds().await.unwrap(), BTreeSet::from([right.rebuild]));
+        }
     }
 }

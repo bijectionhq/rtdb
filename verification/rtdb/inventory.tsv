@@ -8619,6 +8619,16 @@ verification/verus/plan_driver/laws.rs	-	verus	keep	r-w1-core	A run of a plan en
 verification/verus/plan_driver/laws.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 verification/verus/plan_driver/proof.rs	-	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 verification/verus/plan_driver/proof.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
+verification/verus/publish_run/area.json	-	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+verification/verus/publish_run/area.json	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+verification/verus/publish_run/laws.rs	-	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+verification/verus/publish_run/laws.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+verification/verus/publish_run/proof.rs	-	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+verification/verus/publish_run/proof.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+rust/crates/effects/src/plan/contract.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+rust/crates/effects/src/plan/outcome.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+rust/crates/writer/src/pipeline/writer/publish_run.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+rust/crates/effects/src/plan/lent.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 rust/crates/log/src/ended/drop_read.rs	drop_read	verus	keep	r-w1-core	A head shows a drop alone, or with the recorded drop of its own decision (drop_read)	design	active
 rust/crates/effects/src/plan/contract.rs	drop_read	verus	keep	r-w1-core	A head shows a drop alone, or with the recorded drop of its own decision (drop_read)	design	active
 verification/verus/drop_read/area.json	-	verus	keep	r-w1-core	A head shows a drop alone, or with the recorded drop of its own decision (drop_read)	design	active
@@ -9018,3 +9028,45 @@ verification/verus/subject_order/ordered_merge.rs	-	verus	keep	r-w1-core	The ord
 verification/verus/subject_order/ordered_merge.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
 verification/verus/subject_order/proof.rs	-	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
 verification/verus/subject_order/proof.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	design	active
+rust/crates/log/src/signed_time/replayed.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+verification/verus/replayed_witness/area.json	-	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+verification/verus/replayed_witness/area.json	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+verification/verus/replayed_witness/laws.rs	-	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+verification/verus/replayed_witness/laws.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+verification/verus/replayed_witness/proof.rs	-	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+verification/verus/replayed_witness/proof.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+rust/crates/log/src/signed_time.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
+rust/crates/value/src/truth.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/float_bits.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/scalar_order.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/timestamp.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/instant_text/instant.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/order/local_time.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/order/key.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/order.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	inferred	active
+verification/verus/order_key/area.json	-	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+verification/verus/order_key/area.json	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+verification/verus/order_key/laws.rs	-	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+verification/verus/order_key/laws.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+verification/verus/order_key/proof.rs	-	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+verification/verus/order_key/proof.rs	order_key	verus	keep	r-w1-core	What a key of the total order shows without being compared, and the family that ranks it (order_key)	design	active
+rust/crates/value/src/truth.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/float_bits.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/scalar_order.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/timestamp.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/instant_text/instant.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/native_order.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/key_order.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/lex.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/lex_native.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/byte_order_keys.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/order/local_time.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/order/key.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/order/settled.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+rust/crates/value/src/order.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	inferred	active
+verification/verus/settled_keys/area.json	-	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+verification/verus/settled_keys/area.json	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+verification/verus/settled_keys/laws.rs	-	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+verification/verus/settled_keys/laws.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+verification/verus/settled_keys/proof.rs	-	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
+verification/verus/settled_keys/proof.rs	settled_keys	verus	keep	r-w1-core	The order of two keys by family and within a family, where no library decides (settled_keys)	design	active
