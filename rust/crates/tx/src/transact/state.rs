@@ -3,7 +3,8 @@
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{Admission, CatalogEvent, Erase, ErasedRows, OwedErase, OwedNotice, Taint};
-use rtdb_fold_persisted::live::StagedWrite;
+use rtdb_fold_core::erasure::EraseMark;
+use rtdb_fold_persisted::{census::{CountedChange, MeasuredImage}, live::StagedWrite};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
@@ -65,23 +66,13 @@ struct MeasuredCensusRow {
     iid: rtdb_value::id::Iid,
     ordinal: u64,
     valid_time: Interval,
-    kind: MeasuredCensusKind,
+    change: MeasuredCensusChange,
 }
 
-enum MeasuredCensusKind {
-    Put {
-        bucket: usize,
-        counter_slots: Vec<u8>,
-        counter: i64,
-        size: rtdb_fold_persisted::census::RowSize,
-    },
-    ChangesPut {
-        key: Vec<u8>,
-        pos_offset: usize,
-        counter_value: Option<i64>,
-        size: rtdb_fold_persisted::census::RowSize,
-    },
-    Delete,
+enum MeasuredCensusChange {
+    Counted(CountedChange),
+    /// The put of a row whose key holds the position of the decision at `pos_offset`.
+    OfPosition { image: MeasuredImage, pos_offset: usize },
 }
 
 fn measure_census_event(
@@ -91,43 +82,18 @@ fn measure_census_event(
     event: rtdb_format::event::StoredEvent,
     changes_pos_offset: Option<usize>,
 ) -> Result<Option<MeasuredCensusRow>> {
+    use rtdb_format::event::StoredOperation;
+
     let Some(pos) = event.position else { return Ok(None) };
-    let iid = event.iid;
-    let valid_time = event.valid_time;
-    let kind = match event.operation {
-        rtdb_format::event::StoredOperation::Put(cells) => {
-            if let Some(pos_offset) = changes_pos_offset {
-                let counter_value = match cells.get(rtdb_format::census::COUNTER_FIELD) {
-                    Some(Value::I64(value)) => Some(*value),
-                    _ => None,
-                };
-                let (key, size) = rtdb_fold_persisted::census::measure(table, definition, cells)?;
-                MeasuredCensusKind::ChangesPut { key, pos_offset, counter_value, size }
-            } else {
-                let counter_slots: Vec<u8> = match cells.get("_id") {
-                    Some(Value::Binary(key) | Value::FixedSizeBinary(key)) => {
-                        register.counters().iter().enumerate()
-                            .filter(|(_, counter)| counter.table == *table && counter.key == *key)
-                            .map(|(index, _)| index as u8)
-                            .collect()
-                    }
-                    _ => Vec::new(),
-                };
-                let counter = match cells.get(rtdb_format::census::COUNTER_FIELD) {
-                    Some(Value::I64(value)) if !counter_slots.is_empty() => *value,
-                    _ => 0,
-                };
-                let (key, size) = rtdb_fold_persisted::census::measure(table, definition, cells)?;
-                let bucket = register.bucket(table, &key);
-                MeasuredCensusKind::Put { bucket, counter_slots, counter, size }
-            }
+    let (iid, valid_time) = (event.iid, event.valid_time);
+    let change = match (event.operation, changes_pos_offset) {
+        (StoredOperation::Erase, _) => return Ok(None),
+        (StoredOperation::Put(cells), Some(pos_offset)) => {
+            MeasuredCensusChange::OfPosition { image: MeasuredImage::of(table, definition, cells)?, pos_offset }
         }
-        rtdb_format::event::StoredOperation::Delete(_) | rtdb_format::event::StoredOperation::Redacted => {
-            MeasuredCensusKind::Delete
-        }
-        rtdb_format::event::StoredOperation::Erase => return Ok(None),
+        (operation, _) => MeasuredCensusChange::Counted(CountedChange::of(register, table, definition, operation)?),
     };
-    Ok(Some(MeasuredCensusRow { iid, ordinal: pos.ordinal, valid_time, kind }))
+    Ok(Some(MeasuredCensusRow { iid, ordinal: pos.ordinal, valid_time, change }))
 }
 
 enum RebindableKind {
@@ -970,14 +936,8 @@ impl RebindableAppend {
                 let Some((judged, ())) = moved else { return Ok(None) };
                 let mut census_ops = Vec::with_capacity(rows.len());
                 for (ordinal, (row, valid_time)) in rows.into_iter().zip(resolved_valids).enumerate() {
-                    let row_id = (table_id, row.iid);
-                    census_ops.push(match row.kind {
-                        MeasuredCensusKind::Put { bucket, counter_slots, counter, size } => ReboundCensusOp::Put {
-                            row_id, bucket, counter_slots, counter, size, valid_time, ordinal: ordinal as u64,
-                        },
-                        MeasuredCensusKind::Delete => ReboundCensusOp::Delete { row_id, valid_time },
-                        MeasuredCensusKind::ChangesPut { .. } => return Ok(None),
-                    });
+                    let MeasuredCensusChange::Counted(change) = row.change else { return Ok(None) };
+                    census_ops.push(ReboundCensusOp { row_id: (table_id, row.iid), valid_time, ordinal: ordinal as u64, change });
                 }
                 footprint.rebind_position(cut.basis.position());
                 ReboundAppend { judged, sections, looked_up, footprint, rebound_addresses: None, census_ops }
@@ -1185,74 +1145,31 @@ impl RebindableAppend {
         for table_meta in tables {
             let include_census = rtdb_fold_persisted::census::includes(&table_meta.table);
             match table_meta.rebind {
-                AdapterTableRebind::Data => {
+                AdapterTableRebind::Data | AdapterTableRebind::Index => {
                     if !include_census { continue; }
+                    let from = matches!(table_meta.rebind, AdapterTableRebind::Index).then_some(from_commit);
                     for row in table_meta.rows {
-                        let row_id = (table_meta.table_id, row.iid);
-                        match row.kind {
-                            MeasuredCensusKind::Put { bucket, counter_slots, counter, size } => {
-                                census_ops.push(ReboundCensusOp::Put {
-                                    row_id, bucket, counter_slots, counter, size,
-                                    valid_time: row.valid_time, ordinal: row.ordinal,
-                                });
-                            }
-                            MeasuredCensusKind::Delete => {
-                                census_ops.push(ReboundCensusOp::Delete {
-                                    row_id, valid_time: row.valid_time,
-                                });
-                            }
-                            MeasuredCensusKind::ChangesPut { .. } => return Ok(None),
-                        }
-                    }
-                }
-                AdapterTableRebind::Index => {
-                    if !include_census { continue; }
-                    for row in table_meta.rows {
-                        let row_id = (table_meta.table_id, row.iid);
-                        match row.kind {
-                            MeasuredCensusKind::Put { bucket, counter_slots, counter, size } => {
-                                census_ops.push(ReboundCensusOp::Put {
-                                    row_id, bucket, counter_slots, counter, size,
-                                    valid_time: from_commit, ordinal: row.ordinal,
-                                });
-                            }
-                            MeasuredCensusKind::Delete => {
-                                census_ops.push(ReboundCensusOp::Delete {
-                                    row_id, valid_time: from_commit,
-                                });
-                            }
-                            MeasuredCensusKind::ChangesPut { .. } => return Ok(None),
-                        }
+                        let MeasuredCensusChange::Counted(change) = row.change else { return Ok(None) };
+                        census_ops.push(ReboundCensusOp {
+                            row_id: (table_meta.table_id, row.iid), valid_time: from.unwrap_or(row.valid_time), ordinal: row.ordinal, change,
+                        });
                     }
                 }
                 AdapterTableRebind::Changes { .. } => {
                     let table_iids = lineage_keys.table(&table_meta.table);
                     let mut new_rows = Vec::with_capacity(table_meta.rows.len());
                     for row in table_meta.rows {
-                        let MeasuredCensusKind::ChangesPut { mut key, pos_offset, counter_value, size } = row.kind else {
-                            return Ok(None);
-                        };
-                        let Some(position) = key.get_mut(pos_offset..).and_then(|tail| tail.first_chunk_mut::<8>()) else { return Ok(None) };
+                        let MeasuredCensusChange::OfPosition { mut image, pos_offset } = row.change else { return Ok(None) };
+                        let Some(position) = image.key.get_mut(pos_offset..).and_then(|tail| tail.first_chunk_mut::<8>()) else { return Ok(None) };
                         *position = new_pos_bytes;
-                        let iid = table_iids.of(&EntityId::Binary(key.clone()));
+                        let iid = table_iids.of(&EntityId::Binary(image.key.clone()));
                         if include_census {
-                            let bucket = register.bucket(&table_meta.table, &key);
-                            let (counter_slots, counter) = if register.counters().is_empty() {
-                                (Vec::new(), 0)
-                            } else {
-                                let slots: Vec<u8> = register.counters().iter().enumerate()
-                                    .filter(|(_, c)| c.table == table_meta.table && c.key == key)
-                                    .map(|(idx, _)| idx as u8)
-                                    .collect();
-                                let val = if slots.is_empty() { 0 } else { counter_value.unwrap_or(0) };
-                                (slots, val)
-                            };
-                            census_ops.push(ReboundCensusOp::Put {
-                                row_id: (table_meta.table_id, iid), bucket, counter_slots, counter, size,
-                                valid_time: from_commit, ordinal: row.ordinal,
+                            census_ops.push(ReboundCensusOp {
+                                row_id: (table_meta.table_id, iid), valid_time: from_commit, ordinal: row.ordinal,
+                                change: CountedChange::Put(image.counted(register, &table_meta.table)),
                             });
                         }
-                        new_rows.push((iid, key));
+                        new_rows.push((iid, image.key));
                     }
                     footprint.rebind_table_rows(&table_meta.table, new_rows);
                 }
@@ -1270,20 +1187,11 @@ impl RebindableAppend {
     }
 }
 
-enum ReboundCensusOp {
-    Put {
-        row_id: (rtdb_value::id::Iid, rtdb_value::id::Iid),
-        bucket: usize,
-        counter_slots: Vec<u8>,
-        counter: i64,
-        size: rtdb_fold_persisted::census::RowSize,
-        valid_time: Interval,
-        ordinal: u64,
-    },
-    Delete {
-        row_id: (rtdb_value::id::Iid, rtdb_value::id::Iid),
-        valid_time: Interval,
-    },
+struct ReboundCensusOp {
+    row_id: (rtdb_value::id::Iid, rtdb_value::id::Iid),
+    valid_time: Interval,
+    ordinal: u64,
+    change: CountedChange,
 }
 
 /// A decision moved to its new position, whose metadata is not folded yet. [`Self::finish_meta`] is the only way from
@@ -1316,17 +1224,8 @@ impl ReboundAppend {
         let mut next_meta = next_meta.with_structural_change(structural);
         let census = next_meta.census_fold_mut();
         for op in self.census_ops {
-            match op {
-                ReboundCensusOp::Put { row_id, bucket, counter_slots, counter, size, valid_time, ordinal } => {
-                    census.apply_measured_put(
-                        row_id, bucket, &counter_slots, counter, size,
-                        cut.system_time, valid_time, cut.basis.position(), ordinal,
-                    )?;
-                }
-                ReboundCensusOp::Delete { row_id, valid_time } => {
-                    census.apply_measured_delete(row_id, cut.system_time, valid_time)?;
-                }
-            }
+            let mark = EraseMark { time: cut.system_time, version: cut.basis.position(), ordinal: op.ordinal };
+            census.apply(op.row_id, cut.system_time, op.valid_time, mark, op.change)?;
         }
         if let Some(addresses) = self.rebound_addresses {
             next_meta.record_row_addresses(addresses)?;

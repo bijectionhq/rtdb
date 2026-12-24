@@ -3417,9 +3417,9 @@ mod stream_index_tests {
     /// An earlier build kept counting the rows of a table that one commit dropped and defined again, and signed such a census.
     #[tokio::test]
     async fn a_mask_that_an_earlier_build_recorded_opens_and_an_opened_census_counts_only_present_tables() -> Result<()> {
-        use rtdb_fold_core::erasure::LineageErasures;
+        use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use rtdb_fold_persisted::{
-            catalog::{roots, write_census_snapshot}, census::{RowSize, table_id}, meta::BranchTable, sections::CensusSnapshot,
+            catalog::{roots, write_census_snapshot}, census::{CountedChange, CountedPut, RowSize, table_id}, meta::BranchTable, sections::CensusSnapshot,
         };
         use rtdb_value::{coord::{Cut, TimedCut}, id::{Iid, TableRef}, time::Interval};
 
@@ -3439,7 +3439,8 @@ mod stream_index_tests {
             let mut fold = head.meta.census_fold().clone();
             for &(iid, version) in versions {
                 let size = RowSize { key_bytes: 1, value_bytes: 1, index_bytes: 0 };
-                fold.apply_measured_put((id, Iid([iid; 16])), 0, &[], 0, size, at, Interval::ALL, version, 0)?;
+                let mark = EraseMark { time: at, version, ordinal: 0 };
+                fold.apply((id, Iid([iid; 16])), at, Interval::ALL, mark, CountedChange::Put(CountedPut::in_group(0, size)))?;
             }
             Ok(head.clone().with_census(fold))
         };
@@ -3457,7 +3458,7 @@ mod stream_index_tests {
         let other = counting(&[(6, 2)])?.load_lineage_mask_census(&snapshot, &none).await;
         assert_eq!(other.err().unwrap().code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
 
-        recorded.apply_measured_delete((id, Iid([4; 16])), at, Interval::ALL)?;
+        recorded.apply((id, Iid([4; 16])), at, Interval::ALL, EraseMark { time: at, version: 2, ordinal: 0 }, CountedChange::Delete)?;
         assert_eq!(recorded.aggregate().ungrouped(), census.aggregate().ungrouped());
         assert_ne!(recorded.aggregate(), census.aggregate(), "the ended row was weighed until it ended");
         let (digest, _) = write_census_snapshot(database, &recorded, names, &catalogs.store).await?;

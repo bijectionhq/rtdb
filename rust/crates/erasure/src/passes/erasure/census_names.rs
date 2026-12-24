@@ -213,7 +213,7 @@ impl Collector {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_persisted::census::RowSize;
+    use rtdb_fold_persisted::census::{CountedChange, CountedPut, RowSize};
     use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusGroup};
     use rtdb_value::{id::{KEY_PLACE_COLUMN, PlacementClass}, place::row_key, time::Interval};
 
@@ -241,7 +241,9 @@ mod tests {
     /// Puts the row `iid`, counted at `bucket`, at `version`.
     fn put(census: &mut CensusFold, keys: &LineageKeys, iid: Iid, bucket: usize, version: u64) {
         let size = RowSize { key_bytes: 1, value_bytes: 1, index_bytes: 0 };
-        census.apply_measured_put((table_id(keys, &table()), iid), bucket, &[], 0, size, Timestamp(version as i64), Interval::ALL, version, 0).unwrap();
+        let at = Timestamp(version as i64);
+        let mark = rtdb_fold_core::erasure::EraseMark { time: at, version, ordinal: 0 };
+        census.apply((table_id(keys, &table()), iid), at, Interval::ALL, mark, CountedChange::Put(CountedPut::in_group(bucket, size))).unwrap();
     }
 
     #[test]

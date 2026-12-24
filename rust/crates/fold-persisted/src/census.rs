@@ -1,5 +1,8 @@
+mod change;
 mod counted;
+mod counter_slots;
 mod fold;
+mod held;
 mod hidden;
 mod live;
 mod overwrite;
@@ -8,6 +11,7 @@ mod register;
 mod restated;
 mod timeline;
 
+pub use change::{CountedChange, CountedPut, MeasuredImage};
 pub use counted::{CensusEvent, NewestImage, Returned, census_counts, newest_image, predates_generation, returned};
 pub use fold::CensusFold;
 pub use hidden::{commit_version, hidden_by_drop};

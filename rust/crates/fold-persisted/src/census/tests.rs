@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use rtdb_fold_core::erasure::EraseMark;
 use rtdb_format::census::CensusGroup;
 use rtdb_value::place::{Selector, row_key};
 use rtdb_value::{time::Interval, timestamp::Timestamp};
@@ -172,7 +173,9 @@ fn a_census_leaves_out_the_versions_of_an_earlier_table() -> Result<()> {
         let mut fold = CensusFold::empty(register(1));
         for &(iid, version) in versions {
             let id = (Iid::MIN, Iid([iid; 16]));
-            fold.apply_measured_put(id, bucket, &[], 0, row(b"d/a", b"value", 0), Timestamp(version as i64), valid, version, 0)?;
+            let at = Timestamp(version as i64);
+            let put = CountedPut::in_group(bucket, row(b"d/a", b"value", 0));
+            fold.apply(id, at, valid, EraseMark { time: at, version, ordinal: 0 }, CountedChange::Put(put))?;
         }
         Ok(fold)
     };
@@ -276,7 +279,7 @@ fn census_valid_time_and_erase_transitions_match_a_recount_of_committed_history(
 
 #[test]
 fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_cut() -> Result<()> {
-    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+    use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_value::{id::{EntityId, Iid, TableRef}, position::TxId, time::EventPosition};
 
