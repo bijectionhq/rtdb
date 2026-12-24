@@ -105,12 +105,12 @@
       ]
     },
     "a_loss_says_nothing_of_the_receipt": {
-      "defect": "The successor says that the parent still confirms an erase, although the parent is lost.",
+      "defect": "The successor in another region says that the parent still confirms an erase, although the parent is lost.",
       "mutate": [
         {
           "file": "rust/crates/history/src/succession.rs",
-          "find": "            Branch | Continue => Ended(ParentPays),\n            // The erase holds, and nobody confirms it to the one who ordered it.\n            Loss | Region => Lost(Told::IssuedByAncestor),",
-          "replace": "            // The erase holds, and nobody confirms it to the one who ordered it.\n            Branch | Continue | Loss | Region => Ended(ParentPays),"
+          "find": "            Region => Lost(Told::IssuedByAncestor),",
+          "replace": "            Region => Ended(ParentPays),"
         }
       ],
       "expect": [

@@ -238,8 +238,10 @@ pub fn inherit(succession: Succession, owed: Owed) -> Fate {
         },
         Owed::EraseReceipts => match succession {
             Branch | Continue => Ended(ParentPays),
-            // The erase holds, and nobody confirms it to the one who ordered it.
-            Loss | Region => Lost(Told::IssuedByAncestor),
+            // The passes over the lost parent make the receipt or record what has no proof, and the successor answers with it.
+            Loss => TakenOver { form: Form::AtHead, timer: Timer::Unneeded },
+            // The records are in the lost region, and nobody confirms the erase to the one who ordered it.
+            Region => Lost(Told::IssuedByAncestor),
             Restore => TakenOver { form: Form::AtHead, timer: Timer::Stands },
         },
         Owed::CondemnedRewrites => match succession {
