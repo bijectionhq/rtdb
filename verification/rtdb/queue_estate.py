@@ -28,7 +28,7 @@ RTDB = "python3 -B verification/rtdb"
 # What has to hold before any check of a kind can pass: the command, and the kinds that it guards.
 PREFLIGHT = {
     "cargo-lock": ("cargo metadata --locked --format-version 1 > /dev/null", ("crate",)),
-    "tla-tools": ('test -f "${TLA2TOOLS_JAR:-}"', ("tla",)),
+    "tla-tools": ("python3 -B verification/tla/check.py --tools", ("tla",)),
 }
 GATES = {
     # Every shell with its mutants, the crate graph, the schemas and the bindings of the Verus areas.
@@ -177,7 +177,7 @@ def weight(check: str) -> int:
 
 
 def run_parts(check: str) -> tuple[str, str]:
-    """The command that records a pass, and what names this proof after it. A TLA+ suite leaves no record."""
+    """The command that records a pass, and what names this proof after it. A TLA+ suite names none."""
     kind, _, name = check.partition("/")
     if kind == "lean":
         return f"{GUARD} {RTDB}/proof_cache.py lean-build --lean-dir verification/rtdb --repo rtdb", name
@@ -186,7 +186,6 @@ def run_parts(check: str) -> tuple[str, str]:
         return f"{GUARD} {RTDB}/run_area.py{f' --logkeeper-objects {LOGKEEPER}' if upstream else ''}", name
     if kind == "link":
         return f"{GUARD} {RTDB}/link/run.py", f"--area {name}"
-    # It reads TLA2TOOLS_JAR and refuses to start without it.
     return "python3 -B verification/tla/check.py", name
 
 

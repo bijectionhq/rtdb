@@ -22,7 +22,7 @@ Its states say which sources they listen to and in which order, so a model that 
 | [Rounds](Rounds/Rounds.tla) | `membership::run_cell`. Discovery and following fall due at any time. One round runs at a time and neither kind starves. |
 | [AttachTurns](AttachTurns/AttachTurns.tla) | `ControlPlane::recover_attaches`. Two pools that join and leave at any time. No pool has two scans, and a resident pool is scanned again and again. |
 
-`TLA2TOOLS_JAR=<tla2tools.jar> python3 verification/tla/check.py [actor ...]` exports the transitions and runs the baseline and the controls of `cases.json`.
+`python3 verification/tla/check.py [actor ...]` exports the transitions and runs the baseline and the controls of `cases.json`.
 Each control names the violation that it must cause.
 The text is that of TLC 2026.12.03, which names the property. An older TLC says only that temporal properties were violated.
 A check covers the finite instance that the exporting test names, and nothing larger.

@@ -149,6 +149,6 @@ def command(check):
         "lean": f"{rtdb}/proof_cache.py lean-build --lean-dir verification/rtdb --repo rtdb {name}",
         "verus": f"{rtdb}/run_area.py {name}",
         "link": f"{rtdb}/link/run.py --area {name}",
-        "tla": f"TLA2TOOLS_JAR=<tla2tools.jar> python3 verification/tla/check.py {name}",
+        "tla": f"python3 verification/tla/check.py {name}",
         "crate": f"cargo test --locked -p {name}",
     }.get(kind)

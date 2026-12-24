@@ -20,9 +20,9 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   `--since <commit>` keeps what a change after that commit can affect; without it the whole estate is in the queue, and the gates always are.
   `--shard k/N` keeps the part of machine k of N; machines that name the same commit, `--since` and N share no check, and print the same plan ID.
   `--emit-commands` prints a Bash script that runs the queue, goes on after a failure and marks what a failed check blocks.
-  Every shard begins with the preflight, which blocks all crates when `Cargo.lock` does not fit the manifests, and all TLA+ suites when `TLA2TOOLS_JAR` names no file.
+  Every shard begins with the preflight, which blocks all crates when `Cargo.lock` does not fit the manifests, and all TLA+ suites when TLC or Java is missing.
   The script keeps its marks under `$VERIFY_QUEUE_STATE` (default `target/verify-queue`), so a second start runs only what did not pass.
-  It needs the tools of `verification/rtdb/tools.env` and `TLA2TOOLS_JAR`, and it reads the pinned Logkeeper from `$LOGKEEPER_OBJECTS` or else from the clone that Lake made.
+  It needs the tools of `verification/rtdb/tools.env`, and it reads the pinned Logkeeper from `$LOGKEEPER_OBJECTS` or else from the clone that Lake made.
   It cannot see a file that a crate reads through a path made at run time, nor the workspaces in `bench` and `lang/rust`.
   It leaves out the Lean cases and native replays of `verification/run.py`, which need artifacts that another tool builds.
 - Resolve a rebase conflict in this file by hand: keep every bullet either side appended to Incoming, and drop any edit to text the triage archived rather than restoring it.

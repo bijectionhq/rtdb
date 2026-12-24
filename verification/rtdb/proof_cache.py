@@ -476,8 +476,8 @@ class CaseRecord:
 
 LEAN_SERVICE = "http://127.0.0.1:4227/lean-v2"
 # The program that serves it to CI. A development Mac has it from Bijection's tools/caches/setup.
-LEAN_SERVICE_LINUX = "tools/turbocache-3/turbocache-linux-amd64"
-LEAN_SERVICE_LINUX_SHA256 = "13013f160733a2aad55c92d988ccd317077225cd93929d0a6f2d3be820ffc57c"
+LEAN_SERVICE_LINUX = "tools/turbocache-4/turbocache-linux-amd64"
+LEAN_SERVICE_LINUX_SHA256 = "69645a4c8392b755ac9f5c5c63150f143c0ed923e323076192fa1bcf7fc05d38"
 LAKE_CONFIG = f"""\
 [[cache.service]]
 name = "bijection"
@@ -511,13 +511,49 @@ def _lean_service_mode() -> str:
         return ""
 
 
+def shared_tool(key: str, sha256: str) -> Path | None:
+    """A program that the bucket keeps for every machine, or None. The digest decides what it is."""
+    path = local_tier().with_name("tools") / sha256 / key.rsplit("/", 1)[-1]
+    if path.is_file():
+        return path
+    cfg = cache_config()
+    if cfg is None or not cfg.bucket:
+        return None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        fetched = Path(tmp) / "tool"
+        if not _s3_download(cfg, key, fetched):
+            return None
+        if hashlib.sha256(fetched.read_bytes()).hexdigest() != sha256:
+            _warn(key, f"{key} has another digest than the one that is pinned")
+            return None
+        os.replace(fetched, path)
+    return path
+
+
+def find_java(override: str | None = None) -> Path | None:
+    """A Java that runs. The `java` of macOS is a stub that fails when none is installed for it."""
+    candidates = [Path(override)] if override else []
+    if home := os.environ.get("JAVA_HOME"):
+        candidates.append(Path(home) / "bin/java")
+    mise = Path.home() / ".local/share/mise/installs/java"
+    candidates += [mise / name / "bin/java" for name in ("temurin-21", "temurin-21.0", "temurin-latest")]
+    candidates += sorted(mise.glob("*/bin/java"), reverse=True)
+    if found := shutil.which("java"):
+        candidates.append(Path(found))
+    for java in candidates:
+        try:
+            if java.is_file() and subprocess.run([java, "-version"], capture_output=True, timeout=10).returncode == 0:
+                return java.resolve()
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return None
+
+
 def _start_ci_service(cfg: CacheConfig) -> None:
     """Start the service on a CI runner, which has the credentials of its job."""
-    program = Path(tempfile.gettempdir()) / "bijection-turbocache"
-    if not _s3_download(cfg, LEAN_SERVICE_LINUX, program):
-        return
-    if hashlib.sha256(program.read_bytes()).hexdigest() != LEAN_SERVICE_LINUX_SHA256:
-        _warn("service", f"{LEAN_SERVICE_LINUX} has another digest than this file names")
+    program = shared_tool(LEAN_SERVICE_LINUX, LEAN_SERVICE_LINUX_SHA256)
+    if program is None:
         return
     program.chmod(0o755)
     subprocess.Popen([program], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={
@@ -627,8 +663,18 @@ def restore_lean_build(lean_dir: Path, repo: str) -> bool:
 def store_lean_build(lean_dir: Path, repo: str, targets: Iterable[str] = (), *, packages: bool = True) -> bool:
     """Share the builds of `targets`, by default the default ones, and of the packages below them.
 
-    Call it after that build: Lake only lists here what it has.
+    Call it after that build: Lake only lists here what it has. It lists the
+    builds that passed when others fail, and compiles the failing ones again to
+    do so, which leaving out the targets without a build avoids.
     """
+    def failed(name: str) -> bool:
+        module = Path(*name.removeprefix("+").split(".")).with_suffix(".lean")
+        return (lean_dir / module).is_file() and not (lean_dir / ".lake/build/lib/lean" / module.with_suffix(".olean")).is_file()
+
+    named = list(targets)
+    targets = [name for name in named if not failed(name)]
+    if named and not targets:
+        return False
     _trim_lake_cache(lean_dir)
     if _lean_mode() != "READ_WRITE":
         return False
@@ -641,7 +687,8 @@ def store_lean_build(lean_dir: Path, repo: str, targets: Iterable[str] = (), *, 
         for name, package in names:
             scope = _lean_scope(lean_dir, name)
             built.unlink(missing_ok=True)
-            if _run_lake(lean_dir, "build", *targets, "-o", str(built), *package).returncode != 0 or not built.is_file():
+            _run_lake(lean_dir, "build", *targets, "-o", str(built), *package)
+            if not built.is_file():
                 return stored
             version, *lines = built.read_text(encoding="utf-8").splitlines()
             try:
@@ -695,10 +742,15 @@ def clone_tree(source: Path, target: Path) -> bool:
 
 @contextmanager
 def cached_lean_build(lean_dir: Path, repo: str, targets: Iterable[str] = ()) -> Iterator[None]:
-    """Use the shared Lean builds in a build of `targets`, and share what it adds."""
+    """Use the shared Lean builds in a build of `targets`, and share what it adds.
+
+    A module that fails keeps no other module from being shared.
+    """
     new_packages = restore_lean_build(lean_dir, repo)
-    yield
-    store_lean_build(lean_dir, repo, targets, packages=new_packages)
+    try:
+        yield
+    finally:
+        store_lean_build(lean_dir, repo, targets, packages=new_packages)
 
 
 _LEAN_IMPORT_RE = re.compile(r"^\s*(?:(?:public|private|meta)\s+)*import\s+(?:all\s+)?(\S+)", re.MULTILINE)
