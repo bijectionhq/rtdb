@@ -41,7 +41,7 @@ class InPlace(unittest.TestCase):
         (self.root / CRATE / "Cargo.toml").write_text(
             '[package]\nname = "rtdb-small"\n[package.metadata.verus]\nverify = true\n')
         (self.root / FILE).write_text(SOURCE)
-        (self.root / CRATE / "src/lib.rs").write_text(f"{in_place.HYGIENE}\nmod rule;\n")
+        (self.root / CRATE / "src/lib.rs").write_text(f"{in_place.HYGIENE}\n{in_place.in_place_gates.MODULE}\nmod rule;\n")
         self.entry = {"required": {"rtdb_small::rule::small": FILE}, "controls": {
             "wider": {"function": "rtdb_small::rule::small", "file": FILE, "find": "n < 8\n", "replace": "n < 9\n"}}}
 

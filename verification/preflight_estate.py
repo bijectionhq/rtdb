@@ -4,6 +4,7 @@
     fence        a Lean module imports or names what its layer must not reach
     shell        the source holds no text that a required law of `rtdb/shells` matches
     area         a Verus area includes a missing file, or requires a function that its file does not define
+    gate         a file with contracts lacks a line that Cargo Verus needs, in a crate that it checks whole
     source       a manifest or lock file of the product names Verus, so that every clean machine would clone it
 
 Each rule calls the checker that owns it, so none is stated twice. The rest stays with those checkers:
@@ -35,7 +36,7 @@ class Repository(Estate):
         "verification/rtdb/link/areas/*/controls.json", "verification/cases/*.json",
     )
     ghost_reviews = "verification/ghost_cfg.tsv"
-    rules = ("inventory", "fences", "shells", "areas", "sources")
+    rules = ("inventory", "fences", "shells", "areas", "gates", "sources")
 
     def default_file(self, registry):
         # A Link control without a file changes the correspondence itself.
@@ -183,6 +184,16 @@ class Repository(Estate):
                 if text is None or not checker.defines_function(text, function.rpartition("::")[2]):
                     found.append(Finding(file, self.line_of(file, json.dumps(function)), "area",
                                          f"requires `{function}`, which {source} does not define", (source,)))
+        return found
+
+    def gates(self, files):
+        from in_place_gates import REGISTRY, gaps
+        found = []
+        for crate, entry in json.loads((self.root / REGISTRY).read_text(encoding="utf-8"))["crates"].items() if REGISTRY in files else ():
+            package = re.search(r'^name = "([^"]+)"', (self.root / crate / "Cargo.toml").read_text(encoding="utf-8"), re.M)[1]
+            for gap in gaps(self.root, crate, package.replace("-", "_"), entry):
+                found.append(Finding(gap.text if gap.name else gap.file, max(gap.line, 1), "gate",
+                                     f"{gap}; `in_place.py {crate} --complete` writes what can be written"))
         return found
 
     def sources(self, files):

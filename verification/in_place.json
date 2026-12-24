@@ -4,6 +4,24 @@
       "features": [
         "arrow"
       ],
+      "areas_only": [
+        "rust/crates/value/src/budget.rs",
+        "rust/crates/value/src/domain_hash.rs",
+        "rust/crates/value/src/exact_sum/answer.rs",
+        "rust/crates/value/src/exact_sum/ratio.rs",
+        "rust/crates/value/src/lapse/deadline.rs",
+        "rust/crates/value/src/retry_identity/receipt.rs"
+      ],
+      "in_part": [
+        "rust/crates/value/src/calendar.rs",
+        "rust/crates/value/src/error.rs",
+        "rust/crates/value/src/sql_time.rs",
+        "rust/crates/value/src/zone.rs"
+      ],
+      "left_out": {
+        "rust/crates/value/src/codec.rs": 2,
+        "rust/crates/value/src/lib.rs": 1
+      },
       "required": {
         "rtdb_value::algebra::cut::a_cut_descends": "rust/crates/value/src/algebra/cut.rs",
         "rtdb_value::algebra::cut::boundary_cuts": "rust/crates/value/src/algebra/cut.rs",
@@ -371,6 +389,7 @@
         "rtdb_value::float_bits::classes": "rust/crates/value/src/float_bits.rs",
         "rtdb_value::float_bits::from_key": "rust/crates/value/src/float_bits.rs",
         "rtdb_value::float_bits::from_retained": "rust/crates/value/src/float_bits.rs",
+        "rtdb_value::float_bits::is_nan": "rust/crates/value/src/float_bits.rs",
         "rtdb_value::float_bits::key": "rust/crates/value/src/float_bits.rs",
         "rtdb_value::float_bits::numeric": "rust/crates/value/src/float_bits.rs",
         "rtdb_value::float_bits::numeric_classes": "rust/crates/value/src/float_bits.rs",
@@ -688,6 +707,7 @@
         "rtdb_value::submessage::canonical": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::interrupted": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::next_row": "rust/crates/value/src/submessage.rs",
+        "rtdb_value::submessage::pack": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::prefix_bound": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::sized": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::split": "rust/crates/value/src/submessage.rs",
@@ -695,6 +715,17 @@
         "rtdb_value::submessage::with_rows": "rust/crates/value/src/submessage.rs",
         "rtdb_value::sum_total::integer_total": "rust/crates/value/src/sum_total.rs",
         "rtdb_value::sum_total::narrow": "rust/crates/value/src/sum_total.rs",
+        "rtdb_value::tally::a_key_is_set": "rust/crates/value/src/tally.rs",
+        "rtdb_value::tally::a_key_leaves": "rust/crates/value/src/tally.rs",
+        "rtdb_value::tally::any_listing_totals": "rust/crates/value/src/tally.rs",
+        "rtdb_value::tally::give": "rust/crates/value/src/tally.rs",
+        "rtdb_value::tally::held_at": "rust/crates/value/src/tally.rs",
+        "rtdb_value::tally::listings_agree": "rust/crates/value/src/tally.rs",
+        "rtdb_value::tally::nothing_totals_nothing": "rust/crates/value/src/tally.rs",
+        "rtdb_value::tally::numbers_are_orderly": "rust/crates/value/src/tally.rs",
+        "rtdb_value::tally::one_leaves_the_listing": "rust/crates/value/src/tally.rs",
+        "rtdb_value::tally::one_leaves_the_sum": "rust/crates/value/src/tally.rs",
+        "rtdb_value::tally::take": "rust/crates/value/src/tally.rs",
         "rtdb_value::tens::tens_rise": "rust/crates/value/src/tens.rs",
         "rtdb_value::text_lookup::under": "rust/crates/value/src/text_lookup.rs",
         "rtdb_value::tighter_limit::tighter_limit": "rust/crates/value/src/tighter_limit.rs",

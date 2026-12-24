@@ -13,7 +13,9 @@ An exit code of 0 does not show that a contract was checked: Verus passes silent
 `verifier::external`, and Cargo prints nothing for a crate that it does not build again. So a run passes only when the
 report of that run names every required function as verified. `require_verified_functions` in `run.py` is that check.
 
-    in_place.py CRATE                    compare the registry with the source; runs no tool
+    in_place.py CRATE                    compare the registry with the source, and name each line that a file with
+                                         contracts lacks (`in_place_gates.py`); runs no tool
+    in_place.py CRATE --complete         write those lines; runs no tool
     in_place.py CRATE --names            compile under the ghost cfg and prove nothing. A failure leaves the rest unchecked
     in_place.py CRATE --verify           prove the crate, then require each named function
     in_place.py CRATE --controls [NAME]  prove the crate, then run its controls
@@ -35,6 +37,7 @@ import sys
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import in_place_gates  # noqa: E402
 import mutants  # noqa: E402
 import verus_workspace  # noqa: E402
 from run import require_verified_functions, rust_function_at  # noqa: E402
@@ -59,6 +62,10 @@ def controlled(root: Path) -> set[str]:
         place["file"] for area in root.glob("verification/verus/*/area.json")
             for control in json.loads(area.read_text()).get("controls", {}).values()
             for place in [*control.get("mutate", []), *control.get("expect", [])] if "file" in place}
+
+
+def gaps(root: Path, crate: str, entry: dict) -> list[in_place_gates.Gap]:
+    return in_place_gates.gaps(root, crate, manifest(root, crate)["package"]["name"].replace("-", "_"), entry)
 
 
 def problems(root: Path, crate: str, entry: dict) -> list[str]:
@@ -101,6 +108,8 @@ def problems(root: Path, crate: str, entry: dict) -> list[str]:
     # A contract that no control has ever broken may promise nothing. A file of laws alone runs nothing.
     found += [f"{file} has no control, here or in an area"
               for file in sorted(functions.keys() - here - controlled(root)) if "verus_spec(" in (root / file).read_text()]
+    if missing := gaps(root, crate, entry):
+        found += [*map(str, missing), f"`python3 verification/in_place.py {crate} --complete` writes the lines above that have a text"]
     return found
 
 
@@ -205,6 +214,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("crate")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--complete", action="store_true")
     mode.add_argument("--names", action="store_true")
     mode.add_argument("--verify", action="store_true")
     mode.add_argument("--controls", nargs="*", metavar="NAME")
@@ -213,6 +223,10 @@ def main() -> int:
     if args.crate not in crates:
         parser.error(f"{args.crate} is not registered")
     entry = crates[args.crate]
+    if args.complete:
+        rest = in_place_gates.write(ROOT, args.crate, gaps(ROOT, args.crate, entry))
+        print("\n".join([*map(str, rest), f"{args.crate}: " + (f"{len(rest)} left to do by hand" if rest else "complete")]))
+        return 1 if rest else 0
     if found := problems(ROOT, args.crate, entry):
         raise SystemExit("\n".join(found))
     if not args.names and not args.verify and args.controls is None:
