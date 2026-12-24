@@ -5,9 +5,9 @@ use rtdb_value::coord::{Lsn, SuspensionFence, Version};
 use serde::{Deserialize, de::IgnoredAny};
 
 /// The tag of an encoded Standing. An empty control is the default Standing. Version 3 states the version of each cut beside
-/// its log position and keeps the frame of a sealed cut. An earlier one states only the log position, so nobody could compare
-/// it with what a caller names, and it is refused.
-pub const STANDING_TAG: &[u8] = b"rtdb/standing/v3\0";
+/// its log position and keeps the frame of a sealed cut. Version 4 says whether the birth of the database was published.
+/// An earlier one is refused.
+pub const STANDING_TAG: &[u8] = b"rtdb/standing/v4\0";
 
 #[derive(Deserialize)]
 enum Mark {

@@ -71,7 +71,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "a birth installs its prospective slots against the exact child root before the create-only put (R73)": "Head::Cold\\(image\\) if condition == Condition::Absent =>\\s*self\\.fork_birth_roots\\(&next\\.db, logkeeper_contract::root_digest\\(&image\\.root\\)\\)[\\s\\S]*?annex\\.row_deadlines = \\*roots;\\s*next\\.annex = self\\.encode_annex\\(&next\\.db, &mut annex\\)\\.await\\?;\\s*Bytes::from\\(next\\.bytes\\(\\)\\)[\\s\\S]*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\)\\?;\\s*let tag = self\\.commit_head\\(replaced, encoded, &on_record\\)\\.await"
+        "a birth installs its prospective slots against the exact child root before the create-only put (R73)": "Head::Cold\\(image\\) if condition == Condition::Absent =>\\s*self\\.birth_annex\\(&next\\.db, logkeeper_contract::root_digest\\(&image\\.root\\)\\)[\\s\\S]*?annex\\.row_deadlines = born_with\\.row_deadlines;\\s*annex\\.control = born_with\\.standing;\\s*next\\.annex = self\\.encode_annex\\(&next\\.db, &mut annex\\)\\.await\\?;\\s*Bytes::from\\(next\\.bytes\\(\\)\\)[\\s\\S]*?let encoded = encode_with_birth\\(epoch, cut, &bytes, birth, next\\.version\\)\\?;\\s*let tag = self\\.commit_head\\(replaced, encoded, &on_record\\)\\.await"
       }
     },
     {

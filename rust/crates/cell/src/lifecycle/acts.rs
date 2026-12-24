@@ -600,6 +600,7 @@ impl MoveFenceTarget {
 
 /// Passive executor running pure `decide` / [`SealPlan`] plans under each database's single
 /// [`Tenancy`] turn inside [`Residency`] (Pass C §1.3, §3.2).
+mod bind_run;
 mod birth;
 mod clear_run;
 mod drop_run;

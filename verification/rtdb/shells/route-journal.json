@@ -328,7 +328,7 @@
         "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
-        "attach publishes one route with or without a name": "async fn attach_under_turn\\([\\s\\S]*?if let Some\\(name\\) = name \\{\\s+self\\.records\\.bind_name\\(&self\\.cell, &self\\.pool, name\\.as_str\\(\\), db, RouteClaim::Claim\\)\\.await\\?;\\s+\\} else \\{\\s+self\\.records\\.publish_unnamed_route\\(&self\\.cell, &self\\.pool, db\\)\\.await\\?;\\s+\\}"
+        "attach publishes one route with or without a name": "Publication::Name\\(name\\)\\s+\\|\\s+Publication::Attach\\(Some\\(name\\)\\)\\s+=>\\s+self\\.records\\.bind_name\\(\\&self\\.cell,\\s+\\&self\\.pool,\\s+name,\\s+db,\\s+RouteClaim::Claim\\)\\.await\\?,\\s+Publication::Attach\\(None\\)\\s+=>\\s+self\\.records\\.publish_unnamed_route\\(\\&self\\.cell,\\s+\\&self\\.pool,\\s+db\\)\\.await\\?,[\\s\\S]*?async\\s+fn\\s+attach_under_turn\\("
       }
     },
     {
@@ -502,7 +502,39 @@
       ],
       "require": {
         "a birth that finds its database ended frees the name only after a drop": "NameNext::Keep => \\{\\}\\s+NameNext::Free => self\\.records\\.drop_name\\(&self\\.pool, name, db\\)\\.await\\?,\\s+NameNext::PassOn\\(successor\\) => \\{[^}]*self\\.write_name\\(super::NameWrite::Succeed \\{",
-        "a name is bound only to a birth that has not ended": "async fn bind_born\\([^{]*\\{\\s+self\\.records\\.bind_name\\([^;]*;\\s+let head = self\\.heads\\.head_view\\(db\\)\\.await\\?;\\s+if !self\\.keeps_bound_name\\(db, name, head\\.as_ref\\(\\)\\.map\\(\\|head\\| &head\\.standing\\)\\)\\.await\\? \\{\\s+return Err\\("
+        "a birth is told only after its head was published": "self\\.record_birth\\(db,\\s+\\&named\\)\\.await\\?;\\s+\\}\\s+if\\s+takes_name\\s+\\{\\s+self\\.bind_born\\(db,\\s+name\\)\\.await\\?;\\s+\\}\\s+Ok::<_,\\s+Anomaly>\\(\\(unbound_due,\\s+born\\)\\)[\\s\\S]*?async\\s+fn\\s+bind_born\\(\\&self,\\s+db:\\s+Db,\\s+name:\\s+\\&str\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.publish_birth\\(db,\\s+Publication::Name\\(name\\)\\)\\.await\\.map_err\\(\\|why\\|\\s+unborn\\(db,\\s+why\\)\\)\\s+\\}[\\s\\S]*?let\\s+Ok\\(end\\)\\s+=\\s+drive\\(bind_run::begin\\(matches!\\(way,\\s+Publication::Standing\\(_\\)\\)\\),\\s+port\\)\\.await;[\\s\\S]*?if\\s+!view\\.standing\\.is_unbound\\(\\)\\s+\\{\\s+return\\s+Ok\\(Told::Found\\(Found::Published\\)\\);\\s+\\}[\\s\\S]*?SealOp::CommitStanding\\s+\\{\\s+expected_version:\\s+version,\\s+next_standing:\\s+standing\\.bound\\(\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+attach_under_turn\\([\\s\\S]*?self\\.publish_birth\\(db,\\s+Publication::Attach\\(name\\.map\\(DatabaseName::as_str\\)\\)\\)\\.await\\.map_err\\(\\|why\\|\\s+unborn\\(db,\\s+why\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/terminal.rs"
+      ],
+      "require": {
+        "the unbound timer ends no published birth": "self\\.publish_standing\\(db,\\s+Some\\(name\\)\\)\\.await\\?;\\s+return\\s+Ok\\(UnboundEnd::Settled\\);[\\s\\S]*?if\\s+!view\\.standing\\.is_unbound\\(\\)\\s+\\{\\s+return\\s+Ok\\(UnboundEnd::Settled\\);\\s+\\}[\\s\\S]*?self\\.drop_unbound_locked\\(db,\\s+tenancy,\\s+view\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "an End without an order compares a head that nobody was told of": "let\\s+DropEvidence::Named\\s+\\{\\s+record,\\s+scope,\\s+\\.\\.\\s+\\}\\s+=\\s+evidence\\s+else\\s+\\{[\\s\\S]*?return\\s+if\\s+committed\\.standing\\.is_unbound\\(\\)\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/birth.rs"
+      ],
+      "require": {
+        "each birth is born with the mark that nobody was told of it": "log\\.create_with_deadlines\\(root,\\s+unpublished\\(\\&log,\\s+deadlines\\)\\?\\)\\.await[\\s\\S]*?log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\),\\s+image\\.basis\\.clone\\(\\),\\s+unpublished\\(\\&log,\\s+deadlines\\)\\?\\)\\.await[\\s\\S]*?if\\s+log\\.scoped_heads\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(row_deadlines\\.into\\(\\)\\);\\s+\\}\\s+let\\s+standing\\s+=\\s+rtdb_cell_records::standing::Standing::at_birth\\(\\)\\.encode\\(\\)\\?;\\s+Ok\\(rtdb_log::scoped_head::BirthAnnex\\s+\\{\\s+row_deadlines,\\s+standing\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/movement.rs"
+      ],
+      "require": {
+        "only the last write of the Move of an attach publishes a moved fork": "if\\s+matches!\\(guard\\.authority\\(\\),\\s+rtdb_cell_records::records::MoveAuthority::PreparedFork\\(_\\)\\)\\s+\\{\\s+standing\\s+=\\s+standing\\.bound\\(\\);\\s+\\}\\s+selected\\.check\\(\\)\\.await\\?;"
       }
     },
     {

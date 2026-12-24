@@ -365,7 +365,7 @@ impl Seats {
         self.arm_filtered_birth_erasures(&registered, &folded).await?;
         let roots = self.birth_deadline_roots(&registered, &folded, Succession::from(fork.purpose)).await?;
         let image = registered.image();
-        let occupied = match log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {
+        let occupied = match log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), super::birth::unpublished(&log, roots)?, feed_key).await {
             Ok(_) => false,
             Err(WriteError::Definite(Refusal::Exists)) => true,
             Err(error) => return Err(write_error(error)),

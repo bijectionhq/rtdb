@@ -2,7 +2,8 @@
 //!
 //! [`super::Standing::step`] builds the next standing and asks [`may_follow`] before it answers, and an edit of the head annex
 //! asks [`annex_keeps`]. So a suspended database serves again only by a Resume or a Restore, a quarantine ends only by its
-//! clearance, and nothing follows an end, whatever the code that builds the next standing does.
+//! clearance, a published birth never goes back to an unpublished one, and nothing follows an end, whatever the code that
+//! builds the next standing does.
 //!
 //! The Verus area `standing_step` proves it.
 
@@ -30,6 +31,8 @@ pub struct Stand {
     pub quarantined: bool,
     /// The highest writer epoch that may write no more.
     pub retired: u64,
+    /// The database was born, and its birth was not published yet.
+    pub unbound: bool,
 }
 
 /// The events of [`super::StandingEvent`], without what they carry.
@@ -82,6 +85,7 @@ const fn same(a: Place, b: Place) -> bool {
         &&& from.quarantined && !to.quarantined ==> act is ClearQuarantine || act is End
         &&& to.active() && !from.active() ==> act is CompleteResume || act is Restore || act is ClearQuarantine
         &&& to.retired >= from.retired || act is End
+        &&& to.unbound == from.unbound || act is End
     },
     // A suspended database is not locked: its Restore passes, and its Resume unless it is quarantined.
     from.place is Suspended && act is Restore && to == (Stand { place: Place::Serving, ..from }) ==> out,
@@ -90,7 +94,7 @@ const fn same(a: Place, b: Place) -> bool {
 pub fn may_follow(from: Stand, act: Act, to: Stand) -> bool {
     if same(from.place, Place::Ended) { return false; }
     if matches!(act, Act::End) { return !same(from.place, Place::Resuming) && same(to.place, Place::Ended); }
-    if to.retired < from.retired { return false; }
+    if to.retired < from.retired || to.unbound != from.unbound { return false; }
     let marked = match act {
         Act::RecordQuarantine | Act::QuarantineUnseatedResume => to.quarantined,
         Act::ClearQuarantine => !to.quarantined,
@@ -118,11 +122,15 @@ pub fn may_follow(from: Stand, act: Act, to: Stand) -> bool {
         &&& from.place == to.place
         &&& from.place is Serving || from.place is Suspended && one_suspension
         &&& to.retired >= from.retired
+        &&& to.unbound ==> from.unbound
     },
-    from.place is Suspended && one_suspension && to.place is Suspended && to.retired == from.retired ==> out,
+    from.place is Suspended && one_suspension && to.place is Suspended && to.retired == from.retired
+        && (to.unbound ==> from.unbound) ==> out,
+    // A birth is published while its database serves.
+    from.place is Serving && to == (Stand { unbound: false, ..from }) ==> out,
 ))]
 pub fn annex_keeps(from: Stand, to: Stand, one_suspension: bool) -> bool {
-    to.retired >= from.retired && match from.place {
+    to.retired >= from.retired && (from.unbound || !to.unbound) && match from.place {
         Place::Serving => same(to.place, Place::Serving),
         Place::Suspended => one_suspension && same(to.place, Place::Suspended),
         _ => false,

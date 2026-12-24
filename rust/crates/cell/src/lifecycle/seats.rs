@@ -678,7 +678,7 @@ mod tests {
 
     #[test]
     fn a_serving_standing_grants_a_serving_seat_above_its_retired_epochs() {
-        let standing = Standing::Live { service: Service::Serving { retired_through: 6, resumed: None }, quarantine: None, retired_move: None };
+        let standing = Standing::Live { service: Service::Serving { retired_through: 6, resumed: None }, quarantine: None, retired_move: None, unbound: false };
         assert_eq!(granted(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 6 });
         assert_eq!(standing_floor(&standing), 7);
     }
@@ -719,7 +719,7 @@ mod tests {
         let quarantined = Standing::Live {
             service: Service::default(),
             quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
-            retired_move: None,
+            retired_move: None, unbound: false,
         };
         assert_eq!(granted(&quarantined, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
         assert_eq!(granted(&quarantined, SeatKind::Erasure).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
@@ -746,7 +746,7 @@ mod tests {
                 }),
             },
             quarantine: None,
-            retired_move: None,
+            retired_move: None, unbound: false,
         };
         assert_eq!(granted(&standing, SeatKind::Serving).unwrap(), SeatGrant::Serving { retired_through: 4 });
         assert_eq!(standing_floor(&standing), 5);

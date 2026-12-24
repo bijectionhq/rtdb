@@ -81,6 +81,11 @@ impl FakeHeads {
         self.heads.lock().insert(db, (version, lsn, epoch, Standing::default()));
     }
 
+    /// A database that nobody was told of yet.
+    fn insert_born(&self, db: Db, version: u64, lsn: u64, epoch: u64) {
+        self.heads.lock().insert(db, (version, lsn, epoch, Standing::at_birth()));
+    }
+
     fn require_shown(&self, db: Db) -> Result<()> {
         if self.hidden_dbs.lock().contains_key(&db) {
             return Err(Anomaly::from_code(rtdb_log::errors::REFUSED_BUSY, "A restore hides the head"));
@@ -1175,7 +1180,7 @@ async fn quarantine_blocks_split_terminal_seal() {
             Standing::Live {
                 service: Default::default(),
                 quarantine: Some(rtdb_cell_records::standing::Quarantine { evidence_digest: [5; 32], verified_through: None }),
-                retired_move: None,
+                retired_move: None, unbound: false,
             },
         ),
     );
@@ -1950,7 +1955,7 @@ async fn a_due_finishes_the_resume_that_its_caller_left() {
             }),
         },
         quarantine: None,
-        retired_move: None,
+        retired_move: None, unbound: false,
     };
     heads.heads.lock().insert(db, (7, 10, 1, resuming));
 
@@ -2028,8 +2033,8 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
 
     heads.insert_live(db, 2, 10, 1);
     heads.insert_live(bound_db, 2, 10, 1);
-    heads.insert_live(unbound_db, 2, 10, 1);
-    heads.insert_live(fork_db, 2, 10, 1);
+    heads.insert_born(unbound_db, 2, 10, 1);
+    heads.insert_born(fork_db, 2, 10, 1);
 
     // Pool-level storage and app work dispatch cleanly.
     assert_eq!(runner.fire_purpose(db, &DuePurpose::Erase { due_at_micros: None }).await.unwrap(), FireOutcome::Done);
@@ -2099,9 +2104,10 @@ async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_nev
     // Born, but the attempt stopped before the name.
     let born = Db(Uuid::from_u128(901));
     records.create_named(&cell, born, &reserved("orders", "p1", Some(9_000))).await.unwrap();
-    heads.insert_live(born, 1, 0, 1);
+    heads.insert_born(born, 1, 0, 1);
     assert_eq!(runner.fire_purpose(born, &timer).await.unwrap(), FireOutcome::Superseded);
     assert!(!ended(born));
+    assert!(!heads.heads.lock().get(&born).unwrap().3.is_unbound(), "the timer publishes it");
     assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(born));
     assert_eq!(records.read_named_route(&cell, "orders").await.unwrap().unwrap().value.database, born);
 
@@ -2123,7 +2129,7 @@ async fn the_unbound_timer_finishes_a_birth_that_its_caller_can_continue_and_nev
     let planned = Db(Uuid::from_u128(905));
     records.create_named(&cell, planned, &reserved("planned", "p1", None)).await.unwrap();
     for db in [nameless, planned] {
-        heads.insert_live(db, 1, 0, 1);
+        heads.insert_born(db, 1, 0, 1);
         assert_eq!(runner.fire_purpose(db, &timer).await.unwrap(), FireOutcome::Done);
         assert!(ended(db));
     }
@@ -2173,7 +2179,7 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     assert_eq!(*heads.unborn_disposals.lock(), vec![unborn]);
 
     // Accepted declared-loss successor is never ended by unbound cleanup.
-    heads.insert_live(accepted_successor, 1, 5, 1);
+    heads.insert_born(accepted_successor, 1, 5, 1);
     heads.loss_predecessors.lock().insert(accepted_successor, lost);
     heads.loss_statuses.lock().insert((lost, accepted_successor), LossSuccessorStatus::Accepted);
     assert_eq!(
@@ -2184,7 +2190,7 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
 
     // A born loss successor whose seal can still land is deferred retryably instead of racing declare_lost. So is one that
     // is still unborn, because a retry under its key births it.
-    heads.insert_live(pending_successor, 1, 5, 1);
+    heads.insert_born(pending_successor, 1, 5, 1);
     heads.loss_predecessors.lock().insert(pending_successor, lost);
     heads.loss_statuses.lock().insert((lost, pending_successor), LossSuccessorStatus::SealPending);
     let err = runner.fire_purpose(pending_successor, &DuePurpose::Unbound { at_micros: 0 }).await.unwrap_err();

@@ -422,7 +422,7 @@ impl ParkedOwner {
         let log = self.log();
         let observed = log.observe_head().await.unwrap();
         let retired_through = observed.writer_epoch.0;
-        let serving = Standing::Live { service: Service::Serving { retired_through, resumed: None }, quarantine: None, retired_move: None };
+        let serving = Standing::Live { service: Service::Serving { retired_through, resumed: None }, quarantine: None, retired_move: None, unbound: false };
         log.compare_control_annex(observed.head, serving.encode().unwrap()).await.unwrap();
         retired_through
     }

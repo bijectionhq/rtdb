@@ -1668,7 +1668,7 @@ async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
     acts.restore(db, order(6)).await.unwrap();
     assert_eq!(trace.standing.lock().2, Standing::Live {
         service: Service::Serving { retired_through: 3, resumed: None }, quarantine: None,
-        retired_move: None,
+        retired_move: None, unbound: false,
     });
 }
 
@@ -2481,7 +2481,7 @@ async fn a_fork_quarantined_before_its_move_is_ended_by_its_attach_or_its_expiry
     use rtdb_cell_records::records::{ForkPublication, MoveAuthority};
     use rtdb_cell_records::standing::ReceiptKey;
 
-    let quarantined = Standing::default()
+    let quarantined = Standing::at_birth()
         .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap();
     let (cell, from, to) = (Cell::new("c1"), Pool::new("p1"), Pool::new("p2"));
     let child = Db(Uuid::from_u128(81));
@@ -2521,10 +2521,39 @@ async fn a_fork_quarantined_before_its_move_is_ended_by_its_attach_or_its_expiry
     }
 }
 
+/// The attempt stopped after it bound the name, or after another caller moved the head. The timer publishes the first one, and
+/// a retry of the create tells "born" only once the mark is gone. After an End by the timer the retry gives the name back.
+#[tokio::test]
+async fn one_of_the_publication_and_the_timer_wins_the_head() {
+    let (cell, pool, db) = (Cell::new("c1"), Pool::new("p1"), Db(Uuid::from_u128(83)));
+    let create = || LifecycleAct::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+        name: name("orders"), db, window: Duration::from_secs(60), class: DatabaseClass::Data,
+        census: CensusRegister::ungrouped(), custody_edep: None, access: test_birth_access(&cell, "alice"), claim: IdClaim::First,
+    };
+    for timer_first in [false, true] {
+        let (trace, acts, records, _) = harness((1, 0, Standing::at_birth()));
+        records.create_founder_authority(&cell, db, &pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &founder_control().await).await.unwrap();
+        if timer_first {
+            assert_eq!(acts.end_unbound(db).await.unwrap(), UnboundEnd::Ended);
+            assert_eq!(acts.act(create()).await.unwrap_err().code, rtdb_cell_records::errors::LIFECYCLE_CONFLICT);
+            assert_eq!(records.name(&pool, "orders").await.unwrap().and_then(|name| name.value.serving()), None, "the name is free");
+        } else {
+            acts.act(create()).await.unwrap();
+            assert_eq!(*trace.standing.lock(), (2, 0, Standing::default()), "one write takes the mark away");
+            assert_eq!(acts.end_unbound(db).await.unwrap(), UnboundEnd::Settled);
+            records.bind_name(&cell, &pool, "orders", db, RouteClaim::Claim).await.unwrap();
+            *trace.standing.lock() = (3, 0, Standing::at_birth());
+            assert_eq!(acts.end_unbound(db).await.unwrap(), UnboundEnd::Settled, "a bound name is published, never ended");
+            assert!(!trace.standing.lock().2.is_unbound());
+        }
+    }
+}
+
 /// No tenant can name this database, so only the timer that ends unbound databases reaches its mark.
 #[tokio::test]
 async fn a_quarantined_unnamed_database_is_dropped_by_its_timer() {
-    let quarantined = Standing::default()
+    let quarantined = Standing::at_birth()
         .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap();
     let (trace, acts, records, _) = harness((4, 10, quarantined));
     let db = Db(Uuid::from_u128(82));

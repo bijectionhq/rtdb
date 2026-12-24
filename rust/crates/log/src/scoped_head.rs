@@ -100,13 +100,25 @@ impl RestoreTurn {
     pub(crate) fn ends(&self) -> bool { self.input.len() == restore::ENDING }
 }
 
-/// Fork births awaiting their create-only head write, keyed by the exact birth (database and root digest).
-/// Logkeeper's `Heads::birth` carries no annex, so the adopter binds the row-deadline roots its birth's annex
-/// must carry; only a write of that same birth record reads them.
+/// What the annex of a head carries from its birth on.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BirthAnnex {
+    pub row_deadlines: RowDeadlineRoots,
+    /// The standing of a database that is born, in the bytes of the control section. Empty for the default one.
+    pub standing: Bytes,
+}
+
+impl From<RowDeadlineRoots> for BirthAnnex {
+    fn from(row_deadlines: RowDeadlineRoots) -> Self { Self { row_deadlines, standing: Bytes::new() } }
+}
+
+/// Births awaiting their create-only head write, keyed by the exact birth (database and root digest).
+/// Logkeeper's `Heads::birth` carries no annex, so whoever bears a database binds what its birth's annex must carry; only a
+/// write of that same birth record reads it.
 #[derive(Default)]
 struct ForkBirths {
     next_id: u64,
-    pending: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
+    pending: Vec<(u64, DbRef, Digest32, BirthAnnex)>,
 }
 
 enum HeadWrite<'a> {
@@ -114,7 +126,7 @@ enum HeadWrite<'a> {
     Seal(&'a SealEnvelope),
 }
 
-/// Releases a birth's row-deadline binding when dropped.
+/// Releases what was bound for a birth's annex when dropped.
 pub struct ForkBirthGuard {
     births: Arc<Mutex<ForkBirths>>,
     id: u64,
@@ -843,11 +855,11 @@ impl ScopedHeadRegisters {
         Ok(())
     }
 
-    pub(crate) fn bind_fork_birth(&self, db: DbRef, birth: Digest32, roots: RowDeadlineRoots) -> ForkBirthGuard {
+    pub(crate) fn bind_fork_birth(&self, db: DbRef, birth: Digest32, annex: BirthAnnex) -> ForkBirthGuard {
         let mut births = self.fork_births.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         births.next_id = births.next_id.wrapping_add(1);
         let id = births.next_id;
-        births.pending.push((id, db, birth, roots));
+        births.pending.push((id, db, birth, annex));
         ForkBirthGuard { births: Arc::clone(&self.fork_births), id }
     }
 
@@ -857,10 +869,10 @@ impl ScopedHeadRegisters {
         std::ptr::from_ref(self) as usize
     }
 
-    fn fork_birth_roots(&self, db: &DbRef, birth: Digest32) -> Option<RowDeadlineRoots> {
+    fn birth_annex(&self, db: &DbRef, birth: Digest32) -> Option<BirthAnnex> {
         let births = self.fork_births.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         births.pending.iter().rev().find(|(_, bound, digest, _)| bound == db && *digest == birth)
-            .map(|(.., roots)| *roots)
+            .map(|(.., annex)| annex.clone())
     }
 
     /// The head this task's current keeper evidence read selected, if it selected one through these registers.
@@ -2101,9 +2113,9 @@ impl ScopedHeadRegisters {
                     _ => return Err(RegisterError::Lost),
                 }
             }
-            let fork_evidence = match &next.head {
+            let born_with = match &next.head {
                 Head::Cold(image) if condition == Condition::Absent =>
-                    self.fork_birth_roots(&next.db, logkeeper_contract::root_digest(&image.root)),
+                    self.birth_annex(&next.db, logkeeper_contract::root_digest(&image.root)),
                 _ => None,
             };
             let bytes = if let Some((current, ..)) = &before
@@ -2112,9 +2124,10 @@ impl ScopedHeadRegisters {
                 && self.settle_row_deadline_reservation(&mut next, current, register_input).await?
             {
                 Bytes::from(next.bytes())
-            } else if let Some(roots) = fork_evidence.as_ref() {
+            } else if let Some(born_with) = born_with {
                 let mut annex = self.open_annex(&next.db, &next.annex).await?;
-                annex.row_deadlines = *roots;
+                annex.row_deadlines = born_with.row_deadlines;
+                annex.control = born_with.standing;
                 next.annex = self.encode_annex(&next.db, &mut annex).await?;
                 Bytes::from(next.bytes())
             } else {

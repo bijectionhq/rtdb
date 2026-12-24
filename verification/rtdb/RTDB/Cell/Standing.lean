@@ -18,6 +18,7 @@ type, `LiveRefusal`, and `step` lifts them. `StandingEvent::End` is `Event.finis
 naturals; a `SuspensionCut`'s time and frame digest are not read by `step` and are left out. `retired_move` and
 `StandingEvent::RetireMove` are `Held` and `HeldEvent.retireMove`, around `step`: every event carries the field and no other
 field depends on it. `StandingEvent::Restore` is `Event.restore`: the head of a restore replaces the head that an epoch wrote.
+`unbound`, the mark of a birth that nobody was told of, is left out too: every event carries it, and `standing_step` proves that.
 `ResumeBusy`, which a selected resume answers to most events, is left out: the model admits a floor
 raise, a clearance and an `End` there, which production refuses. `ResumeSelection::ordered` is read here as
 `retired < successor`, the part that `BeginResume` checks first and `Standing::decode` checks again.

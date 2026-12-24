@@ -374,8 +374,13 @@ impl Seats {
                     &self.registers, &self.cell, &selected,
                 ).await?;
                 let version = next_u64(adopted.head.version.0, || log_error(Refusal::Exhausted))?;
-                let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
+                let mut standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
                     .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+                // Only an attach moves a prepared fork, and its route stands by now. No other write passes the Move, so this
+                // one publishes the fork.
+                if matches!(guard.authority(), rtdb_cell_records::records::MoveAuthority::PreparedFork(_)) {
+                    standing = standing.bound();
+                }
                 selected.check().await?;
                 Told::Cleared(ReleasedHead { standing: standing.encode()?, adopted, id })
             }

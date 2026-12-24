@@ -1199,7 +1199,7 @@ mod tests {
     #[test]
     fn a_refusal_that_names_a_scope_leads_to_where_the_database_stands() {
         let serving = |retired_through| Standing::Live {
-            service: Service::Serving { retired_through, resumed: None }, quarantine: None, retired_move: None,
+            service: Service::Serving { retired_through, resumed: None }, quarantine: None, retired_move: None, unbound: false,
         };
         // Epoch 4 was suspended and resumed, 8 is suspended now, and two erases wrote as 10 and 12 under that suspension.
         let suspended = |retired_through| {
@@ -1212,7 +1212,7 @@ mod tests {
                     },
                     fence: cut, cut, verified_through: 0, non_erase_at: None, retired_through, relied_on: false, fence_sealed: None,
                 },
-                quarantine: None, retired_move: None,
+                quarantine: None, retired_move: None, unbound: false,
             }
         };
         for (current, retired) in [(8, 4), (10, 10), (12, 12)] {
@@ -1266,7 +1266,7 @@ mod tests {
         let suspended = Standing::Live {
             service: Service::Suspended { identity, fence: cut, cut, verified_through: 7, non_erase_at: None, retired_through: 0, relied_on: false, fence_sealed: Some(kept) },
             quarantine: None,
-            retired_move: None,
+            retired_move: None, unbound: false,
         };
         let read = render_standing_read(ScopeRef { database_id: db, writer_epoch: 4 }, 4, &suspended, &pool, &cell).unwrap().unwrap();
         let SuspensionRead::Suspended(receipt) = read else {
@@ -1299,7 +1299,7 @@ mod tests {
                 }),
             },
             quarantine: None,
-            retired_move: None,
+            retired_move: None, unbound: false,
         };
         let read = |epoch| render_standing_read(ScopeRef { database_id: db, writer_epoch: epoch }, 4, &resuming, &pool, &cell).unwrap();
         assert!(matches!(read(4), Ok(SuspensionRead::Suspended(_))), "the suspension is answered until its resume is done");

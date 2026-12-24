@@ -1,6 +1,8 @@
 //! Creation, fork preparation, attachment and discard.
 
+use std::convert::Infallible;
 use std::time::Duration;
+use rtdb_effects::plan::drive;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_store::register::Db;
 use rtdb_store::register::CasOutcome;
@@ -24,6 +26,7 @@ use crate::seat::SeatKind;
 use crate::residency::Tenancy;
 use rtdb_cell_records::standing::{Standing, StandingEvent, TerminalDecision};
 use rtdb_head_look::told_end::{EndKind, read_end};
+use super::bind_run::{self, Unborn};
 use super::verbs::{ended, quarantined_during};
 
 pub(super) fn birth_conflict(db: Db) -> Anomaly {
@@ -53,6 +56,40 @@ fn bound_head(standing: Option<&Standing>) -> BoundHead<Db> {
         Some(Standing::Ended(TerminalDecision::Lost { successor, .. })) => (EndKind::Lost { succeeded: true }, Some(Db(*successor))),
     };
     BoundHead::Ended { end: read_end(kind), successor }
+}
+
+/// What leads to a database once its birth is published.
+#[derive(Clone, Copy)]
+enum Publication<'a> {
+    /// The name of a create or of a fork.
+    Name(&'a str),
+    /// The name of an attached fork, or its route alone.
+    Attach(Option<&'a str>),
+    /// It leads to the database already: a name that a stopped attempt bound, or the End of a lost database that names this one
+    /// as its successor.
+    Standing(Option<&'a str>),
+}
+
+impl<'a> Publication<'a> {
+    fn name(self) -> Option<&'a str> {
+        match self {
+            Self::Name(name) => Some(name),
+            Self::Attach(name) | Self::Standing(name) => name,
+        }
+    }
+}
+
+/// What a caller hears of a publication that did not end with "born".
+fn unborn(db: Db, unborn: Unborn<Anomaly>) -> Anomaly {
+    match unborn {
+        Unborn::Over => Anomaly::from_code(
+            rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("{db} ended before its birth was published; retry"),
+        ),
+        Unborn::Moving | Unborn::Unsettled => Anomaly::from_code(
+            rtdb_cell_records::errors::ACT_OUTCOME, format!("{db}: whether the birth was published is unknown; retry"),
+        ),
+        Unborn::Failed(error) => error,
+    }
 }
 
 /// What a create births: its history window, class and census register.
@@ -133,20 +170,20 @@ impl LifecycleActs {
             if claim != IdClaim::Genesis && !recorded_first {
                 self.record_birth(db, &named).await?;
             }
+            if takes_name {
+                self.bind_born(db, name).await?;
+            }
             Ok::<_, Anomaly>((unbound_due, born))
         };
-        // The arm and both places of the record spend the same bound. It is polled first, so an attempt that slept past it
-        // issues no further write.
+        // The arm, both places of the record and the publication spend the same bound. It is polled first, so an attempt that
+        // slept past it issues no further write.
         let (unbound_due, mut born) = tokio::select! {
             biased;
             outlived = self.heads.birth_outlived() => return Err(outlived),
             attempted = attempt => attempted?,
         };
-        if takes_name {
-            self.bind_born(db, name).await?;
-            if let Some(marker) = &unbound_due {
-                let _ = self.heads.clear_unbound_birth(marker).await;
-            }
+        if takes_name && let Some(marker) = &unbound_due {
+            let _ = self.heads.clear_unbound_birth(marker).await;
         }
         if is_created && born.birth_bytes.is_empty() {
             let _permit = self.residency.admit_wake(db)?;
@@ -168,12 +205,11 @@ impl LifecycleActs {
         Ok(born)
     }
 
-    /// Whether `db` lives by the head that was read after it took `name`. An ended one gives the name up as [`name_next`]
-    /// says. The caller holds the turn of `db`.
-    async fn keeps_bound_name(&self, db: Db, name: &str, standing: Option<&Standing>) -> Result<bool> {
+    /// Takes `name` off `db` as [`name_next`] says, by the head that was read after `db` took it. The caller holds the turn of
+    /// `db`.
+    async fn give_name_back(&self, db: Db, name: &str, standing: Option<&Standing>) -> Result<()> {
         match name_next(bound_head(standing)) {
-            NameNext::Serves => return Ok(true),
-            NameNext::Keep => {}
+            NameNext::Serves | NameNext::Keep => {}
             NameNext::Free => self.records.drop_name(&self.pool, name, db).await?,
             NameNext::PassOn(successor) => {
                 let cut = rtdb_cell_records::records::LossRecord::decided(successor, self.heads.surviving_cut(successor).await?);
@@ -182,20 +218,79 @@ impl LifecycleActs {
                 }).await?;
             }
         }
-        Ok(false)
+        Ok(())
     }
 
-    /// Binds `name` to the born `db` and claims its route. Success is never reported on a database that ended meanwhile.
+    /// Binds `name` to the born `db`, claims its route and publishes its birth ([`bind_run`]).
     async fn bind_born(&self, db: Db, name: &str) -> Result<()> {
-        self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?;
-        let head = self.heads.head_view(db).await?;
-        if !self.keeps_bound_name(db, name, head.as_ref().map(|head| &head.standing)).await? {
-            return Err(Anomaly::from_code(
-                rtdb_cell_records::errors::LIFECYCLE_CONFLICT,
-                format!("{db}: the birth ended before its name bound; retry"),
-            ));
+        self.publish_birth(db, Publication::Name(name)).await.map_err(|why| unborn(db, why))
+    }
+
+    /// Publishes a birth whose name or End leads to `db` already, where the attempt that bore it stopped before it did. A name
+    /// that leads to an ended `db` is given back. A `db` that ended, or that left this pool, has nothing to publish here.
+    pub(super) async fn publish_standing(&self, db: Db, name: Option<&str>) -> Result<()> {
+        match self.publish_birth(db, Publication::Standing(name)).await {
+            Ok(()) | Err(Unborn::Over) => Ok(()),
+            Err(Unborn::Failed(error)) if error.is_gone() || super::terminal::left_this_pool(&error) => Ok(()),
+            Err(why) => Err(unborn(db, why)),
         }
-        Ok(())
+    }
+
+    async fn publish_birth(&self, db: Db, way: Publication<'_>) -> std::result::Result<(), Unborn<Anomaly>> {
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.publish_act(db, way, act).await.unwrap_or_else(bind_run::Told::Failed))
+        };
+        let Ok(end) = drive(bind_run::begin(matches!(way, Publication::Standing(_))), port).await;
+        end
+    }
+
+    /// Carries out one act of a publication. An error says nothing of whether a write landed.
+    async fn publish_act(
+        &self, db: Db, way: Publication<'_>, act: bind_run::Act<(u64, Standing), Option<Standing>>,
+    ) -> Result<bind_run::Told<(u64, Standing), Option<Standing>, Anomaly>> {
+        use bind_run::{Act, Found, Told};
+        Ok(match act {
+            Act::Bind => {
+                match way {
+                    Publication::Name(name) | Publication::Attach(Some(name)) =>
+                        self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?,
+                    Publication::Attach(None) => self.records.publish_unnamed_route(&self.cell, &self.pool, db).await?,
+                    Publication::Standing(_) => {}
+                }
+                Told::Bound
+            }
+            Act::Look => {
+                let view = match way {
+                    Publication::Attach(_) => self.heads.head_for_attach(db).await?,
+                    Publication::Name(_) | Publication::Standing(_) => self.heads.head_view(db).await?,
+                };
+                let Some(view) = view else { return Ok(Told::Found(Found::Over(None))) };
+                if view.standing.is_ended() { return Ok(Told::Found(Found::Over(Some(view.standing)))); }
+                if !view.standing.is_unbound() { return Ok(Told::Found(Found::Published)); }
+                if matches!(way, Publication::Attach(_)) {
+                    // The Move of an attach holds the head until its route stands. No End passes it, and its last write takes
+                    // the mark away.
+                    match self.heads.head_view(db).await {
+                        Err(error) if error.code == rtdb_log::errors::MOVING => return Ok(Told::Found(Found::Published)),
+                        read => { read?; }
+                    }
+                }
+                Told::Found(Found::Unpublished((view.version, view.standing)))
+            }
+            Act::Publish((version, standing)) => {
+                let publish = SealOp::CommitStanding { expected_version: version, next_standing: standing.bound() };
+                match self.heads.apply_seal(db, publish).await.map_err(Anomaly::from) {
+                    Ok(SealOutcome::Sealed { .. }) => Told::Published,
+                    Ok(SealOutcome::Equivocated(_)) => return Err(quarantined_during("the publication of a birth")),
+                    Err(error) if error.code == rtdb_log::errors::HEAD_MOVED => Told::Moved,
+                    Err(error) => return Err(error),
+                }
+            }
+            Act::GiveBack(standing) => {
+                if let Some(name) = way.name() { self.give_name_back(db, name, standing.as_ref()).await?; }
+                Told::GivenBack
+            }
+        })
     }
 
     /// Gives the born `db` the name that its create reserved, where the attempt stopped before it. The first writer signs
@@ -530,20 +625,7 @@ impl LifecycleActs {
         if before.standing.is_ended() {
             return Err(ended(db));
         }
-        if let Some(name) = name {
-            self.records.bind_name(&self.cell, &self.pool, name.as_str(), db, RouteClaim::Claim).await?;
-        } else {
-            self.records.publish_unnamed_route(&self.cell, &self.pool, db).await?;
-        }
-        let after = self.heads.head_for_attach(db).await?;
-        let standing = after.as_ref().map(|head| &head.standing);
-        let lives = match name {
-            Some(name) => self.keeps_bound_name(db, name.as_str(), standing).await?,
-            None => standing.is_some_and(|standing| !standing.is_ended()),
-        };
-        if !lives {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("{db}: the fork ended before publication; retry")));
-        }
+        self.publish_birth(db, Publication::Attach(name.map(DatabaseName::as_str))).await.map_err(|why| unborn(db, why))?;
         let birth_bytes = self.heads.fork_birth(db).await?.unwrap_or_default();
         self.heads.run_hygiene(db).await?;
         Ok(LifecycleOutcome::Created {

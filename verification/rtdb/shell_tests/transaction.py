@@ -4456,8 +4456,8 @@ class TransactionShellTests(ShellCase):
         law = "a birth installs its prospective slots against the exact child root before the create-only put (R73)"
         self.check_rejected_replacements(
             "row-deadline-head", law,
-            "self.fork_birth_roots(&next.db, logkeeper_contract::root_digest(&image.root))",
-            ("self.fork_birth_roots(&next.db, [0; 32])", "None"),
+            "self.birth_annex(&next.db, logkeeper_contract::root_digest(&image.root))",
+            ("self.birth_annex(&next.db, [0; 32])", "None"),
         )
 
     def test_a_reaction_has_one_public_submit_path(self):

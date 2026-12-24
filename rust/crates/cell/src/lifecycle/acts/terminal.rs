@@ -526,7 +526,14 @@ impl LifecycleActs {
                     next_u64(over, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?,
                 );
                 match self.execute_seal_plan(db, plan, succession_records(name, db, successor, &born)).await? {
-                    SealOutcome::Sealed { lsn, .. } => Told::Sealed(loss_outcome(&self.pool, db, successor, lsn, born)),
+                    SealOutcome::Sealed { lsn, .. } => {
+                        // The End landed, so no failure from here on may say that it did not.
+                        self.publish_standing(successor, None).await.map_err(|why| Anomaly::from_code(
+                            rtdb_cell_records::errors::ACT_OUTCOME,
+                            format!("{db} was declared lost, and its successor is not published yet ({}); retry", why.code.name),
+                        ))?;
+                        Told::Sealed(loss_outcome(&self.pool, db, successor, lsn, born))
+                    }
                     SealOutcome::Equivocated(_) => return Err(quarantined_during("declared loss")),
                 }
             }
@@ -576,6 +583,7 @@ impl LifecycleActs {
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
         let records = succession_records(&order.name, db, order.successor, &order.born);
         self.finish_standing_seal(db, version, end_position, &after, records).await?;
+        self.publish_standing(order.successor, None).await?;
         Ok(order)
     }
 
@@ -708,11 +716,11 @@ impl LifecycleActs {
     /// Ends an unbound database or an expired unattached fork reservation (Pass C §3.3), including an abandoned
     /// admitted birth whose Logkeeper head was never created (fenced via `retire_unborn` before arming `DueKind::Dispose`).
     ///
-    /// Never ends a database whose pool name binds it, a fork reservation whose disposition has selected
-    /// `Attaching` / `Attached`, or a declared-loss successor accepted by its lost predecessor's `End{Lost}`. It finishes
-    /// the records of that loss instead ([`Self::finish_loss_into`]). A create whose caller chose the id is not ended while
-    /// that caller can continue it: a born one gets its name here, and an unborn one keeps its id for a bounded time, while
-    /// its pool takes births. An id under which nothing was ever recorded is not spent either.
+    /// Never ends a database whose birth was published ([`super::bind_run`]) or whose pool name binds it, a fork reservation
+    /// whose disposition has selected `Attaching` / `Attached`, or a declared-loss successor accepted by its lost
+    /// predecessor's `End{Lost}`. It finishes the records of that loss instead ([`Self::finish_loss_into`]). A create whose
+    /// caller chose the id is not ended while that caller can continue it: a born one gets its name here, and an unborn one
+    /// keeps its id for a bounded time, while its pool takes births. An id under which nothing was ever recorded is not spent either.
     pub async fn end_unbound(&self, db: Db) -> Result<UnboundEnd> {
         let ended = {
             let tenancy = self.residency.tenancy(db);
@@ -829,6 +837,8 @@ impl LifecycleActs {
                 if let Some(name) = named.name.as_deref()
                     && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) == Some(db)
                 {
+                    // The attempt can have stopped between the name and the publication, or before it gave the name back.
+                    self.publish_standing(db, Some(name)).await?;
                     return Ok(UnboundEnd::Settled);
                 }
                 if let Some(reservation) = &named.fork_reservation_pool {
@@ -926,6 +936,8 @@ impl LifecycleActs {
                 self.finish_unbound_drop_locked(db, &view, decision).await?;
                 return Ok(UnboundEnd::Settled);
             }
+            // Somebody was told of it. The End below compares the version of this read, so no publication slips in between.
+            if !view.standing.is_unbound() { return Ok(UnboundEnd::Settled); }
             if seal_pending {
                 // A delayed `End{Lost{db}}` could still land on the lost head, from this node or another. The due item
                 // stays armed until that head either accepts `db` or moves past the version the seal replaces.

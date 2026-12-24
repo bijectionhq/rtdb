@@ -1581,10 +1581,10 @@ class HistoryShellTests(ShellCase):
              "birth.image.root.as_ref() == root && &birth.image.basis == basis",
              "birth.image.root.as_ref() == root"),
             ("normal and retried cell fork adoption use the registered birth image",
-             "log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key)",
+             "log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), super::birth::unpublished(&log, roots)?, feed_key)",
              "log.adopt_fork_with_evidence(root.clone(), basis.clone(), roots, certificate.as_ref())"),
             ("cell lifecycle births and loss successors adopt the registered image",
-             "log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), deadlines)",
+             "log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), unpublished(&log, deadlines)?)",
              "log.adopt_fork_with_evidence(root, basis, deadlines, certificate.as_ref())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
@@ -2759,7 +2759,7 @@ class HistoryShellTests(ShellCase):
     def test_r79_lineage_carriers_bind_the_parent_and_first_placement_mark(self):
         for law, original, mutants in (
             ("a fork adopts the birth root together with its authenticated parent cut (R79 §6)",
-             "log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {", ("log.adopt_fork_with_feed_key(image.root.clone(), basis, roots, feed_key).await {",)),
+             "log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), super::birth::unpublished(&log, roots)?, feed_key).await {", ("log.adopt_fork_with_feed_key(image.root.clone(), basis, roots, feed_key).await {",)),
             ("a birth shows a succeeded loss and refuses a branch in its place (R79 §6)",
              "rtdb_history::lineage::ForkOrigin::Branch { .. } => Err(Invalid::Loss.anomaly()),",
              ("rtdb_history::lineage::ForkOrigin::Branch { .. } => Ok(rtdb_value::coord::DatabaseId([0; 16])),",)),

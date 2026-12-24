@@ -263,7 +263,7 @@ mod tests {
     fn a_restored_head_ends_the_suspension_and_retires_the_epoch_it_replaces() {
         let standing = suspended(5, b"first", 40);
         let next = standing.after_restore(7).unwrap().expect("the suspension ends");
-        assert_eq!(next, Standing::Live { service: Service::Serving { retired_through: 7, resumed: None }, quarantine: None, retired_move: None });
+        assert_eq!(next, Standing::Live { service: Service::Serving { retired_through: 7, resumed: None }, quarantine: None, retired_move: None, unbound: false });
         assert_eq!(next.after_restore(9).unwrap(), None, "a serving standing passes to the restored head as it is");
     }
 }

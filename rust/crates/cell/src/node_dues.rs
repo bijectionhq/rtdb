@@ -1471,7 +1471,7 @@ mod tests {
                 fence_sealed: None, relied_on,
             },
             quarantine: None,
-            retired_move: None,
+            retired_move: None, unbound: false,
         };
         for standing in [Standing::default(), suspended(false), suspended(true)] {
             assert_eq!(unended(&standing, DROP_UNFINISHED_AFTER - 1), Unended::Wait);

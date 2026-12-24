@@ -10233,3 +10233,12 @@ verification/verus/interval_order/laws.rs	-	verus	keep	r-w1-core	Two intervals c
 verification/verus/interval_order/laws.rs	interval_order	verus	keep	r-w1-core	Two intervals compare only with a length each; one with months has a place in a sort and no length (interval_order)	design	active
 verification/verus/interval_order/proof.rs	-	verus	keep	r-w1-core	Two intervals compare only with a length each; one with months has a place in a sort and no length (interval_order)	design	active
 verification/verus/interval_order/proof.rs	interval_order	verus	keep	r-w1-core	Two intervals compare only with a length each; one with months has a place in a sort and no length (interval_order)	design	active
+rust/crates/cell/src/lifecycle/acts/bind_run.rs	bind_run	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
+rust/crates/cell/src/lifecycle/acts/birth.rs	bind_run	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
+rust/crates/cell/src/lifecycle/acts/terminal.rs	bind_run	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
+verification/verus/bind_run/area.json	-	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
+verification/verus/bind_run/area.json	bind_run	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
+verification/verus/bind_run/laws.rs	-	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
+verification/verus/bind_run/laws.rs	bind_run	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
+verification/verus/bind_run/proof.rs	-	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
+verification/verus/bind_run/proof.rs	bind_run	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active

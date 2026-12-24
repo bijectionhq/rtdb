@@ -126,7 +126,7 @@
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
-        "birth refuses disposed media and decides head occupation by create-only publication": "pub async fn require_unused_media\\([^}]+?self\\.databases\\.opener\\(\\);\\s*if storage\\.disposal_admitted\\(db\\.0\\)\\.await\\?[\\s\\S]*?let\\s*created\\s*=\\s*async\\s*\\{\\s* match basis \\{\\s*RootBasis::Empty => \\{[\\s\\S]*?Ok\\(log\\.create_with_deadlines\\(root, deadlines\\)\\.await\\)\\s*\\}[\\s\\S]*?Err\\(WriteError::Definite\\(Refusal::Exists\\)\\) => \\{\\s*let existing = self\\.observe\\(db\\)\\.await\\?\\.ok_or_else\\(\\|\\| log_error\\(Refusal::Corrupted\\)\\)\\?;\\s*if admission == BirthAdmission::Fresh \\|\\| matches!\\(existing\\.head\\.value, Head::End \\{ \\.\\. \\}\\) \\{\\s*if\\s*let\\s*Some\\("
+        "birth refuses disposed media and decides head occupation by create-only publication": "pub async fn require_unused_media\\([^}]+?self\\.databases\\.opener\\(\\);\\s*if storage\\.disposal_admitted\\(db\\.0\\)\\.await\\?[\\s\\S]*?let\\s*created\\s*=\\s*async\\s*\\{\\s* match basis \\{\\s*RootBasis::Empty => \\{[\\s\\S]*?Ok\\(log\\.create_with_deadlines\\(root, unpublished\\(&log, deadlines\\)\\?\\)\\.await\\)\\s*\\}[\\s\\S]*?Err\\(WriteError::Definite\\(Refusal::Exists\\)\\) => \\{\\s*let existing = self\\.observe\\(db\\)\\.await\\?\\.ok_or_else\\(\\|\\| log_error\\(Refusal::Corrupted\\)\\)\\?;\\s*if admission == BirthAdmission::Fresh \\|\\| matches!\\(existing\\.head\\.value, Head::End \\{ \\.\\. \\}\\) \\{\\s*if\\s*let\\s*Some\\("
       }
     },
     {

@@ -789,7 +789,7 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
             cut: SuspensionCut { head_position: 0, cut_version: Version(0), head_version: 3, time_micros: None, frame_digest: None },
             verified_through: 0, non_erase_at: None, fence_sealed: None, retired_through: 1, relied_on: false,
         },
-        quarantine: None, retired_move: None,
+        quarantine: None, retired_move: None, unbound: false,
     };
     let head = |standing: &Standing| HeadView { version: 3, position: 0, time_micros: None, writer_epoch: 2, standing: standing.clone() };
     let living = |child| ForkEntry { child: id(child), birth: None, state: ForkState::Living };

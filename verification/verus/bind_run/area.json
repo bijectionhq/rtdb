@@ -1,0 +1,147 @@
+{
+  "summary": "The publication of a birth. A database is born with a mark on its head that nobody was told of it. After the name is bound, one compare on the head takes the mark away, and only then does a caller hear \"born\". The timer ends only a head that has the mark, by the same compare. So whoever was told \"born\" has a database that this timer never ends, in every order of the timer, two attempts and other writers of the head, with a stop after each step. A restore goes on only after the fork that keeps its history was born.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/birth.rs",
+    "rust/crates/cell/src/lifecycle/acts/terminal.rs"
+  ],
+  "required_functions": {
+    "proof::bind_run::begin": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+    "proof::bind_run::BindRun::on": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+    "proof::bind_run::BindRun::step": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+    "proof::laws::carry_out": "verification/verus/bind_run/laws.rs",
+    "proof::laws::goes_on": "verification/verus/bind_run/laws.rs",
+    "proof::laws::fires": "verification/verus/bind_run/laws.rs",
+    "proof::laws::may_restore": "verification/verus/bind_run/laws.rs",
+    "proof::laws::whoever_is_told_born_has_a_database": "verification/verus/bind_run/laws.rs",
+    "proof::laws::a_publication_without_an_answer_is_told_as_such": "verification/verus/bind_run/laws.rs",
+    "proof::laws::an_ended_birth_gives_its_name_back": "verification/verus/bind_run/laws.rs"
+  },
+  "controls": {
+    "an_answer_before_the_mark": {
+      "defect": "The caller hears \"born\" after the name was bound and before the head was published. The timer read the head before and ends it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+          "find": "            (Stage::Looking, Told::Found(Found::Unpublished(head))) =>\n                Next::Ask(Act::Publish(head), BindRun { stage: Stage::Publishing, again }),",
+          "replace": "            (Stage::Looking, Told::Found(Found::Unpublished(_))) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_publication_is_told_as_born": {
+      "defect": "The write that publishes got no answer, and the caller hears \"born\".",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(Err(Unborn::Failed(why))),",
+          "replace": "            (Stage::Publishing, Told::Failed(_)) => Next::Done(Ok(())),\n            (_, Told::Failed(why)) => Next::Done(Err(Unborn::Failed(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_stays_on_an_ended_database": {
+      "defect": "The database ended first. The caller hears \"not born\", and the name goes on pointing at it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+          "find": "            (Stage::Looking, Told::Found(Found::Over(head))) =>\n                Next::Ask(Act::GiveBack(head), BindRun { stage: Stage::GivingBack, again: 0 }),",
+          "replace": "            (Stage::Looking, Told::Found(Found::Over(_))) => Next::Done(Err(Unborn::Over)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_publisher_never_gives_up": {
+      "defect": "A publisher whose head moved reads it again without counting, so it may never answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+          "find": "BindRun { stage: Stage::Looking, again: again - 1 })",
+          "replace": "BindRun { stage: Stage::Looking, again })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/bind_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_timer_ends_without_the_compare": {
+      "defect": "The timer read an unpublished head and ends whatever stands there when its End arrives.",
+      "mutate": [
+        {
+          "file": "verification/verus/bind_run/laws.rs",
+          "find": "            if compare(world, version) {",
+          "replace": "            if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bind_run/laws.rs",
+          "function": "fires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_publisher_writes_without_the_compare": {
+      "defect": "The head ended after the publisher read it, and the publisher writes over the End.",
+      "mutate": [
+        {
+          "file": "verification/verus/bind_run/laws.rs",
+          "find": "            if !compare(world, version) { return Told::Moved; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bind_run/laws.rs",
+          "function": "carry_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_does_not_wait_for_its_kept_fork": {
+      "defect": "A restore replaces the head while the fork that keeps the replaced history is not born yet.",
+      "mutate": [
+        {
+          "file": "verification/verus/bind_run/laws.rs",
+          "find": "        Caller::Told { born } => *born,\n        _ => false,",
+          "replace": "        Caller::Stopped => false,\n        _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bind_run/laws.rs",
+          "function": "may_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

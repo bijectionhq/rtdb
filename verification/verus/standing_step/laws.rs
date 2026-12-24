@@ -52,4 +52,14 @@ pub fn a_clearance_ends_no_suspension(from: Stand, to: Stand) -> (out: bool)
     may_follow(from, Act::ClearQuarantine, to)
 }
 
+// LAW STANDING-STEP-4. A birth that was published stays published, whatever step or edit of the annex follows. And no step
+// publishes one: only an edit does, which its publisher sends.
+pub fn a_published_birth_stays_published(from: Stand, act: Act, to: Stand, one: bool) -> (out: (bool, bool))
+    ensures
+        out.0 && !(act is End) ==> to.unbound == from.unbound,
+        out.1 && !from.unbound ==> !to.unbound,
+{
+    (may_follow(from, act, to), annex_keeps(from, to, one))
+}
+
 }

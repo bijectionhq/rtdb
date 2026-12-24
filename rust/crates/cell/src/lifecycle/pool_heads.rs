@@ -682,7 +682,11 @@ impl PoolHeads {
     fn judge_drop(
         &self, db: Db, version: u64, committed: &Committed, unparkable: Option<Unparkable>, evidence: &DropEvidence,
     ) -> Result<()> {
-        let DropEvidence::Named { record, scope, .. } = evidence else { return Ok(()) };
+        let DropEvidence::Named { record, scope, .. } = evidence else {
+            // Only a database that nobody was told of ends without an order. Its publication is a write of the head, and the
+            // End compares the version that is judged here, so one of the two wins.
+            return if committed.standing.is_unbound() { Ok(()) } else { Err(head_moved(db, "its birth was published")) };
+        };
         if *scope != DropScope::observed(version, &committed.standing) { return Err(rtdb_cell_records::standing::quarantined(db)); }
         let (suspended, fence) = match committed.standing.writer_admission() {
             WriterAdmission::Suspended { scope, fence, .. } => (Some(scope.writer_epoch), fence.map(|cut| cut.version)),
@@ -1913,10 +1917,18 @@ mod tests {
                 assert_eq!(log.head().await.unwrap().version.0, hot.version());
             }
             if !resealed {
-                // Only a drop that nobody ordered read no holds.
-                let selected = if appended { DropEvidence::Unbound { record: Disputed::drop_record(77) } } else { evidence };
-                heads.drop_selected(db, hot.version(), selected.clone(), ledgers).await.unwrap();
-                assert_eq!(heads.selected_drop(db, hot.version() + 1).await.unwrap(), selected);
+                // Only a drop that nobody ordered read no holds. It ends only a database that nobody was told of.
+                let (over, selected) = if appended {
+                    let unordered = DropEvidence::Unbound { record: Disputed::drop_record(77) };
+                    let published = heads.drop_selected(db, hot.version(), unordered.clone(), ledgers).await.unwrap_err();
+                    assert_eq!(published.code, rtdb_log::errors::HEAD_MOVED);
+                    let marked = log.compare_control_annex(hot.head.clone(), Standing::at_birth().encode().unwrap()).await.unwrap();
+                    (marked.version.0, unordered)
+                } else {
+                    (hot.version(), evidence)
+                };
+                heads.drop_selected(db, over, selected.clone(), ledgers).await.unwrap();
+                assert_eq!(heads.selected_drop(db, over + 1).await.unwrap(), selected);
                 continue;
             }
             // The node sealed an empty segment and stopped before it answered, or a wake that read the ledger before the loss
@@ -2265,9 +2277,14 @@ mod tests {
     async fn hot() -> (World, Db, DatabaseLog, Box<dyn logkeeper_contract::Writer>) { hot_in(World::new()).await }
 
     async fn hot_in(world: World) -> (World, Db, DatabaseLog, Box<dyn logkeeper_contract::Writer>) {
+        hot_born(world, &Standing::default()).await
+    }
+
+    async fn hot_born(world: World, standing: &Standing) -> (World, Db, DatabaseLog, Box<dyn logkeeper_contract::Writer>) {
         let db = Db(uuid::Uuid::from_u128(21));
         let log = world.log(1).database(db.0);
-        let born = log.create(Bytes::new()).await.unwrap();
+        let annex = rtdb_log::scoped_head::BirthAnnex { standing: standing.encode().unwrap(), ..Default::default() };
+        let born = log.create_with_deadlines(Bytes::new(), annex).await.unwrap();
         let Sealed::Hot { writer, .. } = log.seal_hot_at(born.version).await.unwrap() else { panic!() };
         (world, db, log, writer)
     }
@@ -2397,7 +2414,7 @@ mod tests {
     /// No operator can name this database, so the Drop carries no order. It ends the disputed segment all the same.
     #[tokio::test(start_paused = true)]
     async fn an_unnamed_quarantined_database_is_dropped_without_an_order() {
-        let (world, db, log, writer) = hot().await;
+        let (world, db, log, writer) = hot_born(World::new(), &Standing::at_birth()).await;
         let segment = writer.segment().clone();
         let seals = commit_two_frames(writer.as_ref()).await;
         drop(writer);

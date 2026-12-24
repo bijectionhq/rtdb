@@ -96,7 +96,7 @@ impl Seats {
                         BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, &root).await?,
                         _ => rtdb_log::deadline::RowDeadlineRoots::default(),
                     };
-                    Ok(log.create_with_deadlines(root, deadlines).await)
+                    Ok(log.create_with_deadlines(root, unpublished(&log, deadlines)?).await)
                 }
                 basis => {
                     // A database created empty has no basis to be a fork of.
@@ -108,7 +108,7 @@ impl Seats {
                         .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;
                     let deadlines = self.birth_deadline_roots(&registered, &folded, succession).await?;
                     let image = registered.image();
-                    Ok(log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), deadlines).await)
+                    Ok(log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), unpublished(&log, deadlines)?).await)
                 }
             }
         }.await;
@@ -290,6 +290,16 @@ impl Seats {
             }
         }
     }
+}
+
+/// What the annex of a new head carries: its deadline roots, and the mark that nobody was told of the birth yet. A log
+/// without the registers of a cell writes no annex at a birth. Its heads are born published, so no timer ends them.
+pub(super) fn unpublished(
+    log: &rtdb_log::DatabaseLog, row_deadlines: rtdb_log::deadline::RowDeadlineRoots,
+) -> Result<rtdb_log::scoped_head::BirthAnnex> {
+    if log.scoped_heads.is_none() { return Ok(row_deadlines.into()); }
+    let standing = rtdb_cell_records::standing::Standing::at_birth().encode()?;
+    Ok(rtdb_log::scoped_head::BirthAnnex { row_deadlines, standing })
 }
 
 /// Arms the timer that takes back what an attempt to bear `db` writes after the disposal of `db` ([`DueKind::LateBirth`]). It

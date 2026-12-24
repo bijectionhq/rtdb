@@ -473,10 +473,10 @@ mod tests {
                 fence: cut, cut, verified_through: 9, non_erase_at: None, retired_through: 0, fence_sealed: None, relied_on: false,
             },
             quarantine: None,
-            retired_move: None,
+            retired_move: None, unbound: false,
         };
         let quarantined = match Standing::default() {
-            Standing::Live { service, retired_move, .. } => Standing::Live { service, quarantine: Some(marked), retired_move },
+            Standing::Live { service, retired_move, unbound, .. } => Standing::Live { service, quarantine: Some(marked), retired_move, unbound },
             Standing::Ended(_) => unreachable!(),
         };
         let serving = Standing::default();

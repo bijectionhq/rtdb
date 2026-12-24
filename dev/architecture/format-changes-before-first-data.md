@@ -30,7 +30,7 @@ Four records of the cell name the fence of a suspension by its version too, and 
 
 | Record | What changed | What an operator sees if an earlier record is left |
 |---|---|---|
-| The standing in the annex of a head (`log`, `cell-records`) | `rtdb/standing/v3`: a cut of a suspension has `cut_version`, and the kept seals have the frame at their cut | A head that was ever suspended, resumed, moved or quarantined, or that ended, refuses `Suspend`, `Resume`, `Drop`, `Restore`, a census and each wake with `rtdb.directory/format-unsupported`. A head without a standing of its own opens |
+| The standing in the annex of a head (`log`, `cell-records`) | `rtdb/standing/v4`: a cut of a suspension has `cut_version`, the kept seals have the frame at their cut, and `unbound` says that a birth was not published yet | A head that was ever suspended, resumed, moved or quarantined, or that ended, refuses `Suspend`, `Resume`, `Drop`, `Restore`, a census and each wake with `rtdb.directory/format-unsupported`. A head without a standing of its own opens |
 | The drop order of a database (`DropRecord`, with the hold decision) | `fence_version` in place of `fence` | The disposal of that database stops with an error on each attempt. An order that cannot be read is never taken for no order |
 | The receipt of a lifecycle order | the kept seals with their frames, and no `resumed_position` | A repeat of that `Suspend`, `Resume` or `Drop` is refused with an error, and nothing is ordered again |
 | The record of a declared loss in the End's annex (`log`, `cell`) | `start_version` beside the position where the successor starts | The collector refuses the lost log with an error on each pass, and everything of it stays |

@@ -2438,7 +2438,12 @@ impl DatabaseLog {
     ) -> WriteResult<Versioned<Head>> {
         self.check_head(&observed.value)?;
         let mut annex = self.read_annex(&observed).await?;
-        if let Some(registers) = &self.scoped_heads {
+        if control.is_empty() {
+            // The default standing has no record of its own, as on a head that never had another one.
+            annex.control = control;
+            annex.control_digest = None;
+            annex.neutral_digest = None;
+        } else if let Some(registers) = &self.scoped_heads {
             let digest = registers.prepare_control(&self.db, crate::head_annex::ControlKind::Standing, control)
                 .await.map_err(crate::scoped_head::read_error)?;
             annex.control = Bytes::new();
@@ -2464,22 +2469,22 @@ impl DatabaseLog {
     }
 
     /// Creates a database on a root that no checkpoint of this pool covers but that continues another database's deadlines.
-    /// Its slot roots and the Cold birth become visible in the same create-only head put.
+    /// Its slot roots, its standing and the Cold birth become visible in the same create-only head put.
     pub async fn create_with_deadlines(
-        &self, root: Bytes, roots: crate::deadline::RowDeadlineRoots,
+        &self, root: Bytes, annex: impl Into<crate::scoped_head::BirthAnnex>,
     ) -> WriteResult<Versioned<Head>> {
-        let _deadlines = self.bind_birth_deadlines(&root, roots)?;
+        let _annex = self.bind_birth_annex(&root, annex.into())?;
         let birth = Birth { feed_key: self.birth_feed_key().await?, ..Birth::empty(self.db.db, root) };
         self.heads.birth(&self.db, birth).await
     }
 
-    /// Binds the deadline roots of a birth on `root` until its head put, or nothing where it takes none.
-    fn bind_birth_deadlines(
-        &self, root: &Bytes, roots: crate::deadline::RowDeadlineRoots,
+    /// Binds what the annex of a birth on `root` carries until its head put, or nothing where it is empty.
+    fn bind_birth_annex(
+        &self, root: &Bytes, annex: crate::scoped_head::BirthAnnex,
     ) -> ReadResult<Option<crate::scoped_head::ForkBirthGuard>> {
-        if roots == crate::deadline::RowDeadlineRoots::default() { return Ok(None); }
+        if annex == crate::scoped_head::BirthAnnex::default() { return Ok(None); }
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::Unreachable)?;
-        Ok(Some(registers.bind_fork_birth(self.db.clone(), logkeeper_contract::root_digest(root), roots)))
+        Ok(Some(registers.bind_fork_birth(self.db.clone(), logkeeper_contract::root_digest(root), annex)))
     }
 
     /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.
@@ -2487,20 +2492,21 @@ impl DatabaseLog {
         self.adopt_fork_with_deadlines(root, basis, crate::deadline::RowDeadlineRoots::default()).await
     }
 
-    /// The inherited slot roots and the Cold birth become visible in the same create-only head put.
+    /// The inherited slot roots, the standing and the Cold birth become visible in the same create-only head put.
     pub async fn adopt_fork_with_deadlines(
-        &self, root: Bytes, basis: RootBasis, roots: crate::deadline::RowDeadlineRoots,
+        &self, root: Bytes, basis: RootBasis, annex: impl Into<crate::scoped_head::BirthAnnex>,
     ) -> WriteResult<Versioned<Head>> {
+        let annex = annex.into();
         let feed_key = self.birth_feed_key().await?;
-        self.adopt_fork_with_feed_key(root, basis, roots, feed_key).await
+        self.adopt_fork_with_feed_key(root, basis, annex, feed_key).await
     }
 
     /// Creates a reserved fork with the immutable feed key admitted by PrepareFork.
     pub async fn adopt_fork_with_feed_key(
-        &self, root: Bytes, basis: RootBasis, roots: crate::deadline::RowDeadlineRoots, feed_key: FeedKey,
+        &self, root: Bytes, basis: RootBasis, annex: impl Into<crate::scoped_head::BirthAnnex>, feed_key: FeedKey,
     ) -> WriteResult<Versioned<Head>> {
         let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
-        let _adoption = self.bind_birth_deadlines(&root, roots)?;
+        let _annex = self.bind_birth_annex(&root, annex.into())?;
         let cut = fork_child(parent, *cap);
         let birth = Birth { image: ColdImage { root, cut, basis }, feed_key };
         self.heads.birth(&self.db, birth).await

@@ -1015,7 +1015,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
         assert!(high.rows.is_empty() && high.watermark.is_none());
     }
 
-    let resumed = Standing::Live { service: Service::Serving { retired_through: epoch, resumed: None }, quarantine: None, retired_move: None };
+    let resumed = Standing::Live { service: Service::Serving { retired_through: epoch, resumed: None }, quarantine: None, retired_move: None, unbound: false };
     log.compare_control_annex(suspended_head.clone(), resumed.encode().unwrap()).await.unwrap();
 
     assert!(fire(&registers, &pool_log, &due_marker).await.unwrap());

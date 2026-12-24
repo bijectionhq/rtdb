@@ -442,13 +442,17 @@ pub enum Standing {
         /// can take the head, whoever still carries it and whatever becomes of the quarantine.
         #[serde(deserialize_with = "Deserialize::deserialize")]
         retired_move: Option<Uuid>,
+        /// The database was born, and nobody was told so yet. Whoever publishes it clears this by an edit of the head, and
+        /// only then tells its caller. The timer of an unbound birth ends only a head that still says it, at the version
+        /// that it read, so one of the two wins.
+        unbound: bool,
     },
     Ended(TerminalDecision),
 }
 
 impl Default for Standing {
     fn default() -> Self {
-        Self::Live { service: Service::default(), quarantine: None, retired_move: None }
+        Self::Live { service: Service::default(), quarantine: None, retired_move: None, unbound: false }
     }
 }
 
@@ -633,7 +637,7 @@ impl Standing {
 
     fn stand(&self) -> Stand {
         match self {
-            Self::Live { service, quarantine, .. } => Stand {
+            Self::Live { service, quarantine, unbound, .. } => Stand {
                 place: match service {
                     Service::Serving { .. } => Place::Serving,
                     Service::Suspending { .. } => Place::Suspending,
@@ -642,8 +646,9 @@ impl Standing {
                 },
                 quarantined: quarantine.is_some(),
                 retired: service.retired_through(),
+                unbound: *unbound,
             },
-            Self::Ended(_) => Stand { place: Place::Ended, quarantined: false, retired: u64::MAX },
+            Self::Ended(_) => Stand { place: Place::Ended, quarantined: false, retired: u64::MAX, unbound: false },
         }
     }
 
@@ -658,8 +663,8 @@ impl Standing {
     }
 
     fn next(&self, event: StandingEvent) -> std::result::Result<Self, StandingRefusal> {
-        let (service, quarantine, retired_move) = match self {
-            Self::Live { service, quarantine, retired_move } => (service, quarantine, retired_move),
+        let (service, quarantine, retired_move, unbound) = match self {
+            Self::Live { service, quarantine, retired_move, unbound } => (service, quarantine, retired_move, unbound),
             Self::Ended(decision) => return Err(StandingRefusal::Ended(decision.clone())),
         };
 
@@ -678,7 +683,7 @@ impl Standing {
                 Service::Serving { retired_through, .. } => Ok(Self::Live {
                     service: Service::Suspending { identity, cut, retired_through: *retired_through },
                     quarantine: *quarantine,
-                    retired_move: *retired_move,
+                    retired_move: *retired_move, unbound: *unbound,
                 }),
                 Service::Suspending { identity: existing, .. } if *existing == identity => Ok(self.clone()),
                 _ => Err(StandingRefusal::InvalidState { expected: "serving" }),
@@ -699,7 +704,7 @@ impl Standing {
                             relied_on,
                         },
                         quarantine: *quarantine,
-                        retired_move: *retired_move,
+                        retired_move: *retired_move, unbound: *unbound,
                     })
                 }
                 Service::Suspended { identity: existing, .. } if *existing == identity => Ok(self.clone()),
@@ -733,7 +738,7 @@ impl Standing {
                             relied_on: *relied_on,
                         },
                         quarantine: *quarantine,
-                        retired_move: *retired_move,
+                        retired_move: *retired_move, unbound: *unbound,
                     })
                 }
                 _ => Err(StandingRefusal::InvalidState { expected: "suspended" }),
@@ -764,7 +769,7 @@ impl Standing {
                         return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint });
                     }
                 };
-                Ok(Self::Live { service: next_service, quarantine: *quarantine, retired_move: *retired_move })
+                Ok(Self::Live { service: next_service, quarantine: *quarantine, retired_move: *retired_move, unbound: *unbound })
             }
 
             StandingEvent::Restore { replaced_epoch } => match service {
@@ -772,7 +777,7 @@ impl Standing {
                 Service::Suspended { retired_through, .. } => Ok(Self::Live {
                     service: Service::Serving { retired_through: (*retired_through).max(replaced_epoch), resumed: None },
                     quarantine: *quarantine,
-                    retired_move: *retired_move,
+                    retired_move: *retired_move, unbound: *unbound,
                 }),
                 _ => Err(StandingRefusal::InvalidState { expected: "serving or suspended" }),
             },
@@ -811,7 +816,7 @@ impl Standing {
                 Ok(Self::Live {
                     service: Service::Resuming { identity: identity.clone(), retired_through, selected },
                     quarantine: None,
-                    retired_move: *retired_move,
+                    retired_move: *retired_move, unbound: *unbound,
                 })
             }
 
@@ -834,7 +839,7 @@ impl Standing {
                         })),
                     },
                     quarantine: None,
-                    retired_move: *retired_move,
+                    retired_move: *retired_move, unbound: *unbound,
                 })
             }
 
@@ -847,7 +852,7 @@ impl Standing {
                     _ => service.clone(),
                 },
                 quarantine: Some(quarantine.unwrap_or(mark)),
-                retired_move: *retired_move,
+                retired_move: *retired_move, unbound: *unbound,
             }),
 
             StandingEvent::QuarantineUnseatedResume { mark, next_head_version } => {
@@ -857,7 +862,7 @@ impl Standing {
                 Ok(Self::Live {
                     service: selected.withdrawn(identity, *retired_through, next_head_version),
                     quarantine: Some(quarantine.unwrap_or(mark)),
-                    retired_move: *retired_move,
+                    retired_move: *retired_move, unbound: *unbound,
                 })
             }
 
@@ -873,7 +878,7 @@ impl Standing {
                 Ok(Self::Live {
                     service: selected.withdrawn(identity, *retired_through, next_head_version),
                     quarantine: *quarantine,
-                    retired_move: *retired_move,
+                    retired_move: *retired_move, unbound: *unbound,
                 })
             }
 
@@ -884,7 +889,7 @@ impl Standing {
                         evidence_digest: existing.evidence_digest,
                         verified_through: Some(existing.verified_through.map_or(verified_through, |v| v.max(verified_through))),
                     }),
-                    retired_move: *retired_move,
+                    retired_move: *retired_move, unbound: *unbound,
                 }),
                 None => Err(StandingRefusal::InvalidState { expected: "quarantined" }),
             },
@@ -892,14 +897,14 @@ impl Standing {
             StandingEvent::ClearQuarantine => Ok(Self::Live {
                 service: service.clone(),
                 quarantine: None,
-                retired_move: *retired_move,
+                retired_move: *retired_move, unbound: *unbound,
             }),
 
             StandingEvent::RetireMove { id } => {
                 if quarantine.is_none() {
                     return Err(StandingRefusal::InvalidState { expected: "quarantined" });
                 }
-                Ok(Self::Live { service: service.clone(), quarantine: *quarantine, retired_move: Some(id) })
+                Ok(Self::Live { service: service.clone(), quarantine: *quarantine, retired_move: Some(id), unbound: *unbound })
             }
 
             StandingEvent::End(decision) => {
@@ -927,6 +932,18 @@ impl Standing {
     }
 
     pub fn is_ended(&self) -> bool { matches!(self, Self::Ended(_)) }
+    /// The standing that a database is born with, before a name or a route publishes it.
+    pub fn at_birth() -> Self {
+        Self::Live { service: Service::default(), quarantine: None, retired_move: None, unbound: true }
+    }
+    /// Whether nobody was told yet that the database was born.
+    pub fn is_unbound(&self) -> bool { matches!(self, Self::Live { unbound: true, .. }) }
+    /// This standing once the database is published. Nothing else changes with it.
+    pub fn bound(&self) -> Self {
+        let mut next = self.clone();
+        if let Self::Live { unbound, .. } = &mut next { *unbound = false; }
+        next
+    }
     /// Whether a Resume is selected and not complete.
     pub fn is_resuming(&self) -> bool { matches!(self, Self::Live { service: Service::Resuming { .. }, .. }) }
     /// Whether the Resume of another order than `order` is selected and not complete.
@@ -1199,7 +1216,7 @@ mod tests {
                 identity: id(), fence: parked_cut, cut: cut(10, 9), verified_through: 10, non_erase_at: None,
                 retired_through: 5, fence_sealed: Some(kept(5)), relied_on: false,
             },
-            quarantine: None, retired_move: None,
+            quarantine: None, retired_move: None, unbound: false,
         });
         assert_eq!(Standing::decode(&withdrawn.encode().unwrap()).unwrap(), withdrawn);
         assert!(withdrawn.step(StandingEvent::WithdrawResume { next_head_version: 10, taken_over_by: None }).is_err(), "nothing is left to withdraw");
@@ -1222,11 +1239,11 @@ mod tests {
         let quarantined = resuming.step(StandingEvent::RecordQuarantine(mark)).unwrap();
         assert_eq!(quarantined, Standing::Live {
             service: Service::Serving { retired_through: 9, resumed: None }, quarantine: Some(mark),
-            retired_move: None,
+            retired_move: None, unbound: false,
         });
         assert_eq!(Standing::decode(&quarantined.encode().unwrap()).unwrap(), quarantined);
         let Standing::Live { service: pending, .. } = &resuming else { unreachable!() };
-        let kept = Standing::Live { service: pending.clone(), quarantine: Some(mark), retired_move: None };
+        let kept = Standing::Live { service: pending.clone(), quarantine: Some(mark), retired_move: None, unbound: false };
         assert!(Standing::decode(&kept.encode().unwrap()).is_err(), "no head keeps a pending Resume under a mark");
         assert_eq!(
             quarantined.step(StandingEvent::CompleteResume { successor_epoch: 9, completion_version: 11 }),
@@ -1287,7 +1304,7 @@ mod tests {
         let quarantined = Standing::Live {
             service: Service::default(),
             quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
-            retired_move: None,
+            retired_move: None, unbound: false,
         };
         assert_eq!(quarantined.require_reader_scope(&db, rtdb_value::coord::WriterEpoch(7), 7).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
         // The log refuses a seal over this mark, and reads it from the same bytes.
@@ -1313,7 +1330,8 @@ mod tests {
             .step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5), fence_sealed: Some(kept(5)) }).unwrap();
         let bytes = suspended.encode().unwrap();
         assert_eq!(Standing::decode(&bytes).unwrap(), suspended);
-        for tag in [b"rtdb/standing/v0\0{}".as_slice(), b"rtdb/standing/v1\0{}".as_slice(), b"rtdb/standing/v2\0{}".as_slice()] {
+        for tag in [b"rtdb/standing/v0\0{}".as_slice(), b"rtdb/standing/v1\0{}".as_slice(), b"rtdb/standing/v2\0{}".as_slice(),
+            b"rtdb/standing/v3\0{}".as_slice()] {
             assert_eq!(Standing::decode(tag).unwrap_err().code.name, "rtdb.directory/format-unsupported");
         }
     }
@@ -1348,6 +1366,37 @@ mod tests {
 
     /// Unrun.
     #[test]
+    fn every_event_keeps_the_mark_of_an_unpublished_birth_and_only_its_publication_clears_it() {
+        let born = Standing::at_birth();
+        assert!(born.is_unbound() && !Standing::default().is_unbound());
+        assert_eq!(born.bound(), Standing::default());
+        assert_eq!(Standing::decode(&born.encode().unwrap()).unwrap(), born);
+        let mut standing = born;
+        for event in [
+            StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None }),
+            StandingEvent::RetireMove { id: Uuid::from_u128(7) },
+            StandingEvent::ClearQuarantine,
+            StandingEvent::BeginSuspend { identity: id(), cut: cut(10, 5) },
+            StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5), fence_sealed: Some(kept(5)) },
+            StandingEvent::RaiseFloor { next_head_version: 6 },
+            StandingEvent::PoolMove { next_head_version: 7 },
+            StandingEvent::Restore { replaced_epoch: 7 },
+        ] {
+            standing = standing.step(event.clone()).unwrap();
+            assert!(standing.is_unbound(), "{event:?}");
+            let published = standing.bound();
+            assert!(!published.is_unbound());
+            standing.require_annex_preserves_suspension(&published).unwrap_or_else(|refused| {
+                assert!(matches!(event, StandingEvent::BeginSuspend { .. }), "{event:?}: {refused}");
+            });
+            assert!(published.require_annex_preserves_suspension(&standing).is_err(), "nobody takes a publication back");
+        }
+        let ended = standing.step(StandingEvent::End(TerminalDecision::Dropped { end_position: 10 })).unwrap();
+        assert!(!ended.is_unbound());
+    }
+
+    /// Unrun.
+    #[test]
     fn a_record_that_is_not_read_in_full_is_refused() {
         let suspended = Standing::default().suspend_at(id(), cut(10, 5), Some(kept(5))).unwrap();
         let marked = suspended.step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap();
@@ -1356,8 +1405,8 @@ mod tests {
             assert_eq!(Standing::decode(&written).unwrap(), *standing);
             let body: serde_json::Value = serde_json::from_slice(written.strip_prefix(STANDING_TAG).unwrap()).unwrap();
             let read = |body: &serde_json::Value| Standing::decode(&[STANDING_TAG, &serde_json::to_vec(body).unwrap()].concat());
-            for (at, field) in [("/Live", "quarantine"), ("/Live", "retired_move"), ("/Live/service/Suspended", "non_erase_at"),
-                ("/Live/service/Suspended", "fence_sealed")] {
+            for (at, field) in [("/Live", "quarantine"), ("/Live", "retired_move"), ("/Live", "unbound"),
+                ("/Live/service/Suspended", "non_erase_at"), ("/Live/service/Suspended", "fence_sealed")] {
                 let mut short = body.clone();
                 short.pointer_mut(at).unwrap().as_object_mut().unwrap().remove(field).unwrap();
                 assert!(read(&short).is_err(), "{field} is left out");
