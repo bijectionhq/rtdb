@@ -66,9 +66,6 @@ control	rust/crates/tx/src/replay/standing.rs	owed	Shown::standing		No negative 
 control	rust/crates/tx/src/transact/held.rs	owed	Held::get Held::opened Held::succeeding		No negative control breaks the promise yet.
 control	rust/crates/tx/src/transact/judged.rs	owed	Judged::held Judged::into_parts Judged::record Judged::rows		No negative control breaks the promise yet.
 control	rust/crates/tx/src/transact/publication.rs	owed	publish		No negative control breaks the promise yet.
-control	rust/crates/typed/src/maintained/counts.rs	owed	RowsMoved::none		No negative control breaks the promise yet.
-control	rust/crates/typed/src/maintained/signed384.rs	owed	Signed384::size Signed384::zero divided negated raised ten_to term		No negative control breaks the promise yet.
-control	rust/crates/typed/src/maintained/window.rs	owed	Window::new		No negative control breaks the promise yet.
 control	rust/crates/wire/src/error_codec/table.rs	owed	limit_of move_cause_of overload_of refused_limit_of remedy_told row_of stock_of		No negative control breaks the promise yet.
 control	rust/crates/writer/src/pipeline/writer/recovery/cursor.rs	accepted	Serving::replayed		It lends the only replay that the token holds. A replay is formed by a finished replay alone, so no body here has another one to lend.
 control	rust/crates/writer/src/pipeline/writer/stages/publish_order.rs	accepted	OwnedNow::installed		The stage holds one settled group, and only the log's acknowledgement forms another. So no body here has another group to pass on.
@@ -178,7 +175,6 @@ control	verification/verus/plaintext_hold/laws.rs	owed	no_place_holds_past_the_p
 control	verification/verus/primary_walk/laws.rs	owed	a_point_range_holds_its_key_alone		No negative control breaks the promise yet.
 control	verification/verus/ranked_answer/laws.rs	owed	equal_digests_show_equal_answers		No negative control breaks the promise yet.
 control	verification/verus/ranked_answer/leaf.rs	owed	float text		No negative control breaks the promise yet.
-control	verification/verus/ranked_window/laws.rs	owed	a_changed_key_is_answered an_ended_window_shows_nothing		No negative control breaks the promise yet.
 control	verification/verus/read_ahead/laws.rs	owed	an_idle_scan_reads_on two_pages_fit_and_go		No negative control breaks the promise yet.
 control	verification/verus/read_conflict/laws.rs	owed	a_dropped_record_lies_at_or_below_every_snapshot a_table_without_a_new_write_has_no_changed_range no_write_above_a_snapshot_is_missed		No negative control breaks the promise yet.
 control	verification/verus/read_restarts/laws.rs	owed	a_kept_snapshot_is_read_once a_read_restarts_four_times_at_most another_failure_is_told_at_once		No negative control breaks the promise yet.

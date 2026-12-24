@@ -304,6 +304,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_new_window_forgets_its_cutoff": {
+      "defect": "A window that is filled from a part of its source passes for one that keeps all of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "find": "places: maps::no_places(), cutoff, ended: None }",
+          "replace": "places: maps::no_places(), cutoff: None, ended: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/window.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncertified_window_answers": {
+      "defect": "A changed window answers although entries that it does not keep could rank among its first.",
+      "mutate": [
+        {
+          "file": "verification/verus/ranked_window/laws.rs",
+          "find": "{ return false; }\n    window.is_certified(limit)",
+          "replace": "{ return false; }\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ranked_window/laws.rs",
+          "function": "a_changed_key_is_answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_is_asked_before_it_ends": {
+      "defect": "The window does not give up its entries, and shows them.",
+      "mutate": [
+        {
+          "file": "verification/verus/ranked_window/laws.rs",
+          "find": "    window.end(reason);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ranked_window/laws.rs",
+          "function": "an_ended_window_shows_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
