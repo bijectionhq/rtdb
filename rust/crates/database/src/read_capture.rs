@@ -63,7 +63,7 @@ pub enum FeedHold {
 
 fn resolve_feed_hold(
     name: &str, pin: Option<rtdb_history::history_pin::HistoryPinState>, after: u64,
-    witnessed: rtdb_value::timestamp::Timestamp, floor: u64, bound: Option<&PlaceCensusHold>,
+    witnessed: rtdb_value::lapse::WitnessedLower, floor: u64, bound: Option<&PlaceCensusHold>,
 ) -> FeedHold {
     let live = pin.filter(|pin| pin.holds(Some(witnessed)));
     let hold = rtdb_typed::place_census::named_hold(name.to_owned(), live, Version(floor)).ok();
@@ -82,7 +82,8 @@ fn a_feed_hold_requires_its_cut_and_the_same_live_enrollment() {
     use rtdb_value::timestamp::Timestamp;
 
     let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(5), after: Some(3), cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None };
-    let resolve = |pin, cursor, seen| resolve_feed_hold("reader", pin, cursor, Timestamp(seen), 2, None);
+    let lower = |micros| rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(micros));
+    let resolve = |pin, cursor, seen| resolve_feed_hold("reader", pin, cursor, lower(seen), 2, None);
     let hold = resolve(Some(pin), 3, 19);
     assert!(matches!(hold, FeedHold::Live(_)));
     assert_eq!(resolve(Some(HistoryPinState { expires: Timestamp(25), ..pin }), 4, 20), hold);
@@ -97,7 +98,7 @@ fn a_feed_hold_requires_its_cut_and_the_same_live_enrollment() {
     }
 
     let FeedHold::Live(bound) = hold else { panic!("the hold is live") };
-    let bound = |pin, cursor| resolve_feed_hold("reader", pin, cursor, Timestamp(19), 2, Some(&bound));
+    let bound = |pin, cursor| resolve_feed_hold("reader", pin, cursor, lower(19), 2, Some(&bound));
     assert!(matches!(bound(Some(pin), 4), FeedHold::Live(_)));
     let replacement = HistoryPinState { at: Some(7), ..pin };
     assert_eq!(bound(Some(replacement), 4), FeedHold::Lapsed, "another enrollment under the name is not the reader's hold");
@@ -159,13 +160,13 @@ impl UnopenedHead {
     pub fn pins_before(&self, time: rtdb_value::timestamp::Timestamp) -> u64 { self.0.pins_before(time) }
 
     pub fn pin_register(
-        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], witnessed: rtdb_value::timestamp::Timestamp,
+        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], witnessed: rtdb_value::lapse::WitnessedLower,
     ) -> rtdb_history::history_pin::PinRegister {
         self.0.pin_register(asked, witnessed)
     }
 
     pub fn named_feed_hold(
-        &self, name: &str, after: u64, witnessed: rtdb_value::timestamp::Timestamp, bound: Option<&PlaceCensusHold>,
+        &self, name: &str, after: u64, witnessed: rtdb_value::lapse::WitnessedLower, bound: Option<&PlaceCensusHold>,
     ) -> FeedHold {
         self.0.named_feed_hold(name, after, witnessed, bound)
     }
@@ -283,7 +284,7 @@ impl CapturedHead {
     /// at `witnessed`, a fresh keeper witness's lower bound, so a pin past its expiry is not counted though nothing folded
     /// its lapse.
     pub fn pin_register(
-        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], witnessed: rtdb_value::timestamp::Timestamp,
+        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], witnessed: rtdb_value::lapse::WitnessedLower,
     ) -> rtdb_history::history_pin::PinRegister {
         self.0.meta.pin_register(asked, Some(witnessed))
     }
@@ -291,7 +292,7 @@ impl CapturedHead {
     /// Resolves the same named history hold as a place census, using this page's keeper time. A reader that began under a hold
     /// passes it as `bound`.
     pub fn named_feed_hold(
-        &self, name: &str, after: u64, witnessed: rtdb_value::timestamp::Timestamp, bound: Option<&PlaceCensusHold>,
+        &self, name: &str, after: u64, witnessed: rtdb_value::lapse::WitnessedLower, bound: Option<&PlaceCensusHold>,
     ) -> FeedHold {
         let pin = self.0.meta.pin(name).filter(|pin| pin.time >= self.history_floor());
         resolve_feed_hold(name, pin, after, witnessed, self.floor_version().0, bound)

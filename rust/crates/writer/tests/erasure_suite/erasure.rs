@@ -2426,7 +2426,7 @@ async fn an_erase_reports_its_stored_images_retired_only_after_the_older_census_
     assert!(alert.to_string().contains(&CHILD.simple().to_string()), "the alert names the fork: {alert}");
     assert!(!recorded().await);
 
-    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge_attempt(&log, CHILD, Uuid::from_u128(1), rtdb_value::timestamp::Timestamp(i64::MAX)).await.unwrap();
+    Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).close_fork_edge_attempt(&log, CHILD, Uuid::from_u128(1), rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(i64::MAX))).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked).await.unwrap();
     for _ in 0..3 {
@@ -4065,7 +4065,7 @@ async fn a_fork_prepared_before_the_disposal_is_not_born_after_its_mark_closed()
     let attempt = Uuid::from_u128(1);
     lineage::open_birth_edge(store, DATABASE, CHILD, 0, attempt, 2_500, Some((at, root))).await.unwrap();
     cell.at(3_000);
-    lineage::settle_expired_edges(store, DATABASE, rtdb_value::timestamp::Timestamp(3_000)).await.unwrap();
+    lineage::settle_expired_edges(store, DATABASE, rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(3_000))).await.unwrap();
 
     let _uncertified = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder::unknown()).await;
     assert!(matches!(marks.standing(store, ended).await.unwrap(), MarkStanding::Closed(mark) if mark.erase().is_none()));

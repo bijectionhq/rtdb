@@ -3921,7 +3921,7 @@ async fn a_fork_of_a_closed_parent_is_refused_for_good_and_every_retry_says_so()
     let linked = lineage::record_child(&objects, parent.0, child.0, lineage::Birth::fork(position, None, None), None).await;
     assert!(linked.is_ok() || linked.unwrap_err().code == rtdb_lineage::errors::LINEAGE_UNLINKED);
     assert_eq!(node.acts().prepare_fork(child, fork.clone()).await.unwrap_err().code, FORK_ID_SPENT);
-    let late = Some(rtdb_value::timestamp::Timestamp(i64::MAX));
+    let late = Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(i64::MAX)));
     let left = lineage::close_birth_edge(&objects, parent.0, child.0, stalled, late).await.unwrap();
     assert_ne!(left, lineage::AttemptEdge::Unsettled, "the deadline settles the birth");
     wait_for_storage_disposal(&cell, &node, &[parent]).await;

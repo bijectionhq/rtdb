@@ -54,7 +54,7 @@ pub(super) async fn resume_closed(
 pub(super) async fn retire_root_objects(
     store: &Arc<UnitStore>, retirement: &rtdb_unit_store::retirement::ObjectRetirement,
     domain: &str, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid,
-    witnessed: Option<Timestamp>, head: &Versioned<Head>, facts: &dyn rtdb_history::frame_facts::FrameFacts,
+    witnessed: Option<rtdb_value::lapse::WitnessedLower>, head: &Versioned<Head>, facts: &dyn rtdb_history::frame_facts::FrameFacts,
     codec: &'static dyn rtdb_fold_persisted::HeadExtension, replication: logkeeper_contract::Replication,
     before: Option<u64>,
 ) -> Result<usize> {

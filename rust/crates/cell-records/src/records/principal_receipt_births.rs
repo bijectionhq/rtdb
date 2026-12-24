@@ -25,7 +25,7 @@ use rtdb_trust::actor::{Purpose, digest};
 use rtdb_value::{
     error::{Anomaly, Result},
     hash::Digest as ActorDigest,
-    lapse::{IrreversibleDeadline, WitnessedLower, lapsed_deadline},
+    lapse::{WitnessedLower, lapsed},
     ordered_hex::hex_bytes,
     retry_identity::{BoundedIdentity, INVALID_RETRY_IDENTITY, RetryIdentity},
     timestamp::Timestamp,
@@ -133,7 +133,7 @@ impl ReceiptBirthOwner {
     async fn claim<T>(&self, control: &ControlRecords, cell: &Cell, prepared: Result<T>) -> Result<T> {
         let floor = control.receipt_birth_floor(cell).await.map_err(Anomaly::with_prior_use_unknown)?;
         let horizon = self.issued_key.horizon();
-        if lapsed_deadline(IrreversibleDeadline::at(horizon.0), floor) {
+        if lapsed(horizon, floor) {
             return Err(rtdb_tx::ledger::expired_key(horizon).with_prior_use_unknown());
         }
         let actor = digest(Purpose::TerminalRevocation, &self.actor);
@@ -508,7 +508,7 @@ impl ControlRecords {
         ))
     }
 
-    async fn floor_matches_lease(&self, cell: &Cell, lease: &ReceiptBirthSweepLease, deadline: IrreversibleDeadline) -> Result<bool> {
+    async fn floor_matches_lease(&self, cell: &Cell, lease: &ReceiptBirthSweepLease, deadline: Timestamp) -> Result<bool> {
         if !self.authority_matches(cell, lease.tenure.authority).await {
             return Ok(false);
         }
@@ -522,7 +522,7 @@ impl ControlRecords {
         Ok(current.tag == lease.floor_tag
             && current.write == lease.floor_write
             && current.value.sweep == Some(lease.tenure)
-            && lapsed_deadline(deadline, Some(current_floor)))
+            && lapsed(deadline, Some(current_floor)))
     }
 
     /// Executes one bounded, cursor-paginated, tenure-fenced sweep page under `lease`.
@@ -547,7 +547,7 @@ impl ControlRecords {
         if page_limit == 0 || delete_limit == 0 {
             return Ok(ReceiptBirthSweepOutcome::default());
         }
-        if !self.floor_matches_lease(cell, lease, IrreversibleDeadline::at(lease.floor.as_micros())).await? {
+        if !self.floor_matches_lease(cell, lease, lease.floor.as_timestamp()).await? {
             return Ok(ReceiptBirthSweepOutcome { deleted: 0, scanned: 0, deferred: 0, more: true, fenced: true });
         }
 
@@ -614,7 +614,7 @@ impl ControlRecords {
                     continue;
                 }
             };
-            if !lapsed_deadline(IrreversibleDeadline::at(key_horizon.0), Some(lease.floor)) {
+            if !lapsed(key_horizon, Some(lease.floor)) {
                 last_processed = Some(full.clone());
                 scanned += 1;
                 continue;
@@ -647,7 +647,7 @@ impl ControlRecords {
                 Err(error) => return Err(error),
             };
             // Verify decoded row integrity and preserve unexpired bindings.
-            let row_deadline = IrreversibleDeadline::at(observed.value.issued_key.horizon().0);
+            let row_deadline = observed.value.issued_key.horizon();
             match birth_key(cell, &observed.value.owner, &observed.value.issued_key) {
                 Ok(expected_key) if expected_key == reg_key => {}
                 Ok(_) | Err(_) => {
@@ -658,7 +658,7 @@ impl ControlRecords {
                     continue;
                 }
             }
-            if !lapsed_deadline(row_deadline, Some(lease.floor)) {
+            if !lapsed(row_deadline, Some(lease.floor)) {
                 last_processed = Some(full.clone());
                 scanned += 1;
                 continue;

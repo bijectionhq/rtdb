@@ -458,7 +458,7 @@ impl ByReachability {
     }
 
     pub async fn close_fork_edge_attempt(
-        &self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: Timestamp,
+        &self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
     ) -> Result<bool> {
         Reclamation::over(storage, KeeperTime::new(parent))
             .with_retirement_opt(self.retirement.as_ref())
@@ -1694,7 +1694,7 @@ impl Reclamation<'_> {
     /// A collection pass follows only when the edge was removed. A birth that cannot be settled keeps its edge, and every
     /// try raises an incident with the reason.
     pub async fn close_fork_edge_attempt(
-        &self, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: Timestamp,
+        &self, parent: &DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
     ) -> Result<bool> {
         let database = parent.database();
         match lineage::close_birth_edge(self.storage.store().as_ref(), database, child, attempt, Some(lower)).await {
@@ -2161,7 +2161,8 @@ impl Reclamation<'_> {
     /// answers when to look again. The segment that a writer still appends to owes no drop yet, and its roll brings the next
     /// pass.
     fn review_owed_pack(
-        &self, db: Uuid, head: Option<&Versioned<Head>>, pack: rtdb_reclaim_ledger::seal_archive::OwedPack, lower: Timestamp,
+        &self, db: Uuid, head: Option<&Versioned<Head>>, pack: rtdb_reclaim_ledger::seal_archive::OwedPack,
+        lower: rtdb_value::lapse::WitnessedLower,
     ) -> Option<Timestamp> {
         if matches!(head.map(|head| &head.value), Some(Head::Hot { genesis, .. }) if genesis.id().0 == pack.segment) { return None; }
         if pack.overdue(SEGMENT_DROP_MARGIN, lower) {
@@ -2169,14 +2170,14 @@ impl Reclamation<'_> {
                 database: db, segment: Uuid::from_u128(pack.segment), committed: pack.committed,
             }.raise(self.storage.incidents());
         }
-        Some(lower.after_at_the_latest(SEGMENT_DROP_MARGIN.as_micros() as u64))
+        Some(lower.as_timestamp().after_at_the_latest(SEGMENT_DROP_MARGIN.as_micros() as u64))
     }
 
     /// A fresh keeper lower bound judges pin expiry without waking the database. `None` where the round fails:
     /// only the database's folded witness judges its pins then, which retires late, never early.
-    async fn witnessed_lower(&self, db: Uuid) -> Option<Timestamp> {
+    async fn witnessed_lower(&self, db: Uuid) -> Option<rtdb_value::lapse::WitnessedLower> {
         match self.time.witness_scope().await {
-            Ok(witnessed) => Some(witnessed.lower()),
+            Ok(witnessed) => Some(witnessed.witnessed_lower()),
             Err(error) => {
                 tracing::debug!(database = %db, code = %error.code.name, "No keeper witness for collection; pins are judged by the folded one");
                 None
@@ -2829,7 +2830,7 @@ impl Reclamation<'_> {
             for claim in *claims_of_key {
                 let Claimant::EraseJob { issuer, position, expires } = claim.claimant else { continue };
                 if expires == 0 || closed.contains_key(&(issuer, position)) { continue; }
-                let Some(lower) = witnessed_lower.and_then(|time| u64::try_from(time.0).ok()) else { continue };
+                let Some(lower) = witnessed_lower.and_then(|time| u64::try_from(time.as_micros()).ok()) else { continue };
                 if expires > lower { continue; }
                 let evidence = progress.evidence(issuer, position).await?;
                 if evidence.close_swaps(self.storage.units(), lower).await? {
@@ -2995,8 +2996,8 @@ impl Reclamation<'_> {
     /// jobs claimed stay, and the incident is raised in every pass. `covers` is `None` once the database ended, which releases
     /// every claim.
     async fn project_claims(
-        &self, tags: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>, rooted_through: Option<u64>, witnessed_lower: Option<Timestamp>,
-        covers: Option<&unrooted_uploads::RootCover>,
+        &self, tags: &Listing<BTreeMap<ObjectKey, Vec<Claim>>>, rooted_through: Option<u64>,
+        witnessed_lower: Option<rtdb_value::lapse::WitnessedLower>, covers: Option<&unrooted_uploads::RootCover>,
     ) -> Result<Listing<Claims>> {
         let erase_jobs: BTreeSet<(Uuid, u64)> = tags.values().flatten()
             .filter_map(|claim| match claim.claimant {
@@ -3807,7 +3808,7 @@ impl Reclamation<'_> {
                 tracing::warn!(database = %db_id, object = %key,
                     "No keeper witness judges whether a condemned file is reached past its erase_by; the next pass judges it");
             }
-            if lower.is_some_and(|lower| lower > erase_by)
+            if lower.is_some_and(|lower| lower.as_timestamp() > erase_by)
                 && let Some(reader) = family.reader(db_id, &key, ReachReaders::Live).await?
             {
                 let incident = super::erasure::ErasureIncident::ReachedPastDeadline { object: key.clone(), erase_by, reader };
@@ -4168,7 +4169,7 @@ fn swap_claim_closed(claim: &Claim, closed: &BTreeMap<(Uuid, u64), u64>) -> bool
 
 /// One stored claim as the kernel's evidence.
 fn claim_evidence(
-    claim: &Claim, witnessed_lower: Option<Timestamp>, covers: Option<&unrooted_uploads::RootCover>,
+    claim: &Claim, witnessed_lower: Option<rtdb_value::lapse::WitnessedLower>, covers: Option<&unrooted_uploads::RootCover>,
 ) -> ClaimEvidence {
     ClaimEvidence {
         database: claim.db,

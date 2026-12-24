@@ -723,7 +723,7 @@ mod tests {
 
         lineage::open_birth_edge(&store, parent, fork, 0, attempt, i64::MAX, None).await.unwrap();
         lineage::open_birth_edge(&store, parent, pruned, 0, attempt, 5, None).await.unwrap();
-        assert_eq!(lineage::settle_expired_edges(&store, parent, rtdb_value::timestamp::Timestamp(10)).await.unwrap().closed, 1);
+        assert_eq!(lineage::settle_expired_edges(&store, parent, rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(10))).await.unwrap().closed, 1);
         lineage::close_to_readers(&store, parent).await.unwrap();
         lineage::close_to_readers(&store, parent).await.unwrap();
 

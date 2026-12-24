@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::pin_charge;
 use rtdb_value::budget::count_admits_one;
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, lapse::{WitnessedLower, WitnessedUpper}, timestamp::Timestamp};
 
 /// The greatest supported history window and distance from a pin's cut to its expiry.
 ///
@@ -131,7 +131,7 @@ pub struct PinOccupancy {
 impl PinOccupancy {
     /// Counts the pins [`charged`] at `witnessed` with no new pin asking, each in the class that admitted it: every pin
     /// that still holds. The register's admission ([`fold_pin`]) counts by the same rule.
-    pub fn of<'a>(pins: impl IntoIterator<Item = &'a HistoryPinState>, witnessed: Option<Timestamp>) -> Self {
+    pub fn of<'a>(pins: impl IntoIterator<Item = &'a HistoryPinState>, witnessed: Option<WitnessedLower>) -> Self {
         let mut occupancy = Self::default();
         for pin in pins {
             let count = occupancy.class_mut(pin.class);
@@ -217,7 +217,7 @@ pub struct PinAccountOccupancy {
 impl PinRegister {
     /// The register over `pins` at `witnessed`: every class by [`PinOccupancy::of`] and each asked account by
     /// [`account_charge`], both counting by [`charged`] with no new pin asking. The one read of a register.
-    pub fn read<'a, P>(limits: PinLimits, pins: P, asked: &[PinAccountAsked], witnessed: Option<Timestamp>) -> Self
+    pub fn read<'a, P>(limits: PinLimits, pins: P, asked: &[PinAccountAsked], witnessed: Option<WitnessedLower>) -> Self
     where
         P: IntoIterator<Item = (&'a String, &'a HistoryPinState)> + Clone,
     {
@@ -266,7 +266,7 @@ impl HistoryPinState {
     }
 
     /// Whether the pin still holds: it lapses only by [`rtdb_value::lapse::lapsed`] at its expiry.
-    pub fn holds(&self, witnessed_lo: Option<Timestamp>) -> bool {
+    pub fn holds(&self, witnessed_lo: Option<WitnessedLower>) -> bool {
         !rtdb_value::lapse::lapsed(self.expires, witnessed_lo)
     }
 }
@@ -328,7 +328,7 @@ impl PinSettling {
 /// it any more, so the register settles it as refused (`PinFenceSettlement`). Judged only at a folded bound: a bound a
 /// caller fetched may pass the fence while a grant below it is still unfolded. It is the end's half of the lease armed at
 /// the fence ([`rtdb_value::lapse::lapsed`], `logkeeper_law::Lease::expire`; RTDB.Core.PinSettlement `fence_is_lease_end`).
-pub fn past_fence(settling: PinSettling, witnessed_lo: Option<Timestamp>) -> bool {
+pub fn past_fence(settling: PinSettling, witnessed_lo: Option<WitnessedLower>) -> bool {
     rtdb_value::lapse::lapsed(settling.fence, witnessed_lo)
 }
 
@@ -341,7 +341,7 @@ pub fn within_arm_fence(before: Option<Timestamp>, settling: PinSettling) -> boo
 
 /// Refuses an arming whose fence the folded keeper-witnessed lower bound has already reached: its request could never be
 /// ordered, so the pin would be armed on nothing.
-pub fn check_arm(settling: Option<PinSettling>, witnessed_lo: Option<Timestamp>) -> Result<()> {
+pub fn check_arm(settling: Option<PinSettling>, witnessed_lo: Option<WitnessedLower>) -> Result<()> {
     if let Some(settling) = settling
         && past_fence(settling, witnessed_lo)
     {
@@ -433,12 +433,12 @@ pub struct CursorPinGrant {
 impl CursorPinGrant {
     /// The caller has established liveness and account continuity. At warning,
     /// even the same commit needs a new generation in the original slot.
-    pub fn replay(pin: &HistoryPinState, after: Version, witnessed_upper: Timestamp) -> Option<Self> {
+    pub fn replay(pin: &HistoryPinState, after: Version, witnessed_upper: WitnessedUpper) -> Option<Self> {
         let enrollment = Version(pin.at?);
         let window = CursorPinWindow::from_expiry(pin.expires);
         (pin.cursor_started.is_some() && pin.after == Some(after.0)
             && rtdb_value::lapse::before(window.warn_at, witnessed_upper))
-            .then_some(Self { enrollment, window, witnessed_upper })
+            .then_some(Self { enrollment, window, witnessed_upper: witnessed_upper.as_timestamp() })
     }
 }
 
@@ -452,7 +452,7 @@ impl CursorPinWindow {
             Anomaly::from_code(OUT_OF_WINDOW, "The cursor expiry exceeds the timestamp range")
         })?;
         let window = Self::from_expiry(expires);
-        if !rtdb_value::lapse::before(window.warn_at, now) {
+        if now >= window.warn_at {
             return Err(Anomaly::from_code(OUT_OF_WINDOW, "The retained cut cannot be held long enough to warn before expiry"));
         }
         Ok(window)
@@ -461,12 +461,12 @@ impl CursorPinWindow {
     /// Computes a fresh enrollment window from the safe lower bound `started_lower` and verifies that the pre-expiry
     /// warning leaves positive progress time above `witnessed_upper` under the cell's actual X-7 `ClockBounds`.
     pub fn starting_for(
-        started_lower: Timestamp,
-        witnessed_upper: Timestamp,
+        started_lower: WitnessedLower,
+        witnessed_upper: WitnessedUpper,
         cut_time: Option<Timestamp>,
         bounds: logkeeper_contract::ClockBounds,
     ) -> Result<Self> {
-        let window = Self::starting(started_lower, cut_time)?;
+        let window = Self::starting(started_lower.as_timestamp(), cut_time)?;
         if !bounds.is_valid()
             || !rtdb_value::lapse::renewal_notice_sufficient(
                 CURSOR_PIN_NOTICE,
@@ -529,7 +529,7 @@ pub fn feed_renewal(
 
 /// The refusal names the latest end that the pin can have. If the end asked for is not after the pinned time, it also names the
 /// earliest one that `witnessed` admits.
-pub fn check_window(pin: HistoryPinState, witnessed: Option<Timestamp>) -> Result<()> {
+pub fn check_window(pin: HistoryPinState, witnessed: Option<WitnessedLower>) -> Result<()> {
     let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
     let early = pin.expires <= pin.time;
     if !early && pin.expires.0.saturating_sub(pin.time.0) <= most { return Ok(()); }
@@ -552,7 +552,7 @@ pub fn renewed_arming(held: Option<PinSettling>, asked: Option<PinSettling>) -> 
 /// Judge the replacement against the live membership of the ordered pin register.
 pub fn fold_pin<'a>(
     name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
-    limits: PinLimits, witnessed: Option<Timestamp>,
+    limits: PinLimits, witnessed: Option<WitnessedLower>,
 ) -> Result<HistoryPinState> {
     let pins: Vec<_> = pins.into_iter().collect();
     let (held, count) = live_membership(name, pin.class, pin.settling, pins.iter().copied(), witnessed);
@@ -579,7 +579,7 @@ pub fn fold_pin<'a>(
 /// ([`fold_pin`]) and a cursor enrollment ([`fold_cursor_pin`]) alike.
 fn admit_account<'a>(
     name: &str, pin: &HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
-    witnessed: Option<Timestamp>,
+    witnessed: Option<WitnessedLower>,
 ) -> Result<()> {
     match pin.account {
         Some(account) if !pin_charge::admits(account_charge(account, pin.settling, pins, witnessed), account.quota as usize) => {
@@ -597,7 +597,7 @@ fn admit_account<'a>(
 /// refusal both would stay. The class budget ([`admit_new_pin`]), the account quota ([`account_charge`]) and the
 /// operator's register ([`PinRegister`]) count by this rule alone. It is Bijection.Laws.Lease `exempt` (a placement, unrecorded
 /// and settled by its request, takes over a token that request ends) under `chargedFor`, `handover_takes_slot`.
-pub fn charged(pin: &HistoryPinState, asking: Option<PinSettling>, witnessed: Option<Timestamp>) -> bool {
+pub fn charged(pin: &HistoryPinState, asking: Option<PinSettling>, witnessed: Option<WitnessedLower>) -> bool {
     let placement = asking.is_some_and(|arm| arm.on == SettlesOn::Refusal);
     let releases = pin.settling.zip(asking).is_some_and(|(held, ask)| held.names(&ask.request) && held.on == SettlesOn::Commit);
     pin_charge::charged(pin.holds(witnessed), placement, releases)
@@ -607,7 +607,7 @@ pub fn charged(pin: &HistoryPinState, asking: Option<PinSettling>, witnessed: Op
 /// occupancy, the per-account figure an operator's register read answers with.
 pub fn account_charge<'a>(
     account: PinAccount, settling: Option<PinSettling>, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
-    witnessed: Option<Timestamp>,
+    witnessed: Option<WitnessedLower>,
 ) -> usize {
     pins.into_iter().fold(0, |count, (_, pin)| {
         let selected = pin.account.is_some_and(|held| held.id == account.id);
@@ -632,7 +632,7 @@ pub fn refused_account(refusal: &Anomaly) -> Option<[u8; 32]> {
 /// Replays a cursor enrollment or a move of that same generation in the shared pin register.
 pub fn fold_cursor_pin<'a>(
     name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>, limits: PinLimits,
-    position: u64, witnessed: Option<Timestamp>,
+    position: u64, witnessed: Option<WitnessedLower>,
 ) -> Result<HistoryPinState> {
     let conflict = || Anomaly::from_code(CONFLICT, "The cursor pin does not advance its live enrollment")
         .with_context("pin", name.into());
@@ -686,7 +686,7 @@ pub fn placement_stands_until(
 /// The live pin under `name`, in any class, and the pins of `class` [`charged`] against a new pin armed with `asking`.
 fn live_membership<'a>(
     name: &str, class: PinClass, asking: Option<PinSettling>, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
-    witnessed: Option<Timestamp>,
+    witnessed: Option<WitnessedLower>,
 ) -> (Option<HistoryPinState>, usize) {
     let mut held = None;
     let mut count = 0;
@@ -702,7 +702,7 @@ fn live_membership<'a>(
 /// ([`rtdb_value::budget::count_admits_one`], `Budget.classes_admit_one`): the class's own count against its own limit. A full
 /// class refuses `CapacityExceeded` naming the class and the requesting holder's own key, never another holder or a count.
 fn admit_new_pin(
-    name: &str, pin: HistoryPinState, count: usize, limits: PinLimits, witnessed: Option<Timestamp>,
+    name: &str, pin: HistoryPinState, count: usize, limits: PinLimits, witnessed: Option<WitnessedLower>,
 ) -> Result<HistoryPinState> {
     if !pin.holds(witnessed) {
         return Err(expiry_refusal(pin.expires, witnessed));
@@ -715,12 +715,12 @@ fn admit_new_pin(
 
 /// The refusal of a pin that the witness has passed, or whose end `expires` another witness has. It names the earliest end that
 /// is admitted now.
-pub fn expiry_refusal(expires: Timestamp, witnessed: Option<Timestamp>) -> Anomaly {
+pub fn expiry_refusal(expires: Timestamp, witnessed: Option<WitnessedLower>) -> Anomaly {
     Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held").with_remedy(later_end(expires, witnessed))
 }
 
-fn later_end(refused: Timestamp, witnessed: Option<Timestamp>) -> Remedy {
-    Remedy::PinEndTooEarly { earliest: Timestamp(pin_charge::earliest_end(refused.0, witnessed.map(|lo| lo.0))) }
+fn later_end(refused: Timestamp, witnessed: Option<WitnessedLower>) -> Remedy {
+    Remedy::PinEndTooEarly { earliest: Timestamp(pin_charge::earliest_end(refused.0, witnessed.map(WitnessedLower::as_micros))) }
 }
 
 const LATEST_UNTIL: &str = "latest-until";
@@ -774,11 +774,11 @@ impl ClosedPins {
         self.0.iter()
     }
 
-    pub fn holds(&self, name: &str, lo: Option<Timestamp>) -> bool {
+    pub fn holds(&self, name: &str, lo: Option<WitnessedLower>) -> bool {
         self.0.get(name).is_some_and(|until| closed_pin_holds(*until, lo))
     }
 
-    pub fn prune(&mut self, lo: Option<Timestamp>) {
+    pub fn prune(&mut self, lo: Option<WitnessedLower>) {
         let Some(lo) = lo else { return };
         let expired: Vec<_> = self.0.iter()
             .filter(|(_, until)| !closed_pin_holds(**until, Some(lo)))
@@ -788,12 +788,12 @@ impl ClosedPins {
         }
     }
 
-    pub fn close(&mut self, name: &str, lo: Option<Timestamp>) {
+    pub fn close(&mut self, name: &str, lo: Option<WitnessedLower>) {
         self.record(name, None, lo);
     }
 
     /// A rejected placement supplies expiry evidence without taking a slot.
-    pub fn rejects(&mut self, name: &str, expires: Timestamp, lo: Option<Timestamp>) -> bool {
+    pub fn rejects(&mut self, name: &str, expires: Timestamp, lo: Option<WitnessedLower>) -> bool {
         if !self.holds(name, lo) {
             return false;
         }
@@ -801,7 +801,7 @@ impl ClosedPins {
         true
     }
 
-    fn record(&mut self, name: &str, observed: Option<Timestamp>, lo: Option<Timestamp>) {
+    fn record(&mut self, name: &str, observed: Option<Timestamp>, lo: Option<WitnessedLower>) {
         self.prune(lo);
         let until = if let Some(existing) = self.0.get(name) {
             merge_closed_until(*existing, observed)
@@ -816,7 +816,7 @@ impl ClosedPins {
 }
 
 /// Whether a closed-pin tombstone with optional witnessed expiry `until` still holds at `witnessed_lo`.
-fn closed_pin_holds(until: Option<Timestamp>, witnessed_lo: Option<Timestamp>) -> bool {
+fn closed_pin_holds(until: Option<Timestamp>, witnessed_lo: Option<WitnessedLower>) -> bool {
     until.is_none_or(|until| !rtdb_value::lapse::lapsed(until, witnessed_lo))
 }
 
@@ -893,13 +893,15 @@ mod tests {
 
     const ONE_EACH: PinLimits = PinLimits { read: 1, durable: 1, system: 1 };
 
+    fn at_least(time: Timestamp) -> Option<WitnessedLower> { Some(WitnessedLower::from_persisted_widened(time)) }
+
     #[test]
     fn a_window_refusal_names_the_earliest_end_only_to_a_pin_that_ends_too_early() {
         let pin = |expires| HistoryPinState {
             time: Timestamp(10), expires: Timestamp(expires), at: None, after: None, cursor_started: None, class: PinClass::Read, settling: None, account: None,
         };
         let refused = |expires, witnessed: Option<i64>| {
-            let refusal = check_window(pin(expires), witnessed.map(Timestamp)).unwrap_err();
+            let refusal = check_window(pin(expires), witnessed.and_then(|lo| at_least(Timestamp(lo)))).unwrap_err();
             assert_eq!(refusal.code, OUT_OF_WINDOW);
             earliest_until(&refusal)
         };
@@ -914,7 +916,7 @@ mod tests {
         for (expires, witnessed, earliest) in [
             (20, Some(20), 21), (20, Some(50), 51), (20, Some(5), 21), (20, None, 21), (i64::MAX, Some(5), i64::MAX),
         ] {
-            assert_eq!(earliest_until(&expiry_refusal(Timestamp(expires), witnessed.map(Timestamp))), Some(Timestamp(earliest)));
+            assert_eq!(earliest_until(&expiry_refusal(Timestamp(expires), witnessed.and_then(|lo| at_least(Timestamp(lo))))), Some(Timestamp(earliest)));
         }
     }
 
@@ -923,17 +925,17 @@ mod tests {
         let held = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: None, cursor_started: None, class: PinClass::Read, settling: None, account: None };
         let pins = BTreeMap::from([(String::from("first"), held)]);
         let new = HistoryPinState { expires: Timestamp(30), at: Some(4), ..held };
-        let full = fold_pin("second", new, &pins, ONE_EACH, Some(Timestamp(19))).unwrap_err();
+        let full = fold_pin("second", new, &pins, ONE_EACH, at_least(Timestamp(19))).unwrap_err();
         assert_eq!(full.limit(), Some(LimitKind::PinRead));
         assert_eq!(refused_class(&full), Some(PinClass::Read));
         assert_eq!(full.context.get("pin").and_then(|pin| pin.as_str()), Some("second"), "the refusal names the requesting holder");
         assert_eq!(full.context.len(), 2, "the refusal discloses no other holder and no count");
-        assert_eq!(fold_pin("first", new, &pins, ONE_EACH, Some(Timestamp(19))).unwrap().at, held.at);
-        assert_eq!(fold_pin("first", new, &pins, ONE_EACH, Some(Timestamp(20))).unwrap(), new);
-        assert_eq!(fold_pin("second", new, &pins, ONE_EACH, Some(Timestamp(20))).unwrap(), new);
-        let late = fold_pin("second", held, &pins, ONE_EACH, Some(Timestamp(20))).unwrap_err();
+        assert_eq!(fold_pin("first", new, &pins, ONE_EACH, at_least(Timestamp(19))).unwrap().at, held.at);
+        assert_eq!(fold_pin("first", new, &pins, ONE_EACH, at_least(Timestamp(20))).unwrap(), new);
+        assert_eq!(fold_pin("second", new, &pins, ONE_EACH, at_least(Timestamp(20))).unwrap(), new);
+        let late = fold_pin("second", held, &pins, ONE_EACH, at_least(Timestamp(20))).unwrap_err();
         assert_eq!((late.code.clone(), earliest_until(&late)), (PIN_EXPIRY, Some(Timestamp(21))));
-        assert!(fold_pin("second", HistoryPinState { expires: Timestamp(21), ..held }, &pins, ONE_EACH, Some(Timestamp(20))).is_ok());
+        assert!(fold_pin("second", HistoryPinState { expires: Timestamp(21), ..held }, &pins, ONE_EACH, at_least(Timestamp(20))).is_ok());
 
         let started = Timestamp(19);
         let window = CursorPinWindow::starting(started, Some(held.time)).unwrap();
@@ -941,16 +943,16 @@ mod tests {
             expires: window.expires, at: Some(4), after: Some(2), cursor_started: Some(started), ..held
         };
         assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, ONE_EACH, 4, Some(started)).unwrap_err().kind, full.kind);
-        assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, ONE_EACH, 4, Some(Timestamp(20))).unwrap(), enrollment);
+        assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, ONE_EACH, 4, at_least(Timestamp(20))).unwrap(), enrollment);
         let durable_enrollment = HistoryPinState { class: PinClass::Durable, ..enrollment };
-        assert_eq!(fold_cursor_pin("cursor", durable_enrollment, &pins, ONE_EACH, 4, Some(Timestamp(20))).unwrap_err().code, CONFLICT,
+        assert_eq!(fold_cursor_pin("cursor", durable_enrollment, &pins, ONE_EACH, 4, at_least(Timestamp(20))).unwrap_err().code, CONFLICT,
             "a cursor enrollment is always a read hold");
 
         let census = PinAccount::of(b"census", 1);
         let charged = HistoryPinState { account: Some(census), ..enrollment };
         let wide = PinLimits { read: 8, durable: 8, system: 8 };
-        let enrolled = BTreeMap::from([(String::from("cursor"), fold_cursor_pin("cursor", charged, &pins, wide, 4, Some(Timestamp(20))).unwrap())]);
-        let refused = fold_cursor_pin("another cursor", charged, &enrolled, wide, 4, Some(Timestamp(20))).unwrap_err();
+        let enrolled = BTreeMap::from([(String::from("cursor"), fold_cursor_pin("cursor", charged, &pins, wide, 4, at_least(Timestamp(20))).unwrap())]);
+        let refused = fold_cursor_pin("another cursor", charged, &enrolled, wide, 4, at_least(Timestamp(20))).unwrap_err();
         assert_eq!(refused_account(&refused), Some(census.id), "a cursor enrollment is charged to its account, as a feed pin is");
     }
 
@@ -992,8 +994,8 @@ mod tests {
     fn an_armed_pin_waits_only_until_its_requests_fence() {
         let armed = PinSettling { request: settling_key(b"append"), on: SettlesOn::Refusal, fence: Timestamp(50) };
         assert!(!past_fence(armed, None));
-        assert!(!past_fence(armed, Some(Timestamp(49))), "below the fence the request may still be ordered");
-        assert!(past_fence(armed, Some(Timestamp(50))), "at the fence no grant orders it");
+        assert!(!past_fence(armed, at_least(Timestamp(49))), "below the fence the request may still be ordered");
+        assert!(past_fence(armed, at_least(Timestamp(50))), "at the fence no grant orders it");
         assert!(within_arm_fence(Some(Timestamp(50)), armed));
         assert!(!within_arm_fence(Some(Timestamp(51)), armed), "a window past the fence could be granted after it");
         assert!(!within_arm_fence(None, armed), "an unbounded request is never within a fence");
@@ -1001,9 +1003,9 @@ mod tests {
             time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: None, cursor_started: None, class: PinClass::Durable,
             settling: Some(armed), account: None,
         };
-        assert!(check_arm(pin.settling, Some(Timestamp(49))).is_ok());
-        assert_eq!(check_arm(pin.settling, Some(Timestamp(50))).unwrap_err().code, OUT_OF_WINDOW, "an arming on a passed fence is refused");
-        assert!(check_arm(None, Some(Timestamp(99))).is_ok());
+        assert!(check_arm(pin.settling, at_least(Timestamp(49))).is_ok());
+        assert_eq!(check_arm(pin.settling, at_least(Timestamp(50))).unwrap_err().code, OUT_OF_WINDOW, "an arming on a passed fence is refused");
+        assert!(check_arm(None, at_least(Timestamp(99))).is_ok());
     }
 
     /// `Budget.quotas_compose` over the read class: readers composed as accounts whose quotas sum within the class are
@@ -1087,7 +1089,7 @@ mod tests {
         ], "the register reads each asked account, in the order asked, by the same charge the quota is judged by");
         assert_eq!(register.occupancy.durable, 1);
         let expired = BTreeMap::from([(String::from("old"), HistoryPinState { expires: Timestamp(20), ..pin(None) })]);
-        assert!(fold_pin("new", pin(None), &expired, PinLimits { read: 8, durable: 8, system: 8 }, Some(Timestamp(20))).is_ok(),
+        assert!(fold_pin("new", pin(None), &expired, PinLimits { read: 8, durable: 8, system: 8 }, at_least(Timestamp(20))).is_ok(),
             "an expired pin charges nothing");
     }
 
@@ -1150,7 +1152,7 @@ mod tests {
         assert_eq!((register.free(PinClass::Read), register.free(PinClass::Durable), register.free(PinClass::System)),
             (DEFAULT_PIN_LIMITS.read - 1, DEFAULT_PIN_LIMITS.durable - 1, DEFAULT_PIN_LIMITS.system));
         assert_eq!(PinRegister { limits: ONE_EACH, occupancy: PinOccupancy { read: 1, durable: 1, system: 0 }, accounts: Vec::new() }.free(PinClass::Durable), 0);
-        assert_eq!(PinOccupancy::of(both.values(), Some(Timestamp(100))), PinOccupancy::default());
+        assert_eq!(PinOccupancy::of(both.values(), at_least(Timestamp(100))), PinOccupancy::default());
     }
 
     #[test]
@@ -1170,8 +1172,8 @@ mod tests {
         assert_eq!(renew(2, 21, PinClass::Read).unwrap(), Some(Timestamp(21)));
         assert_eq!(renew(3, 21, PinClass::Read).unwrap_err().code, CONFLICT);
         assert_eq!(renew(2, 21, PinClass::Durable).unwrap_err().code, CONFLICT);
-        assert!(pin.holds(Some(Timestamp(19))));
-        assert!(!pin.holds(Some(Timestamp(20))));
+        assert!(pin.holds(at_least(Timestamp(19))));
+        assert!(!pin.holds(at_least(Timestamp(20))));
     }
 
     #[test]
@@ -1212,11 +1214,12 @@ mod tests {
     #[test]
     fn cursor_pin_starting_for_rejects_enrollment_whose_warning_is_already_passed_by_upper_bound() {
         let started = Timestamp(10_000_000);
+        let (lower, upper) = (WitnessedLower::from_persisted_widened(started), WitnessedUpper::from_widened);
         let bounds = logkeeper_contract::ClockBounds::DEFAULT;
-        let ok = CursorPinWindow::starting_for(started, Timestamp(started.0 + 2_000_000), None, bounds).unwrap();
+        let ok = CursorPinWindow::starting_for(lower, upper(Timestamp(started.0 + 2_000_000)), None, bounds).unwrap();
         assert!(ok.warn_at > Timestamp(started.0 + 2_000_000));
         // If witnessed_upper already reaches warn_at (e.g. wide skew or cut near MAX_HISTORY_WINDOW), refuse.
-        let refused = CursorPinWindow::starting_for(started, ok.warn_at, None, bounds).unwrap_err();
+        let refused = CursorPinWindow::starting_for(lower, upper(ok.warn_at), None, bounds).unwrap_err();
         assert_eq!(refused.code, OUT_OF_WINDOW);
         // Invalid or excessive clock bounds whose uncertainty band covers the notice window are rejected.
         let invalid = logkeeper_contract::ClockBounds {
@@ -1225,7 +1228,7 @@ mod tests {
             max_rate_ppm: 500,
         };
         assert_eq!(
-            CursorPinWindow::starting_for(started, Timestamp(started.0 + 2_000_000), None, invalid).unwrap_err().code,
+            CursorPinWindow::starting_for(lower, upper(Timestamp(started.0 + 2_000_000)), None, invalid).unwrap_err().code,
             OUT_OF_WINDOW
         );
     }
@@ -1239,8 +1242,8 @@ mod tests {
         closed.close("p1", None);
         assert!(closed.rejects("p1", Timestamp(45), None));
         assert!(closed.holds("p0", None));
-        closed.close("new", Some(Timestamp(40)));
-        assert!(closed.holds("p1", Some(Timestamp(49))));
+        closed.close("new", at_least(Timestamp(40)));
+        assert!(closed.holds("p1", at_least(Timestamp(49))));
         assert!(!closed.holds("p0", None));
         assert_eq!(closed.entries().count(), MAX_CLOSED_PINS);
         closed.close("overflow", None);
@@ -1252,9 +1255,9 @@ mod tests {
     #[test]
     fn closed_pin_tombstones_merge_lapse_and_evict_deterministically() {
         assert!(closed_pin_holds(None, None));
-        assert!(closed_pin_holds(None, Some(Timestamp(1_000))));
-        assert!(closed_pin_holds(Some(Timestamp(50)), Some(Timestamp(49))));
-        assert!(!closed_pin_holds(Some(Timestamp(50)), Some(Timestamp(50))));
+        assert!(closed_pin_holds(None, at_least(Timestamp(1_000))));
+        assert!(closed_pin_holds(Some(Timestamp(50)), at_least(Timestamp(49))));
+        assert!(!closed_pin_holds(Some(Timestamp(50)), at_least(Timestamp(50))));
 
         assert_eq!(merge_closed_until(None, Some(Timestamp(50))), Some(Timestamp(50)));
         assert_eq!(merge_closed_until(Some(Timestamp(50)), None), Some(Timestamp(50)));

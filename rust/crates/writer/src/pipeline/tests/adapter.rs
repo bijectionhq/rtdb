@@ -3878,7 +3878,7 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
     collect_past_uploads(&cell, &log).await;
 
     let now = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst));
-    assert_eq!(writer.head().meta.live_pins(Some(now)).count(), 1, "the pin still stands");
+    assert_eq!(writer.head().meta.live_pins(Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(now))).count(), 1, "the pin still stands");
     assert_eq!(collector().root_holders(DATABASE, DATABASE, position).await.unwrap(), Default::default());
     assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }

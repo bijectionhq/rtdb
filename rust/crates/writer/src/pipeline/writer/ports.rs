@@ -142,7 +142,7 @@ pub(super) enum WriterControl {
     RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
     RecordedCensusAt { time: Option<Timestamp>, reply: Reply<(Aggregate, Timestamp)> },
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
-    RetentionFloor { witnessed: Option<Timestamp>, reply: Reply<RestorableFloor> },
+    RetentionFloor { witnessed: Option<rtdb_value::lapse::WitnessedLower>, reply: Reply<RestorableFloor> },
 }
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
@@ -1479,7 +1479,7 @@ impl WriterHandle {
         Ok(confirmed.then_some(region))
     }
 
-    pub async fn retention_floor(&self, witnessed: Option<Timestamp>) -> Result<RestorableFloor> {
+    pub async fn retention_floor(&self, witnessed: Option<rtdb_value::lapse::WitnessedLower>) -> Result<RestorableFloor> {
         self.call_control(|reply| WriterControl::RetentionFloor { witnessed, reply }).await
     }
 }

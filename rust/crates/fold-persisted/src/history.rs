@@ -133,6 +133,7 @@ use rtdb_value::{
     coord::{Cut, TimedCut, Version},
     error::{Anomaly, Result},
     id::TableRef,
+    lapse::WitnessedLower,
     timestamp::Timestamp,
 };
 use crate::meta::BranchTable;
@@ -571,6 +572,9 @@ impl IndexHead {
     /// The newest keeper-witnessed lower bound on now this head has folded.
     pub fn witnessed_lo(&self) -> Option<Timestamp> { self.witness.0 }
 
+    /// [`Self::witnessed_lo`] as the bound that ends a claim. It was widened once before it was folded.
+    pub fn witnessed_lower(&self) -> Option<WitnessedLower> { self.witness.0.map(WitnessedLower::from_persisted_widened) }
+
     pub fn admitted(&self) -> &AdmittedSchemas { &self.admitted }
 
     pub fn fork_pins(&self) -> &ForkPins { &self.lineage.fork_pins }
@@ -679,7 +683,7 @@ impl IndexHead {
 
     pub fn readable_window(&self) -> std::time::Duration { self.retention.readable_window() }
 
-    pub fn live_scoped_hold_floor(&self, witnessed: Option<Timestamp>) -> Option<Timestamp> {
+    pub fn live_scoped_hold_floor(&self, witnessed: Option<WitnessedLower>) -> Option<Timestamp> {
         self.retention.live_scoped_hold_floor(witnessed)
     }
 
@@ -696,7 +700,7 @@ impl IndexHead {
     /// Folds the keeper witness of the entry's header: the bound never falls, and the pins it passes expire.
     fn witness(&mut self, lo: Timestamp) {
         self.witness.witness(lo);
-        self.retention.expire_pins(self.witness.0);
+        self.retention.expire_pins(self.witnessed_lower());
     }
 
     /// Routes one read-relevant section to the register that owns it. `previous` is the cut the entry folds over, at
@@ -726,13 +730,13 @@ impl IndexHead {
                     account: record.account,
                 };
                 if pin.cursor_started.is_some() {
-                    self.retention.apply_cursor_pin(record.name, pin, position, self.witness.0, self.limits.pins)?;
+                    self.retention.apply_cursor_pin(record.name, pin, position, self.witnessed_lower(), self.limits.pins)?;
                 } else {
-                    self.retention.apply_pin(record.name, pin, self.witness.0, self.limits.pins)?;
+                    self.retention.apply_pin(record.name, pin, self.witnessed_lower(), self.limits.pins)?;
                 }
             }
-            IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witness.0),
-            IndexFamily::HistoryPinRequestRefused(record) => self.retention.refuse_request(&record.request, self.witness.0),
+            IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witnessed_lower()),
+            IndexFamily::HistoryPinRequestRefused(record) => self.retention.refuse_request(&record.request, self.witnessed_lower()),
             IndexFamily::HistoryWindow(record) => self.retention.set_window(record.micros)?,
             IndexFamily::HistoryFloorRaised(record) => {
                 self.retention.raise_floor(retention::RaisedFloor {

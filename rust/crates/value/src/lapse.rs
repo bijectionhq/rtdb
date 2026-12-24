@@ -19,11 +19,19 @@
 //! lease and clock judgment (Kernel8 lane 01, C15-02). This module only converts RTDB's [`Timestamp`] and
 //! [`Duration`] to microseconds and delegates: `Timestamp(t)` is `t` µs, elapsed times and budgets round up to whole
 //! microseconds, and a lease length or notice window rounds down, so no conversion lengthens a lease.
+//!
+//! A reading of keeper time has a side, and each judgement takes one side only:
+//! - [`WitnessedLower`], "it is certainly later than this", ends a claim ([`lapsed`], [`answering`], [`expired_deadline`]).
+//! - [`WitnessedUpper`], "it is certainly not yet later than this", lets its holder still act ([`before`],
+//!   [`before_reserve`]).
+//!
+//! The two do not convert into each other and have no order between them, and a bare [`Timestamp`] is neither. A
+//! [`Duration`] is a span of one host's own clock ([`held_for`]) and is judged against no deadline here.
 
 use std::time::Duration;
 
 mod deadline;
-pub use deadline::{Answering, arm_less, before, before_reserve, lapsed};
+pub use deadline::{Answering, arm_less};
 
 /// The lease composition and its settlement line, for every RTDB lease whose fence is not a timestamp (a read witness's
 /// cut: `rtdb_reclaim_ledger::held_answers`).
@@ -53,7 +61,7 @@ fn micros_down(duration: Duration) -> u64 {
 
 /// Tier 1 (RTDB adapter): a raw, unmargined keeper lower-bound timestamp.
 ///
-/// Cannot be passed to [`lapsed_deadline`] without widening ONCE via
+/// Cannot be passed to [`lapsed`] without widening ONCE via
 /// [`Self::widen_once`] into a [`WitnessedLower`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RawSignedLower(Timestamp);
@@ -108,22 +116,88 @@ impl WitnessedLower {
     }
 }
 
-/// Typed one lapse law: true iff a widened-once [`WitnessedLower`] is present
-/// and at or past `deadline`. Silence (`None`) never lapses.
+/// A keeper-witnessed upper bound on the start of the round that gave it, already widened once: what is judged at it
+/// began no later. Only a fresh one lets a holder act, because the bound says nothing about a later instant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WitnessedUpper(Timestamp);
+
+impl WitnessedUpper {
+    /// The upper end of a round whose clock margin is already added.
+    pub const fn from_widened(widened: Timestamp) -> Self {
+        Self(widened)
+    }
+
+    /// A decision time that its writer assigned at or after the upper bound of its round (`rtdb_writer`
+    /// `grant_witnessed`), so it bounds the start of that round as well.
+    pub const fn from_decided(decided: Timestamp) -> Self {
+        Self(decided)
+    }
+
+    pub const fn as_timestamp(self) -> Timestamp {
+        self.0
+    }
+}
+
+/// The one lapse law: true iff a [`WitnessedLower`] is present and at or past `deadline`. Silence (`None`) never lapses.
 ///
-/// Passing a raw [`RawSignedLower`] or bare [`Timestamp`] fails to compile:
+/// ```
+/// use rtdb_value::{lapse::{WitnessedLower, lapsed}, timestamp::Timestamp};
+/// assert!(lapsed(Timestamp(100), Some(WitnessedLower::from_persisted_widened(Timestamp(100)))));
+/// ```
 ///
-/// ```compile_fail
-/// use rtdb_value::lapse::{IrreversibleDeadline, RawSignedLower, lapsed_deadline};
-/// use rtdb_value::timestamp::Timestamp;
-/// let raw = RawSignedLower::from_raw(Timestamp(100));
-/// let _ = lapsed_deadline(IrreversibleDeadline::at(100), Some(raw));
+/// An upper bound can be past a deadline that true time has not reached, so it ends nothing:
+///
+/// ```compile_fail,E0308
+/// use rtdb_value::{lapse::{WitnessedUpper, lapsed}, timestamp::Timestamp};
+/// lapsed(Timestamp(100), Some(WitnessedUpper::from_widened(Timestamp(100))));
+/// ```
+///
+/// Neither does a bound without its clock margin, nor a time that says no side:
+///
+/// ```compile_fail,E0308
+/// use rtdb_value::{lapse::{RawSignedLower, lapsed}, timestamp::Timestamp};
+/// lapsed(Timestamp(100), Some(RawSignedLower::from_raw(Timestamp(100))));
+/// ```
+///
+/// ```compile_fail,E0308
+/// use rtdb_value::{lapse::lapsed, timestamp::Timestamp};
+/// lapsed(Timestamp(100), Some(Timestamp(100)));
 /// ```
 ///
 /// The judgement is Logkeeper's "past" at the floor (`logkeeper_law::witness_passed`, Lean
 /// `Logkeeper.WitnessedTime.Witness.passed`, laws `PassedSound` and `PassedComplete`).
-pub fn lapsed_deadline(deadline: IrreversibleDeadline, witnessed_lo: Option<WitnessedLower>) -> bool {
-    lapsed(Timestamp(deadline.as_micros()), witnessed_lo.map(WitnessedLower::as_timestamp))
+pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<WitnessedLower>) -> bool {
+    deadline::lapsed(deadline, witnessed_lo.map(WitnessedLower::as_timestamp))
+}
+
+/// Whether a holder may still act under `deadline`: the [`WitnessedUpper`] of a fresh round lies strictly before it.
+///
+/// ```
+/// use rtdb_value::{lapse::{WitnessedUpper, before}, timestamp::Timestamp};
+/// assert!(before(Timestamp(100), WitnessedUpper::from_widened(Timestamp(99))));
+/// ```
+///
+/// A lower bound can lie far behind true time, so it lets nobody act:
+///
+/// ```compile_fail,E0308
+/// use rtdb_value::{lapse::{WitnessedLower, before}, timestamp::Timestamp};
+/// before(Timestamp(100), WitnessedLower::from_persisted_widened(Timestamp(99)));
+/// ```
+///
+/// The judgement is Logkeeper's "not yet" at the ceiling (`logkeeper_law::witness_before`).
+pub fn before(deadline: Timestamp, witnessed_upper: WitnessedUpper) -> bool {
+    deadline::before(deadline, witnessed_upper.0)
+}
+
+/// Whether a witnessed upper bound leaves more than `reserve` before the deadline that is `recorded` after `ceiling`, in
+/// whole microseconds. A deadline that the range does not hold leaves nothing.
+///
+/// ```compile_fail,E0308
+/// use rtdb_value::{lapse::{WitnessedLower, before_reserve}, timestamp::Timestamp};
+/// before_reserve(Timestamp(0), 100, 10, WitnessedLower::from_persisted_widened(Timestamp(50)));
+/// ```
+pub fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, witnessed_upper: WitnessedUpper) -> bool {
+    deadline::before_reserve(ceiling, recorded, reserve, witnessed_upper.0)
 }
 
 /// The deadline `duration` after `ceiling`, a keeper-witnessed upper bound on the start of the span it arms from:
@@ -138,8 +212,8 @@ pub fn arm(ceiling: Timestamp, duration: Duration) -> Option<Timestamp> {
 
 /// Whether evidence whose last claim starts at `last` can still be asked for, when every claim on it lasts at most
 /// `retention`. It ends only once each of them has lapsed at `witnessed`.
-pub fn answering(last: Timestamp, retention: Duration, witnessed: Option<Timestamp>) -> Answering {
-    deadline::answering(last, parts(retention), witnessed)
+pub fn answering(last: Timestamp, retention: Duration, witnessed: Option<WitnessedLower>) -> Answering {
+    deadline::answering(last, parts(retention), witnessed.map(WitnessedLower::as_timestamp))
 }
 
 pub use logkeeper_law::Stamp;
@@ -154,8 +228,8 @@ pub fn stamp(ceiling: Option<Timestamp>, floor: Timestamp) -> Option<Stamp> {
 
 /// Return the exact armed deadline only when the folded witness reaches
 /// it. Neither an unrepresentable deadline nor silence can expire a claim.
-pub fn expired_deadline(time: Timestamp, retention: Duration, witnessed: Option<Timestamp>) -> Option<Timestamp> {
-    deadline::expired_deadline(time, parts(retention), witnessed)
+pub fn expired_deadline(time: Timestamp, retention: Duration, witnessed: Option<WitnessedLower>) -> Option<Timestamp> {
+    deadline::expired_deadline(time, parts(retention), witnessed.map(WitnessedLower::as_timestamp))
 }
 
 /// The true-time wait covering a local monotonic/boot clock duration `duration` (rounded up to whole microseconds):
@@ -211,12 +285,20 @@ pub fn renewal_notice_sufficient(
 mod tests {
     use super::*;
 
+    const fn lower(micros: i64) -> Option<WitnessedLower> {
+        Some(WitnessedLower::from_persisted_widened(Timestamp(micros)))
+    }
+
+    const fn upper(micros: i64) -> WitnessedUpper {
+        WitnessedUpper::from_widened(Timestamp(micros))
+    }
+
     #[test]
     fn only_a_witnessed_lower_bound_at_or_past_the_deadline_lapses_a_claim() {
         assert!(!lapsed(Timestamp(10), None), "silence never lapses a claim");
-        assert!(!lapsed(Timestamp(10), Some(Timestamp(9))));
-        assert!(lapsed(Timestamp(10), Some(Timestamp(10))));
-        assert!(lapsed(Timestamp(10), Some(Timestamp(11))));
+        assert!(!lapsed(Timestamp(10), lower(9)));
+        assert!(lapsed(Timestamp(10), lower(10)));
+        assert!(lapsed(Timestamp(10), lower(11)));
     }
 
     #[test]
@@ -232,11 +314,11 @@ mod tests {
         let retention = Duration::new(1, 1);
         let start = Timestamp(-1_000_000);
         assert_eq!(expired_deadline(start, retention, None), None);
-        assert_eq!(expired_deadline(start, retention, Some(Timestamp(0))), None);
-        assert_eq!(expired_deadline(start, retention, Some(Timestamp(1))), Some(Timestamp(1)));
-        assert_eq!(expired_deadline(start, retention, Some(Timestamp(9))), Some(Timestamp(1)));
+        assert_eq!(expired_deadline(start, retention, lower(0)), None);
+        assert_eq!(expired_deadline(start, retention, lower(1)), Some(Timestamp(1)));
+        assert_eq!(expired_deadline(start, retention, lower(9)), Some(Timestamp(1)));
         let last = Timestamp(i64::MAX);
-        assert_eq!(expired_deadline(last, retention, Some(last)), None);
+        assert_eq!(expired_deadline(last, retention, lower(last.0)), None);
     }
 
     #[test]
@@ -253,9 +335,9 @@ mod tests {
 
     #[test]
     fn before_is_judged_strictly_at_the_witnessed_upper_bound() {
-        assert!(before(Timestamp(10), Timestamp(9)));
-        assert!(!before(Timestamp(10), Timestamp(10)));
-        assert!(!before(Timestamp(10), Timestamp(11)));
+        assert!(before(Timestamp(10), upper(9)));
+        assert!(!before(Timestamp(10), upper(10)));
+        assert!(!before(Timestamp(10), upper(11)));
     }
 
     #[test]
@@ -265,7 +347,7 @@ mod tests {
         // The mathematical floor is i64::MIN. Clamping the margin
         // to i64::MAX would manufacture evidence for deadline zero.
         assert_eq!(raw.widen_once(wide), None);
-        assert!(!lapsed_deadline(IrreversibleDeadline::at(0), raw.widen_once(wide)));
+        assert!(!lapsed(Timestamp(0), raw.widen_once(wide)));
         let earliest = RawSignedLower::from_raw(Timestamp(i64::MIN));
         assert_eq!(earliest.widen_once(ClockBounds::DEFAULT), None);
     }
@@ -273,29 +355,29 @@ mod tests {
     #[test]
     fn raw_signed_lower_widens_once_before_lapsing_an_irreversible_deadline() {
         let bounds = ClockBounds::DEFAULT;
-        let deadline = IrreversibleDeadline::at(10_000_000);
-        assert!(!lapsed_deadline(deadline, None));
+        let deadline = Timestamp(10_000_000);
+        assert!(!lapsed(deadline, None));
 
         // Raw keeper lower bound at deadline is still within the 1.5s ahead margin: does not lapse once widened.
         let at_deadline = RawSignedLower::from_raw(Timestamp(10_000_000)).widen_once(bounds).unwrap();
         assert_eq!(at_deadline.as_micros(), 8_500_000);
-        assert!(!lapsed_deadline(deadline, Some(at_deadline)));
+        assert!(!lapsed(deadline, Some(at_deadline)));
 
         let one_before = RawSignedLower::from_raw(Timestamp(10_000_000 + DEFAULT_MAX_AHEAD_US as i64 - 1))
             .widen_once(bounds)
             .unwrap();
-        assert!(!lapsed_deadline(deadline, Some(one_before)));
+        assert!(!lapsed(deadline, Some(one_before)));
 
         let at_margin = RawSignedLower::from_raw(Timestamp(10_000_000 + DEFAULT_MAX_AHEAD_US as i64))
             .widen_once(bounds)
             .unwrap();
         assert_eq!(at_margin.as_micros(), 10_000_000);
-        assert!(lapsed_deadline(deadline, Some(at_margin)));
+        assert!(lapsed(deadline, Some(at_margin)));
 
         // DurableTimeFact preserves widened_lo directly without double subtraction.
         let fact = DurableTimeFact::from_persisted(at_margin.as_micros(), None, bounds).unwrap();
         assert_eq!(WitnessedLower::from_durable_fact(fact), at_margin);
-        assert!(lapsed_deadline(deadline, Some(WitnessedLower::from_durable_fact(fact))));
+        assert!(lapsed(deadline, Some(WitnessedLower::from_durable_fact(fact))));
     }
 
     #[test]

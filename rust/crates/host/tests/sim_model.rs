@@ -1142,7 +1142,7 @@ impl World {
             host,
             begun,
             decided_at,
-            |fence| rtdb_value::lapse::before(Timestamp(fence), witness.upper()),
+            |fence| rtdb_value::lapse::before(Timestamp(fence), witness.witnessed_upper()),
             |fence| rtdb_log::WitnessedDeadline::from_micros(fence).judge(witness) == logkeeper_contract::DeadlineVerdict::Past,
         );
         self.verdict(phase, verdict);
@@ -1154,14 +1154,14 @@ impl World {
             host,
             begun,
             decided_at,
-            |fence| rtdb_value::lapse::before(Timestamp(fence), witness.upper()),
+            |fence| rtdb_value::lapse::before(Timestamp(fence), witness.witnessed_upper()),
             |fence| {
                 let settling = rtdb_history::history_pin::PinSettling {
                     request: [0; 32],
                     on: rtdb_history::history_pin::SettlesOn::Refusal,
                     fence: Timestamp(fence),
                 };
-                rtdb_history::history_pin::past_fence(settling, Some(witness.lower()))
+                rtdb_history::history_pin::past_fence(settling, Some(witness.witnessed_lower()))
             },
         );
         self.verdict(phase, verdict);

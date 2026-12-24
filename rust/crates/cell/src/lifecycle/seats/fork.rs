@@ -673,12 +673,11 @@ impl Seats {
             return Ok(false);
         };
         let witness = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
-        let (lower, upper) = (witness.lo_micros(), witness.hi_micros());
         // The terminal retention is a lease the ended parent's forks hold: only the keeper-witnessed lower bound lapses it.
-        if rtdb_value::lapse::lapsed(Timestamp(until), Some(Timestamp(lower))) {
+        if rtdb_value::lapse::lapsed(Timestamp(until), Some(witness.safe_lower())) {
             return Ok(false);
         }
-        if !rtdb_value::lapse::before(Timestamp(until), Timestamp(upper)) {
+        if !rtdb_value::lapse::before(Timestamp(until), witness.safe_upper()) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION_OVERLAP, "Keeper time overlaps the parent's terminal retention deadline; retry the fork"));
         }
         let floor = RestorableFloor::from_head(head).map_err(log_error)?;

@@ -21,7 +21,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "pin-floor", "embedded feed refuses through the same close register",
-            "self.retention.closed.rejects(&name, request.until, self.retention.witnessed_lo)", ("false",),
+            "self.retention.closed.rejects(&name, request.until, self.retention.lapse_bound())", ("false",),
         )
 
     def test_a_top_page_hides_behind_its_own_salt(self):
@@ -2950,8 +2950,8 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             "fold-meta",
             "a HistoryPin section routes only to retention, at the version it was logged at unless it renews an earlier one",
-            "self.retention.apply_cursor_pin(record.name, pin, position, self.witness.0, self.limits.pins)?;",
-            ("self.retention.apply_pin(record.name, pin, self.witness.0, self.limits.pins)?;",),
+            "self.retention.apply_cursor_pin(record.name, pin, position, self.witnessed_lower(), self.limits.pins)?;",
+            ("self.retention.apply_pin(record.name, pin, self.witnessed_lower(), self.limits.pins)?;",),
         )
         self.check_rejected_replacements(
             "fold-meta",
@@ -2963,15 +2963,15 @@ class HistoryShellTests(ShellCase):
         body = (
             "    fn witness(&mut self, lo: Timestamp) {\n"
             "        self.witness.witness(lo);\n"
-            "        self.retention.expire_pins(self.witness.0);\n"
+            "        self.retention.expire_pins(self.witnessed_lower());\n"
             "    }"
         )
         self.check_rejected_replacements(
             "fold-meta", "Witnessed expires pins at the newly folded lower bound",
             body, (body.replace(
                 "        self.witness.witness(lo);\n"
-                "        self.retention.expire_pins(self.witness.0);",
-                "        self.retention.expire_pins(self.witness.0);\n"
+                "        self.retention.expire_pins(self.witnessed_lower());",
+                "        self.retention.expire_pins(self.witnessed_lower());\n"
                 "        self.witness.witness(lo);",
             ),),
         )
@@ -3414,7 +3414,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",
-            "require_within(deadline, now.upper())", ("require_within(deadline, now.lower())",),
+            "require_within(deadline, now.witnessed_upper())",
+            ("require_within(deadline, WitnessedUpper::from_widened(now.lower()))",),
         )
         self.check_rejected_replacements(
             shell, "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",

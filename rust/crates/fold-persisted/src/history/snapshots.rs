@@ -1344,7 +1344,7 @@ mod tests {
         retention.apply_cursor_pin("cursor".into(), HistoryPinState {
             time: Timestamp(10), expires: window.expires, at: Some(4), after: Some(3), cursor_started: Some(Timestamp(20)), class: rtdb_history::history_pin::PinClass::Read,
             settling: None, account: None,
-        }, 4, Some(Timestamp(20)), rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 })?;
+        }, 4, Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(20))), rtdb_history::history_pin::PinLimits { read: 8, durable: 8, system: 8 })?;
         let hold = ScopedHold {
             id: [8; 16], owner: [7; 32], basis: Basis::new([1; 16], 2), valid_at: Timestamp(5), expires_at: Timestamp(50),
             publication: PublicationAddress { table: 3, iid: Iid([4; 16]) }, publication_written: Basis::new([1; 16], 1),

@@ -2847,7 +2847,7 @@ class TransactionShellTests(ShellCase):
             ("release replay skips positions undone by restore and applies the shared receipt expiry",
              "if head.undone_restore(position).is_some() {", "if false {"),
             ("release replay skips positions undone by restore and applies the shared receipt expiry",
-             "rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lo())?;", ""),
+             "rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lower())?;", ""),
             ("restoring clears pending stock and retains the release ledger",
              "Self { open: None, release_ledger: self.release_ledger.clone() }", "Self::EMPTY"),
             ("the closing record installs K6 before submission to the log",
@@ -3707,7 +3707,7 @@ class TransactionShellTests(ShellCase):
              "Ok(self.retry_fingerprint(&self.canonical_request_at(anchor)?))",
              ("Ok(self.retry_fingerprint(&self.canonical_request()?))",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
-             "retained.at_floor(key, retention, meta.effective_retry_floor()).body()?", ("retained.body()?",)),
+             "retained.at_floor(key, retention, meta.witnessed_lower()).body()?", ("retained.body()?",)),
             ("expiry retains the deadline of the original or redacted row",
              "|stored| stored.receipt.system_time,", ("|stored| Timestamp(0),",)),
             ("expiry retains the deadline of the original or redacted row",
@@ -5399,7 +5399,7 @@ class TransactionShellTests(ShellCase):
         shell = "generation-floor"
         for law, original, mutant in (
             ("a generation publication expires at its exclusive cutoff",
-             "rtdb_value::lapse::before(self.before, decided)", "decided <= self.before"),
+             "rtdb_value::lapse::before(self.before, rtdb_value::lapse::WitnessedUpper::from_decided(decided))", "decided <= self.before"),
             ("series masks derive from exact effects after folding edits",
              "let closed = crate::record_effect::closed_by(effects);",
              "let closed = Vec::new();"),

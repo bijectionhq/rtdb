@@ -137,7 +137,7 @@ impl Retained<StoredReceipt> {
     /// Project the selected row at the folded floor before comparing a request.
     /// Bounded keys were judged before lookup. For perpetual keys a lapsed
     /// answer still occupies its slot, even after undo or erasure.
-    pub(super) fn at_floor(self, key: &RetryIdentity, retention: std::time::Duration, witnessed: Option<Timestamp>) -> Self {
+    pub(super) fn at_floor(self, key: &RetryIdentity, retention: std::time::Duration, witnessed: Option<rtdb_value::lapse::WitnessedLower>) -> Self {
         self.at_deadline(
             key.horizon(),
             |stored| stored.receipt.system_time,
@@ -294,7 +294,7 @@ pub(crate) fn lookup_view<T>(
 }
 
 pub fn require_retained_staging_release(
-    release: rtdb_fold_persisted::history::StagingRelease, retention: std::time::Duration, witnessed: Option<Timestamp>,
+    release: rtdb_fold_persisted::history::StagingRelease, retention: std::time::Duration, witnessed: Option<rtdb_value::lapse::WitnessedLower>,
 ) -> Result<()> {
     if super::adapter_resolve::expired_deadline(release.decided_at, retention, witnessed).is_some() { return Err(expired_publication()); }
     Ok(())
@@ -340,7 +340,7 @@ impl TransactState {
             if !stored.consumed_publication() { return Ok(()); }
             let meta = &self.head().meta;
             let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-            if let Retained::Expired { .. } = Retained::Body(stored).at_floor(key, retention, meta.effective_retry_floor()) { return Err(expired_publication()); }
+            if let Retained::Expired { .. } = Retained::Body(stored).at_floor(key, retention, meta.witnessed_lower()) { return Err(expired_publication()); }
             Err(conflicting_key())
         })
     }
@@ -354,7 +354,7 @@ impl TransactState {
             let retained = find_receipt(reads, key, None)?;
             let meta = &self.head().meta;
             let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-            let row = retained.map(|row| row.at_floor(key, retention, meta.effective_retry_floor()));
+            let row = retained.map(|row| row.at_floor(key, retention, meta.witnessed_lower()));
             let refusal = match publication_step(row, intent) {
                 ReceiptStep::Proceed => return Ok(None),
                 ReceiptStep::Replay(original) => return Ok(Some(original.into_replay())),
@@ -414,7 +414,7 @@ impl TransactState {
                 ReceiptMatch::AdapterFingerprint(fingerprint) => {
                     let meta = &self.head().meta;
                     let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
-                    let stored = retained.at_floor(key, retention, meta.effective_retry_floor()).body()?;
+                    let stored = retained.at_floor(key, retention, meta.witnessed_lower()).body()?;
                     if !stored.compare(fingerprint) || (stored.receipt.adapter.is_none() && !stored.receipt.sources_retired()) {
                         return Err(conflicting_key());
                     }

@@ -120,7 +120,7 @@ impl Retention {
     /// The lowest history floor of the folded scoped holds not expired once keeper-witnessed true-time lower bound
     /// `witnessed` is past their expiry (the one lapse law, [`rtdb_value::lapse::lapsed`]): what a collector keeps root
     /// objects for. With no witness every folded hold counts, which retires late, never early.
-    pub fn live_scoped_hold_floor(&self, witnessed: Option<Timestamp>) -> Option<Timestamp> {
+    pub fn live_scoped_hold_floor(&self, witnessed: Option<rtdb_value::lapse::WitnessedLower>) -> Option<Timestamp> {
         self.scoped.values()
             .filter(|held| !rtdb_value::lapse::lapsed(held.hold.expires_at, witnessed))
             .map(|held| held.floor)
@@ -138,8 +138,9 @@ impl Retention {
     /// bound, never a host wall clock or upper bound) are retired by [`rtdb_value::lapse::lapsed`], then it takes or
     /// releases its hold.
     pub(crate) fn hold_scoped(&mut self, edit: &ScopedHoldEdit) {
+        let observed = rtdb_value::lapse::WitnessedLower::from_persisted_widened(edit.observed_at);
         let expired = self.scoped.iter()
-            .filter(|(_, held)| rtdb_value::lapse::lapsed(held.hold.expires_at, Some(edit.observed_at)))
+            .filter(|(_, held)| rtdb_value::lapse::lapsed(held.hold.expires_at, Some(observed)))
             .map(|(&id, _)| id).collect::<Vec<_>>();
         for id in expired {
             self.scoped.remove(&id);
@@ -188,8 +189,9 @@ mod tests {
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([(SystemColumn::WrittenBasis.name().into(), Value::Binary(written.to_bytes().to_vec()))])),
         };
-        assert_eq!(meta.retention().live_scoped_hold_floor(Some(Timestamp(999))), Some(Timestamp::MIN));
-        assert_eq!(meta.retention().live_scoped_hold_floor(Some(Timestamp(1_000))), None, "an expired hold the fold still holds keeps nothing");
+        let lower = |micros| Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(micros)));
+        assert_eq!(meta.retention().live_scoped_hold_floor(lower(999)), Some(Timestamp::MIN));
+        assert_eq!(meta.retention().live_scoped_hold_floor(lower(1_000)), None, "an expired hold the fold still holds keeps nothing");
         assert_eq!(meta.retention().live_scoped_hold_floor(None), Some(Timestamp::MIN), "unwitnessed, every folded hold counts");
         meta.check_scoped_hold_view([1; 16], [2; 32], Timestamp(10), written, Some(&row(7)))?;
         assert!(meta.open_scoped_hold([1; 16], [2; 32], Timestamp(10), Some(&row(7))).is_ok());

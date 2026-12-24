@@ -252,7 +252,7 @@ impl WriterCore {
         let body = if let Some(lease) = body.stage_lease() {
             let until = match lease { StageLease::Requested { until } | StageLease::Admitted { until, .. } => until };
             let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
-            if !rtdb_value::lapse::before(until, witnessed.upper()) || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS) {
+            if !rtdb_value::lapse::before(until, witnessed.witnessed_upper()) || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS) {
                 return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                     "A stage lease must expire after the keeper witness and within thirty seconds"));
             }

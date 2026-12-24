@@ -70,7 +70,7 @@ pub struct OwedPack {
 impl OwedPack {
     /// Whether the pack was already free of retries for `margin` at `lower`, a keeper-witnessed lower bound on now. A pack
     /// without a time counts as overdue, since nothing else would report it.
-    pub fn overdue(&self, margin: std::time::Duration, lower: Timestamp) -> bool {
+    pub fn overdue(&self, margin: std::time::Duration, lower: lapse::WitnessedLower) -> bool {
         self.committed.is_none_or(|time| {
             matches!(lapse::answering(time, RECEIPT_RETENTION.saturating_add(margin), Some(lower)), lapse::Answering::Ended)
         })
@@ -268,7 +268,7 @@ impl<'a> Archive<'a> {
     /// ([`super::collection::CollectionRecords::segments_owed_a_drop`]). When every keeper of such a segment is lost, only a
     /// pack still describes it, and without a description its key can never be destroyed.
     #[allow(clippy::indexing_slicing, reason = "`whole_prefix` returns at most the cut that `seek` made.")]
-    pub async fn evidence_bound(&self, floor: Lsn, lower: Option<Timestamp>, owed: &BTreeSet<u128>) -> Result<EvidenceBound> {
+    pub async fn evidence_bound(&self, floor: Lsn, lower: Option<lapse::WitnessedLower>, owed: &BTreeSet<u128>) -> Result<EvidenceBound> {
         let (manifest, _) = self.manifest().await?;
         let mut passed = manifest.retired_through;
         // The mark that collection leaves speaks for every record below it, so no pack goes past a missing one.
@@ -581,9 +581,10 @@ mod tests {
     fn an_owed_pack_is_overdue_a_margin_after_its_last_retry_ended() {
         let day = RECEIPT_RETENTION.as_micros() as i64;
         let pack = |committed| OwedPack { segment: 1, committed };
-        assert!(!pack(Some(Timestamp(0))).overdue(RECEIPT_RETENTION, Timestamp(day + 1)));
-        assert!(pack(Some(Timestamp(0))).overdue(RECEIPT_RETENTION, Timestamp(3 * day)));
-        assert!(pack(None).overdue(RECEIPT_RETENTION, Timestamp(0)));
+        let lower = |micros| lapse::WitnessedLower::from_persisted_widened(Timestamp(micros));
+        assert!(!pack(Some(Timestamp(0))).overdue(RECEIPT_RETENTION, lower(day + 1)));
+        assert!(pack(Some(Timestamp(0))).overdue(RECEIPT_RETENTION, lower(3 * day)));
+        assert!(pack(None).overdue(RECEIPT_RETENTION, lower(0)));
     }
 
     #[tokio::test]

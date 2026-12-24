@@ -1572,7 +1572,7 @@ class ProtocolsShellTests(ShellCase):
         law = "the single-owner writer admits cursor pins at a retained cut against fresh keeper time"
         for original, replacement in (
             ("after.0 < floor.position || after.0 > newest", "after.0 > newest"),
-            ("let window = CursorPinWindow::starting_for(started, witnessed.upper(), time, witnessed.clock_bounds())?;", "let window = CursorPinWindow::starting_for(started, witnessed.lower(), time, witnessed.clock_bounds())?;"),
+            ("let window = CursorPinWindow::starting_for(started, witnessed.witnessed_upper(), time, witnessed.clock_bounds())?;", "let window = CursorPinWindow::starting_for(started, WitnessedUpper::from_widened(witnessed.lower()), time, witnessed.clock_bounds())?;"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
 

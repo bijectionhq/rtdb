@@ -113,7 +113,7 @@ impl GenerationLease {
     /// (`rtdb_value::lapse::before`, `logkeeper_law::witness_before`). The issuer arms `before` at a witnessed floor, so
     /// an admitted decision truly comes within one window of the issue on X-7 alone; no host clock reaches it.
     pub fn at(&self, decided: Timestamp) -> Option<LiveGenerations<'_>> {
-        rtdb_value::lapse::before(self.before, decided).then_some(LiveGenerations(&self.generations))
+        rtdb_value::lapse::before(self.before, rtdb_value::lapse::WitnessedUpper::from_decided(decided)).then_some(LiveGenerations(&self.generations))
     }
 
     /// Fixed receipt, exclusive Unix microseconds, then strictly ordered

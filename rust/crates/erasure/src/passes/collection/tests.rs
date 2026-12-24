@@ -120,7 +120,7 @@ impl crate::ParkedFloorReader for NoopParkedFloor {
         &self,
         _log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<Head>,
-        _witnessed: rtdb_value::timestamp::Timestamp,
+        _witnessed: rtdb_value::lapse::WitnessedLower,
     ) -> rtdb_value::error::Result<rtdb_log::restorable_floor::RestorableFloor> {
         rtdb_log::restorable_floor::RestorableFloor::from_head(head).map_err(rtdb_log::log_anomaly)
     }
@@ -3481,7 +3481,7 @@ mod erase_retirement {
             writing.authorize(&allocated).await.unwrap();
         }
         lineage::open_birth_edge(&cell.store, DATABASE, CHILD, EXPIRED, replacement, EXPIRED + 100, None).await.unwrap();
-        let expired = Some(rtdb_value::timestamp::Timestamp(EXPIRED + 100));
+        let expired = Some(rtdb_value::lapse::WitnessedLower::from_persisted_widened(rtdb_value::timestamp::Timestamp(EXPIRED + 100)));
         for (owner, left) in [(first_owner, lineage::AttemptEdge::Absent), (replacement, lineage::AttemptEdge::Closed)] {
             assert_eq!(lineage::close_birth_edge(&cell.store, DATABASE, CHILD, owner, expired).await.unwrap(), left);
         }

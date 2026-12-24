@@ -57,7 +57,7 @@
         "a join takes the higher floor of both maps": "if self\\.is_empty\\(\\) \\{\\s*\\*self = other\\.clone\\(\\);\\s*\\} else if held::any_rises\\(&self\\.0, &other\\.0\\) \\{\\s*held::join\\(Arc::make_mut\\(&mut self\\.0\\), &other\\.0\\);\\s*\\}",
         "a write below its current generation floor never commits": "held::admit\\(&self\\.0, predecessor, publication\\.map\\(\\|live\\| live\\.0\\), units\\)\\.map_err\\(\\|refused\\| match refused\\.why \\{\\s*Denied::Unproved => Refusal::EvidenceUnavailable,\\s*Denied::Below\\(floor\\) => Refusal::GenerationBelowFloor \\{\\s*mutation, protection: refused\\.unit\\.protection, generation: refused\\.unit\\.generation, floor,\\s*\\},\\s*\\}\\)\\s*\\}",
         "an arm closes the generation of every unit that it erases": "let mut raised = BTreeMap::new\\(\\);\\s*for op in ops \\{\\s*if let Mutation::Erase\\(erase\\) = op \\{ held::close_named\\(&mut raised, &erase\\.units\\); \\}\\s*\\}\\s*Self\\(Arc::new\\(raised\\)\\)",
-        "a generation publication expires at its exclusive cutoff": "pub fn at\\(&self, decided: Timestamp\\) -> Option<LiveGenerations<'_>> \\{\\s*rtdb_value::lapse::before\\(self\\.before, decided\\)\\.then_some\\(LiveGenerations\\(&self\\.generations\\)\\)\\s*\\}"
+        "a generation publication expires at its exclusive cutoff": "pub fn at\\(&self, decided: Timestamp\\) -> Option<LiveGenerations<'_>> \\{\\s*rtdb_value::lapse::before\\(self\\.before, rtdb_value::lapse::WitnessedUpper::from_decided\\(decided\\)\\)\\.then_some\\(LiveGenerations\\(&self\\.generations\\)\\)\\s*\\}"
       }
     },
     {

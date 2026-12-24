@@ -8,7 +8,7 @@ use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::{LandedSwaps, UploadTag}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeptRing, KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
-use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, lapse::WitnessedUpper, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, WitnessedDeadline};
 use rtdb_reclaim::{DeadlineVerdict, IncidentKind, NameEvidence, PuncturePlan, PunctureScope, RingClaims, RingKept, Witness, classify_deadline_incident, judge_deadline};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope};
@@ -715,7 +715,7 @@ impl<'a> EraseSwap<'a> {
         let mut landed = LandedSwaps::default();
         let mut ambiguous = BTreeSet::new();
         for (ring, swap) in &ring_edits {
-            let admission = self.time.witness_scope().await.and_then(|now| admit_swap(attempt.send_deadline, now.upper()));
+            let admission = self.time.witness_scope().await.and_then(|now| admit_swap(attempt.send_deadline, now.witnessed_upper()));
             if !matches!(admission, Ok(SwapAdmission::Send)) {
                 self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &landed, &ambiguous).await;
                 return admission.map(|_| SwapAttempt::MarginSpent);
@@ -1072,13 +1072,13 @@ fn lease_refusal() -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Erase upload lease cannot cover the swap")
 }
 
-fn admit_swap(deadline: WitnessedDeadline, upper: Timestamp) -> Result<SwapAdmission> {
+fn admit_swap(deadline: WitnessedDeadline, upper: WitnessedUpper) -> Result<SwapAdmission> {
     use rtdb_value::lapse::{arm, before};
     if !before(deadline.as_timestamp(), upper) { return Err(lease_refusal()); }
-    let minimum = arm(upper, SWAP_LEASE_MARGIN).ok_or_else(|| {
+    let minimum = arm(upper.as_timestamp(), SWAP_LEASE_MARGIN).ok_or_else(|| {
         Anomaly::from_code(rtdb_log::errors::DEADLINE_OVERFLOW, "The swap margin exceeds the timestamp range")
     })?;
-    Ok(if before(deadline.as_timestamp(), minimum) { SwapAdmission::Send } else { SwapAdmission::Rebuild })
+    Ok(if before(deadline.as_timestamp(), WitnessedUpper::from_widened(minimum)) { SwapAdmission::Send } else { SwapAdmission::Rebuild })
 }
 
 #[test]
@@ -1107,14 +1107,15 @@ async fn discard_refuses_a_ring_that_also_covers_another_unit() {
 fn swap_needs_a_strict_remaining_upload_margin() {
     let margin = i64::try_from(SWAP_LEASE_MARGIN.as_micros()).unwrap();
     let deadline = WitnessedDeadline::from_micros(margin + 100);
-    assert_eq!(admit_swap(deadline, Timestamp(99)).unwrap(), SwapAdmission::Send);
+    let at = |micros| WitnessedUpper::from_widened(Timestamp(micros));
+    assert_eq!(admit_swap(deadline, at(99)).unwrap(), SwapAdmission::Send);
     for upper in [100, 101, margin + 99] {
-        assert_eq!(admit_swap(deadline, Timestamp(upper)).unwrap(), SwapAdmission::Rebuild);
+        assert_eq!(admit_swap(deadline, at(upper)).unwrap(), SwapAdmission::Rebuild);
     }
     for upper in [margin + 100, margin + 101, i64::MAX] {
-        assert_eq!(admit_swap(deadline, Timestamp(upper)).unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
+        assert_eq!(admit_swap(deadline, at(upper)).unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
     }
-    let overflow = admit_swap(WitnessedDeadline::from_micros(i64::MAX), Timestamp(i64::MAX - 1)).unwrap_err();
+    let overflow = admit_swap(WitnessedDeadline::from_micros(i64::MAX), at(i64::MAX - 1)).unwrap_err();
     assert_eq!(overflow.code, rtdb_log::errors::DEADLINE_OVERFLOW);
 }
 

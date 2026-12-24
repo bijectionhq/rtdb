@@ -10,7 +10,7 @@
 //! (Lean `RTDB.Erase.Hold`).
 //! The hold refuses nothing and closes only a fast path: it costs latency, never safety.
 
-use rtdb_value::timestamp::Timestamp;
+use rtdb_value::{lapse::WitnessedLower, timestamp::Timestamp};
 use std::time::Duration;
 
 /// How long past a refusal's excess the hold waits for the erase's retry, judged on keeper-witnessed lower bounds.
@@ -30,7 +30,7 @@ pub(super) enum EraseHold {
 impl EraseHold {
     /// Whether the append-bound path is closed at the keeper-witnessed lower bound `lower`. With no witnessed lower bound
     /// the hold stays closed: only a keeper judgement lapses it.
-    pub(super) fn closes_append_bound(self, lower: Option<Timestamp>) -> bool {
+    pub(super) fn closes_append_bound(self, lower: Option<WitnessedLower>) -> bool {
         match self {
             Self::Open => false,
             Self::Held { lapses_at } => !rtdb_value::lapse::lapsed(lapses_at, lower),
@@ -41,11 +41,11 @@ impl EraseHold {
     /// Records one member's decision. A refusal `erase-stamp-pending` at keeper-witnessed lower bound `lower` arms the
     /// hold past its excess plus [`ERASE_HOLD_GRACE`], by the one arming rule; a later refusal only extends it. A decided
     /// erase releases it.
-    pub(super) fn observe(&mut self, may_erase: bool, outcome: Result<bool, &rtdb_value::error::Anomaly>, lower: Option<Timestamp>) {
+    pub(super) fn observe(&mut self, may_erase: bool, outcome: Result<bool, &rtdb_value::error::Anomaly>, lower: Option<WitnessedLower>) {
         match outcome {
             Err(error) if error.code == rtdb_tx::errors::ERASE_STAMP_PENDING => {
                 let wait = error.retry_after().unwrap_or_default().saturating_add(ERASE_HOLD_GRACE);
-                let armed = lower.and_then(|lower| rtdb_value::lapse::arm(lower, wait));
+                let armed = lower.and_then(|lower| rtdb_value::lapse::arm(lower.as_timestamp(), wait));
                 *self = match (*self, armed) {
                     (Self::UntilDecided, _) | (_, None) => Self::UntilDecided,
                     (Self::Held { lapses_at }, Some(armed)) => Self::Held { lapses_at: lapses_at.max(armed) },
@@ -62,6 +62,8 @@ impl EraseHold {
 mod tests {
     use super::*;
 
+    fn at_least(time: Timestamp) -> Option<WitnessedLower> { Some(WitnessedLower::from_persisted_widened(time)) }
+
     fn pending(excess: Duration) -> rtdb_value::error::Anomaly {
         rtdb_value::error::Anomaly::from_code(rtdb_tx::errors::ERASE_STAMP_PENDING, "pending").with_retry_after(excess)
     }
@@ -69,35 +71,35 @@ mod tests {
     #[test]
     fn a_pending_erase_closes_the_wall_clock_path_until_an_erase_is_decided() {
         let mut hold = EraseHold::default();
-        assert!(!hold.closes_append_bound(Some(Timestamp(0))));
-        hold.observe(true, Err(&pending(Duration::from_micros(10))), Some(Timestamp(100)));
+        assert!(!hold.closes_append_bound(at_least(Timestamp(0))));
+        hold.observe(true, Err(&pending(Duration::from_micros(10))), at_least(Timestamp(100)));
         let lapses_at = Timestamp(100 + 10 + 1_000_000);
         assert_eq!(hold, EraseHold::Held { lapses_at });
-        assert!(hold.closes_append_bound(Some(Timestamp(lapses_at.0 - 1))));
+        assert!(hold.closes_append_bound(at_least(Timestamp(lapses_at.0 - 1))));
         assert!(hold.closes_append_bound(None), "only a keeper judgement lapses the hold");
-        hold.observe(false, Ok(true), Some(Timestamp(200)));
-        assert!(hold.closes_append_bound(Some(Timestamp(200))), "a decided member that cannot erase keeps the hold");
-        hold.observe(true, Ok(true), Some(Timestamp(200)));
+        hold.observe(false, Ok(true), at_least(Timestamp(200)));
+        assert!(hold.closes_append_bound(at_least(Timestamp(200))), "a decided member that cannot erase keeps the hold");
+        hold.observe(true, Ok(true), at_least(Timestamp(200)));
         assert_eq!(hold, EraseHold::Open);
     }
 
     #[test]
     fn the_hold_lapses_only_on_a_keeper_witnessed_lower_bound_past_its_wait() {
         let mut hold = EraseHold::default();
-        hold.observe(true, Err(&pending(Duration::from_micros(10))), Some(Timestamp(100)));
+        hold.observe(true, Err(&pending(Duration::from_micros(10))), at_least(Timestamp(100)));
         let lapses_at = Timestamp(100 + 10 + 1_000_000);
-        assert!(!hold.closes_append_bound(Some(lapses_at)));
-        hold.observe(true, Err(&pending(Duration::from_micros(5))), Some(Timestamp(110)));
+        assert!(!hold.closes_append_bound(at_least(lapses_at)));
+        hold.observe(true, Err(&pending(Duration::from_micros(5))), at_least(Timestamp(110)));
         assert_eq!(hold, EraseHold::Held { lapses_at: Timestamp(110 + 5 + 1_000_000) }, "a later refusal only extends it");
     }
 
     #[test]
     fn a_hold_that_cannot_be_armed_lasts_until_an_erase_is_decided() {
         let mut hold = EraseHold::default();
-        hold.observe(true, Err(&pending(Duration::from_micros(10))), Some(Timestamp(i64::MAX - 1)));
+        hold.observe(true, Err(&pending(Duration::from_micros(10))), at_least(Timestamp(i64::MAX - 1)));
         assert_eq!(hold, EraseHold::UntilDecided);
-        assert!(hold.closes_append_bound(Some(Timestamp(i64::MAX))));
-        hold.observe(true, Ok(true), Some(Timestamp(i64::MAX)));
+        assert!(hold.closes_append_bound(at_least(Timestamp(i64::MAX))));
+        hold.observe(true, Ok(true), at_least(Timestamp(i64::MAX)));
         assert_eq!(hold, EraseHold::Open);
     }
 }

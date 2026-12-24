@@ -1403,11 +1403,12 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "terminal-disposal", "fork admission reads the hold, checks its keeper bound and floor, and leaves its deadline untouched",
-            "Some(Timestamp(lower))", ("Some(Timestamp(upper))",),
+            "Some(witness.safe_lower())", ("Some(WitnessedLower::from_persisted_widened(Timestamp(witness.hi_micros())))",),
         )
         self.check_rejected_replacements(
             "terminal-disposal", "fork admission reads the hold, checks its keeper bound and floor, and leaves its deadline untouched",
-            "before(Timestamp(until), Timestamp(upper))", ("before(Timestamp(until), Timestamp(lower))",),
+            "before(Timestamp(until), witness.safe_upper())",
+            ("before(Timestamp(until), WitnessedUpper::from_widened(Timestamp(witness.lo_micros())))",),
         )
 
     def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):

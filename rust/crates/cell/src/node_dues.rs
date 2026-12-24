@@ -122,7 +122,7 @@ pub trait PoolDueWork: Send + Sync {
     /// Closes `parent -> child` only if the open edge still belongs to `attempt`, once its birth is settled at the witnessed
     /// lower bound `lower`. Answers whether the attempt has no edge left.
     async fn close_fork_edge_attempt(
-        &self, parent: Db, child: Db, attempt: Uuid, lower: rtdb_value::timestamp::Timestamp,
+        &self, parent: Db, child: Db, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
     ) -> Result<bool>;
     /// Removes what a birth attempt wrote for `db` after its disposal finished. Does nothing for any other database.
     /// Answers false while the disposal is under way, which reads both records and then can no longer remove them.
@@ -758,7 +758,7 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn close_fork_edge_attempt(
-        &self, parent: Db, child: Db, attempt: Uuid, lower: rtdb_value::timestamp::Timestamp,
+        &self, parent: Db, child: Db, attempt: Uuid, lower: rtdb_value::lapse::WitnessedLower,
     ) -> Result<bool> {
         self.databases
             .collection()
@@ -1281,11 +1281,8 @@ impl DueExecutor for NodeDueExecutor {
             DuePurpose::Dispose { at_micros } => self.run_dispose(db, rtdb_cell_due::pacing::pacing_millis(*at_micros)).await,
             DuePurpose::Unbound { at_micros } => {
                 if *at_micros > 0 {
-                    let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
-                    if !rtdb_value::lapse::lapsed(
-                        rtdb_value::timestamp::Timestamp(*at_micros),
-                        Some(rtdb_value::timestamp::Timestamp(lo)),
-                    ) {
+                    let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+                    if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(*at_micros), Some(lower)) {
                         return Ok(FireOutcome::NotYet);
                     }
                 }
@@ -1306,11 +1303,8 @@ impl DueExecutor for NodeDueExecutor {
                 })
             }
             DuePurpose::Fork { at_micros } => {
-                let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
-                if !rtdb_value::lapse::lapsed(
-                    rtdb_value::timestamp::Timestamp(*at_micros),
-                    Some(rtdb_value::timestamp::Timestamp(lo)),
-                ) {
+                let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+                if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(*at_micros), Some(lower)) {
                     return Ok(FireOutcome::NotYet);
                 }
                 if self.acts.expire_fork(db).await? {
@@ -1320,25 +1314,17 @@ impl DueExecutor for NodeDueExecutor {
                 }
             }
             DuePurpose::ForkEdge { parent, attempt, at_micros } => {
-                let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
-                if !rtdb_value::lapse::lapsed(
-                    rtdb_value::timestamp::Timestamp(*at_micros),
-                    Some(rtdb_value::timestamp::Timestamp(lo)),
-                ) {
+                let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+                if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(*at_micros), Some(lower)) {
                     return Ok(FireOutcome::NotYet);
                 }
                 self.work.withdraw_late_birth(db).await?;
-                let closed = self.work.close_fork_edge_attempt(
-                    Db(*parent), db, *attempt, rtdb_value::timestamp::Timestamp(lo),
-                ).await?;
+                let closed = self.work.close_fork_edge_attempt(Db(*parent), db, *attempt, lower).await?;
                 Ok(if closed { FireOutcome::Done } else { FireOutcome::NotYet })
             }
             DuePurpose::LateBirth { at_micros, .. } => {
-                let lo = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
-                if !rtdb_value::lapse::lapsed(
-                    rtdb_value::timestamp::Timestamp(*at_micros),
-                    Some(rtdb_value::timestamp::Timestamp(lo)),
-                ) {
+                let lower = self.acts.heads().fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.safe_lower();
+                if !rtdb_value::lapse::lapsed(rtdb_value::timestamp::Timestamp(*at_micros), Some(lower)) {
                     return Ok(FireOutcome::NotYet);
                 }
                 // The attempt is over. It may have recorded an import and stopped before the database was born.

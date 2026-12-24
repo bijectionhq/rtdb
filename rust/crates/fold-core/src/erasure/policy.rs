@@ -3,7 +3,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lapse, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lapse::{self, WitnessedUpper}, timestamp::Timestamp};
 
 use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 
@@ -164,12 +164,12 @@ impl EraseInflight {
     ///
     /// The judgement is Logkeeper's "not yet" at the ceiling ([`lapse::before_reserve`], `logkeeper_law::witness_before`),
     /// and link area `erase_acknowledgement` ties it to Lean `RTDB.Erase.Inflight.acknowledgeable`.
-    pub fn require_acknowledged(self, t_e: Timestamp, witnessed_upper: Timestamp) -> Result<()> {
+    pub fn require_acknowledged(self, t_e: Timestamp, witnessed_upper: WitnessedUpper) -> Result<()> {
         if lapse::before_reserve(t_e, self.recorded_micros(), Self::MARGIN_MICROS, witnessed_upper) { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::ERASE_ACKNOWLEDGED_LATE, format!(
             "The erase admitted at {} became visible no earlier than {}, past its in-flight deadline {} less the delivery margin {:?}: \
              it stands, but its in-flight bound is not certified",
-            t_e.0, witnessed_upper.0, self.deadline(t_e).0, Self::DELIVERY_MARGIN)))
+            t_e.0, witnessed_upper.as_timestamp().0, self.deadline(t_e).0, Self::DELIVERY_MARGIN)))
     }
 }
 
@@ -195,7 +195,7 @@ fn sub(time: Timestamp, duration: Duration) -> Timestamp { time.before_at_the_ea
 /// The judgement is Logkeeper's "not yet" at the ceiling ([`lapse::before`], `logkeeper_law::witness_before`, Lean
 /// `RTDB.System.Assumptions.inflightServed`). It is true only at its witness (`before_forget_false`), so every serve
 /// judges a fresh one.
-pub fn require_within(deadline: Timestamp, witnessed_upper: Timestamp) -> Result<()> {
+pub fn require_within(deadline: Timestamp, witnessed_upper: WitnessedUpper) -> Result<()> {
     let cutoff = deadline.before_or_never(micros(EraseInflight::DELIVERY_MARGIN));
     if cutoff.is_some_and(|cutoff| lapse::before(cutoff, witnessed_upper)) { return Ok(()); }
     Err(Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS, format!(
@@ -226,6 +226,8 @@ mod tests {
 
     const HOUR: Duration = Duration::from_secs(60 * 60);
 
+    const fn upper(micros: i64) -> WitnessedUpper { WitnessedUpper::from_widened(Timestamp(micros)) }
+
     fn erased(t_e: i64, iids: &[u8]) -> ErasedSubjects {
         let table = TableRef::new("public", "docs");
         ErasedSubjects { t_e: Timestamp(t_e), version: 0, tables: BTreeMap::from([(table, iids.iter().map(|byte| (Iid([*byte; 16]), u64::MAX)).collect())]), versions: BTreeMap::new() }
@@ -247,9 +249,9 @@ mod tests {
             let t_e = Timestamp(1_000);
             let by = inflight.deadline(t_e).0 - margin;
             assert_eq!(inflight.acknowledge_by(t_e), Some(Timestamp(by)));
-            assert!(inflight.require_acknowledged(t_e, Timestamp(by - 1)).is_ok());
-            assert_eq!(inflight.require_acknowledged(t_e, Timestamp(by)).unwrap_err().code, crate::errors::ERASE_ACKNOWLEDGED_LATE);
-            assert_eq!(inflight.require_acknowledged(t_e, inflight.deadline(t_e)).unwrap_err().code, crate::errors::ERASE_ACKNOWLEDGED_LATE);
+            assert!(inflight.require_acknowledged(t_e, upper(by - 1)).is_ok());
+            assert_eq!(inflight.require_acknowledged(t_e, upper(by)).unwrap_err().code, crate::errors::ERASE_ACKNOWLEDGED_LATE);
+            assert_eq!(inflight.require_acknowledged(t_e, upper(inflight.deadline(t_e).0)).unwrap_err().code, crate::errors::ERASE_ACKNOWLEDGED_LATE);
         }
     }
 
@@ -257,7 +259,7 @@ mod tests {
     fn an_acknowledgement_bound_past_the_timestamp_range_refuses() {
         let t_e = Timestamp(i64::MAX - 1);
         assert_eq!(EraseInflight::DEFAULT.acknowledge_by(t_e), None);
-        assert_eq!(EraseInflight::DEFAULT.require_acknowledged(t_e, Timestamp(i64::MIN)).unwrap_err().code, crate::errors::ERASE_ACKNOWLEDGED_LATE);
+        assert_eq!(EraseInflight::DEFAULT.require_acknowledged(t_e, upper(i64::MIN)).unwrap_err().code, crate::errors::ERASE_ACKNOWLEDGED_LATE);
         let within_the_margin = Timestamp(i64::MAX - i64::try_from(EraseInflight::DEFAULT.duration().as_micros()).unwrap() + 1);
         assert_eq!(EraseInflight::DEFAULT.acknowledge_by(within_the_margin), None, "the deadline itself is past the range");
         assert_eq!(EraseInflight::DEFAULT.deadline(within_the_margin), within_the_margin);
@@ -281,12 +283,12 @@ mod tests {
         let t_e = Timestamp(1_000);
         let deadline = inflight.deadline(t_e);
         let cutoff = 1_000 + hour - margin;
-        assert!(require_within(deadline, Timestamp(cutoff - 1)).is_ok());
+        assert!(require_within(deadline, upper(cutoff - 1)).is_ok());
         for at in [cutoff, 1_000 + hour - 1, 1_000 + hour] {
-            let refused = require_within(deadline, Timestamp(at)).unwrap_err();
+            let refused = require_within(deadline, upper(at)).unwrap_err();
             assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
         }
-        let underflow = require_within(Timestamp(i64::MIN), Timestamp(i64::MIN)).unwrap_err();
+        let underflow = require_within(Timestamp(i64::MIN), upper(i64::MIN)).unwrap_err();
         assert_eq!(underflow.code, crate::errors::ERASED_SINCE_BASIS);
     }
 
@@ -297,7 +299,7 @@ mod tests {
         let slow_faulty_lower = Timestamp(1_000);
         let honest_upper = Timestamp(1_000 + 2 * hour);
         assert!(slow_faulty_lower < deadline);
-        assert_eq!(require_within(deadline, honest_upper).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
+        assert_eq!(require_within(deadline, upper(honest_upper.0)).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
     }
 
     #[test]
@@ -327,7 +329,7 @@ mod tests {
         current.record_inflight_until(Timestamp(200), Timestamp(200 + day));
         current.read_own_through(Some(3));
         assert_eq!(current.earliest_unheld_deadline(&held).unwrap(), Some(Timestamp(100 + hour)));
-        assert_eq!(require_within(Timestamp(100 + hour), Timestamp(100 + hour + 1)).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
+        assert_eq!(require_within(Timestamp(100 + hour), upper(100 + hour + 1)).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
 
         let mut through_first = held.clone();
         through_first.add(&erased(100, &[1]));
@@ -345,7 +347,7 @@ mod tests {
         current.read_own_through(Some(2));
         let deadline = current.earliest_unheld_deadline(&held).unwrap().unwrap();
         assert_eq!(deadline, Timestamp(100 + hour));
-        assert_eq!(require_within(deadline, Timestamp(100 + hour + 1)).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
+        assert_eq!(require_within(deadline, upper(100 + hour + 1)).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
     }
 
     #[test]
@@ -371,7 +373,7 @@ mod tests {
         assert_eq!(inflight.deadline(Timestamp(i64::MAX - hour)), Timestamp(i64::MAX));
         let late = Timestamp(i64::MAX - hour + 1);
         assert_eq!(inflight.deadline(late), late);
-        assert_eq!(require_within(inflight.deadline(late), late).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
+        assert_eq!(require_within(inflight.deadline(late), upper(late.0)).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
     }
 
     #[test]

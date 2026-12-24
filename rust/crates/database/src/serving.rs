@@ -1267,7 +1267,7 @@ impl HostedDatabase {
         &self, name: &str, after: u64, bound: Option<&rtdb_index_witness::witness::PlaceCensusHold>,
     ) -> Result<crate::read_capture::FeedHold> {
         let time = self.handle.writes.keeper_time().await?.witness().await?;
-        let judged = Timestamp(hold_judged_at(time.lower().0, time.upper().0));
+        let judged = rtdb_value::lapse::WitnessedLower::from_persisted_widened(Timestamp(hold_judged_at(time.lower().0, time.upper().0)));
         Ok(self.handle.linearizable_head().await?.named_feed_hold(name, after, judged, bound))
     }
 
@@ -1636,7 +1636,7 @@ impl HostedDatabase {
     async fn pin_register(
         &self, asked: &[rtdb_history::history_pin::PinAccountAsked], _cancellation: &CancellationToken,
     ) -> Result<(rtdb_history::history_pin::PinRegister, rtdb_value::coord::TimedCut)> {
-        let witnessed = self.handle.writes.keeper_time().await?.witness().await?.lower();
+        let witnessed = self.handle.writes.keeper_time().await?.witness().await?.witnessed_lower();
         let head = self.handle.linearizable_head().await?;
         Ok((head.pin_register(asked, witnessed), head.cut()))
     }

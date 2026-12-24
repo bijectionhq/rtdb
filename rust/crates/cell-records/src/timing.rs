@@ -7,7 +7,7 @@ use logkeeper_contract::{ClockBounds, SafeLowerBound, effects::{Monotonic, Tick}
 use rtdb_store::register::Millis;
 use rtdb_value::{
     error::{Anomaly, Result},
-    lapse::WitnessedLower,
+    lapse::{WitnessedLower, WitnessedUpper},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -256,6 +256,11 @@ impl ForkTimeWitness {
             SafeLowerBound::from_widened(self.lo_micros, self.effective_bounds.into_inner())
                 .expect("ForkTimeWitness validates effective_bounds at construction"),
         )
+    }
+
+    /// The upper end of the round, widened like [`Self::safe_lower`] when the witness was built.
+    pub const fn safe_upper(self) -> WitnessedUpper {
+        WitnessedUpper::from_widened(rtdb_value::timestamp::Timestamp(self.hi_micros))
     }
 
     /// True iff this witness's `policy_floor` (NOT merely `effective_bounds`) covers `required`.
