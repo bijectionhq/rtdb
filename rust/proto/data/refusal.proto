@@ -700,6 +700,12 @@ message Refusal {
     Cause cause = 1;
   }
 
+  message ErasureIssuedByAncestor {
+    // The database whose own line holds the position, over one birth or more. Absent where nothing that is kept names it.
+    // Where that database replaced one of a lost region, and the position is older still, this is the database of the lost region.
+    optional bytes issuer_database_id = 1;
+  }
+
   message CertificateRequired {
     Cut cut = 1;
   }
@@ -976,6 +982,12 @@ message Refusal {
     // It is no loss of history. Send the same read again: it is answered under the erase. A reader that keeps rows of earlier
     // pages reads those again first, because the erase can have taken some of them, and no later page has to say so.
     Empty read_overtaken = 175;
+    // EraseStatus: the erase id names a position of the history that this database began with, as a fork, as the successor of a
+    // declared loss or as the replacement of a database of a lost region. Another database issued every erase there. This
+    // database holds no record of them and gives no receipt for them. It does not say whether an erase stands at the position,
+    // and it never means that nothing was decided. Ask the database that is named, if it lives. An erase of the same units
+    // that is ordered here has a status and a receipt of its own.
+    ErasureIssuedByAncestor erasure_issued_by_ancestor = 176;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

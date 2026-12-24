@@ -283,6 +283,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::HistoryLost(Default::default()),
         Reason::NothingLost(Empty {}),
         Reason::ReadOvertaken(Empty {}),
+        Reason::ErasureIssuedByAncestor(refusal::ErasureIssuedByAncestor { issuer_database_id: Some(Bytes::from_static(&[7; 16])) }),
         Reason::VectorUncalibrated(refusal::VectorUncalibrated { expected_calibration_bound: Some(0.25) }),
         Reason::VectorWork(refusal::VectorWork { expected_calibration_bound: Some(0.25) }),
         Reason::Internal(Empty {}),

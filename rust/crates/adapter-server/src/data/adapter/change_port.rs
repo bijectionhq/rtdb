@@ -1,6 +1,6 @@
 //! What a writer call can do to its database: it reads the lifecycle records freely, and changes nothing without a [`Change`].
 
-use rtdb_database::serving::{AdapterLifecyclePort, EraseStatusRead, HostedDatabase};
+use rtdb_database::serving::{AdapterLifecyclePort, EraseStatusAnswer, HostedDatabase};
 use rtdb_history::history_pin::{PinAccountAsked, PinRegister};
 use rtdb_typed::submit::AdapterWriter;
 use rtdb_value::{coord::TimedCut, error::Result};
@@ -19,7 +19,7 @@ impl<'a> Lifecycle<'a> {
 
     pub(super) async fn erase_status(
         &self, position: u64, ordinal: u32, cancellation: &CancellationToken,
-    ) -> Result<EraseStatusRead> {
+    ) -> Result<EraseStatusAnswer> {
         self.0.erase_status(position, ordinal, cancellation).await
     }
 

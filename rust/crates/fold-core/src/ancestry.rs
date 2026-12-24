@@ -25,6 +25,12 @@ pub open spec fn path(rows: Seq<Ancestor>, id: [u8; 16], p: u64, i: int) -> bool
     &&& forall|j: int| 0 <= j <= i ==> p <= (#[trigger] rows[j]).forked_at
 }
 
+/// Whether `p` lies at or below the fork from row `i` and every nearer fork.
+pub open spec fn reaches(rows: Seq<Ancestor>, p: u64, i: int) -> bool {
+    &&& 0 <= i < rows.len()
+    &&& forall|j: int| 0 <= j <= i ==> p <= (#[trigger] rows[j]).forked_at
+}
+
 pub open spec fn inherited(rows: Seq<Ancestor>, id: [u8; 16], p: u64) -> bool {
     exists|i: int| #[trigger] path(rows, id, p, i)
 }
@@ -33,6 +39,26 @@ pub open spec fn inherited(rows: Seq<Ancestor>, id: [u8; 16], p: u64) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Ancestor {
+    /// Which ancestor's own line held `position` of this history: the most distant one that it reaches past no fork below
+    /// it. `None` for a position of this database's own line. Verus area `position_holder`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+        Some(at) => reaches(ancestors@, position, at as int) && !reaches(ancestors@, position, at + 1),
+        None => !reaches(ancestors@, position, 0),
+    }))]
+    pub fn holder(ancestors: &[Self], position: u64) -> Option<usize> {
+        let mut passed = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                passed <= ancestors@.len(),
+                forall|j: int| 0 <= j < passed ==> position <= (#[trigger] ancestors@[j]).forked_at,
+            decreases ancestors@.len() - passed,
+        ))]
+        while passed < ancestors.len() && position <= ancestors[passed].forked_at {
+            passed += 1;
+        }
+        if passed == 0 { None } else { Some(passed - 1) }
+    }
+
     /// The common prefix ends at the smallest cut on the path back
     /// to this issuer. A zero cut still shares version zero.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -116,5 +142,22 @@ impl Ancestor {
             i += 1;
         }
         on_history(false, Self::shared_through(ancestors, issuer), position)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_position_belongs_to_the_most_distant_database_that_it_reaches() {
+        let at = |id, forked_at| Ancestor { database_id: [id; 16], forked_at };
+        let line = [at(3, 9), at(2, 6), at(1, 7)];
+        let holder = |position| Ancestor::holder(&line, position);
+        assert_eq!(holder(10), None);
+        assert_eq!(holder(9), Some(0));
+        assert_eq!(holder(7), Some(0), "the fork at 6 took nothing of the founder above it");
+        assert_eq!(holder(6), Some(2));
+        assert_eq!(Ancestor::holder(&[], 1), None);
     }
 }

@@ -515,6 +515,14 @@ impl HostedDatabase {
     pub fn health(&self) -> HealthPort<'_> { HealthPort(self) }
 }
 
+/// What the serving database says of an erase identity.
+pub enum EraseStatusAnswer {
+    Recorded(EraseStatusRead),
+    /// The position lies in history that the database began with, so another database issued every erase there. The id is
+    /// absent where nothing kept names it. That an erase stands at the position is not said.
+    IssuedByAncestor(Option<rtdb_value::coord::DatabaseId>),
+}
+
 /// The state of one erase, what it took from the holds and the head it was read at.
 pub struct EraseStatusRead {
     pub state: rtdb_typed::purge::ErasureState,
@@ -575,12 +583,13 @@ impl AdapterLifecyclePort<'_> {
         self.0.raise_floor(requested, cancellation).await
     }
 
-    /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found.
+    /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found, and so is
+    /// one of this database's own line without that erase. A position that it inherited names the database that wrote it.
     /// The held-copy count is read from the erase's own batch, and the held losses from its ledger entry or stored receipt.
     /// The cut is the head the state was read at.
     pub async fn erase_status(
         &self, position: u64, ordinal: u32, cancellation: &CancellationToken,
-    ) -> Result<EraseStatusRead> {
+    ) -> Result<EraseStatusAnswer> {
         self.0.erase_status(position, ordinal, cancellation).await
     }
 }
@@ -1647,17 +1656,26 @@ impl HostedDatabase {
 
     async fn erase_status(
         &self, position: u64, ordinal: u32, _cancellation: &CancellationToken,
-    ) -> Result<EraseStatusRead> {
+    ) -> Result<EraseStatusAnswer> {
         // An erase above this head is denied, so the head must cover every commit: a deposed writer refuses here.
         let head = self.handle.linearizable_head().await?;
         let current = head.cut();
         if position == 0 || position > current.basis.position() {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
         }
-        let recorded = self.handle.recorded_erase(position, ordinal).await?;
+        let recorded = match self.handle.recorded_erase(position, ordinal).await {
+            Err(error) if error.code == crate::errors::UNKNOWN_ERASURE => {
+                use rtdb_writer::cut_evidence::PositionHolder;
+                return match self.handle.writes.position_holder(position).await? {
+                    PositionHolder::Own => Err(error),
+                    PositionHolder::Ancestor(issuer) => Ok(EraseStatusAnswer::IssuedByAncestor(issuer)),
+                };
+            }
+            recorded => recorded?,
+        };
         let held_losses = recorded.held_losses;
         if let Some(state) = recorded.retired {
-            return Ok(EraseStatusRead { state, held_losses, holds: None, read_at: current });
+            return Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, held_losses, holds: None, read_at: current }));
         }
         let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
         let state = self.handle.erase_status(erased, &head).await?;
@@ -1665,7 +1683,7 @@ impl HostedDatabase {
             rtdb_typed::purge::ErasureState::Pending { .. } => Some(self.handle.standing_holds(position, &head).await),
             rtdb_typed::purge::ErasureState::Purged { .. } => None,
         };
-        Ok(EraseStatusRead { state, held_losses, holds, read_at: current })
+        Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, held_losses, holds, read_at: current }))
     }
 
 }

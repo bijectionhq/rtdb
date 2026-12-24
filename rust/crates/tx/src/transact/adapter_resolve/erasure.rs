@@ -138,10 +138,9 @@ pub async fn retained_hold_versions(
         let branch = head.meta.definition_at_version(&key.table, version)
             .filter(|branch| !branch.dropped).ok_or_else(fenced)?;
         let label = branch.visibility.as_ref().map(|rule| rule.column.clone());
-        // Ancestors are nearest first. Stop at the first fork that
-        // excludes this version, including a rewind below an older fork.
-        let writer = head.meta.ancestors().iter().take_while(|ancestor| version.0 <= ancestor.forked_at)
-            .last().map_or_else(|| head.meta.head().basis.database_id(), |ancestor| ancestor.database_id);
+        let ancestors = head.meta.ancestors();
+        let writer = rtdb_fold_core::ancestry::Ancestor::holder(ancestors, version.0).and_then(|at| ancestors.get(at))
+            .map_or_else(|| head.meta.head().basis.database_id(), |ancestor| ancestor.database_id);
         let held = sample.hold_version(&table, &key.place, &key.series_id, version.0, ordinal, DatabaseId(writer), label)
             .ok_or_else(fenced)?;
         versions.push(held);

@@ -1484,12 +1484,19 @@ impl WriteCall {
     /// covered it.
     async fn erase_status_bound(&self, request: DecodedEraseStatus) -> Outcome<EraseAnswer> {
         let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(Default::default()))?;
-        let rtdb_database::serving::EraseStatusRead { state, held_losses, holds, read_at } = self.lifecycle()
+        let answered = self.lifecycle()
             .erase_status(position.0, ordinal, &self.cancellation).await
             .map_err(|error| {
                 // Only this code says that no erase is recorded. A missing object or a retired cut says nothing of it.
                 if error.code == rtdb_database::errors::UNKNOWN_ERASURE { Reason::NoDecision(proto::Empty {}) } else { refusal_of(&error) }
             })?;
+        use rtdb_database::serving::{EraseStatusAnswer, EraseStatusRead};
+        let EraseStatusRead { state, held_losses, holds, read_at } = match answered {
+            EraseStatusAnswer::Recorded(read) => read,
+            EraseStatusAnswer::IssuedByAncestor(issuer) => return Err(Reason::ErasureIssuedByAncestor(proto::refusal::ErasureIssuedByAncestor {
+                issuer_database_id: issuer.map(to_wire),
+            })),
+        };
         let cut = |erased: rtdb_value::coord::TimedCut| proto::Cut {
             database_id: to_wire(request.database),
             position: erased.basis.position(),

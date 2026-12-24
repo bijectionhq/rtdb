@@ -170,7 +170,7 @@ fn class(reason: &Reason) -> Class {
         | Reason::ClockExhausted(_) | Reason::BasisAfterPredecessor(_) | Reason::CounterType(_)
         | Reason::EpochExhausted(_) | Reason::GenerationEnded(_) | Reason::GenerationBelowFloor(_)
         | Reason::NotErasable(_) | Reason::PinConflict(_) | Reason::FeedPinLapsed(_) | Reason::NameTaken(_)
-        | Reason::NoDecision(_) | Reason::HeadMoved(_) | Reason::NotForkedAt(_) | Reason::Terminal(_)
+        | Reason::ErasureIssuedByAncestor(_) | Reason::NoDecision(_) | Reason::HeadMoved(_) | Reason::NotForkedAt(_) | Reason::Terminal(_)
         | Reason::Suspended(_) | Reason::WriterQuarantined(_) | Reason::Undone(_) | Reason::OutsideWindow(_)
         | Reason::ForkNeverAdmitted(_) | Reason::SplitChildRejected(_) | Reason::ForkAttachSelected(_)
         | Reason::ForkDiscardSelected(_) | Reason::ForkIdSpent(_) | Reason::BirthEndedUnborn(_) | Reason::BirthPoolUncovered(_)

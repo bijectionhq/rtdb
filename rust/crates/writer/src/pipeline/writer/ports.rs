@@ -69,6 +69,7 @@ pub(super) enum WriterControl {
     ExactSeal { position: u64, reply: Reply<Option<WriterSeal>> },
     AdapterCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
     ReadCutOpening { position: u64, parked: Option<Box<DatabaseLog>>, reply: Reply<Option<crate::cut_evidence::CutOpening>> },
+    PositionHolder { position: u64, reply: Reply<crate::cut_evidence::PositionHolder> },
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms, reply: Reply<Cut> },
     UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
@@ -394,6 +395,10 @@ impl WriterControl {
                     Some(log) => view.read_parked_cut_opening(position, log).await,
                     None => view.read_cut_opening(position).await,
                 };
+                finish(db, status, reply, result);
+            }
+            Self::PositionHolder { position, reply } => {
+                let result = db.write_view().position_holder(position).await;
                 finish(db, status, reply, result);
             }
             Self::RequireScopeInPool { writer_epoch, pool, reply } => {
@@ -991,6 +996,11 @@ impl WriterHandle {
     ) -> Result<Option<crate::cut_evidence::CutOpening>> {
         let parked = Some(Box::new(log.clone()));
         self.call_control(|reply| WriterControl::ReadCutOpening { position, parked, reply }).await
+    }
+
+    /// Whose line held `position` of this database's history ([`crate::cut_evidence::PositionHolder`]).
+    pub async fn position_holder(&self, position: u64) -> Result<crate::cut_evidence::PositionHolder> {
+        self.call_control(|reply| WriterControl::PositionHolder { position, reply }).await
     }
 
     pub async fn require_scope_in_pool(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {

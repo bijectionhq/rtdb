@@ -1042,6 +1042,7 @@ where
 
 /// The status of an erase a typed submit recorded, which `status` reads: whether the erase the id names is purged, and
 /// its purge receipt. A malformed id is refused InvalidRequest, and one naming a position not yet applied NoDecision.
+/// One that names history from before the database's birth is refused ErasureIssuedByAncestor.
 pub async fn erase_status<F>(
     bound: DatabaseId,
     request: DecodedEraseStatus,

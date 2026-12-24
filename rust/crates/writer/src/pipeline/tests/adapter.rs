@@ -372,6 +372,8 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
     assert_eq!(owed(next, &reopened.transactions.head().meta), before, "no hop of the chain drops the counter");
 
     let mut successor = cell.writer(CHILD, 1).await;
+    let holder = crate::cut_evidence::PositionHolder::Ancestor(Some(DatabaseId::from_uuid(DATABASE)));
+    assert_eq!(successor.write_view().position_holder(at.0).await.unwrap(), holder, "an erase at the cut was the lost database's");
     let taken = owed(CHILD, &successor.head().meta);
     assert_eq!(taken, before, "the address, the revision and the amount at the cut");
     assert_eq!(taken[0].address.tenure.database, DatabaseId::from_uuid(DATABASE), "so a receiver sees that it was taken over");

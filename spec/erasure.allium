@@ -181,6 +181,9 @@ entity EraseStatusAnswer {
     -- It names the cut it was read at with the writer's signed cut, and the pool signer states the erase, the answer and that cut together.
     -- That the purge is still owed at that cut is the serving node's word, unlike a signed attestation of a finished erase.
     -- A cut without a committed erase entry answers NoDecision, including when a prepared entry lies beyond the live mark.
+    -- A cut that the database inherited answers ErasureIssuedByAncestor and never NoDecision: a fork, the successor of a declared loss and a regional replacement hold no entry for an erase of the history that they began with.
+    -- That refusal names the database whose own line holds the cut. Over several births it is the one that wrote the cut and not the direct parent. The id is absent where no kept birth record names it.
+    -- It says nothing of whether an erase stands there, and only a caller that may ask for an erase of the database hears it.
     -- NoDecision above the head needs a head confirmed after the request, so a deposed writer refuses the route instead.
     -- A missing object or a retired cut keeps its own refusal and never reads as NoDecision.
     -- Beside a pending, purged or retired erase the answer tells what the erase took from the holds, the same at every read. The commit's own answer and its retry tell nothing of it.

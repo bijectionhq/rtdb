@@ -315,7 +315,7 @@ async fn a_replacement_keeps_its_sources_time_floor_and_the_batch_times_below_it
 /// The replacement's log holds no frame of the cut it was born at. Its birth record opens that cut, and says of an earlier one only that it was inherited.
 #[tokio::test]
 async fn a_replacement_opens_the_cut_it_was_born_at_by_its_birth_record() {
-    use crate::cut_evidence::CutOpening;
+    use crate::cut_evidence::{CutOpening, PositionHolder};
 
     let (source_cell, image, _) = source().await;
     let born = source_cell.reader(DATABASE).await.head().cut().basis.position();
@@ -333,8 +333,14 @@ async fn a_replacement_opens_the_cut_it_was_born_at_by_its_birth_record() {
 
     let Some(CutOpening::Inherited { through, .. }) = replacement.write_view().read_cut_opening(born - 1).await.unwrap() else { panic!("inherited") };
     assert_eq!(through.0, born);
-    let later = replacement.write_view().read_cut_opening(replacement.head().cut().basis.position()).await.unwrap();
+    let last = replacement.head().cut().basis.position();
+    let later = replacement.write_view().read_cut_opening(last).await.unwrap();
     assert!(matches!(later, Some(CutOpening::Frame(_))), "its own commits have frames of their own");
+
+    let source = PositionHolder::Ancestor(Some(rtdb_value::coord::DatabaseId::from_uuid(DATABASE)));
+    assert_eq!(replacement.write_view().position_holder(born - 1).await.unwrap(), source, "the database of the lost region");
+    assert_eq!(replacement.write_view().position_holder(born).await.unwrap(), source);
+    assert_eq!(replacement.write_view().position_holder(last).await.unwrap(), PositionHolder::Own);
 }
 
 /// The replacement's log positions start near zero and its versions continue the source's. The signed tip of an answer

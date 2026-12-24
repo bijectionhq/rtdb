@@ -1,0 +1,67 @@
+{
+  "summary": "Which database's own line held a position of a history that crosses births: the most distant ancestor that the position reaches past no nearer fork, and nobody else where it lies above the nearest one. The caller adds the source of a regional replacement behind the line.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::ancestry::Ancestor::holder": "rust/crates/fold-core/src/ancestry.rs",
+    "proof::laws::a_source_behind_the_line_takes_only_what_the_oldest_inherited": "verification/verus/position_holder/laws.rs"
+  },
+  "controls": {
+    "the_direct_parent_is_named": {
+      "defect": "A position that the parent itself inherited is said to be the parent's.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "Some(passed - 1)",
+          "replace": "Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "holder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_birth_cut_counts_as_own": {
+      "defect": "The position of the birth cut is said to be on the child's own line.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "position <= ancestors[passed].forked_at {",
+          "replace": "position < ancestors[passed].forked_at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "holder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_limits_nothing": {
+      "defect": "Every position is said to be the founder's.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "find": "while passed < ancestors.len() && position <= ancestors[passed].forked_at {",
+          "replace": "while passed < ancestors.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/ancestry.rs",
+          "function": "holder",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

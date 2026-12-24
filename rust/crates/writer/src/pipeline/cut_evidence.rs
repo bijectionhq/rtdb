@@ -5,13 +5,15 @@ use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, SegmentRetirementProbe, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_tx::log_entry::RecordLog;
-use rtdb_fold_persisted::history::evidence::{archived_frame, segment_frame};
+use rtdb_fold_core::ancestry::Ancestor;
+use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, segment_frame};
+use rtdb_lineage::lineage_secrets::replaced_regions;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::writer::WriteView;
 use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
-use rtdb_value::coord::{Cut, Version, WriterEpoch};
+use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 use std::sync::Arc;
 
 mod home_archive;
@@ -61,6 +63,16 @@ impl CutOpening {
     }
 }
 
+/// Whose line held a position of a database's history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PositionHolder {
+    /// The database's own.
+    Own,
+    /// That of a database it was born of, over one birth or more. The id is absent where the birth record that would name it
+    /// is gone.
+    Ancestor(Option<DatabaseId>),
+}
+
 /// The position of this database's birth record when `version` lies below it, on history the database began with.
 fn born_above(state: &rtdb_tx::replay::Committed, version: Version) -> Result<Option<Lsn>> {
     let first = next(Lsn(state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0)))?;
@@ -107,16 +119,65 @@ impl WriteView<'_> {
             let frame = self.original_home_frame(cut, self.cut_lsn(cut.version())?, lookup, None).await?;
             return Ok(frame.map(|frame| CutOpening::Frame(Box::new(frame))));
         };
-        let options = &self.database.options;
-        let kept = kept_birth(&self.database.store, &options.domain, &self.database.db_log).await?;
-        let birth = match kept {
-            Some(birth) => birth,
-            None => match self.cut_evidence(at, lookup).await? {
-                Some(frame) => SealedBirth::from_frame(frame)?,
-                None => return Ok(None),
-            },
-        };
+        let Some(birth) = self.own_birth(at, lookup).await? else { return Ok(None) };
         opens_inherited_cut(birth, cut, self.database.db_log.facts()).map(Some)
+    }
+
+    /// The signed birth record of this database, which its log holds at `at`. `None` while its seal is pending.
+    async fn own_birth(&self, at: Lsn, lookup: HomeFrameLookup<'_>) -> Result<Option<SealedBirth>> {
+        if let Some(birth) = kept_birth(&self.database.store, &self.database.options.domain, &self.database.db_log).await? {
+            return Ok(Some(birth));
+        }
+        self.cut_evidence(at, lookup).await?.map(SealedBirth::from_frame).transpose()
+    }
+
+    /// Whose line held `position`, which this database's history covers ([`Ancestor::holder`]). A chain of births names the
+    /// database that wrote the position and not the direct parent. The head of a regional replacement names nobody before
+    /// it, because the source lies in another cell. Its birth record does. What the source itself inherited is not known here,
+    /// so the source stands for all of it.
+    pub async fn position_holder(&self, position: u64) -> Result<PositionHolder> {
+        let meta = Arc::clone(&self.database.require_prefix()?.transactions.head().meta);
+        let mut line = meta.ancestors().to_vec();
+        let found = Ancestor::holder(&line, position);
+        if found.map_or(0, |at| at + 1) == line.len() {
+            let birth = match line.last() {
+                Some(oldest) => {
+                    let oldest = Uuid::from_bytes(oldest.database_id);
+                    let birth = self.ancestor_birth(oldest).await?;
+                    if birth.is_none() && !replaced_regions(&self.database.store, oldest).await?.is_empty() {
+                        return Ok(PositionHolder::Ancestor(None));
+                    }
+                    birth
+                }
+                None if meta.succeeds_loss().is_some() => {
+                    let first = next(Lsn(meta.birth_edge().map_or(0, |edge| edge.through.0)))?;
+                    Some(self.own_birth(first, HomeFrameLookup::Acknowledged).await?.ok_or_else(||
+                        Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The seal of the birth record is pending")
+                            .with_context("position", position.into()))?)
+                }
+                None => None,
+            };
+            if let Some(source) = birth.map(|birth| birth.forked(self.database.db_log.facts())).transpose()?.flatten()
+                .filter(|birth| birth.import_cut().is_some()).and_then(rtdb_history::lineage::ForkedBirth::point)
+            {
+                line.push(Ancestor { database_id: source.cut.basis.database_id(), forked_at: source.cut.basis.position() });
+            }
+        }
+        Ok(Ancestor::holder(&line, position).and_then(|at| line.get(at))
+            .map_or(PositionHolder::Own, |holder| PositionHolder::Ancestor(Some(DatabaseId(holder.database_id)))))
+    }
+
+    /// The signed birth record of `ancestor`, from its head register or from the archive. `None` where neither has it.
+    async fn ancestor_birth(&self, ancestor: Uuid) -> Result<Option<SealedBirth>> {
+        let log = &self.database.db_log;
+        if let Some(seat) = log.seat()
+            && let Some(registers) = &seat.log.scoped_heads
+            && let Some(birth) = registers.birth(&seat.log.sibling(ancestor).db).await.map_err(log_error)?
+        {
+            return Ok(Some(birth));
+        }
+        let archive = Archive::new(&self.database.store, &self.database.options.domain, ancestor, log.replication());
+        archived_birth(&archive, |_| true).await
     }
 
     /// Reads a retained frame with its inclusion proof under its batch's original seal.
@@ -715,7 +776,7 @@ async fn kept_birth(
         return Ok(Some(birth));
     }
     let archive = Archive::new(store, domain, log.database, log.replication());
-    rtdb_fold_persisted::history::evidence::archived_birth(&archive, |_| true).await
+    archived_birth(&archive, |_| true).await
 }
 
 pub(super) fn records_kept(refusal: TrimRefusal) -> Anomaly {
