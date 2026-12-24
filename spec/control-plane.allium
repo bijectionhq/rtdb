@@ -2065,7 +2065,8 @@ rule SuspendDatabase {
     -- An End that lands between that read and the report ranks above it, so the recorded dues stay those of the End. A timer that the report still armed finds the End when it fires.
     -- It stops commits and refuses calls that name a writer epoch. Reads, changes and holds that name none are served, by a replica and by the analytical and family readers too.
     -- A database born over the history of another one that no writer has opened is seated once, so that its birth record gives the fence an exact seal.
-    -- Any other annex-only standing update can carry suspended standing only with the suspension identity and fence already selected.
+    -- Any other annex-only standing update can carry suspended standing only with the suspension identity and fence already selected, and it leaves a suspended database suspended. None writes over a pending Resume or states an end.
+    -- A standing with a field that the reader does not know, or without its quarantine, retired move, first other record or fence seal, is refused. So is one that states an end under a head without an End.
     -- A resume retires the named epoch and every epoch up to the head's, so no late suspension freezes the resumed writer.
     -- While a suspension stands, a Suspend that names its epoch or a later one is told of that suspension, also if an erase or a withdrawn Resume retired the later one. A Suspend that withdraws a pending Resume takes the suspension over instead (ResumeDatabaseWithCas).
     -- Suspending is transient planning state and cannot be published by an annex update.

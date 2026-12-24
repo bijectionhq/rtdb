@@ -11,7 +11,8 @@ pub const STANDING_TAG: &[u8] = b"rtdb/standing/v3\0";
 
 #[derive(Deserialize)]
 enum Mark {
-    Live { quarantine: Option<IgnoredAny> },
+    /// A record that leaves the mark out does not say that there is none.
+    Live { #[serde(deserialize_with = "Deserialize::deserialize")] quarantine: Option<IgnoredAny> },
     Ended(IgnoredAny),
 }
 

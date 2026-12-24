@@ -837,6 +837,8 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             ("an ended standing refuses every event with its decision before any event is read", ended,
              "Self::Ended(_) => (&Service::Serving { retired_through: 0 }, &None, &None),"),
+            ("an ended standing refuses every event with its decision before any event is read",
+             "if !may_follow(self.stand(), act, next.stand()) {", "if false {"),
             ("a quarantine blocks a terminal seal",
              "if quarantine.is_some() && matches!(decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. })",
              "if false && matches!(decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. })"),

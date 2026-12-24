@@ -909,10 +909,10 @@ impl PoolHeads {
         if committed.standing.is_ended() {
             return Err(Anomaly::from_code(STANDING_STATE, format!("{db} has ended")));
         }
-        committed.standing.require_annex_preserves_suspension(next)?;
         if committed.standing == *next {
             return Ok(committed.sealed());
         }
+        committed.standing.require_annex_preserves_suspension(next)?;
         let log = self.log(db);
         let control = next.encode()?;
         match log.compare_control_annex(committed.head.clone(), control).await {
@@ -1355,6 +1355,11 @@ mod tests {
         for invalid in [&suspending, &sealed] {
             assert_eq!(serving.require_annex_preserves_suspension(invalid).unwrap_err().code, STANDING_STATE);
         }
+        let ended = Standing::Ended(TerminalDecision::Dropped { end_position: fence.head_position });
+        for invalid in [&serving, &suspending, &ended] {
+            assert_eq!(sealed.require_annex_preserves_suspension(invalid).unwrap_err().code, STANDING_STATE, "no edit ends a suspension");
+        }
+        assert_eq!(serving.require_annex_preserves_suspension(&ended).unwrap_err().code, STANDING_STATE, "no edit ends a database");
 
         let amended = sealed.step(StandingEvent::RecordQuarantine(Quarantine {
             evidence_digest: [1; 32], verified_through: None,

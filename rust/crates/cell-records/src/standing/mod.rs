@@ -4,7 +4,10 @@
 //! [`Standing`] replaces the separate `suspension/`, `quarantine/` (status), and `terminal/`
 //! (decision) CAS registers. It is written with a seal or via an annex-only CAS on a `Hot` head
 //! under the database's turn, and [`Standing::step`] is total over [`Standing::Live`] and refuses
-//! every event on [`Standing::Ended`].
+//! every event on [`Standing::Ended`]. [`lawful_step`] judges what it answers.
+//!
+//! A record that this build does not read in full is refused: a field that it does not know, or a mark that the record leaves out,
+//! never counts as the absence of a suspension or a quarantine.
 //!
 //! Binding Amendment 8 (suspension):
 //! - A suspended database holds no seat or writer while idle; an erasure-only seat is transient,
@@ -16,6 +19,7 @@
 
 pub mod continuation;
 pub mod errors;
+mod lawful_step;
 mod parked_step;
 
 use bytes::Bytes;
@@ -28,6 +32,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::records::restore_step::{SuspensionOrder, relies};
+use lawful_step::{Act, Place, Stand, annex_keeps, may_follow};
 use parked_step::{EraseStep, Erasures, ParkedHead, ResumeStep, erase_step, resume_step};
 use rtdb_log::head_annex::STANDING_TAG;
 
@@ -340,6 +345,7 @@ impl CompletedResume {
 
 /// Service sub-state of a [`Standing::Live`] database.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Service {
     /// Normal serving (or cold/parked) state; `retired_through` records the highest writer epoch
     /// retired by any prior resume.
@@ -363,10 +369,12 @@ pub enum Service {
         fence: SuspensionCut,
         cut: SuspensionCut,
         verified_through: u64,
+        #[serde(deserialize_with = "Deserialize::deserialize")]
         non_erase_at: Option<u64>,
         retired_through: u64,
         /// The exact seal of the batch holding `fence` with the frame there, taken before the head parked. Absent only at position zero.
         /// Erases move the head and release the segment the fence is in, so every later answer reads this one.
+        #[serde(deserialize_with = "Deserialize::deserialize")]
         fence_sealed: Option<KeptSeal>,
         /// A Drop or a fence rebuild goes on from this suspension, so only the operator or that act ends it
         /// ([`Standing::relied_on_by`]).
@@ -414,6 +422,7 @@ pub struct Quarantine {
 /// Terminal decision sealed in an `End{Terminal}` (or `Dropped` / `Moved` / `Lost`) head.
 /// Once in [`Standing::Ended`], every further event is refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum TerminalDecision {
     Dropped { end_position: u64 },
     Sealed { successor: Uuid, capture_digest: [u8; 32], end_position: u64, evidence_digest: [u8; 32] },
@@ -423,12 +432,15 @@ pub enum TerminalDecision {
 
 /// Seal-gating control state stored in the head annex's control section.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Standing {
     Live {
         service: Service,
+        #[serde(deserialize_with = "Deserialize::deserialize")]
         quarantine: Option<Quarantine>,
         /// The keeper id of the last pool move that a desk refused while this head was quarantined. No fence of that move
         /// can take the head, whoever still carries it and whatever becomes of the quarantine.
+        #[serde(deserialize_with = "Deserialize::deserialize")]
         retired_move: Option<Uuid>,
     },
     Ended(TerminalDecision),
@@ -486,6 +498,27 @@ pub enum StandingEvent {
     End(TerminalDecision),
 }
 
+impl StandingEvent {
+    fn act(&self) -> Act {
+        match self {
+            Self::BeginSuspend { .. } => Act::BeginSuspend,
+            Self::CompleteSuspend { .. } => Act::CompleteSuspend,
+            Self::EraseWhileSuspended { .. } => Act::Erase,
+            Self::RaiseFloor { .. } | Self::PoolMove { .. } => Act::Move,
+            Self::BeginResume { .. } => Act::BeginResume,
+            Self::CompleteResume { .. } => Act::CompleteResume,
+            Self::RecordQuarantine(_) => Act::RecordQuarantine,
+            Self::Restore { .. } => Act::Restore,
+            Self::QuarantineUnseatedResume { .. } => Act::QuarantineUnseatedResume,
+            Self::WithdrawResume { .. } => Act::WithdrawResume,
+            Self::VerifyQuarantine { .. } => Act::VerifyQuarantine,
+            Self::ClearQuarantine => Act::ClearQuarantine,
+            Self::RetireMove { .. } => Act::RetireMove,
+            Self::End(_) => Act::End,
+        }
+    }
+}
+
 /// Typed refusal returned by [`Standing::step`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StandingRefusal {
@@ -536,6 +569,9 @@ impl Standing {
         let control = log.control_annex(head).await.map_err(rtdb_log::log_error)?;
         let standing = Self::decode(&control)?;
         match &standing {
+            Self::Ended(_) => {
+                return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "A head without an End states that its database ended"));
+            }
             Self::Live { service: Service::Suspending { .. }, .. } => {
                 return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The head contains an unsealed suspension"));
             }
@@ -578,24 +614,50 @@ impl Standing {
         Ok(Some(next))
     }
 
+    /// Refuses an edit of the head annex that would begin or end a suspension, a Resume or the database. Each of those has a seal
+    /// of its own.
     pub fn require_annex_preserves_suspension(&self, next: &Self) -> Result<()> {
-        let allowed = match next {
-            Self::Live { service: Service::Suspending { .. }, .. } => false,
-            Self::Live { service: Service::Suspended { identity, fence, fence_sealed, .. }, .. } => matches!(
-                self,
-                Self::Live { service: Service::Suspended { identity: current, fence: sealed, fence_sealed: kept, .. }, .. }
-                    if identity == current && fence == sealed && fence_sealed == kept
-            ),
-            _ => true,
-        };
-        if !allowed {
-            return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "A new suspension requires the epoch-ending Park seal"));
+        let one_suspension = matches!(
+            (self, next),
+            (
+                Self::Live { service: Service::Suspended { identity: current, fence: sealed, fence_sealed: kept, .. }, .. },
+                Self::Live { service: Service::Suspended { identity, fence, fence_sealed, .. }, .. },
+            ) if identity == current && fence == sealed && fence_sealed == kept
+        );
+        if !annex_keeps(self.stand(), next.stand(), one_suspension) {
+            return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE,
+                "An edit of the head annex begins and ends no suspension, no Resume and no database"));
         }
         Ok(())
     }
 
+    fn stand(&self) -> Stand {
+        match self {
+            Self::Live { service, quarantine, .. } => Stand {
+                place: match service {
+                    Service::Serving { .. } => Place::Serving,
+                    Service::Suspending { .. } => Place::Suspending,
+                    Service::Suspended { .. } => Place::Suspended,
+                    Service::Resuming { .. } => Place::Resuming,
+                },
+                quarantined: quarantine.is_some(),
+                retired: service.retired_through(),
+            },
+            Self::Ended(_) => Stand { place: Place::Ended, quarantined: false, retired: u64::MAX },
+        }
+    }
+
     /// Total pure state transition over `Standing::Live`, refusing every event on `Standing::Ended`.
     pub fn step(&self, event: StandingEvent) -> std::result::Result<Self, StandingRefusal> {
+        let act = event.act();
+        let next = self.next(event)?;
+        if !may_follow(self.stand(), act, next.stand()) {
+            return Err(StandingRefusal::InvalidState { expected: "a standing that may follow" });
+        }
+        Ok(next)
+    }
+
+    fn next(&self, event: StandingEvent) -> std::result::Result<Self, StandingRefusal> {
         let (service, quarantine, retired_move) = match self {
             Self::Live { service, quarantine, retired_move } => (service, quarantine, retired_move),
             Self::Ended(decision) => return Err(StandingRefusal::Ended(decision.clone())),
@@ -1281,6 +1343,30 @@ mod tests {
             standing = standing.step(event.clone()).unwrap();
             assert!(standing.retired_move(retired), "{event:?}");
             assert_eq!(Standing::decode(&standing.encode().unwrap()).unwrap(), standing);
+        }
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_record_that_is_not_read_in_full_is_refused() {
+        let suspended = Standing::default().suspend_at(id(), cut(10, 5), Some(kept(5))).unwrap();
+        let marked = suspended.step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap();
+        for standing in [&suspended, &marked] {
+            let written = standing.encode().unwrap();
+            assert_eq!(Standing::decode(&written).unwrap(), *standing);
+            let body: serde_json::Value = serde_json::from_slice(written.strip_prefix(STANDING_TAG).unwrap()).unwrap();
+            let read = |body: &serde_json::Value| Standing::decode(&[STANDING_TAG, &serde_json::to_vec(body).unwrap()].concat());
+            for (at, field) in [("/Live", "quarantine"), ("/Live", "retired_move"), ("/Live/service/Suspended", "non_erase_at"),
+                ("/Live/service/Suspended", "fence_sealed")] {
+                let mut short = body.clone();
+                short.pointer_mut(at).unwrap().as_object_mut().unwrap().remove(field).unwrap();
+                assert!(read(&short).is_err(), "{field} is left out");
+            }
+            for at in ["/Live", "/Live/service/Suspended"] {
+                let mut later = body.clone();
+                later.pointer_mut(at).unwrap().as_object_mut().unwrap().insert("later_mark".into(), true.into());
+                assert!(read(&later).is_err(), "an unknown field in {at}");
+            }
         }
     }
 }
