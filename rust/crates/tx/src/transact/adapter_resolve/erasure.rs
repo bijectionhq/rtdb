@@ -168,10 +168,10 @@ const PART_READ_BYTES: u64 = 64 << 20;
 /// The first stored versions, in the order of their tables and keys, that carry a unit whose digest is one of `units` and
 /// that no erase already hides, up to about `budget` bytes of a record and [`PART_READ_BYTES`] of histories, and whether more
 /// follow. This is what a resolution of a family erase names, holding the units' digests alone.
-/// The versions its ancestors' histories hold are hidden already, by the entries of the erases that named them, so
-/// only those of its own history are found. An ancestor's erase of the same row and unit hides no posting of the member's
-/// own here ([`rtdb_fold_core::erasure::LineageErasures::for_family_resolution_reads`]). A part named nothing twice for the
-/// same reason: the masks of the parts before it hide what they named. They are in the ledger, so a part after a restart goes on
+/// The versions that an entry of its ancestors names are hidden already, one by one. Every other version that its history
+/// holds is found, an inherited one too: a restore in place can have taken it back in the ancestor before the erase. An
+/// ancestor's erase of the same row and unit hides no posting here
+/// ([`rtdb_fold_core::erasure::LineageErasures::for_family_resolution_reads`]). A part names nothing twice for the same reason: the masks of the parts before it hide what they named. They are in the ledger, so a part after a restart goes on
 /// there too. It holds of a row no more versions than it can name, whatever the length of the history
 /// ([`rtdb_fold_persisted::persisted::CarrierRead`]).
 fn part_versions(

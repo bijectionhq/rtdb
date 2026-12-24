@@ -22,6 +22,9 @@ ended versions of the row erased that posting as well.
   long as an erased posting hides no version that its entry did not end (`whole`).
 * `an_erased_posting_over_an_own_version_loses_it`: the erase of a shared posting, taken by its time, also hides the posting
   that a fork wrote later with the same key. Then the resolution names nothing.
+* `a_posting_bounded_by_the_cut_loses_what_a_restore_undid`: bounded by the last shared version it is not enough either. A
+  restore in place took a version back in the issuer, so its entry does not name it, and the fork's history keeps it.
+* `without_erased_postings_nothing_is_lost`: what production does. The erase of another database hides no posting.
 
 * `every_unit_is_posted`: each unit that a record from `first` on carries has its posting. `first` is the first record that a
   build with the check appended. `before_the_check_a_unit_can_have_no_posting` is a record below it.
@@ -31,9 +34,9 @@ Premises, read in the source: a put and a delete of a table with a unit index po
 another table (`checked`: `units_are_posted` in `Appendable::after`, without which no append can be made; `posts_units` is Verus
 `client_write`). So no client and no write of the engine has to be trusted here, but a row that an earlier build took from a
 native write with a unit has no posting, and no entry names it. `whole`
-holds for another database's erase because `for_family_resolution_reads` bounds it by the last version that the histories
-share, and the entry of that database, or an entry before it, named each of those. It holds for the member's own erase because
-that record names each version of the row that carries the unit. A dropped table and an earlier generation count: a drop removes
+holds for another database's erase because `for_family_resolution_reads` lets it hide no posting. It holds for the member's own
+erase because that record names each version of the row that carries the unit. That the posting is still stored when the member
+resolves is a premise: a pass of the issuer that ran before can have taken it out of the files. A dropped table and an earlier generation count: a drop removes
 no posting, and `carrying_versions` reads every generation. Outside this law: a version that a restore in place undid, which no
 entry names and which the purge finds in the files (`UndoneRows`).
 -/
@@ -138,6 +141,20 @@ theorem an_erased_posting_over_an_own_version_loses_it :
   · intro through listed
     rw [List.mem_singleton.mp listed]
     decide
+
+/-- The issuer and the fork share the row's versions 3 and 7, and the fork was taken at 8. A restore in place took the issuer
+back to 5, so its entry names 3 alone. Bounded by the shared version 8, its erase of the posting hides 7 as well. -/
+theorem a_posting_bounded_by_the_cut_loses_what_a_restore_undid :
+    let carries := fun v => v = 3 ∨ v = 7
+    (∀ v, ¬ Named carries (fun v => v = 3) [8] v) ∧ Named carries (fun v => v = 3) [] 7 := by
+  refine ⟨?_, ⟨3, Or.inl rfl, fun _ listed => nomatch listed⟩, Or.inr rfl, by decide⟩
+  rintro v ⟨⟨found, either, shows⟩, _⟩
+  have above : 8 < found := shows 8 (List.mem_singleton.mpr rfl)
+  rcases either with first | second <;> omega
+
+theorem without_erased_postings_nothing_is_lost {carries named : Nat → Prop} {v : Nat} (carried : carries v)
+    (left : ¬ Named carries named [] v) : named v :=
+  a_resolution_leaves_out_only_what_an_entry_names (fun _ listed => nomatch listed) carried left
 
 /-! ## Every unit is posted -/
 

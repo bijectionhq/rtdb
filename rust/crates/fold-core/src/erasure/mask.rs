@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::{closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, held_step::Held, mask_step::Slot};
+use super::{closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, held_step::Held, mask_step::Slot, posting_step::{Posting, under_erase}};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -232,9 +232,8 @@ pub struct LineageErasures {
     /// The tables an erase issued by another database of the chain names, each with the latest such erase's `t_e`: no
     /// `Erase` of this database's own log drops their column sketches, which may hold its subjects' values.
     inherited: BTreeMap<TableRef, Timestamp>,
-    /// The posting tables whose whole erases by another database reach only the postings of the shared history
-    /// ([`Self::for_family_resolution_reads`]).
-    shared_postings: BTreeSet<TableRef>,
+    /// The posting tables in which the whole erases of another database hide nothing ([`Self::for_family_resolution_reads`]).
+    found_postings: BTreeSet<TableRef>,
     /// The newest entry read of the reading database's own ledger, and of each other ledger by database id.
     own_read_through: Option<u64>,
     read_through: BTreeMap<[u8; 16], u64>,
@@ -320,9 +319,9 @@ pub struct ErasedIids {
     erased: BTreeMap<Iid, EraseMark>,
     /// One flat map: a map for each iid would spend a whole node on a row of one version.
     versions: BTreeMap<(Iid, EraseMark), (Timestamp, u64)>,
-    /// The postings that another database erased: the last version that the two histories share, and the latest `t_e`. Only
-    /// the reads of a family resolution hold any.
-    shared: BTreeMap<Iid, (u64, Timestamp)>,
+    /// The postings that another database erased, each with the latest `t_e`. They are not hidden, but a page of them whose key
+    /// is lost is explained. Only the reads of a family resolution hold any.
+    taken: BTreeMap<Iid, Timestamp>,
 }
 
 /// Where an erase sits in its database's event order, `(system time, version, ordinal)` compared lexicographically: it covers
@@ -361,14 +360,13 @@ impl ErasedIids {
         *earliest = (*earliest).min(admission);
     }
 
-    fn erase_shared(&mut self, iid: Iid, through: u64, t_e: Timestamp) {
-        let (version, time) = self.shared.entry(iid).or_insert((through, t_e));
-        *version = (*version).max(through);
-        *time = (*time).max(t_e);
+    fn take_posting(&mut self, iid: Iid, t_e: Timestamp) {
+        let latest = self.taken.entry(iid).or_insert(t_e);
+        *latest = (*latest).max(t_e);
     }
 
     fn merge(&mut self, other: &Self) {
-        for (&iid, &(through, t_e)) in &other.shared { self.erase_shared(iid, through, t_e); }
+        for (&iid, &t_e) in &other.taken { self.take_posting(iid, t_e); }
         for (iid, mark) in other.marks() { self.erase_through(iid, mark); }
         for (iid, source, admission) in other.exact() { self.erase_version(iid, source, admission); }
     }
@@ -390,11 +388,7 @@ impl ErasedIids {
     /// where an erase of its entity covers it, and a tombstone over its own valid-time slice, where an erase by unit
     /// named it exactly; `None` where no erase reaches it.
     pub fn slot(&self, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64) -> Option<Slot> {
-        if self.erased.get(&iid).is_some_and(|mark| mark.covers(system_from, version, ordinal))
-            || self.shared.get(&iid).is_some_and(|(through, _)| version <= *through)
-        {
-            return Some(Slot::Erased);
-        }
+        if self.erased.get(&iid).is_some_and(|mark| mark.covers(system_from, version, ordinal)) { return Some(Slot::Erased); }
         self.tombstoned_at(iid, system_from, version, ordinal).map(|_| Slot::Tombstone)
     }
 
@@ -449,7 +443,7 @@ impl ErasedIids {
     /// The erased iids with their `t_e`.
     pub fn iter(&self) -> impl Iterator<Item = (Iid, Timestamp)> + '_ { self.erased.iter().map(|(iid, mark)| (*iid, mark.time)) }
 
-    pub fn is_empty(&self) -> bool { self.erased.is_empty() && self.versions.is_empty() && self.shared.is_empty() }
+    pub fn is_empty(&self) -> bool { self.erased.is_empty() && self.versions.is_empty() && self.taken.is_empty() }
 
     /// Whether these masks hide every version `page` may hold, so that its lost key is explained.
     /// The summary names only the page's extreme iids, so a page of more than one iid is never explained: an iid between
@@ -458,9 +452,9 @@ impl ErasedIids {
         let (iid, upper) = page.iids;
         if iid != upper { return false; }
         let (_, newest) = page.system_from;
-        // The key of a member's own posting goes only after the member resolved the erase, so a lost one was shared.
+        // The erase that took the posting destroyed its key.
         self.erased.get(&iid).is_some_and(|mark| mark.covers(newest, u64::MAX, u64::MAX))
-            || self.shared.get(&iid).is_some_and(|(_, t_e)| newest <= *t_e)
+            || self.taken.get(&iid).is_some_and(|t_e| newest <= *t_e)
     }
 }
 
@@ -636,9 +630,12 @@ impl LineageErasures {
                     match &boundary.target {
                         LedgerTarget::Whole { ordinal } => {
                             let time = boundary.time;
-                            if self.shared_postings.contains(table) && common.is_none_or(|through| boundary.version.0 > through) {
-                                masks.erase_shared(iid, common.unwrap_or(0), time);
-                                continue;
+                            match under_erase(self.found_postings.contains(table), common, boundary.version.0) {
+                                Posting::Found => {
+                                    masks.take_posting(iid, time);
+                                    continue;
+                                }
+                                Posting::Hidden => {}
                             }
                             let mark = if common.is_some_and(|through| boundary.version.0 <= through) {
                                 EraseMark { time, version: boundary.version.0, ordinal: *ordinal }
@@ -766,13 +763,14 @@ impl LineageErasures {
     /// records its own erase, the writer still needs to enumerate the versions
     /// that carry those units. Exact row masks still apply.
     ///
-    /// The database that ended its versions of a row also erased the row's posting for the unit, whole. The member may have
-    /// written the same row again with the unit after it forked, and its posting has the same key. So in the tables that
-    /// `posts_units` such an erase hides the postings of the shared history alone, and the member finds its own row.
+    /// The database that ended its versions of a row also erased the row's posting for the unit, whole. The member can hold
+    /// other versions of that row under the same key: it wrote the row again after it forked, or it was forked before a restore
+    /// in place took back versions that its own history keeps, and the entry of the erase names none of those. So in the tables
+    /// that `posts_units` such an erase hides nothing. The exact row masks leave out what the entries name.
     pub fn for_family_resolution_reads(&self, posts_units: impl Fn(&TableRef) -> bool) -> Self {
         let mut masks = self.clone();
         if self.has_unresolved() {
-            masks.shared_postings = self.erased_tables().filter(|table| posts_units(table)).cloned().collect();
+            masks.found_postings = self.erased_tables().filter(|table| posts_units(table)).cloned().collect();
             masks.projected = None;
             masks.projected_entries = None;
         }
@@ -1414,9 +1412,10 @@ mod tests {
     }
 
     /// The issuer erased the posting of the unit and the row whole at version 8. The member forked at 5 and posted the same key
-    /// again at 7, before the erase. Its resolution finds that posting and not the inherited one.
+    /// again at 7, before the erase. Its resolution finds both postings. The issuer may have been restored to a cut below 3, and
+    /// then its entry does not name the row that the posting at 3 stands for.
     #[test]
-    fn a_resolution_finds_the_members_own_posting_under_an_ancestors_erase_of_the_same_key() {
+    fn a_resolution_finds_every_posting_under_an_ancestors_erase_of_the_same_key() {
         let (postings, other) = (TableRef::new("app", "rows$units"), TableRef::new("app", "rows$places"));
         let iid = Iid([1; 16]);
         let whole = |table: &TableRef| (table.clone(), BTreeMap::from([(iid, 0)]));
@@ -1438,8 +1437,8 @@ mod tests {
         };
         let units = |table: &TableRef| *table == postings;
         assert_eq!(seen(&member, Some(5)), [true, true], "an ordinary read takes the closed posting from neither");
-        assert_eq!(seen(&member.for_family_resolution_reads(units), Some(5)), [true, false]);
-        assert_eq!(seen(&member.before_resolution(units), Some(5)), [true, false], "a root cut before the resolution keeps it");
+        assert_eq!(seen(&member.for_family_resolution_reads(units), Some(5)), [false, false]);
+        assert_eq!(seen(&member.before_resolution(units), Some(5)), [false, false], "a root cut before the resolution keeps them");
         assert_eq!(seen(&member.for_family_resolution_reads(units), None), [false, false], "nothing is shared");
         member.resolve([1; 16], 8, Version(10));
         assert_eq!(seen(&member.for_family_resolution_reads(units), Some(5)), [true, true]);

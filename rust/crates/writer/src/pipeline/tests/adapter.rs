@@ -8204,6 +8204,40 @@ async fn a_fork_that_wrote_an_inherited_row_again_names_its_own_version_in_its_r
     assert!(!adapter_rows(&fork).await.iter().any(|(id, _)| id == b"ada"));
 }
 
+/// Unrun. The root wrote the row twice before its fork was taken, and a restore in place then took the second version back in
+/// the root alone. The root's erase names the first version. The fork's resolution names the second one, which its own history
+/// still holds.
+#[tokio::test(start_paused = true)]
+async fn a_fork_names_the_version_that_a_restore_of_its_parent_undid_before_the_erase() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let first = submission(&cell, &root, 1, vec![], vec![put_in_family(b"ada", b"first", &[UNIT])]);
+    let first = submit(&mut root, root_epoch, first).await;
+    let second = submission(&cell, &root, 2, vec![], vec![put_in_family(b"ada", b"second", &[UNIT])]);
+    let second = submit(&mut root, root_epoch, second).await;
+    let (mut fork, _) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    end_idle_hold(&fork).await;
+    root.forks().restore_to(first.system_time).await.unwrap();
+    let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    let table = adapter_table().table_ref();
+    let named = |subjects: &rtdb_fold_core::erasure::ErasedSubjects| -> Vec<u64> {
+        subjects.versions_of(&table).into_iter().flat_map(|rows| rows.values()).flatten().map(|mark| mark.version).collect()
+    };
+    let domain = root.options.domain.clone();
+    let (_, issued) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), &domain, DATABASE, position).await.unwrap();
+    assert_eq!(named(&issued), [first.basis.position()], "the root's history holds the first version alone");
+
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
+    let (_, resolved) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), &domain, CHILD, resolved).await.unwrap();
+    assert_eq!(named(&resolved), [second.basis.position()]);
+}
+
 #[tokio::test]
 async fn a_fork_can_erase_after_its_ancestor_ends() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;

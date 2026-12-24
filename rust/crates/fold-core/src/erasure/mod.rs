@@ -10,6 +10,7 @@ mod left_step;
 mod mask;
 mod mask_step;
 pub mod policy;
+mod posting_step;
 
 pub use closed_runs::{ReadingPage, RunsOfUnits};
 pub use closes_step::Closes;

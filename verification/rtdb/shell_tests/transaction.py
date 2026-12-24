@@ -1600,11 +1600,11 @@ class TransactionShellTests(ShellCase):
 
     def test_a_resolution_finds_the_members_own_postings(self):
         for law, original, mutants in (
-            ("a resolution lets an ancestor's erase of a posting hide only the postings of the shared history",
-             "if self.shared_postings.contains(table) && common.is_none_or(|through| boundary.version.0 > through) {", ("if false {",)),
-            ("a resolution lets an ancestor's erase of a posting hide only the postings of the shared history",
-             "masks.erase_shared(iid, common.unwrap_or(0), time);", ("masks.erase_shared(iid, u64::MAX, time);",)),
-            ("a resolution lets an ancestor's erase of a posting hide only the postings of the shared history",
+            ("a resolution lets an ancestor's erase of a posting hide no posting",
+             "under_erase(self.found_postings.contains(table), common, boundary.version.0)", ("under_erase(false, common, boundary.version.0)",)),
+            ("a resolution lets an ancestor's erase of a posting hide no posting",
+             "masks.take_posting(iid, time);", ("masks.erase_through(iid, EraseMark { time, version: u64::MAX, ordinal: u64::MAX });",)),
+            ("a resolution lets an ancestor's erase of a posting hide no posting",
              "filter(|table| posts_units(table))", ("filter(|_| false)",)),
             ("a resolution reads the unit postings under its own masks",
              "for_family_resolution_reads(rtdb_typed::seek::is_units)", ("for_family_resolution_reads(|_| false)",)),

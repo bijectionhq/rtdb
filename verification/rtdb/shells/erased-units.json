@@ -386,7 +386,7 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "a resolution lets an ancestor's erase of a posting hide only the postings of the shared history": "if\\s*self\\.shared_postings\\.contains\\(table\\)\\s*\\&\\&\\s*common\\.is_none_or\\(\\|through\\|\\s*boundary\\.version\\.0\\s*>\\s*through\\)\\s*\\{\\s*masks\\.erase_shared\\(iid,\\s*common\\.unwrap_or\\(0\\),\\s*time\\);\\s*continue;\\s*\\}[\\s\\S]*?if\\s*self\\.has_unresolved\\(\\)\\s*\\{\\s*masks\\.shared_postings\\s*=\\s*self\\.erased_tables\\(\\)\\.filter\\(\\|table\\|\\s*posts_units\\(table\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*masks\\.projected\\s*=\\s*None;"
+        "a resolution lets an ancestor's erase of a posting hide no posting": "match\\s+under_erase\\(self\\.found_postings\\.contains\\(table\\),\\s*common,\\s*boundary\\.version\\.0\\)\\s*\\{\\s*Posting::Found\\s*=>\\s*\\{\\s*masks\\.take_posting\\(iid,\\s*time\\);\\s*continue;\\s*\\}[\\s\\S]*?if\\s*self\\.has_unresolved\\(\\)\\s*\\{\\s*masks\\.found_postings\\s*=\\s*self\\.erased_tables\\(\\)\\.filter\\(\\|table\\|\\s*posts_units\\(table\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*masks\\.projected\\s*=\\s*None;"
       }
     },
     {

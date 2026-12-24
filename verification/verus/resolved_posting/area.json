@@ -1,0 +1,68 @@
+{
+  "summary": "Whether the whole erase of a unit posting hides it from the database that reads. A member that resolves an erase finds every posting, unless the erase was decided in its own history, so it names each version of a closed unit that no entry names. Which postings are stored when it reads, and that an entry names each version that stood in the history where it was decided, stay with the callers.",
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/mask.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::posting_step::under_erase": "rust/crates/fold-core/src/erasure/posting_step.rs",
+    "proof::laws::a_hidden_posting_has_its_version_named": "verification/verus/resolved_posting/laws.rs",
+    "proof::laws::a_version_that_a_restore_undid_in_the_issuer_is_found": "verification/verus/resolved_posting/laws.rs",
+    "proof::laws::an_ordinary_read_finds_no_erased_posting": "verification/verus/resolved_posting/laws.rs"
+  },
+  "controls": {
+    "an_ancestors_erase_hides_the_shared_postings": {
+      "defect": "The erase of an ancestor hides the posting of every version that the two histories share. One that a restore in place undid in the ancestor alone is then named by nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/posting_step.rs",
+          "find": "None => false,\n    };\n    if resolving && !here {",
+          "replace": "None => false,\n    };\n    if resolving && !here && shared.is_none() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/posting_step.rs",
+          "function": "under_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resolution_reads_as_any_other": {
+      "defect": "The postings are hidden from a resolution as from every other read, so a row that the member wrote again is not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/posting_step.rs",
+          "find": "if resolving && !here { Posting::Found } else { Posting::Hidden }",
+          "replace": "if resolving && !here { Posting::Hidden } else { Posting::Hidden }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/posting_step.rs",
+          "function": "under_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ordinary_read_finds_an_erased_posting": {
+      "defect": "A read that resolves nothing finds the postings that an ancestor erased.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/posting_step.rs",
+          "find": "if resolving && !here { Posting::Found }",
+          "replace": "if !here { Posting::Found }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/posting_step.rs",
+          "function": "under_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
