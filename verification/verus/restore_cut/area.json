@@ -25,7 +25,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
-          "function": "RestoreCut::goes_back",
+          "function": "goes_back",
           "category": "postcondition not satisfied"
         }
       ]
@@ -42,7 +42,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
-          "function": "RestoreCut::goes_back",
+          "function": "goes_back",
           "category": "postcondition not satisfied"
         }
       ]

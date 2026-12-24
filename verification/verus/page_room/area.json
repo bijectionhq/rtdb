@@ -53,6 +53,11 @@
         {
           "file": "rust/crates/typed/src/read/row_page.rs",
           "function": "is_full",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/typed/src/read/row_page.rs",
+          "function": "is_full",
           "category": "postcondition not satisfied"
         }
       ]

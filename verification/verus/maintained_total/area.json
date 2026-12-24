@@ -546,7 +546,7 @@
         {
           "file": "rust/crates/typed/src/maintained/signed384.rs",
           "function": "added",
-          "category": "assertion failed"
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

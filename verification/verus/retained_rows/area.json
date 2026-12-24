@@ -27,6 +27,11 @@
         {
           "file": "rust/crates/tx/src/replay/rows_below.rs",
           "function": "resident",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/rows_below.rs",
+          "function": "resident",
           "category": "postcondition not satisfied"
         }
       ]

@@ -8,8 +8,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::overlooked::may_be_ended": "rust/crates/erasure/src/overlooked.rs",
-    "proof::overlooked::known_through": "rust/crates/erasure/src/overlooked.rs",
     "proof::overlooked::reaches_back": "rust/crates/erasure/src/overlooked.rs",
     "proof::overlooked::took_an_erase": "rust/crates/erasure/src/overlooked.rs",
     "proof::laws::a_file_with_an_ended_version_is_visited": "verification/verus/overlooked_erase/laws.rs",

@@ -28,7 +28,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-          "function": "PageTimes::joined",
+          "function": "joined",
           "category": "postcondition not satisfied"
         }
       ]
@@ -45,7 +45,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-          "function": "PageTimes::joined",
+          "function": "joined",
           "category": "postcondition not satisfied"
         }
       ]
@@ -62,7 +62,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-          "function": "PageTimes::may_reach",
+          "function": "may_reach",
           "category": "postcondition not satisfied"
         }
       ]
@@ -113,7 +113,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-          "function": "PageTimes::joined",
+          "function": "joined",
           "category": "postcondition not satisfied"
         }
       ]
@@ -130,7 +130,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_times.rs",
-          "function": "PageTimes::may_show_at",
+          "function": "may_show_at",
           "category": "postcondition not satisfied"
         }
       ]

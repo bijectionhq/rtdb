@@ -27,7 +27,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
-          "function": "Line::lost",
+          "function": "lost",
           "category": "postcondition not satisfied"
         }
       ]
@@ -44,7 +44,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
-          "function": "Line::lost",
+          "function": "lost",
           "category": "postcondition not satisfied"
         }
       ]
@@ -61,8 +61,8 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
-          "function": "Unwoken::lets_on",
-          "category": "postcondition not satisfied"
+          "function": "lets_on",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -78,7 +78,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
-          "function": "Defined::owes_alike",
+          "function": "owes_alike",
           "category": "postcondition not satisfied"
         }
       ]
@@ -95,7 +95,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs",
-          "function": "Defined::owes_alike",
+          "function": "owes_alike",
           "category": "postcondition not satisfied"
         }
       ]

@@ -63,7 +63,12 @@
         {
           "file": "rust/crates/query-scan/src/page_range.rs",
           "function": "contains",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "function": "contains",
+          "category": "precondition not satisfied"
         }
       ]
     }

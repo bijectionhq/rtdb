@@ -35,7 +35,7 @@
         {
           "file": "rust/crates/value/src/record_field.rs",
           "find": "    while at < items.len() {\n",
-          "replace": "    while at + 1 < items.len() {\n"
+          "replace": "    while at < items.len() && at != items.len() - 1 {\n"
         }
       ],
       "expect": [

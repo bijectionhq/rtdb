@@ -27,7 +27,7 @@
       "expect": [
         {
           "file": "rust/crates/history/src/basis/time_search.rs",
-          "function": "Candidates::far",
+          "function": "far",
           "category": "postcondition not satisfied"
         }
       ]
@@ -44,7 +44,7 @@
       "expect": [
         {
           "file": "rust/crates/history/src/basis/time_search.rs",
-          "function": "Candidates::after_seen",
+          "function": "after_seen",
           "category": "postcondition not satisfied"
         }
       ]
@@ -61,7 +61,7 @@
       "expect": [
         {
           "file": "rust/crates/history/src/basis/time_search.rs",
-          "function": "Candidates::after_reached",
+          "function": "after_reached",
           "category": "postcondition not satisfied"
         }
       ]

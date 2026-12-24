@@ -34,7 +34,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-          "function": "Load::place",
+          "function": "place",
           "category": "postcondition not satisfied"
         }
       ]
@@ -51,7 +51,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-          "function": "Load::place",
+          "function": "place",
           "category": "possible arithmetic underflow/overflow"
         }
       ]
@@ -68,7 +68,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-          "function": "Load::with",
+          "function": "with",
           "category": "postcondition not satisfied"
         }
       ]
@@ -85,7 +85,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-          "function": "Run::admits",
+          "function": "admits",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
@@ -102,7 +102,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-          "function": "Run::admits",
+          "function": "admits",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

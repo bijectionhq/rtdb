@@ -63,7 +63,7 @@
       "expect": [
         {
           "file": "rust/crates/cell-records/src/records/rebuildable.rs",
-          "function": "Rebuildable::db",
+          "function": "db",
           "category": "postcondition not satisfied"
         }
       ]
