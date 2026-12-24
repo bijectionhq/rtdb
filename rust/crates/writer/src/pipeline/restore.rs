@@ -755,6 +755,7 @@ impl Forks<'_> {
                 sections.push(rtdb_value::schema::Framed::encode(&edit)?);
             }
             let sections = rtdb_history::Entry::new(sections)?;
+            self.arm_restored_index_stages(Version(restore.position), restore.cap).await?;
             let rewind = match self.restored_deadlines(Version(restore.position), restore.cap, at_version, time).await? {
                 Some(rewind) => {
                     let taken = self.restored_places(rewind.cut).await?;
@@ -1267,6 +1268,7 @@ impl Forks<'_> {
         if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {
             return Err(invalid_restore());
         }
+        self.arm_restored_index_stages(Version(recorded.restore.position), recorded.restore.cap).await?;
         let restored_deadlines = self.stage_restored_row_deadlines(
             log, base, recorded.restore.position, recorded.restore.cap, recorded.restore.at,
         ).await?;
@@ -1780,6 +1782,28 @@ impl Forks<'_> {
             }
         }
         Ok(Some(next))
+    }
+
+    /// Arms the end of each index stage that a restore to `position` brings back. A stage that ended above the cap stands
+    /// again, and its timer went when it fired. No writer answers a fire before the restore is over, so none ends here in vain.
+    async fn arm_restored_index_stages(&self, position: Version, cap: Timestamp) -> Result<()> {
+        use rtdb_history::succession::{Succession, Timers, timers};
+
+        let Timers {
+            index_stages,
+            deadlines: _, conversions: _, first_expiry: _, // `stage_restored_row_deadlines` arms them, and an open writer its own
+            report: _, follow_up: _, // the database already has them
+        } = timers(Succession::Restore);
+        let options = &self.database.options;
+        let Some(reporter) = options.due_reporter.as_ref().filter(|_| index_stages) else { return Ok(()) };
+        let cut = rtdb_value::coord::TimedCut {
+            basis: rtdb_value::coord::Cut::new(options.database.into_bytes(), position.0), system_time: cap,
+        };
+        let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
+        for expiry in crate::due::standing_index_stages(&head, &self.database.buffers, &options.memory, cut).await? {
+            reporter.arm_index_stage_expiry(options.database, expiry).await?;
+        }
+        Ok(())
     }
 
     /// What a restore to `position` recorded at `marker` returns the row deadlines to; `None` without a deadline store.

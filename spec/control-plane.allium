@@ -2311,6 +2311,8 @@ rule AttachPublishesAReservedFork {
     -- The ordered history of a branch still holds the parent's armings, so its birth records the version that ends them, and no restore of the branch and no successor of it arms one.
     -- A child that continues the database, as a loss successor does, owns each row deadline live at the inherited cut, armed at its instant under an event of the child.
     -- A deadline that had fired and was not handled at the cut is live, so it fires again in the child. One handled, moved, cancelled or removed with its row by the cut is not inherited.
+    -- One plan says for each way in which history goes on from a cut (a branch, a continuing fork, the successor of a loss, the replacement of a lost region, a restore) what becomes of each thing that the database owed there: taken over with its timer, named as lost, ended with a reason, or a refusal (rtdb_history::succession).
+    -- So each child, a branch too, arms the end of every prepared index that its cut defines, and a restore arms those that it brings back. A child that is still parked and can hold a row that expires is woken once, and its park then names the first one.
     -- A continuing child opens only the last parent reaction checkpoint through the inherited version folded from the registered birth.
     -- If the parent's floor passed that version before the child has a head, the birth is refused as a retired cut.
     -- The child projection checks that each inherited slot contains only the reaction purpose and its target is empty.

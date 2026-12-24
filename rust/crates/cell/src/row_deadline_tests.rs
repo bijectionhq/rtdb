@@ -106,14 +106,16 @@ fn row_deadline_work_charges_the_shared_runtime_budget() {
 
         let reservation = memory.reserve(memory.limit_bytes()).unwrap();
         let blocked = rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED;
-        assert_eq!(arm_fork(&registers, &pool, &log, roots, "test", &memory).await.unwrap_err().code, blocked);
+        let owed = OwedAtBirth { roots, expiring_rows: false, index_stages: Vec::new() };
+        let loss = rtdb_history::succession::Succession::Loss;
+        assert_eq!(arm_newborn(&registers, &pool, &log, loss, &owed, "test", &memory).await.unwrap_err().code, blocked);
         assert_eq!(reconcile_restored(&registers, &pool, &log, &StoredCopies::default(), roots, "test", &memory).await.unwrap_err().code, blocked);
         assert_eq!(fire_due(&registers, &logs, &pool, db, &due, &memory).await.unwrap_err().code, blocked);
         assert!(registers.timers().marker_name(&marker).await.unwrap().is_none());
         assert_eq!(log.head().await.unwrap(), head);
 
         drop(reservation);
-        arm_fork(&registers, &pool, &log, roots, "test", &memory).await.unwrap();
+        arm_newborn(&registers, &pool, &log, loss, &owed, "test", &memory).await.unwrap();
         assert!(registers.timers().marker_name(&marker).await.unwrap().is_some());
         assert!(fire_due(&registers, &logs, &pool, db, &due, &memory).await.unwrap());
         let RowDeadlineHead::Open(fired) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()

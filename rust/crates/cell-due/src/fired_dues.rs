@@ -26,7 +26,7 @@
 //! fired, unclaimed deadline, whatever the reader missed before. `db/` is the strongest of the three: its key is written
 //! first and deleted last, so it holds an entry whenever another does. Where the head names the slot before the entry is
 //! written, no caller can reach the database yet:
-//! - a fork's head holds the fires it inherits before [`crate::due_runner::row_deadlines::arm_fork`] records them, and the
+//! - a fork's head holds the fires it inherits before [`crate::due_runner::row_deadlines::arm_newborn`] records them, and the
 //!   birth answers only afterwards. A birth that stopped is repeated, or its unbound database is dropped;
 //! - a pool move adopts the head in the destination before it records there, and publishes the route only afterwards. Until
 //!   then the source keeps its entries, and a move that stopped is finished by its record;

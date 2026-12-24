@@ -1,16 +1,16 @@
 //! The deadlines of a database born on another's history: its first slot root and the timers that fire them.
 
-use std::sync::Arc;
-
 use bytes::Bytes;
 use logkeeper_contract::{Head, Versioned};
-use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell_due::{due_runner::row_deadlines::{OwedAtBirth, arm_newborn}, due_store::DueStore};
 use rtdb_fold_persisted::durable_roots::ImportedRoot;
+use rtdb_history::succession::Succession;
 use rtdb_log::{DatabaseLog, deadline::{RowDeadlineHead, RowDeadlineRoots}, log_error};
 use rtdb_row_deadlines::{ChildBirth, InheritedDeadlines, RowDeadlineIndex};
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::error::Result;
+use rtdb_value::{coord::DatabaseId, error::Result};
+
+use crate::databases::WriterDatabases;
 
 #[cfg(test)]
 mod tests;
@@ -29,14 +29,29 @@ pub(super) async fn stage_imported(
         .stage_continued_birth(inherited, armings, birth).await
 }
 
-/// Arms the timers of the deadlines that a born, still parked database holds. The head put published the slots, so a
-/// caller that stopped before this repeats the birth, which finds the head and arms here.
+/// Arms every timer of a database born by `succession` that nobody else arms. The head put published what they are for, so a
+/// caller that stopped before this repeats the birth, which finds the head and arms here. A writer that opened the database
+/// meanwhile armed the row timers itself, but no writer arms the end of an index stage that it did not define.
 pub(super) async fn arm(
-    registers: &DueStore, log: &DatabaseLog, head: &Versioned<Head>, armed_by: &str, memory: &Arc<MemoryBudget>,
+    registers: &DueStore, databases: &dyn WriterDatabases, log: &DatabaseLog, head: &Versioned<Head>, succession: Succession,
+    armed_by: &str,
 ) -> Result<()> {
-    if !matches!(head.value, Head::Cold(_)) { return Ok(()); }
-    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(head).await.map_err(log_error)? else { return Ok(()) };
-    if roots.slots.is_none() { return Ok(()); }
+    let memory = &databases.opener().settings().memory;
+    let parked = matches!(head.value, Head::Cold(_));
+    if !parked && !matches!(head.value, Head::Hot { .. }) { return Ok(()); }
+    let roots = if parked {
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(head).await.map_err(log_error)? else { return Ok(()) };
+        roots
+    } else {
+        RowDeadlineRoots::default()
+    };
+    let reader = databases.reader_database(DatabaseId::from(log.database())).await?;
+    reader.load_newest_root().await?;
+    let owed = OwedAtBirth {
+        roots,
+        expiring_rows: parked && reader.may_hold_expiring_rows().await?,
+        index_stages: reader.applied_index_stages(&databases.opener().buffers(), memory).await?,
+    };
     let pool = Pool::new(log.db.pool.name.as_str());
-    rtdb_cell_due::due_runner::row_deadlines::arm_fork(registers, &pool, log, roots, armed_by, memory).await
+    arm_newborn(registers, &pool, log, succession, &owed, armed_by, memory).await
 }

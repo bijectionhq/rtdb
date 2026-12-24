@@ -12,6 +12,7 @@ use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::lineage::ForkPurpose;
+use rtdb_history::succession::{Owed, Succession};
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::sealed_frame::SealedFrame;
@@ -157,7 +158,7 @@ impl Seats {
             if !self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.unwrap_or(false) {
                 tracing::warn!(%child, "A settled fork's edge stays open until its timer");
             }
-            return self.born(child, adopted).await;
+            return self.born(child, adopted, Some(Succession::from(fork.purpose))).await;
         }
 
         let parent_log = self.log(parent);
@@ -217,7 +218,7 @@ impl Seats {
             }
         };
         self.settle_fork_edge(&edge, true).await;
-        self.born(child, adopted).await
+        self.born(child, adopted, Some(Succession::from(fork.purpose))).await
     }
 
     /// Whether `db`'s lineage register spent its id or refused its birth for good.
@@ -362,7 +363,7 @@ impl Seats {
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;
         self.arm_filtered_birth_erasures(&registered, &folded).await?;
-        let roots = self.birth_deadline_roots(&registered, &folded, fork.purpose).await?;
+        let roots = self.birth_deadline_roots(&registered, &folded, Succession::from(fork.purpose)).await?;
         let image = registered.image();
         let occupied = match log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {
             Ok(_) => false,
@@ -434,10 +435,10 @@ impl Seats {
         self.databases.opener().arm_birth_erasures(registered.database(), registered.fork().parent, folded.descent()).await
     }
 
-    /// The deadline roots a fork is born with: every duty live at the cut for a child that continues the database, none for
-    /// one that branches from it.
+    /// The deadline roots a fork is born with: every duty live at the cut for a child that takes them over, none for one whose
+    /// parent keeps them.
     pub(super) async fn birth_deadline_roots(
-        &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead, purpose: ForkPurpose,
+        &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead, succession: Succession,
     ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
         use rtdb_fold_persisted::durable_roots::ForkCut;
         use rtdb_row_deadlines::{ChildBirth, RowDeadlineIndex};
@@ -452,7 +453,7 @@ impl Seats {
         })?;
         let memory = &storage.settings().memory;
         let target = RowDeadlineIndex::new(deadlines, memory, self.cell.as_str(), child);
-        if purpose == ForkPurpose::Branch { return target.stage_branch_birth(position).await; }
+        if !succession.takes_over(Owed::RowDeadlines) { return target.stage_branch_birth(position).await; }
         let (parent, lost) = match fork.cut {
             ForkCut::DeclaredLoss { lost, .. } => (Db(lost), true),
             _ => (Db(fork.parent), false),

@@ -1251,14 +1251,19 @@ impl MemoryDatabase {
             Arc::make_mut(&mut state).inherit(filter)?;
         }
         if !state.reactions.is_empty() || !state.deadlines.is_empty() {
+            use rtdb_history::succession::{Owed, Succession};
+
             let state = Arc::make_mut(&mut state);
-            match share {
-                ForkShare::Branch(_) => state.end_deadlines(),
-                ForkShare::Continue => {
-                    let birth = Sha256::new_with_prefix(b"rtdb/embedded-deadline-birth/v1\0")
-                        .chain_update(self.id).chain_update(id).chain_update(at.to_be_bytes()).finalize().into();
-                    state.continue_deadlines(DatabaseId(id), birth, Version(at), &self.masked_armings)?;
-                }
+            let succession = match share {
+                ForkShare::Branch(_) => Succession::Branch,
+                ForkShare::Continue => Succession::Continue,
+            };
+            if succession.takes_over(Owed::RowDeadlines) {
+                let birth = Sha256::new_with_prefix(b"rtdb/embedded-deadline-birth/v1\0")
+                    .chain_update(self.id).chain_update(id).chain_update(at.to_be_bytes()).finalize().into();
+                state.continue_deadlines(DatabaseId(id), birth, Version(at), &self.masked_armings)?;
+            } else {
+                state.end_deadlines();
             }
         }
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;

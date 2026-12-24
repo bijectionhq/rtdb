@@ -1,5 +1,7 @@
 //! Seals the initial cold head and records its birth.
 
+use rtdb_history::succession::Succession;
+
 use super::*;
 
 impl Seats {
@@ -86,7 +88,7 @@ impl Seats {
             }
         };
         let log = self.log(db);
-        let purpose = plan.purpose();
+        let succession = plan.succession();
         let created = async {
             match basis {
                 RootBasis::Empty => {
@@ -97,12 +99,14 @@ impl Seats {
                     Ok(log.create_with_deadlines(root, deadlines).await)
                 }
                 basis => {
+                    // A database created empty has no basis to be a fork of.
+                    let succession = succession.ok_or_else(|| log_error(Refusal::Corrupted))?;
                     let registered = self.registered_fork_image(db, &root, &basis).await?;
                     let folded = self.fold_fork_birth(&registered).await?;
                     self.arm_filtered_birth_erasures(&registered, &folded).await?;
                     rtdb_cell_records::fences::FenceEnrollments::new(self.registers.directory().shared().objects().clone(), self.cell.clone())
                         .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;
-                    let deadlines = self.birth_deadline_roots(&registered, &folded, purpose).await?;
+                    let deadlines = self.birth_deadline_roots(&registered, &folded, succession).await?;
                     let image = registered.image();
                     Ok(log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), deadlines).await)
                 }
@@ -133,7 +137,7 @@ impl Seats {
         if let Some(edge) = &edge {
             self.settle_fork_edge(edge, matches!(plan, BirthPlan::Forked { .. })).await;
         }
-        let born = self.born(db, born).await?;
+        let born = self.born(db, born, succession).await?;
         Ok(match plan {
             BirthPlan::LossSuccessor { .. } => {
                 let surviving = self.surviving_cut(db).await?;
@@ -235,11 +239,16 @@ impl Seats {
         self.log(db).birth_evidence(&observed.head.value).await?.map(|birth| birth.encode()).transpose()
     }
 
-    pub(super) async fn born(&self, db: Db, observed: HeadObservation) -> Result<crate::lifecycle::acts::Born> {
+    /// The confirmed birth of `db`, which goes on by `succession`. A database created empty goes on from nothing.
+    pub(super) async fn born(
+        &self, db: Db, observed: HeadObservation, succession: Option<Succession>,
+    ) -> Result<crate::lifecycle::acts::Born> {
         let log = self.log(db);
-        crate::lifecycle::birth_deadlines::arm(
-            &self.registers, &log, &observed.head, self.node.as_str(), &self.databases.opener().settings().memory,
-        ).await?;
+        if let Some(succession) = succession {
+            crate::lifecycle::birth_deadlines::arm(
+                &self.registers, self.databases.as_ref(), &log, &observed.head, succession, self.node.as_str(),
+            ).await?;
+        }
         let birth = log.birth_evidence(&observed.head.value).await?;
         let birth_bytes = birth.as_ref().map(|birth| birth.encode()).transpose()?.unwrap_or_default();
         Ok(crate::lifecycle::acts::Born {

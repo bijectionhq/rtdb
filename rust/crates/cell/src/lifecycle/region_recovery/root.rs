@@ -16,6 +16,7 @@ use logkeeper_contract::{Refusal, RootBasis, WriteError};
 use rtdb_domain::names::CellName;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
 use rtdb_keys::family_head::recovery::{image::{CertifiedImage, ImageBinding}, replaced::ReplacedRegions};
+use rtdb_history::succession::Succession;
 use rtdb_lineage::lineage_secrets::inherit_birth;
 use rtdb_store::register::{Cell, Db};
 use rtdb_cell_due::due_store::DueStore;
@@ -154,7 +155,7 @@ impl ReplacementRoot for ImportedRoots {
             Err(error) => return Err(write_error(error)),
         };
         // The source is fenced before any birth, so no deadline fires on both sides.
-        birth_deadlines::arm(&self.registers, &log, &head, &self.node, &storage.settings().memory).await?;
+        birth_deadlines::arm(&self.registers, self.databases.as_ref(), &log, &head, Succession::Region, &self.node).await?;
         Ok(logkeeper_contract::root_digest(&cold.root))
     }
 }

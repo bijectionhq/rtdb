@@ -4,7 +4,7 @@ use rtdb_value::coord::HOME_OWNER;
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_row_deadlines::{ErasedPlaces, ErasedRows, EventTimer, LaneHistory, RowDeadlineIndex, RowDeadlineTimer, TimerId};
-use rtdb_history::row_deadline::RowRange;
+use rtdb_history::{row_deadline::RowRange, succession::{Succession, Timers, timers}};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, KeptHistory, ReviewedCopies, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneWork}};
@@ -12,7 +12,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
 use rtdb_writer::due::NamedDeadlines;
 
 use crate::database_dues::DatabaseDue;
-use crate::due_queue::{DueMarker, ListedDeadline};
+use crate::due_queue::{DueKind, DueMarker, ListedDeadline};
 use crate::pacing::pacing_millis;
 use crate::fired_dues::{FiredDue, ListedFired};
 use crate::due_store::DueStore;
@@ -105,13 +105,50 @@ pub async fn reconcile_restored(
     registers.fired_dues().reconcile(pool, db, &stored.fired, &pending, &armed).await
 }
 
-pub async fn arm_fork(
-    registers: &DueStore, pool: &Pool, log: &DatabaseLog, roots: RowDeadlineRoots, armed_by: &str, memory: &Arc<MemoryBudget>,
+/// What a database owes at its birth, as its own head and rows tell it.
+pub struct OwedAtBirth {
+    /// The slots that its parked head names. Empty where a writer opened it already, which arms its own.
+    pub roots: RowDeadlineRoots,
+    /// It is still parked and can hold a row that expires, and no writer has named the first one.
+    pub expiring_rows: bool,
+    pub index_stages: Vec<rtdb_typed::model::IndexStageExpiry>,
+}
+
+/// Arms every timer that a database born by `succession` takes over ([`rtdb_history::succession`]).
+pub async fn arm_newborn(
+    registers: &DueStore, pool: &Pool, log: &DatabaseLog, succession: Succession, owed: &OwedAtBirth, armed_by: &str,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
+    let Timers {
+        deadlines, conversions, first_expiry, index_stages,
+        report: _, // the birth reports it, or the first writer does
+        follow_up: _, // the fire of the predecessor's own timer passes it on
+    } = timers(succession);
     let db = Db(log.database());
     let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db);
     let cell = Cell::new(log.db.cell.as_str());
-    let cell = &cell;
+    if deadlines { arm_slots(registers, &index, &cell, pool, db, owed.roots, armed_by).await?; }
+    let mut dues = Vec::new();
+    if conversions {
+        for (enrollment, generation) in index.reaction_conversions_due(owed.roots).await? {
+            dues.push(DatabaseDue::new(DueMarker::reaction_conversion(pool.clone(), db, enrollment, generation), armed_by));
+        }
+    }
+    // Which row expires first is known once a writer read the rows. So it is woken once, and its park names the next time.
+    if first_expiry && owed.expiring_rows { dues.push(DatabaseDue::now(pool, db, DueKind::RowExpiry, armed_by)); }
+    if index_stages {
+        for expiry in &owed.index_stages {
+            let payload = serde_json::to_string(expiry).map_err(|error| invalid(error.to_string()))?;
+            dues.push(DatabaseDue::named(DueMarker::index_expiry(pool.clone(), db, expiry), armed_by, payload));
+        }
+    }
+    if !dues.is_empty() { registers.arm_database_dues(&cell, db, Some(pool), &dues).await?; }
+    Ok(())
+}
+
+async fn arm_slots(
+    registers: &DueStore, index: &RowDeadlineIndex<'_>, cell: &Cell, pool: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str,
+) -> Result<()> {
     index.visit_armed(roots, |row| async move { arm(registers, cell, pool, db, &row, armed_by).await }).await?;
     // A child inherits the fires its parent's cut held pending.
     let mut pending = Vec::new();

@@ -6,7 +6,7 @@
       ],
       "require": {
         "a replacement arms what its image leaves live, at the certified version": "let armings = storage\\.reader_state\\(child\\.0\\)\\.await\\?\\.imported_birth_deadlines\\(imported\\)\\.await\\?;\\s*let birth = ChildBirth \\{ child, root: logkeeper_contract::root_digest\\(root\\), at: imported\\.birth_version\\(\\) \\};[\\s\\S]*?\\.stage_continued_birth\\(inherited, armings, birth\\)\\.await",
-        "a parked birth arms the timers of every slot it was born with": "if !matches!\\(head\\.value, Head::Cold\\(_\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*let RowDeadlineHead::Open\\(roots\\) = log\\.read_row_deadline_head\\(head\\)\\.await\\.map_err\\(log_error\\)\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s*if roots\\.slots\\.is_none\\(\\) \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?arm_fork\\(registers, &pool, log, roots, armed_by, memory\\)\\.await"
+        "a birth arms the timers of every slot, expiring row and index stage it was born with": "let parked = matches!\\(head\\.value, Head::Cold\\(_\\)\\);[\\s\\S]*?let RowDeadlineHead::Open\\(roots\\) = log\\.read_row_deadline_head\\(head\\)\\.await\\.map_err\\(log_error\\)\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s*roots\\s*\\} else \\{[\\s\\S]*?reader\\.load_newest_root\\(\\)\\.await\\?;\\s*let owed = OwedAtBirth \\{\\s*roots,\\s*expiring_rows: parked && reader\\.may_hold_expiring_rows\\(\\)\\.await\\?,\\s*index_stages: reader\\.applied_index_stages\\([^;]*?\\)\\.await\\?,\\s*\\};[\\s\\S]*?arm_newborn\\(registers, &pool, log, succession, &owed, armed_by, memory\\)\\.await"
       }
     },
     {
@@ -14,7 +14,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/root.rs"
       ],
       "require": {
-        "a replacement is born with the deadlines its certified image carries, and a retry arms them again": "let inherited = InheritedDeadlines::decode\\(&image\\.base\\(\\)\\.deadlines\\)\\?;\\s*let deadlines = birth_deadlines::stage_imported\\(storage, log\\.db\\.cell\\.as_str\\(\\), Db\\(\\*replacement\\), &imported, &cold\\.root, &inherited\\)\\.await\\?;\\s*let head = match log\\.create_with_deadlines\\(cold\\.root\\.clone\\(\\), deadlines\\)\\.await \\{[\\s\\S]*?observed\\.head\\s*\\}[\\s\\S]*?birth_deadlines::arm\\(&self\\.registers, &log, &head, &self\\.node, &storage\\.settings\\(\\)\\.memory\\)\\.await\\?;"
+        "a replacement is born with the deadlines its certified image carries, and a retry arms them again": "let inherited = InheritedDeadlines::decode\\(&image\\.base\\(\\)\\.deadlines\\)\\?;\\s*let deadlines = birth_deadlines::stage_imported\\(storage, log\\.db\\.cell\\.as_str\\(\\), Db\\(\\*replacement\\), &imported, &cold\\.root, &inherited\\)\\.await\\?;\\s*let head = match log\\.create_with_deadlines\\(cold\\.root\\.clone\\(\\), deadlines\\)\\.await \\{[\\s\\S]*?observed\\.head\\s*\\}[\\s\\S]*?birth_deadlines::arm\\(&self\\.registers, self\\.databases\\.as_ref\\(\\), &log, &head, Succession::Region, &self\\.node\\)\\.await\\?;"
       }
     },
     {
@@ -67,9 +67,9 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "only a child that continues the database reads its parent's deadlines": "if purpose == ForkPurpose::Branch \\{ return target\\.stage_branch_birth\\(position\\)\\.await; \\}[\\s\\S]*?ForkCut::DeclaredLoss \\{ lost, \\.\\. \\} => \\(Db\\(lost\\), true\\),",
+        "only a child that continues the database reads its parent's deadlines": "if !succession\\.takes_over\\(Owed::RowDeadlines\\) \\{ return target\\.stage_branch_birth\\(position\\)\\.await; \\}[\\s\\S]*?ForkCut::DeclaredLoss \\{ lost, \\.\\. \\} => \\(Db\\(lost\\), true\\),",
         "a birth reads the parent's slots at the inherited cut and the armings of its own registered image": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let slots = if lost \\{\\s*//[^\\n]*\\n\\s*let durable = \\(fork\\.parent == parent\\.0\\)\\.then_some\\(logkeeper_contract::Lsn\\(fork\\.at\\)\\);\\s*parent_log\\.lost_deadline_slots\\(&observed, durable\\)\\.await\\s*\\} else \\{\\s*parent_log\\.retained_deadline_slots\\(&observed\\)\\.await\\s*\\}\\.map_err\\(log_error\\)\\?;\\s*let armings = storage\\.reader_state\\(registered\\.database\\(\\)\\)\\.await\\?\\.folded_birth_deadlines\\(registered\\)\\.await\\?;",
-        "a prepared fork is born for the purpose it names, and a replay under another is refused": "let roots = self\\.birth_deadline_roots\\(&registered, &folded, fork\\.purpose\\)\\.await\\?;[\\s\\S]*?if occupied && !\\(self\\.matches_existing_fork\\([^;]*?\\.await\\?\\s*&& self\\.born_for\\(child, &observed, fork\\.purpose\\)\\.await\\?\\)",
+        "a prepared fork is born for the purpose it names, and a replay under another is refused": "let roots = self\\.birth_deadline_roots\\(&registered, &folded, Succession::from\\(fork\\.purpose\\)\\)\\.await\\?;[\\s\\S]*?if occupied && !\\(self\\.matches_existing_fork\\([^;]*?\\.await\\?\\s*&& self\\.born_for\\(child, &observed, fork\\.purpose\\)\\.await\\?\\)",
         "a child that continues its parent takes no filter": "match fork_shape\\(parent == child, fork\\.purpose == ForkPurpose::Continue, fork\\.filter\\.is_some\\(\\)\\) \\{[\\s\\S]*?ForkShape::FilteredContinuation => return refused\\("
       }
     },
@@ -86,7 +86,7 @@
         "rust/crates/cell/src/lifecycle/acts.rs"
       ],
       "require": {
-        "only a loss successor continues its parent by plan": "Self::LossSuccessor \\{ \\.\\. \\} => ForkPurpose::Continue,\\s*Self::Created \\{ \\.\\. \\} \\| Self::Forked \\{ \\.\\. \\} => ForkPurpose::Branch,"
+        "only a loss successor continues its parent by plan": "Self::LossSuccessor \\{ \\.\\. \\} => Some\\(Succession::Loss\\),\\s*Self::Forked \\{ \\.\\. \\} => Some\\(Succession::Branch\\),\\s*Self::Created \\{ \\.\\. \\} => None,"
       }
     },
     {
@@ -111,6 +111,23 @@
       ],
       "require": {
         "the End of a declared loss settles the pending deadline append": "\\} else if let Ending::Lost \\{ durable, \\.\\. \\} = ending \\{\\s*//[^\\n]*\\n\\s*annex\\.row_deadlines = crate::deadline::roots_at_durable_point\\(\\s*&observed\\.head\\.value, &annex, durable\\.as_ref\\(\\)\\.map\\(\\|checkpoint\\| checkpoint\\.through\\),\\s*\\)\\?;\\s*annex\\.row_deadline_append = None;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "a birth arms what its succession takes over": "\\} = timers\\(succession\\);[\\s\\S]*?if deadlines \\{ arm_slots\\([\\s\\S]*?if conversions \\{\\s*for \\(enrollment, generation\\) in index\\.reaction_conversions_due\\(owed\\.roots\\)\\.await\\? \\{\\s*dues\\.push\\(DatabaseDue::new\\(DueMarker::reaction_conversion\\([\\s\\S]*?if first_expiry && owed\\.expiring_rows \\{ dues\\.push\\(DatabaseDue::now\\(pool, db, DueKind::RowExpiry, armed_by\\)\\); \\}\\s*if index_stages \\{\\s*for expiry in &owed\\.index_stages \\{[\\s\\S]*?dues\\.push\\(DatabaseDue::named\\(DueMarker::index_expiry\\([\\s\\S]*?registers\\.arm_database_dues\\(&cell, db, Some\\(pool\\), &dues\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "a restore arms the ends of the index stages it brings back, before its record": "self\\.arm_restored_index_stages\\(Version\\(restore\\.position\\), restore\\.cap\\)\\.await\\?;\\s*let rewind = [\\s\\S]*?append_restore\\(",
+        "a parked restore arms the ends of the index stages it brings back, before the head names them": "self\\.arm_restored_index_stages\\(Version\\(recorded\\.restore\\.position\\), recorded\\.restore\\.cap\\)\\.await\\?;\\s*let restored_deadlines = [\\s\\S]*?log\\.seal_parked_rewind\\("
       }
     }
   ]

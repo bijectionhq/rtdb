@@ -1,6 +1,9 @@
-use rtdb_cell_due::due_runner::{CellDueReporter, row_deadlines::fire_due};
+use std::sync::Arc;
+
+use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_runner::{CellDueReporter, row_deadlines::fire_due}};
 use rtdb_cell_records::records::NamedRecord;
 use rtdb_fold_persisted::durable_roots::birth_object;
+use rtdb_index::lifecycle::StageLease;
 use rtdb_history::{
     lineage::{Audience, BirthStatement, BirthTerms, ForkPoint},
     row_deadline::{Armed, Edit, RowAddress, Slot, continued_deadline_event_id},
@@ -10,7 +13,7 @@ use rtdb_keys::keyrings::{Key32, LineageKey};
 use rtdb_row_deadlines::{EventTimer, RowDeadlineTimer, TimerId};
 use rtdb_store::register::{CasOutcome, Cell, NodeId};
 use rtdb_typed::{
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
     submit::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term},
 };
 use rtdb_value::{coord::Version, timestamp::Timestamp};
@@ -153,6 +156,13 @@ async fn arm_role(writer: &WriterHandle, db: Uuid, key: u8, role: &str, at_micro
         address: adapter::RowDeadlineAddress { key: Key { table: row.table, bytes: Bytes::from(row.row_key) }, role: role.into() },
         edit: Edit::Set { at_micros },
     }));
+    let applied = submit_ops(writer, db, key, ops).await;
+    let Evidence::Applied { row_deadlines, .. } = &applied else { unreachable!() };
+    row_deadlines[0].armed.unwrap().event_id
+}
+
+/// Submits `ops` under the retry key `key` and answers what they applied.
+async fn submit_ops(writer: &WriterHandle, db: Uuid, key: u8, ops: Vec<Mutation>) -> Evidence {
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let (receipt, _) = writer.adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None, blinding: None,
@@ -160,8 +170,9 @@ async fn arm_role(writer: &WriterHandle, db: Uuid, key: u8, role: &str, at_micro
         within: None, retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(), guards: vec![],
         alternative: None, ops,
     }, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
-    let Some(Evidence::Applied { row_deadlines, .. }) = &receipt.adapter else { panic!("the edit applies") };
-    row_deadlines[0].armed.unwrap().event_id
+    let applied = receipt.adapter.clone().expect("a submission has evidence");
+    assert!(matches!(applied, Evidence::Applied { .. }), "the edit applies: {applied:?}");
+    applied
 }
 
 #[tokio::test]
@@ -181,6 +192,43 @@ async fn the_successor_of_a_lost_log_fires_the_deadlines_its_durable_point_cover
         assert_eq!(timed.slot(SUCCESSOR, "lost").await, None, "a write above the durable point is lost with its deadline");
         timed.fires(SUCCESSOR, event, 20_000).await;
     }
+}
+
+#[tokio::test]
+async fn the_successor_of_a_lost_database_is_woken_for_its_expiring_rows_and_ends_its_index_stage() {
+    let timed = Timed::new();
+    timed.logs.create(SOURCE).await.unwrap();
+    let writer = timed.logs.writer(SOURCE, 1).await.unwrap();
+    let table = TableDef {
+        table: table(),
+        columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None, domain: None,
+    };
+    let mut indexed = table.clone();
+    indexed.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
+    submit_ops(&writer, SOURCE, 1, vec![Mutation::Define(table.clone()), Mutation::Put { table: table.table.clone(), row: PutRow {
+        bound_debits: Default::default(), id: b"seat".to_vec(), place: b"home".to_vec(), units: Default::default(),
+        valid_from: None, valid_to: None, expires: Some(adapter::Instant::At(20_000)),
+        columns: [("value".into(), Term::Value(Value::Binary(b"standing".to_vec())))].into(),
+    } }]).await;
+    submit_ops(&writer, SOURCE, 2, vec![Mutation::PrepareIndex {
+        def: indexed, lease: StageLease { owner: b"build".to_vec(), expires_at_micros: 30_000 },
+    }]).await;
+    writer.retained_root(None).await.unwrap();
+    drop(writer);
+
+    timed.succeed(SOURCE, terms()).await;
+    let timers = timed.registers.timers();
+    let general = timers.markers_of(&timed.pool, &Db(SUCCESSOR).to_string()).await.unwrap();
+    assert!(general.iter().any(|marker| marker.kind == DueKind::RowExpiry), "a writer has to name the first row that expires");
+    let storage = timed.logs.storage();
+    let reader = storage.reader_database(SUCCESSOR).await.unwrap();
+    reader.load_newest_root().await.unwrap();
+    let stages = reader.applied_index_stages(&storage.buffers(), &storage.settings().memory).await.unwrap();
+    let [stage] = stages.as_slice() else { panic!("the successor holds the one stage: {stages:?}") };
+    assert_eq!(stage.expires_at_micros, 30_000);
+    let marker = DueMarker::index_expiry(timed.pool.clone(), Db(SUCCESSOR), stage);
+    assert!(timers.armed(&marker).await.unwrap(), "nobody else ends the stage that the lost database prepared");
 }
 
 #[tokio::test]

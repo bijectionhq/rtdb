@@ -26,6 +26,7 @@ mod register;
 pub mod restored_claims;
 pub mod row_deadline;
 mod section_family;
+pub mod succession;
 pub mod writer_evidence;
 
 mod proto {

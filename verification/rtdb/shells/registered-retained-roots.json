@@ -196,7 +196,7 @@
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
-        "cell lifecycle births and loss successors adopt the registered image": "let\\s*registered\\s*=\\s*self\\.registered_fork_image\\(db,\\s*&root,\\s*&basis\\)\\.await\\?;\\s*let\\s*folded\\s*=\\s*self\\.fold_fork_birth\\(&registered\\)\\.await\\?;\\s*self\\.arm_filtered_birth_erasures\\(&registered,\\s*&folded\\)\\.await\\?;[\\s\\S]*?let\\s*deadlines\\s*=\\s*self\\.birth_deadline_roots\\(&registered,\\s*&folded,\\s*purpose\\)\\.await\\?;\\s*let\\s*image\\s*=\\s*registered\\.image\\(\\);\\s*Ok\\(log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\),\\s*image\\.basis\\.clone\\(\\),\\s*deadlines\\)\\.await"
+        "cell lifecycle births and loss successors adopt the registered image": "let\\s*registered\\s*=\\s*self\\.registered_fork_image\\(db,\\s*&root,\\s*&basis\\)\\.await\\?;\\s*let\\s*folded\\s*=\\s*self\\.fold_fork_birth\\(&registered\\)\\.await\\?;\\s*self\\.arm_filtered_birth_erasures\\(&registered,\\s*&folded\\)\\.await\\?;[\\s\\S]*?let\\s*deadlines\\s*=\\s*self\\.birth_deadline_roots\\(&registered,\\s*&folded,\\s*succession\\)\\.await\\?;\\s*let\\s*image\\s*=\\s*registered\\.image\\(\\);\\s*Ok\\(log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\),\\s*image\\.basis\\.clone\\(\\),\\s*deadlines\\)\\.await"
       }
     },
     {
@@ -204,7 +204,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "normal and retried cell fork adoption use the registered birth image": "(?s)let registered = self\\.registered_fork_image\\(child, &root, &basis\\)\\.await\\?;.*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;.*?self\\.birth_deadline_roots\\(&registered, &folded, fork\\.purpose\\)\\.await\\?;.*?let image = registered\\.image\\(\\);\\s*let occupied = match log\\.adopt_fork_with_feed_key\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots, feed_key\\)\\.await"
+        "normal and retried cell fork adoption use the registered birth image": "(?s)let registered = self\\.registered_fork_image\\(child, &root, &basis\\)\\.await\\?;.*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;.*?self\\.birth_deadline_roots\\(&registered, &folded, Succession::from\\(fork\\.purpose\\)\\)\\.await\\?;.*?let image = registered\\.image\\(\\);\\s*let occupied = match log\\.adopt_fork_with_feed_key\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots, feed_key\\)\\.await"
       }
     },
     {

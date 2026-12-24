@@ -1,0 +1,181 @@
+{
+  "summary": "Whoever goes on from a cut, as a fork, as the successor of a loss, as the replacement of a lost region or after a restore, answers for each thing that the database owed there: he takes it over with the timer that pays it, names it as lost to whoever asks, or gives a reason. Premises: a caller arms every timer that Timers names, and Owed lists every debt.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
+    "rust/crates/cell/src/lifecycle/seats/fork.rs",
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::succession::inherit": "rust/crates/history/src/succession.rs",
+    "proof::succession::timers": "rust/crates/history/src/succession.rs",
+    "proof::succession::Succession::takes_over": "rust/crates/history/src/succession.rs",
+    "proof::succession::Timers::with": "rust/crates/history/src/succession.rs",
+    "proof::laws::the_end_of_a_database_leaves_nothing_silent": "verification/verus/succession/laws.rs",
+    "proof::laws::work_outside_has_one_owner": "verification/verus/succession/laws.rs",
+    "proof::laws::what_is_final_holds_as_at_the_head": "verification/verus/succession/laws.rs",
+    "proof::laws::every_newborn_has_its_timers": "verification/verus/succession/laws.rs"
+  },
+  "controls": {
+    "conversions_have_no_timer": {
+      "defect": "A database takes over the pending wakes of a replaced lane layout and nothing converts them.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "TakenOver { form: Form::AtCut, timer: Timer::Conversions }",
+          "replace": "TakenOver { form: Form::AtCut, timer: Timer::Unneeded }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "inherit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_expiry_has_no_timer": {
+      "defect": "A newborn takes over rows that expire and nobody asks for the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "TakenOver { form: Form::Anew, timer: Timer::FirstExpiry }",
+          "replace": "TakenOver { form: Form::Anew, timer: Timer::Unneeded }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "inherit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_drops_the_index_stages": {
+      "defect": "A fork leaves the end of a prepared index to its parent, which cannot end it there.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "            Branch | Continue | Loss | Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::IndexStages },",
+          "replace": "            Branch => Ended(ParentPays),\n            Continue | Loss | Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::IndexStages },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "inherit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_takes_the_deadlines": {
+      "defect": "A fork fires the deadlines that its living parent fires too.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "            Branch => Ended(ParentPays),\n            Continue | Loss | Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::Deadlines },",
+          "replace": "            Branch | Continue | Loss | Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::Deadlines },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "inherit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_ends_the_counters": {
+      "defect": "The successor of a lost database drops the counters that it owes to other databases.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "            Continue => Refused,\n            Loss | Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::Unneeded },",
+          "replace": "            Continue => Refused,\n            Loss => Ended(ClaimEnds),\n            Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::Unneeded },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "inherit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_says_nothing_of_the_receipt": {
+      "defect": "The successor says that the parent still confirms an erase, although the parent is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "            Branch | Continue => Ended(ParentPays),\n            // The erase holds, and nobody confirms it to the one who ordered it.\n            Loss | Region => Lost(Told::IssuedByAncestor),",
+          "replace": "            // The erase holds, and nobody confirms it to the one who ordered it.\n            Branch | Continue | Loss | Region => Ended(ParentPays),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "inherit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_takes_back_an_erase": {
+      "defect": "A restore to a time before an erase goes on without it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "            Branch | Continue | Loss | Region | Restore => TakenOver { form: Form::AtHead, timer: Timer::Unneeded },\n        },\n        Owed::EraseReceipts",
+          "replace": "            Branch | Continue | Loss | Region => TakenOver { form: Form::AtHead, timer: Timer::Unneeded },\n            Restore => TakenOver { form: Form::AtCut, timer: Timer::Unneeded },\n        },\n        Owed::EraseReceipts"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "inherit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_plan_forgets_the_conversions": {
+      "defect": "The timers of a succession are counted without those of the conversions.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "        .with(inherit(succession, Owed::WakeConversions))\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "timers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_debt_may_have_any_timer": {
+      "defect": "The contract no longer ties a debt that is taken over to the timer that pays it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "    fate matches Fate::TakenOver { timer, .. } ==> pays(timer, owed) && (timer is Stands ==> succession is Restore),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "timers",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/succession/laws.rs",
+          "function": "every_newborn_has_its_timers",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

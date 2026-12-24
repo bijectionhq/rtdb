@@ -18,7 +18,7 @@ use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_history::lineage::{BirthTerms, ForkPurpose};
+use rtdb_history::{lineage::{BirthTerms, ForkPurpose}, succession::Succession};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
@@ -236,11 +236,13 @@ pub enum BirthPlan {
 }
 
 impl BirthPlan {
-    /// Only the successor of a lost database continues one. A named fork leaves its parent standing.
-    pub fn purpose(&self) -> ForkPurpose {
+    /// Only the successor of a lost database continues one. A named fork leaves its parent standing. `None` for a new
+    /// database, which goes on from nothing.
+    pub fn succession(&self) -> Option<Succession> {
         match self {
-            Self::LossSuccessor { .. } => ForkPurpose::Continue,
-            Self::Created { .. } | Self::Forked { .. } => ForkPurpose::Branch,
+            Self::LossSuccessor { .. } => Some(Succession::Loss),
+            Self::Forked { .. } => Some(Succession::Branch),
+            Self::Created { .. } => None,
         }
     }
 }
