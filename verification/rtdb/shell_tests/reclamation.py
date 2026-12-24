@@ -1383,8 +1383,8 @@ class ReclamationShellTests(ShellCase):
              "            coverage: Coverage::Known,\n            has_root_objects: generations.newest_root().is_some(),"),
             ("            coverage,\n            has_root_objects: generations.newest_root().is_some(),",
              "            coverage: rtdb_reclaim::Coverage::Known,\n            has_root_objects: generations.newest_root().is_some(),"),
-            ("            return Coverage::Unknown;\n",
-             "            return Coverage::Known;\n"),
+            ("coverage: Coverage::certified(loss.known),", "coverage: Coverage::Known,"),
+            ("Coverage::certified(self.0.stored())", "Coverage::certified(true)"),
         ):
             self.check_forbidden_replacements(shell, literal, original, (replacement,))
 
