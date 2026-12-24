@@ -1,5 +1,5 @@
 {
-  "summary": "The lineage key of a fork family is destroyed only by a permission that one decision makes. For a family imported from a lost region it needs a keeper round by which every image has certainly ended, and a list of the members, begun after that round answered, that names no other. An import goes on only by a round, begun after its birth was recorded, by which the images have certainly not ended. So an import that went on is on the list (FAMILY-END-1), no repeat goes on once they have ended (FAMILY-END-2), and the permission names one family and one last member (FAMILY-END-3). That a round's bounds enclose the true time is a premise, and so is that the list is complete.",
+  "summary": "The lineage key of a fork family is destroyed only by a permission that one decision makes. For a family imported from a lost region it needs a keeper round by which every image has certainly ended, and a list of the members, begun after that round answered, that names no other. An import goes on only by a round that it shows to have begun after its birth was recorded, and by which the images have certainly not ended. So an import that went on is on the list (FAMILY-END-1), no repeat goes on once they have ended (FAMILY-END-2), and the permission names one family and one last member (FAMILY-END-3). That a round's bounds enclose the true time is a premise, and so is that the list is complete.",
   "flags": [
     "--edition",
     "2024",
@@ -34,8 +34,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/family_end.rs",
-          "find": "        upper.0 < self.images_end.0\n",
-          "replace": "        lower.0 < self.images_end.0\n"
+          "find": "        asked.follows(recorded) && upper.0 < self.images_end.0\n",
+          "replace": "        asked.follows(recorded) && lower.0 < self.images_end.0\n"
         }
       ],
       "expect": [
@@ -59,6 +59,23 @@
         {
           "file": "rust/crates/reclaim/src/family_end.rs",
           "function": "has_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clock_read_before_the_birth_record": {
+      "defect": "An import goes on by a round that began before its birth was recorded, so the disposal can have listed the family in between.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "find": "        asked.follows(recorded) && upper.0 < self.images_end.0\n",
+          "replace": "        upper.0 < self.images_end.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/family_end.rs",
+          "function": "admits",
           "category": "postcondition not satisfied"
         }
       ]

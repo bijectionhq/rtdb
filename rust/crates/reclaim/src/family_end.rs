@@ -103,12 +103,15 @@ impl ImportWindow {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.end() == images_end.0))]
     pub fn until(images_end: Timestamp) -> Self { Self { images_end } }
 
-    /// Whether an import whose birth is recorded can go on, by a keeper round begun after that record. It can only while the
-    /// images had certainly not ended when the round began: `upper` bounds that moment from above.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (upper.0 < self.end())))]
-    pub fn admits(self, lower: Timestamp, upper: Timestamp) -> bool {
+    /// Whether an import can go on by a keeper round begun at `asked`. Its birth record had answered at `recorded`, and a round
+    /// that did not begin after that admits nothing. It can go on only while the images had certainly not ended when the
+    /// round began: `upper` bounds that moment from above.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (asked.place() > recorded.place() && upper.0 < self.end()),
+    ))]
+    pub fn admits(self, recorded: Observed, asked: ReadSince, lower: Timestamp, upper: Timestamp) -> bool {
         let _ = lower;
-        upper.0 < self.images_end.0
+        asked.follows(recorded) && upper.0 < self.images_end.0
     }
 
     /// Whether the images had certainly ended when a keeper round answered: `lower` bounds that moment from below. From then
@@ -159,10 +162,22 @@ mod tests {
     #[test]
     fn an_import_goes_on_only_before_the_end_and_the_key_goes_only_after_it() {
         let window = ImportWindow::until(Timestamp(100));
+        let recorded = Observed::now();
+        let asked = dated(()).since();
+        let admits = |lower, upper| window.admits(recorded, asked, Timestamp(lower), Timestamp(upper));
         // The round straddles the end: neither side may act.
-        assert!(!window.admits(Timestamp(90), Timestamp(110)) && !window.has_ended(Timestamp(90), Timestamp(110)));
-        assert!(window.admits(Timestamp(80), Timestamp(99)) && !window.admits(Timestamp(80), Timestamp(100)));
+        assert!(!admits(90, 110) && !window.has_ended(Timestamp(90), Timestamp(110)));
+        assert!(admits(80, 99) && !admits(80, 100));
         assert!(window.has_ended(Timestamp(100), Timestamp(120)) && !window.has_ended(Timestamp(99), Timestamp(120)));
+    }
+
+    #[test]
+    fn a_round_begun_before_the_birth_was_recorded_admits_no_import() {
+        let early = dated(()).since();
+        let recorded = Observed::now();
+        let late = dated(()).since();
+        let admits = |asked| ImportWindow::until(Timestamp(100)).admits(recorded, asked, Timestamp(10), Timestamp(20));
+        assert!(!admits(early) && admits(late));
     }
 
     #[test]
