@@ -54,7 +54,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "a fold carries only the original event expired at ordering": "(?s)let mut targets = crate::index_projection::expiry_fold_projections\\(defined, view\\.time\\)\\.peekable\\(\\);.*?view\\.stored_row\\(table, &key\\)\\?\\.filter\\(\\|row\\| !row\\.live_at\\(view\\.time\\)\\).*?for projection in targets"
+        "a fold carries only the original event expired at ordering": "(?s)let mut targets = crate::index_projection::expiry_fold_projections\\(defined, view\\.time\\)\\.peekable\\(\\);.*?let Some\\(row\\) = view\\.stored_row\\(table, &key\\)\\? else \\{ continue; \\};\\s*let Some\\(deadline\\) = removals::expired_at\\(row\\.expires, view\\.time\\) else \\{ continue; \\};.*?for projection in targets"
       }
     },
     {

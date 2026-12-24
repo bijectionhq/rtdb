@@ -625,7 +625,7 @@ class WriterShellTests(ShellCase):
             ("AD1 binary and human-readable bindings require a mint",
              "#[serde(deny_unknown_fields)]\nstruct UnitFields", "struct UnitFields"),
             ("AD1 the proposal horizon is computed from commit time and both policy extrema",
-             "unit.mint_micros() >= horizon", "true"),
+             "verdict::is_after(self.horizon_micros, unit.mint_micros())", "true"),
             ("AD1 mint admission reads the keeper lower bound independently of the horizon",
              "self.witnessed_lower.is_some_and(|lower|", "self.horizon_micros.is_some_and(|lower|"),
             ("AD1 embedded decisions carry the witnessed lower bound and ordered proposal horizon",

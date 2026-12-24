@@ -74,6 +74,21 @@ pub(crate) enum PointWrite {
     Bind { ends_attachment: bool },
 }
 
+/// Whether the unit that a carrier names is open, before the arm is judged further.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Opened {
+    Open,
+    /// The arm itself binds this unit at the point, so a later carrier of the arm finds it there.
+    Issues(BoundUnit),
+    /// The unit is not the live one, and only the live one is open.
+    Conflict { current: BoundUnit },
+    Closed,
+    Parked,
+    WrongCell,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -257,9 +272,54 @@ pub(crate) fn point_write(intent: BindingIntent, decision: BindingDecision, atta
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (minted as int <= at as int + skew as int)))]
 pub(super) fn minted_by(minted: i128, at: i64, skew: u64) -> bool { minted <= at as i128 + skew as i128 }
 
+/// Whether the unit that `intent` names is open, by what the point answered for it. An existing unit has no date and no
+/// descendant to tell a closed one by, so another live unit refuses it. For the other intents such a conflict says nothing of
+/// their unit, and the pass that binds judges it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Open || out is Issues ==> decided is Ok || (decided matches Err(BindingRefusal::Conflict { .. }) && !(intent is Existing)),
+    out matches Opened::Issues(unit) ==> decided == Ok::<BindingDecision, BindingRefusal>(BindingDecision::Create(unit)),
+    out is Issues <==> decided is Ok && decided->Ok_0 is Create && !(intent is Attach),
+    out matches Opened::Conflict { current } ==> decided == Err::<BindingDecision, BindingRefusal>(BindingRefusal::Conflict { current }),
+    out is Closed <==> decided == Err::<BindingDecision, BindingRefusal>(BindingRefusal::Closed),
+    out is Parked <==> decided == Err::<BindingDecision, BindingRefusal>(BindingRefusal::Park),
+    out is WrongCell <==> decided == Err::<BindingDecision, BindingRefusal>(BindingRefusal::WrongCell),
+))]
+pub(crate) fn opened(intent: BindingIntent, decided: Result<BindingDecision, BindingRefusal>) -> Opened {
+    match decided {
+        Ok(BindingDecision::Existing(_)) => Opened::Open,
+        Ok(BindingDecision::Create(unit)) => if intent.attach_only() { Opened::Open } else { Opened::Issues(unit) },
+        Err(BindingRefusal::Conflict { current }) => match intent {
+            BindingIntent::Existing(_) => Opened::Conflict { current },
+            _ => Opened::Open,
+        },
+        Err(BindingRefusal::Closed) => Opened::Closed,
+        Err(BindingRefusal::Park) => Opened::Parked,
+        Err(BindingRefusal::WrongCell) => Opened::WrongCell,
+    }
+}
+
+/// Whether a unit minted at `minted` may still be proposed: no closure of an older unit has retired.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (horizon matches Some(first) ==> first <= minted)))]
+pub(super) fn is_after(horizon: Option<i128>, minted: i128) -> bool {
+    match horizon { Some(first) => first <= minted, None => true }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Unrun.
+    #[test]
+    fn only_an_existing_unit_is_refused_by_another_live_one() {
+        let unit = |random| BoundUnit { cell: 7, mint_ms: [0; 6], random10: [random; 10] };
+        let conflict = Err(BindingRefusal::Conflict { current: unit(2) });
+        assert_eq!(opened(BindingIntent::Existing(unit(1)), conflict), Opened::Conflict { current: unit(2) });
+        assert_eq!(opened(BindingIntent::Propose(unit(1)), conflict), Opened::Open);
+        let created = Ok(BindingDecision::Create(unit(1)));
+        let attach = BindingIntent::Attach { unit: unit(1), descendant: rtdb_value::coord::DatabaseId([2; 16]) };
+        assert_eq!((opened(BindingIntent::Propose(unit(1)), created), opened(attach, created)), (Opened::Issues(unit(1)), Opened::Open));
+        assert!(is_after(None, 1) && is_after(Some(5), 5) && !is_after(Some(5), 4));
+    }
 
     /// Unrun.
     #[test]

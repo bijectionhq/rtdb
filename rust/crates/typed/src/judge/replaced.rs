@@ -55,6 +55,12 @@ fn takes(edit: Edit, held: Standing) -> bool {
     }
 }
 
+/// The label that governs a row at `place`: the place itself where the table is labelled by it, else what the row states.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if by_place { Some(place) } else { stated }))]
+pub(super) fn label<'a>(by_place: bool, place: &'a [u8], stated: Option<&'a [u8]>) -> Option<&'a [u8]> {
+    if by_place { Some(place) } else { stated }
+}
+
 /// Whether the caller may write each version that the edit takes from. The others do not count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (forall|i: int| 0 <= i < held@.len() && takes_from(edit, #[trigger] held@[i]) ==> held@[i].writable),

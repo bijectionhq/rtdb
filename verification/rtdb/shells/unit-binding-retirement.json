@@ -14,7 +14,7 @@
       ],
       "require": {
         "AD1 the bound-unit parser recognizes the dated tag": "const V2: [^\\n]*b\"RTDBIND2\";[\\s\\S]*?read_image\\(bytes\\)\\.ok\\(\\)\\?;\\s*\\(form == Self::V2\\)\\.then_some\\(Self",
-        "AD1 the proposal horizon is computed from commit time and both policy extrema": "i128::from\\(commit\\.0\\) - w_floor\\.as_micros\\(\\) as i128 \\+ MINT_SKEW\\.as_micros\\(\\) as i128 \\+ skew_ceil\\.as_micros\\(\\) as i128[\\s\\S]*?self\\.horizon_micros\\.is_none_or\\(\\|horizon\\| unit\\.mint_micros\\(\\) >= horizon\\)",
+        "AD1 the proposal horizon is computed from commit time and both policy extrema": "i128::from\\(commit\\.0\\) - w_floor\\.as_micros\\(\\) as i128 \\+ MINT_SKEW\\.as_micros\\(\\) as i128 \\+ skew_ceil\\.as_micros\\(\\) as i128[\\s\\S]*?verdict::is_after\\(self\\.horizon_micros, unit\\.mint_micros\\(\\)\\)",
         "AD1 mint admission reads the keeper lower bound independently of the horizon": "pub\\s*fn\\s*admits_create\\(self,\\s*unit:\\s*BoundUnit\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.witnessed_lower\\.is_some_and\\(\\|lower\\|\\s*verdict::minted_by\\(unit\\.mint_micros\\(\\),\\s*lower\\.0,\\s*MINT_SKEW_MICROS\\)\\)",
         "AD1 binary and human-readable bindings require a mint": "(?s)#\\[serde\\(deny_unknown_fields\\)\\]\\s*struct UnitFields \\{\\s*cell: u64,\\s*mint_ms: \\[u8; 6\\],\\s*random10: \\[u8; 10\\],\\s*\\}.*?if deserializer\\.is_human_readable\\(\\) \\{\\s*let UnitFields \\{ cell, mint_ms, random10 \\} = <UnitFields as serde::Deserialize>::deserialize\\(deserializer\\)\\?;\\s*Ok\\(Self \\{ cell, mint_ms, random10 \\}\\)\\s*\\} else \\{\\s*let bytes = <\\[u8; 32\\] as serde::Deserialize>::deserialize\\(deserializer\\)\\?;\\s*Self::from_bytes\\(&bytes\\)"
       },

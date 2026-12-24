@@ -24,6 +24,9 @@ mod arm;
 pub mod bounded_add;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod conditional;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evidence;
 mod fence;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -34,6 +37,9 @@ mod unique;
 pub mod write_gate;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod removals;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replaced;
 pub mod stage_rights;
 pub use fence::judge_fence_claims;
@@ -42,8 +48,9 @@ mod bounds;
 pub mod own_write;
 pub use bounds::{StoredRows, settle_erased};
 
-use arm::{Checked, Next, Pass, Together};
+use arm::{AfterPass, Checked, Next, Pass, Reach, Together};
 use own_write::{Ended, OwnTable};
+use removals::{Gone, Names, Takes};
 use replaced::{Edit, Standing, may_edit};
 use write_gate::Written;
 
@@ -293,11 +300,9 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
 
     /// The caller may add to the counter at `place`. An add states no label, so a new counter has one only from its place.
     fn require_counter_write(&self, column: Option<&str>, place: &[u8], live: Option<&Row>) -> Result<(), Refusal> {
-        self.require_change(column.map_or(Written::Open, |column| Written::Row(if column == crate::model::PLACE {
-            Some(place)
-        } else {
-            live.and_then(|row| row.visibility_label(column))
-        })))
+        self.require_change(column.map_or(Written::Open, |column| Written::Row(replaced::label(
+            column == crate::model::PLACE, place, live.and_then(|row| row.visibility_label(column)),
+        ))))
     }
 
     /// Where the place is the label, the caller may write at `place`. This is asked before any row is read.
@@ -353,17 +358,17 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// Whether the request itself establishes write authority at `place` of `table`: the label a put there carries, or
     /// the place of a table labelled by its place, is one the caller may write.
     fn authorizes_write(&self, table: &TableName, place: &[u8], put: Option<&PutRow>) -> bool {
-        let label = match self.view.label_column(table) {
-            None => return true,
-            Some(crate::model::PLACE) => Some(place),
-            Some(column) => put.and_then(|row| match row.columns.get(column) {
-                Some(Term::Value(Value::Binary(label))) => Some(label.as_slice()),
-                _ => None,
-            }),
-        };
-        self.writes_label(label)
+        let Some(column) = self.view.label_column(table) else { return true };
+        self.writes_label(replaced::label(column == crate::model::PLACE, place, put.and_then(|row| stated_label(row, column))))
     }
+}
 
+/// The label that a put states in `column`. A term that isn't a binary value states none.
+fn stated_label<'a>(put: &'a PutRow, column: &str) -> Option<&'a [u8]> {
+    match put.columns.get(column) {
+        Some(Term::Value(Value::Binary(label))) => Some(label.as_slice()),
+        _ => None,
+    }
 }
 
 /// The keys the submission writes in any arm with a label the request itself admits, by table: the one support beyond
@@ -453,7 +458,7 @@ fn guard_conflict<V: Predecessor>(
             }
             let (data, registry_changed) = if predicate.has_membership() {
                 let selection = indexed(predicate, Some(since))?;
-                if selection.registry_changed.is_some_and(|at| at <= since || at > predecessor) {
+                if !evidence::is_of_window(since.0, predecessor.0, selection.registry_changed.map(|at| at.0), None, None) {
                     return Err(Refusal::EvidenceUnavailable);
                 }
                 (selection.data.as_ref(), selection.registry_changed)
@@ -463,8 +468,8 @@ fn guard_conflict<V: Predecessor>(
             let Some(question) = unchanged::Question::at(predicate.valid.present(), view.time) else { return Ok(Some(predecessor)); };
             let Some(read) = data else { return Ok(registry_changed); };
             let changes = view.view.changes(read, since).map_err(retired(index))?;
-            if changes.wholesale.into_iter().chain(changes.redacted).any(|at| at > predecessor)
-            {
+            let (wholesale, redacted) = (changes.wholesale.map(|at| at.0), changes.redacted.map(|at| at.0));
+            if !evidence::is_of_window(since.0, predecessor.0, None, wholesale, redacted) {
                 return Err(Refusal::EvidenceUnavailable);
             }
             let stored = if read.valid.is_present() { view.view.visible(&read.table, read)? } else { Vec::new() };
@@ -478,8 +483,8 @@ fn guard_conflict<V: Predecessor>(
                 &question,
                 unchanged::Shown {
                     registry: registry_changed.map(|at| at.0),
-                    wholesale: changes.wholesale.map(|at| at.0),
-                    redacted: changes.redacted.map(|at| at.0),
+                    wholesale,
+                    redacted,
                     images: &images,
                     expiring: &expiring,
                     stored: &stored,
@@ -488,7 +493,7 @@ fn guard_conflict<V: Predecessor>(
                 |row| unchanged::Seen { from: row.valid.from, to: row.valid.to, expires: row.expires, admitted: read.valid.admits(&row.valid) },
                 |row| chosen(row),
             ).map_err(|refused| refused.unwrap_or(Refusal::EvidenceUnavailable))?;
-            if changes.redacted.is_some_and(|at| since < at) {
+            if evidence::tells_of_an_erase(since.0, redacted) {
                 view.visibility.require(view.view.label_column(&read.table).is_some(), None)
                     .map_err(|_| Refusal::ProtectedRowUnreadable)?;
             }
@@ -1259,48 +1264,48 @@ struct Cancellations {
 }
 
 impl Cancellations {
-    /// Records what `write`, of operation `mutation`, removes.
+    /// Records what `write`, of operation `mutation`, removes. [`removals::is_told`] says which deadlines are new.
     fn removes(&mut self, view: &impl Predecessor, mutation: u32, write: &Write) -> Result<(), Refusal> {
-        match write {
+        let (table, key, takes, erased) = match write {
             Write::Delete { table, key, valid, .. } if !valid.at(self.commit_time).contains(self.commit_time) =>
-                self.ends(view, mutation, table, key, &[])?,
-            Write::Delete { table, key, .. } | Write::Erase { table, key, ends_visible: true, .. } => {
-                if self.tables.contains(table) || !self.rows.insert((table.clone(), key.clone())) { return Ok(()); }
-                self.cancel(view.row_deadlines(table, Some(key))?, mutation, table);
+                (table, Cow::Borrowed(key.as_slice()), Takes::Evidence, &[][..]),
+            Write::Delete { table, key, .. } | Write::Erase { table, key, ends_visible: true, .. } =>
+                (table, Cow::Borrowed(key.as_slice()), Takes::Row, &[][..]),
+            Write::Drop(table) => (table, Cow::Borrowed(&[][..]), Takes::Table, &[][..]),
+            Write::Erase { table, key, versions, ends_visible: false, .. } =>
+                (table, Cow::Borrowed(key.as_slice()), Takes::Evidence, versions.as_slice()),
+            Write::Put { table, row } => (table, Cow::Owned(row.key()), Takes::Evidence, &[][..]),
+            Write::Define { .. } | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) =>
+                return Ok(()),
+        };
+        let row = (table.clone(), key.into_owned());
+        let names = removals::names(takes, Gone { table: self.tables.contains(table), row: self.rows.contains(&row) });
+        let found = match names {
+            Names::Nothing => return Ok(()),
+            Names::Row => view.row_deadlines(table, Some(&row.1))?,
+            Names::Table => view.row_deadlines(table, None)?,
+            Names::Ended => view.ended_deadlines(table, &row.1, erased)?,
+        };
+        let mut ended = Vec::new();
+        for held in found {
+            let deadline = (table.clone(), held.row_key.clone(), held.role.clone());
+            let row_gone = self.rows.contains(&(table.clone(), held.row_key.clone()));
+            if removals::is_told(names, row_gone, self.ended.contains(&deadline)) {
+                self.cancelled.push(RowDeadlineCancelled {
+                    mutation_ordinal: mutation,
+                    address: RowDeadlineAddress { key: Key { table: table.table_ref(), bytes: held.row_key.into() }, role: held.role },
+                    armed: held.armed,
+                });
             }
-            Write::Drop(table) => {
-                if !self.tables.insert(table.clone()) { return Ok(()); }
-                let held = view.row_deadlines(table, None)?.into_iter()
-                    .filter(|held| !self.rows.contains(&(table.clone(), held.row_key.clone())))
-                    .collect();
-                self.cancel(held, mutation, table);
-            }
-            Write::Erase { table, key, versions, ends_visible: false, .. } => self.ends(view, mutation, table, key, versions)?,
-            Write::Put { table, row } => self.ends(view, mutation, table, &row.key(), &[])?,
-            Write::Define { .. } | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) => {}
+            ended.push(deadline);
+        }
+        match names {
+            Names::Row => { self.rows.insert(row); }
+            Names::Table => { self.tables.insert(table.clone()); }
+            Names::Ended => self.ended.extend(ended),
+            Names::Nothing => {}
         }
         Ok(())
-    }
-
-    /// Reports the deadlines of a row that the batch keeps which had ended, or which an erase of `erased` ends.
-    fn ends(
-        &mut self, view: &impl Predecessor, mutation: u32, table: &TableName, key: &[u8], erased: &[VersionAt],
-    ) -> Result<(), Refusal> {
-        if self.tables.contains(table) || self.rows.contains(&(table.clone(), key.to_vec())) { return Ok(()); }
-        let held = view.ended_deadlines(table, key, erased)?;
-        let ended: Vec<_> = held.iter().map(|held| (table.clone(), held.row_key.clone(), held.role.clone())).collect();
-        self.cancel(held, mutation, table);
-        self.ended.extend(ended);
-        Ok(())
-    }
-
-    fn cancel(&mut self, mut held: Vec<crate::submit::HeldDeadline>, mutation: u32, table: &TableName) {
-        held.retain(|held| !self.ended.contains(&(table.clone(), held.row_key.clone(), held.role.clone())));
-        self.cancelled.extend(held.into_iter().map(|held| RowDeadlineCancelled {
-            mutation_ordinal: mutation,
-            address: RowDeadlineAddress { key: Key { table: table.table_ref(), bytes: held.row_key.into() }, role: held.role },
-            armed: held.armed,
-        }));
     }
 }
 
@@ -1361,21 +1366,23 @@ impl Materialization<'_> {
     fn whole(pass: Pass) -> Self { Self { pass, tables: None } }
 }
 
-fn scoped_candidate_edit(op: &Mutation, tables: &BTreeSet<&TableName>) -> bool {
-    match op {
+/// Which rows an operation can change, for a pass that judges conditions over `tables` alone.
+fn reach(op: &Mutation, tables: &BTreeSet<&TableName>) -> Reach {
+    let table = match op {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. }
-        | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => tables.contains(&&def.table),
+        | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => &def.table,
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. }
         | Mutation::PutBound { table, .. } | Mutation::Delete { table, .. }
-        | Mutation::Retract { table, .. } => tables.contains(&table),
-        Mutation::InstantSeries(edit) => tables.contains(&&edit.table),
-        Mutation::Delta(d) => tables.contains(&&d.table),
-        Mutation::Add(add) => tables.contains(&&add.table),
-        Mutation::Erase(_) | Mutation::RequireUnique(_) => true,
+        | Mutation::Retract { table, .. } => table,
+        Mutation::InstantSeries(edit) => &edit.table,
+        Mutation::Delta(d) => &d.table,
+        Mutation::Add(add) => &add.table,
+        Mutation::Erase(_) | Mutation::RequireUnique(_) => return Reach::Any,
         Mutation::ExpireIndexStage(_) | Mutation::RowDeadline(_) | Mutation::Reaction(_)
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. }
-        | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => false,
-    }
+        | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => return Reach::None,
+    };
+    Reach::Table { scoped: tables.contains(table) }
 }
 
 fn judge_arm<V: Predecessor>(
@@ -1388,38 +1395,37 @@ fn judge_arm<V: Predecessor>(
             submit.selected_ops(Branch::Alternative).ok_or(Refusal::EvidenceUnavailable)?),
         Candidate::Sweep(writes) => (Branch::Primary, writes, &[][..]),
     };
-    // Only a mandatory local pass or a scoped candidate stops without a decision.
-    let finish = |outcome: Option<BatchOutcome>| outcome.ok_or(Refusal::EvidenceUnavailable);
     let selected = if branch == Branch::Primary && let Some(scope) = submit.scoped_unique() {
         let mut tables = ops.iter().filter_map(|op| match op {
             Mutation::RequireUnique(condition) => Some(&condition.table),
             _ => None,
         }).collect::<BTreeSet<_>>();
-        let local = materialize(judged, submit, branch, initial.clone(), ops, identity, reclaims, true,
-            Materialization { pass: Pass::MandatoryLocal, tables: Some(&tables) });
-        match local {
-            Err(cause) => Err(cause),
-            // Mandatory uniqueness settles neither arm.
-            Ok(Some(_)) => Err(Refusal::EvidenceUnavailable),
-            Ok(None) if scope.held().is_none() => {
-                require_observed_arm(judged, judged.view.head(), submit, Branch::Primary)?;
-                Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition))
-            },
-            Ok(None) => {
-                tables.insert(scope.table());
-                match materialize(judged, submit, branch, initial.clone(), ops, identity, reclaims, true,
-                    Materialization { pass: Pass::ScopedCandidate, tables: Some(&tables) })
-                {
-                    Ok(None) => materialize(judged, submit, branch, initial, ops, identity, reclaims, false,
-                        Materialization::whole(Pass::ScopedPrimary)).and_then(finish),
-                    outcome => outcome.and_then(finish),
+        let mut pass = Pass::MandatoryLocal;
+        loop {
+            let binds = pass == Pass::ScopedPrimary;
+            let outcome = materialize(judged, submit, branch, initial.clone(), ops, identity, reclaims, !binds,
+                Materialization { pass, tables: (!binds).then_some(&tables) });
+            let outcome = match outcome { Ok(outcome) => outcome, Err(cause) => break Err(cause) };
+            pass = match (arm::after_pass(pass, outcome.is_some(), scope.held().is_some()), outcome) {
+                (AfterPass::Take, Some(outcome)) => break Ok(outcome),
+                (AfterPass::Go(next), _) => next,
+                (AfterPass::Moved, _) => {
+                    require_observed_arm(judged, judged.view.head(), submit, Branch::Primary)?;
+                    break Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition));
                 }
-            },
+                (AfterPass::Take | AfterPass::Impossible, _) => break Err(Refusal::EvidenceUnavailable),
+            };
+            tables.insert(scope.table());
         }
     } else {
-        let defer_bindings = branch == Branch::Primary && submit.alternative.is_some()
-            && (submit.fit_condition().is_some() || !submit.unique_conditions().is_empty())
-            && ops.iter().any(|op| !op.binding_refs().is_empty());
+        // Only a mandatory local pass or a scoped candidate stops without a decision.
+        let finish = |outcome: Option<BatchOutcome>| match arm::after_pass(Pass::Ordinary, outcome.is_some(), false) {
+            AfterPass::Take => outcome.ok_or(Refusal::EvidenceUnavailable),
+            _ => Err(Refusal::EvidenceUnavailable),
+        };
+        let defer_bindings = arm::binds_later(branch == Branch::Primary, submit.alternative.is_some(),
+            submit.fit_condition().is_some() || !submit.unique_conditions().is_empty(),
+            ops.iter().any(|op| !op.binding_refs().is_empty()));
         let conditions = defer_bindings.then(|| initial.clone());
         let selected = materialize(judged, submit, branch, initial, ops, identity, reclaims, defer_bindings,
             Materialization::whole(Pass::Ordinary)).and_then(finish);
@@ -1467,7 +1473,7 @@ fn adoption_witness(
 fn require_open_bindings<V: Predecessor>(
     judged: &AtCommit<'_, V>, ops: &[Mutation], closing: &BTreeSet<Vec<u8>>,
 ) -> Result<(), Refusal> {
-    use crate::erase::binding::{self, BindingDecision, BindingIntent, BindingRefusal};
+    use crate::erase::binding::{self, BindingIntent, Opened};
 
     let view = judged.view;
     let table = binding::table();
@@ -1496,15 +1502,15 @@ fn require_open_bindings<V: Predecessor>(
             let intent = if adopted { BindingIntent::Propose(unit) } else { binding.intent };
             if closing.contains(&unit.bytes()) { return Err(closed()); }
             let key = binding.key();
-            match view.unit_binding(binding, &carrier)?.decide(intent, issued.get(&key).copied()) {
-                Ok(BindingDecision::Create(created)) if !binding.intent.attach_only() => { issued.entry(key).or_insert(created); }
-                Ok(_) => {}
-                Err(BindingRefusal::Conflict { current }) if matches!(binding.intent, BindingIntent::Existing(_)) =>
+            let decided = view.unit_binding(binding, &carrier)?.decide(intent, issued.get(&key).copied());
+            match binding::opened(binding.intent, decided) {
+                Opened::Open => {}
+                Opened::Issues(created) => { issued.entry(key).or_insert(created); }
+                Opened::Conflict { current } =>
                     return Err(Refusal::BindingConflict { mutation, current, binding_ref_index, binding_ref: binding.clone() }),
-                Err(BindingRefusal::Conflict { .. }) => {}
-                Err(BindingRefusal::Park) => return Err(Refusal::BindingParked),
-                Err(BindingRefusal::Closed) => return Err(closed()),
-                Err(BindingRefusal::WrongCell) => return Err(invalid()),
+                Opened::Parked => return Err(Refusal::BindingParked),
+                Opened::Closed => return Err(closed()),
+                Opened::WrongCell => return Err(invalid()),
             }
         }
     }
@@ -1722,7 +1728,8 @@ fn materialize<'v, V: Predecessor>(
     let mut binding_verdicts = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
         mutation_starts.push((op, writes.len()));
-        if materialization.tables.is_some_and(|tables| !scoped_candidate_edit(op, tables)) { continue; }
+        let reach = materialization.tables.map_or(Reach::Any, |tables| reach(op, tables));
+        if !arm::takes(materialization.tables.is_none(), reach) { continue; }
         if let Some(work) = judged.work && !matches!(op, Mutation::Observe(_)) { work.mutation_checked(); }
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
         let mut emitted = Vec::new();
@@ -2414,13 +2421,11 @@ fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, conditi
         None => None,
     };
     overlay.view.visibility.require(label_column.is_some(), label).map_err(|_| Refusal::ConstraintAboveWriter)?;
-    let mut count = if overlay.fresh.contains(table) { 0 } else {
+    let count = if overlay.fresh.contains(table) { 0 } else {
         overlay.view.view.unique_holders(&UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced })?
     };
-    for &(before, after) in changed.of_tuple(table, columns, &prefix)? {
-        count = unique::counted(count, before, after).ok_or(Refusal::EvidenceUnavailable)?;
-    }
-    if count > 1 { return Err(Refusal::Duplicate {
+    let once = evidence::holds_once(count, changed.of_tuple(table, columns, &prefix)?).ok_or(Refusal::EvidenceUnavailable)?;
+    if !once { return Err(Refusal::Duplicate {
         table: table.clone(), index: index.name.clone(), mutation: Some(mutation),
     }); }
     Ok(())
@@ -2525,10 +2530,11 @@ fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V
         if !defined.def.expires { continue; }
         let mut targets = crate::index_projection::expiry_fold_projections(defined, view.time).peekable();
         if targets.peek().is_none() { continue; }
-        let Some(row) = view.stored_row(table, &key)?.filter(|row| !row.live_at(view.time)) else { continue; };
+        let Some(row) = view.stored_row(table, &key)? else { continue; };
+        let Some(deadline) = removals::expired_at(row.expires, view.time) else { continue; };
         let event = ExpiredEvent {
             version: view.view.expiry_version(table, &key, view.time)?,
-            deadline: row.expires.ok_or(Refusal::EvidenceUnavailable)?,
+            deadline,
             key,
             group: None,
         };
@@ -2544,7 +2550,8 @@ fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V
 
 /// Decides the writer's page of candidates at its assigned time over the stored versions.
 fn sweep_expired<V: Predecessor>(view: &AtCommit<'_, V>, entries: &[ExpiryEntry]) -> Result<Vec<Write>, Refusal> {
-    if entries.iter().any(|entry| entry.expires > view.time) {
+    let deadlines: Vec<i64> = entries.iter().map(|entry| entry.expires).collect();
+    if !removals::all_due(&deadlines, view.time) {
         return Err(Refusal::OutsideWindow(crate::submit::WindowSide::Early));
     }
     let mut writes = Vec::new();

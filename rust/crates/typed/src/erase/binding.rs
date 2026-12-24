@@ -27,7 +27,7 @@ pub use probe::{
 };
 pub use unit::BoundUnit;
 pub use verdict::{BindingDecision, BindingEvidence, BindingPoint, BindingRefusal};
-pub(crate) use verdict::{AttachmentTable, PointWrite, asks_attachment, point_write, reads_attachment};
+pub(crate) use verdict::{AttachmentTable, Opened, PointWrite, asks_attachment, opened, point_write, reads_attachment};
 
 impl BindingRef {
     pub fn key(&self) -> Vec<u8> { rtdb_value::place::row_key(&self.place, &self.subject) }
@@ -404,7 +404,7 @@ impl BindingTime {
     }
 
     pub fn admits_proposal(self, unit: BoundUnit) -> bool {
-        self.horizon_micros.is_none_or(|horizon| unit.mint_micros() >= horizon)
+        verdict::is_after(self.horizon_micros, unit.mint_micros())
     }
 
     pub fn admits_create(self, unit: BoundUnit) -> bool {

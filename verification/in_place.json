@@ -2995,7 +2995,9 @@
         "rtdb_typed::erase::binding::verdict::BindingEvidence::point": "rust/crates/typed/src/erase/binding/verdict.rs",
         "rtdb_typed::erase::binding::verdict::BindingPoint::decide": "rust/crates/typed/src/erase/binding/verdict.rs",
         "rtdb_typed::erase::binding::verdict::asks_attachment": "rust/crates/typed/src/erase/binding/verdict.rs",
+        "rtdb_typed::erase::binding::verdict::is_after": "rust/crates/typed/src/erase/binding/verdict.rs",
         "rtdb_typed::erase::binding::verdict::minted_by": "rust/crates/typed/src/erase/binding/verdict.rs",
+        "rtdb_typed::erase::binding::verdict::opened": "rust/crates/typed/src/erase/binding/verdict.rs",
         "rtdb_typed::erase::binding::verdict::point_write": "rust/crates/typed/src/erase/binding/verdict.rs",
         "rtdb_typed::erase::binding::verdict::reads_attachment": "rust/crates/typed/src/erase/binding/verdict.rs",
         "rtdb_typed::erase::dated_work::earliest_end::earliest_end": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
@@ -3066,9 +3068,12 @@
         "rtdb_typed::generation_floor::held::published": "rust/crates/typed/src/generation_floor/held.rs",
         "rtdb_typed::generation_floor::held::raise": "rust/crates/typed/src/generation_floor/held.rs",
         "rtdb_typed::generation_floor::held::rises": "rust/crates/typed/src/generation_floor/held.rs",
+        "rtdb_typed::judge::arm::after_pass": "rust/crates/typed/src/judge/arm.rs",
         "rtdb_typed::judge::arm::after_scope": "rust/crates/typed/src/judge/arm.rs",
+        "rtdb_typed::judge::arm::binds_later": "rust/crates/typed/src/judge/arm.rs",
         "rtdb_typed::judge::arm::chosen": "rust/crates/typed/src/judge/arm.rs",
         "rtdb_typed::judge::arm::mandatory": "rust/crates/typed/src/judge/arm.rs",
+        "rtdb_typed::judge::arm::takes": "rust/crates/typed/src/judge/arm.rs",
         "rtdb_typed::judge::bounded_add::checked": "rust/crates/typed/src/judge/bounded_add.rs",
         "rtdb_typed::judge::bounded_add::clamped": "rust/crates/typed/src/judge/bounded_add.rs",
         "rtdb_typed::judge::bounded_add::counter_put": "rust/crates/typed/src/judge/bounded_add.rs",
@@ -3107,6 +3112,9 @@
         "rtdb_typed::judge::conditional::Adds::judge": "rust/crates/typed/src/judge/conditional.rs",
         "rtdb_typed::judge::conditional::Adds::new": "rust/crates/typed/src/judge/conditional.rs",
         "rtdb_typed::judge::conditional::base": "rust/crates/typed/src/judge/conditional.rs",
+        "rtdb_typed::judge::evidence::holds_once": "rust/crates/typed/src/judge/evidence.rs",
+        "rtdb_typed::judge::evidence::is_of_window": "rust/crates/typed/src/judge/evidence.rs",
+        "rtdb_typed::judge::evidence::tells_of_an_erase": "rust/crates/typed/src/judge/evidence.rs",
         "rtdb_typed::judge::fence::claims::first_refused": "rust/crates/typed/src/judge/fence/claims.rs",
         "rtdb_typed::judge::fence::claims::judged": "rust/crates/typed/src/judge/fence/claims.rs",
         "rtdb_typed::judge::held_account::account": "rust/crates/typed/src/judge/held_account.rs",
@@ -3128,6 +3136,11 @@
         "rtdb_typed::judge::judge_step::same_commitment": "rust/crates/typed/src/judge/judge_step.rs",
         "rtdb_typed::judge::judge_step::valid_between": "rust/crates/typed/src/judge/judge_step.rs",
         "rtdb_typed::judge::own_write::OwnTable::owner": "rust/crates/typed/src/judge/own_write.rs",
+        "rtdb_typed::judge::removals::all_due": "rust/crates/typed/src/judge/removals.rs",
+        "rtdb_typed::judge::removals::expired_at": "rust/crates/typed/src/judge/removals.rs",
+        "rtdb_typed::judge::removals::is_told": "rust/crates/typed/src/judge/removals.rs",
+        "rtdb_typed::judge::removals::names": "rust/crates/typed/src/judge/removals.rs",
+        "rtdb_typed::judge::replaced::label": "rust/crates/typed/src/judge/replaced.rs",
         "rtdb_typed::judge::replaced::may_edit": "rust/crates/typed/src/judge/replaced.rs",
         "rtdb_typed::judge::replaced::takes": "rust/crates/typed/src/judge/replaced.rs",
         "rtdb_typed::judge::staging::renewal": "rust/crates/typed/src/judge/staging.rs",
@@ -3647,6 +3660,84 @@
           "file": "rust/crates/typed/src/judge/replaced.rs",
           "find": "        if takes(edit, one) && !one.writable { return false; }\n",
           "replace": "        if takes(edit, one) && !one.writable { return true; }\n"
+        },
+        "a_dropped_table_tells_the_deadlines_of_a_deleted_row_again": {
+          "function": "rtdb_typed::judge::removals::is_told",
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "find": "Names::Row | Names::Table | Names::Ended => !row_gone && !ended,",
+          "replace": "Names::Row | Names::Table | Names::Ended => !ended,"
+        },
+        "a_put_after_the_delete_of_its_row_asks_for_deadlines": {
+          "function": "rtdb_typed::judge::removals::names",
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "find": "        Takes::Evidence => if gone.table || gone.row { Names::Nothing }",
+          "replace": "        Takes::Evidence => if gone.table { Names::Nothing }"
+        },
+        "a_live_row_is_folded_as_expired": {
+          "function": "rtdb_typed::judge::removals::expired_at",
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "find": "Some(end) => if end <= now { Some(end) } else { None },",
+          "replace": "Some(end) => Some(end),"
+        },
+        "a_sweep_takes_an_entry_before_its_time": {
+          "function": "rtdb_typed::judge::removals::all_due",
+          "file": "rust/crates/typed/src/judge/removals.rs",
+          "find": "        if deadlines[next] > now { return false; }",
+          "replace": "        if deadlines[next] > now { return true; }"
+        },
+        "a_change_of_the_registry_before_the_basis_counts": {
+          "function": "rtdb_typed::judge::evidence::is_of_window",
+          "file": "rust/crates/typed/src/judge/evidence.rs",
+          "find": "Some(at) => since < at && at <= through, None => true };\n    let wholesale",
+          "replace": "Some(at) => at <= through, None => true };\n    let wholesale"
+        },
+        "an_erase_at_the_basis_is_told": {
+          "function": "rtdb_typed::judge::evidence::tells_of_an_erase",
+          "file": "rust/crates/typed/src/judge/evidence.rs",
+          "find": "    match redacted { Some(at) => since < at, None => false }",
+          "replace": "    match redacted { Some(at) => since <= at, None => false }"
+        },
+        "two_rows_hold_a_unique_tuple": {
+          "function": "rtdb_typed::judge::evidence::holds_once",
+          "file": "rust/crates/typed/src/judge/evidence.rs",
+          "find": "    Some(holders <= 1)\n",
+          "replace": "    Some(holders <= 2)\n"
+        },
+        "a_scoped_candidate_decides_the_arm_without_an_answer": {
+          "function": "rtdb_typed::judge::arm::after_pass",
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "find": "(Pass::ScopedCandidate, false) => AfterPass::Go(Pass::ScopedPrimary),",
+          "replace": "(Pass::ScopedCandidate, false) => AfterPass::Take,"
+        },
+        "a_scoped_pass_leaves_out_an_erase": {
+          "function": "rtdb_typed::judge::arm::takes",
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "find": "        Reach::Any => true,\n",
+          "replace": "        Reach::Any => false,\n"
+        },
+        "bindings_wait_without_an_alternative": {
+          "function": "rtdb_typed::judge::arm::binds_later",
+          "file": "rust/crates/typed/src/judge/arm.rs",
+          "find": "    primary && alternative && conditional && binds\n",
+          "replace": "    primary && conditional && binds\n"
+        },
+        "an_existing_unit_passes_another_live_one": {
+          "function": "rtdb_typed::erase::binding::verdict::opened",
+          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "find": "            BindingIntent::Existing(_) => Opened::Conflict { current },\n            _ => Opened::Open,",
+          "replace": "            _ => Opened::Open,"
+        },
+        "a_unit_older_than_a_retired_closure_is_proposed": {
+          "function": "rtdb_typed::erase::binding::verdict::is_after",
+          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "find": "    match horizon { Some(first) => first <= minted, None => true }",
+          "replace": "    match horizon { Some(_) => true, None => true }"
+        },
+        "a_row_is_judged_by_a_stated_label_where_its_place_labels_it": {
+          "function": "rtdb_typed::judge::replaced::label",
+          "file": "rust/crates/typed/src/judge/replaced.rs",
+          "find": "    if by_place { Some(place) } else { stated }\n}",
+          "replace": "    if by_place { stated } else { stated }\n}"
         }
       }
     }

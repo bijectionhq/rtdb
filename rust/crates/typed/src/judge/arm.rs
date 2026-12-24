@@ -55,8 +55,40 @@ pub(super) enum Next {
     Moved,
 }
 
+/// What the arm does after a whole pass over it.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum AfterPass {
+    /// The outcome of the pass is the arm's.
+    Take,
+    Go(Pass),
+    /// The submission holds no evidence for its scoped condition, so its caller reads it first.
+    Moved,
+    /// The pass ended as no pass of its kind can.
+    Impossible,
+}
+
+/// The rows that an operation can change.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Reach {
+    /// The rows of one table. `scoped` says that the pass judges conditions over it.
+    Table { scoped: bool },
+    /// Rows of any table, or it is a condition itself.
+    Any,
+    /// No row that a unique condition counts.
+    None,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// The passes that may still follow.
+pub(super) open spec fn left(pass: Pass) -> nat {
+    match pass { Pass::MandatoryLocal => 2, Pass::ScopedCandidate => 1, _ => 0 }
+}
 
 pub(super) open spec fn some_is(checks: Seq<Checked>, check: Checked) -> bool {
     exists|i: int| 0 <= i < checks.len() && #[trigger] checks[i] == check
@@ -158,6 +190,45 @@ pub(super) fn after_scope(pass: Pass, fits: bool) -> Next {
     }
 }
 
+/// Where the arm goes after a pass that answered. `settled` says that the pass decided the arm, `held` that the submission holds
+/// the evidence of its scoped condition. Only the last pass, and the candidate that turned to the alternative, decide it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Take <==> settled && !(pass is MandatoryLocal),
+    out is Moved <==> !settled && pass is MandatoryLocal && !held,
+    out matches AfterPass::Go(next) ==> !settled && left(next) < left(pass)
+        && (pass is MandatoryLocal ==> held && next is ScopedCandidate) && (pass is ScopedCandidate ==> next is ScopedPrimary),
+    out is Impossible <==> if settled { pass is MandatoryLocal } else { left(pass) == 0 },
+))]
+pub(super) fn after_pass(pass: Pass, settled: bool, held: bool) -> AfterPass {
+    match (pass, settled) {
+        (Pass::MandatoryLocal, true) => AfterPass::Impossible,
+        (_, true) => AfterPass::Take,
+        (Pass::MandatoryLocal, false) => if held { AfterPass::Go(Pass::ScopedCandidate) } else { AfterPass::Moved },
+        (Pass::ScopedCandidate, false) => AfterPass::Go(Pass::ScopedPrimary),
+        (Pass::ScopedPrimary | Pass::Ordinary, false) => AfterPass::Impossible,
+    }
+}
+
+/// Whether a pass takes the operation. A pass over some tables leaves out only what can't change a row that it counts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    whole ==> out,
+    !whole ==> !out == (reach is None || reach == (Reach::Table { scoped: false })),
+))]
+pub(super) fn takes(whole: bool, reach: Reach) -> bool {
+    whole || match reach {
+        Reach::Table { scoped } => scoped,
+        Reach::Any => true,
+        Reach::None => false,
+    }
+}
+
+/// Whether the units of an arm are bound in a second pass: only where a condition can still turn to the alternative, since a
+/// refused binding would hide it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (primary && alternative && conditional && binds)))]
+pub(super) fn binds_later(primary: bool, alternative: bool, conditional: bool, binds: bool) -> bool {
+    primary && alternative && conditional && binds
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,6 +242,17 @@ mod tests {
         assert_eq!((chosen(&[Holds, Duplicate]), chosen(&[Holds]), chosen(&[])), (Together::Duplicate, Together::Hold, Together::Hold));
         assert_eq!((mandatory(&[Holds, Unread, Refused]), mandatory(&[Refused, Unread])), (Together::Unread, Together::Refused));
         assert_eq!(mandatory(&[Holds, Holds]), Together::Hold);
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_scoped_arm_is_decided_by_its_candidate_or_its_last_pass() {
+        assert_eq!(after_pass(Pass::MandatoryLocal, false, true), AfterPass::Go(Pass::ScopedCandidate));
+        assert_eq!(after_pass(Pass::MandatoryLocal, false, false), AfterPass::Moved);
+        assert_eq!(after_pass(Pass::ScopedCandidate, false, true), AfterPass::Go(Pass::ScopedPrimary));
+        assert_eq!((after_pass(Pass::ScopedCandidate, true, true), after_pass(Pass::ScopedPrimary, true, true)), (AfterPass::Take, AfterPass::Take));
+        assert_eq!((after_pass(Pass::MandatoryLocal, true, true), after_pass(Pass::Ordinary, false, false)), (AfterPass::Impossible, AfterPass::Impossible));
+        assert!(takes(false, Reach::Any) && !takes(false, Reach::Table { scoped: false }) && takes(true, Reach::None));
     }
 
     /// Unrun.
