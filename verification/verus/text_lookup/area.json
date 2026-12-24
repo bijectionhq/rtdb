@@ -1,0 +1,49 @@
+{
+  "summary": "What a map holds under a name (rtdb_value::text_lookup::under), found by the borrowed form of its key. The premise texts_are_ordered is an assumption about the order of String and str that vstd does not state, so no caller can discharge it: the area is a trial of the borrowed lookup.",
+  "caller_sources": [
+    "rust/crates/value/src/error/facts.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::text_lookup::under": "rust/crates/value/src/text_lookup.rs",
+    "proof::laws::one_name_is_found_and_no_other": "verification/verus/text_lookup/laws.rs"
+  },
+  "controls": {
+    "a_held_name_is_not_found": {
+      "defect": "A lookup answers nothing for a name that the map holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/text_lookup.rs",
+          "find": "    map.get(name)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/text_lookup.rs",
+          "function": "under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_entry_answers": {
+      "defect": "The rule does not say that the entry found has the name asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/text_lookup.rs",
+          "find": "#[trigger] map@.contains_key(held) && held@ == name@ && map@[held] == *value,",
+          "replace": "#[trigger] map@.contains_key(held) && map@[held] == *value,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/text_lookup/laws.rs",
+          "function": "one_name_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

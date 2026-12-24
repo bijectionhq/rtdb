@@ -4,7 +4,7 @@
 //! answers it cannot name a fact in two ways. A fact travels in the context of the anomaly between the nodes of a cell.
 
 use super::{Anomaly, Code, ConflictKind, HEAD_MOVED, Kind, SUSPENDED, reading};
-use crate::ordered_hex::{hex_bytes, parse_hex_bytes};
+use crate::{ordered_hex::{hex_bytes, parse_hex_bytes}, text_lookup};
 
 const DATABASE: &str = "database";
 const WRITER_EPOCH: &str = "writer-epoch";
@@ -191,11 +191,11 @@ impl Anomaly {
 
     pub fn answer_floor(&self) -> Option<u64> { self.number(ANSWER_FLOOR) }
 
-    fn text(&self, key: &str) -> Option<&str> { self.context.get(key)?.as_str() }
+    fn text(&self, key: &str) -> Option<&str> { text_lookup::under(&self.context, key)?.as_str() }
 
-    fn number(&self, key: &str) -> Option<u64> { self.context.get(key)?.as_u64() }
+    fn number(&self, key: &str) -> Option<u64> { text_lookup::under(&self.context, key)?.as_u64() }
 
-    fn time(&self, key: &str) -> Option<i64> { self.context.get(key)?.as_i64() }
+    fn time(&self, key: &str) -> Option<i64> { text_lookup::under(&self.context, key)?.as_i64() }
 }
 
 #[cfg(test)]

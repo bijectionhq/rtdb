@@ -77,6 +77,7 @@ pub mod lex;
 pub mod limbs;
 pub mod lex_native;
 pub mod lookup;
+pub mod text_lookup;
 pub mod relay;
 #[cfg(feature = "arrow")]
 pub mod list_value;
