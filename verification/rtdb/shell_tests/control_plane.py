@@ -4951,24 +4951,20 @@ class ControlPlaneShellTests(ShellCase):
              "let encoded = encode_with_birth(epoch, cut, &bytes, BirthEvidence::default(), next.version)?;"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
-        for original, replacement in (
-            ("verify_loss_link(log, lost, &image.basis).await?;", ""),
-            ("predecessor.check_head(&head.value).map_err(crate::log_error)?;", ""),
-            ("if pool.domain != log.db.pool.domain || *successor != log.db.db || !continues {", "if false {"),
-            ("survivor.is_some() && survivor == crate::lost_end::Survivor::of(child_basis)", "survivor.is_some()"),
-            ("if child.version != decided.version {", "if false {"),
-            ("checkpoint == parent && *cap == checkpoint.through", "checkpoint.through == parent.through && *cap == checkpoint.through"),
-            ("parent == child_parent && cap == child_cap", "cap == child_cap"),
+        for law, original, replacement in (
+            ("the link of a loss is asked over the head that the seat was decided on",
+             "            verify_loss_link(log, lost, &image.basis).await?\n", "            Linked::no_loss()\n"),
+            ("the link of a loss is asked over the head that the seat was decided on",
+             "if child.version != decided.version {", "if false {"),
+            ("the link of a loss is asked over one checked head of the lost database, whose annex and envelope are read too",
+             "predecessor.check_head(&head.value).map_err(crate::log_error)?;", ""),
+            ("the link of a loss is asked over one checked head of the lost database, whose annex and envelope are read too",
+             "crate::head_annex::HeadAnnex::decode(&head.annex).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;",
+             "let _ = crate::head_annex::HeadAnnex::decode(&head.annex);"),
+            ("the link of a loss is asked over one checked head of the lost database, whose annex and envelope are read too",
+             "    predecessor.require_end_envelope(&head).await.map_err(crate::log_error)?;\n    Ok(linked)", "    Ok(linked)"),
         ):
-            self.check_rejected_replacements(
-                "terminal-successor", "seat acquisition checks the declared loss end before becoming hot",
-                original, (replacement,),
-            )
-        self.check_rejected_replacements(
-            "terminal-successor", "successor seating refuses a malformed annex on the same checked predecessor End",
-            "crate::head_annex::HeadAnnex::decode(&head.annex).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;",
-            ("", "let _ = crate::head_annex::HeadAnnex::decode(&head.annex);"),
-        )
+            self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
     def test_inherited_rewind_uses_the_reported_floor_and_persisted_proof(self):
         inherited_floor = ("return Ok(RestorableFloor::default());\n        }\n"

@@ -1,6 +1,7 @@
 //! What a declared loss never gives up without evidence.
 
 use crate::evidence::*;
+use crate::link::{Birth, Declared, cut_of, link, names};
 use vstd::prelude::*;
 
 verus! {
@@ -30,6 +31,34 @@ fn no_successor_starts_above_the_end(reach: Reach)
 fn an_unread_loss_extends_no_chain(succeeds_itself: bool, named_before: bool) {
     let extended = extends(None, succeeds_itself, named_before);
     assert(!extended);
+}
+
+/// LOSS-LINK-1: whatever the birth of a new database says, a head without a declared loss admits nobody.
+fn no_database_continues_a_history_without_its_declared_loss(child: u128, lost: u128, birth: Birth) {
+    let admitted = link(child, lost, Declared::Nothing, birth);
+    assert(!(admitted is Some));
+}
+
+/// LOSS-LINK-2: two databases that one declared loss admits are the same database. The End of a log is written once, so a lost
+/// history goes on in one place.
+proof fn a_loss_has_one_successor(declared: Declared, lost: u128, one: u128, other: u128)
+    requires
+        names(declared, lost, one),
+        names(declared, lost, other),
+    ensures
+        one == other,
+{
+}
+
+/// LOSS-LINK-3: a successor on the last checkpoint of the lost database starts exactly at its end, so it neither repeats a
+/// position nor leaves one out.
+fn the_successor_starts_where_the_history_ends(child: u128, lost: u128, declared: Declared, same_parent: bool, cap: u64)
+    requires
+        cut_of(declared) is Checkpoint,
+{
+    let ghost end = cut_of(declared)->through;
+    let admitted = link(child, lost, declared, Birth::Fork { same_parent, cap });
+    assert(admitted is Some ==> cap == end && same_parent && names(declared, lost, child));
 }
 
 }

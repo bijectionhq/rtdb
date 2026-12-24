@@ -1101,7 +1101,7 @@ The table says what is registered. A run record says what passed.
 | [`log_headroom`](../verus/log_headroom/area.json) | 9 | 8 | `rust/crates/writer/src/pipeline/log_budget.rs`, `rust/crates/writer/src/pipeline/log_headroom.rs` |
 | [`log_relief`](../verus/log_relief/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
 | [`loss_accounting`](../verus/loss_accounting/area.json) | 12 | 8 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/descent.rs` |
-| [`loss_evidence`](../verus/loss_evidence/area.json) | 7 | 5 | `rust/crates/log/src/lost_end/evidence.rs` |
+| [`loss_evidence`](../verus/loss_evidence/area.json) | 13 | 15 | `rust/crates/log/src/lost_end/evidence.rs`, `rust/crates/log/src/lost_end/link.rs` |
 | [`loss_step`](../verus/loss_step/area.json) | 13 | 15 | `rust/crates/reclaim-ledger/src/collection/loss_step.rs` |
 | [`maintained_total`](../verus/maintained_total/area.json) | 47 | 29 | `rust/crates/typed/src/maintained/counts.rs`, `rust/crates/typed/src/maintained/publication.rs`, `rust/crates/typed/src/maintained/signed384.rs`, `rust/crates/value/src/limbs.rs`, `rust/crates/value/src/tens.rs` |
 | [`map_lookup`](../verus/map_lookup/area.json) | 2 | 2 | `rust/crates/value/src/lookup.rs` |

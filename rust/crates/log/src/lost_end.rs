@@ -7,6 +7,8 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 mod evidence;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod link;
 
 /// Passive: `db`'s log ended in a declared loss whose `End` names `successor`, as a checked head read it. Only
 /// [`LostEnd::checked`] builds one, so no caller can release a database's roots on its own belief that it was lost.
@@ -91,6 +93,8 @@ impl Survivor {
             RootBasis::Checkpoint(_) | RootBasis::Lost { .. } => None,
         }
     }
+
+    pub(crate) fn point(self) -> link::Point { link::Point { position: self.position, chain: self.chain } }
 }
 
 /// The declared losses that lead from one lost database to the database that continues its history now. Only

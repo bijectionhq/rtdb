@@ -1,7 +1,8 @@
 {
-  "summary": "What the control record of a declared loss must show before the segment it gives up is read or destroyed, and which loss extends a chain of losses. The history that survives ends at or below the End, and an End without an image needs an account of all that is given up. The signatures, the genesis and the identity of each keeper are checked by the caller.",
+  "summary": "What the control record of a declared loss must show before the segment it gives up is read or destroyed, and which loss extends a chain of losses. The history that survives ends at or below the End, and an End without an image needs an account of all that is given up. A new database takes its first seat over a lost one only if the End of the lost one declares the loss, names this successor and ends at the cut that it was born on. The signatures, the genesis and the identity of each keeper are checked by the caller.",
   "caller_sources": [
-    "rust/crates/log/src/lost_end.rs"
+    "rust/crates/log/src/lost_end.rs",
+    "rust/crates/log/src/seat.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -13,7 +14,13 @@
     "proof::evidence::extends": "rust/crates/log/src/lost_end/evidence.rs",
     "proof::laws::no_position_is_given_up_without_an_account": "verification/verus/loss_evidence/laws.rs",
     "proof::laws::no_successor_starts_above_the_end": "verification/verus/loss_evidence/laws.rs",
-    "proof::laws::an_unread_loss_extends_no_chain": "verification/verus/loss_evidence/laws.rs"
+    "proof::laws::an_unread_loss_extends_no_chain": "verification/verus/loss_evidence/laws.rs",
+    "proof::link::same_chain": "rust/crates/log/src/lost_end/link.rs",
+    "proof::link::continues": "rust/crates/log/src/lost_end/link.rs",
+    "proof::link::link": "rust/crates/log/src/lost_end/link.rs",
+    "proof::laws::no_database_continues_a_history_without_its_declared_loss": "verification/verus/loss_evidence/laws.rs",
+    "proof::laws::a_loss_has_one_successor": "verification/verus/loss_evidence/laws.rs",
+    "proof::laws::the_successor_starts_where_the_history_ends": "verification/verus/loss_evidence/laws.rs"
   },
   "controls": {
     "an_end_without_an_image_needs_no_account": {
@@ -97,6 +104,176 @@
         {
           "file": "rust/crates/log/src/lost_end/evidence.rs",
           "function": "replaced_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_without_a_loss_is_continued": {
+      "defect": "The head of the old database declares no loss, and the new one is seated all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "        Declared::Nothing => None,",
+          "replace": "        Declared::Nothing => Some(Linked(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_loss_of_another_database_counts": {
+      "defect": "The loss that is read belongs to another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "            if database != lost { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successor_that_the_loss_does_not_name": {
+      "defect": "A database that the loss does not name is seated.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "!named.same_domain || named.database != child",
+          "replace": "!named.same_domain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successor_of_another_domain": {
+      "defect": "A database of the same id in another domain is seated.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "!named.same_domain || named.database != child",
+          "replace": "named.database != child"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_that_differs": {
+      "defect": "The new database is seated although it was born on another cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "            if !continues(lost, &cut, &birth) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_at_another_position": {
+      "defect": "The successor starts before or after the last durable checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "*database == lost && *same_parent && *cap == *through",
+          "replace": "*database == lost && *same_parent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_of_another_database": {
+      "defect": "The durable point is a checkpoint of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "*database == lost && *same_parent && *cap == *through",
+          "replace": "*same_parent && *cap == *through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_parent_of_the_same_length": {
+      "defect": "The successor was born on another checkpoint that ends at the same position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "*same_parent && *cap == *ended",
+          "replace": "*cap == *ended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_history_of_the_same_length": {
+      "defect": "The recorded place is compared by its position alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "survivor.position == born.position && same_chain(&survivor.chain, &born.chain)",
+          "replace": "survivor.position == born.position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_succeeds_itself": {
+      "defect": "A database is seated as its own successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "    if lost == child { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "link",
           "category": "postcondition not satisfied"
         }
       ]

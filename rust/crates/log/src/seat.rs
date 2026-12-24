@@ -22,7 +22,7 @@ use rtdb_effects::plan::drive;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
 
-use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, roll_lead, segment_log::{Claimed, SealedGroup}};
+use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, link}, roll_lead, segment_log::{Claimed, SealedGroup}};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod claims;
@@ -409,7 +409,7 @@ impl Seat {
         decided: &Versioned<Head>,
         loss_predecessor: Option<DatabaseId>,
     ) -> rtdb_value::error::Result<WriteResult<Sealed>> {
-        if let Some(lost) = loss_predecessor {
+        let linked = if let Some(lost) = loss_predecessor {
             let child = log.head().await.map_err(crate::log_error)?;
             if child.version != decided.version {
                 return Ok(Err(Refusal::HeadMoved { current: Box::new(child) }.into()));
@@ -418,9 +418,15 @@ impl Seat {
             let Head::Cold(image) = &child.value else {
                 return Err(loss_undeclared(log.database()));
             };
-            verify_loss_link(log, lost, &image.basis).await?;
-        }
-        Ok(log.seal_hot_decided(decided).await)
+            verify_loss_link(log, lost, &image.basis).await?
+        } else {
+            Linked::no_loss()
+        };
+        Ok(Self::seal_linked(log, decided, linked).await)
+    }
+
+    async fn seal_linked(log: &DatabaseLog, decided: &Versioned<Head>, _linked: Linked) -> WriteResult<Sealed> {
+        log.seal_hot_decided(decided).await
     }
 
     /// The seat of `writer`, above the fenced segments `tail`, oldest first.
@@ -1712,13 +1718,9 @@ impl Drop for InFlightGuard {
     }
 }
 
-/// Private loss-link verifier invoked once during seat acquisition over a loss-born log with no
-/// continuing frame, before the head becomes `Hot` (Pass B §3.1, TB-11(ii), §5 invariant 5).
-async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &RootBasis) -> rtdb_value::error::Result<()> {
-    let child = DatabaseId::from(log.database());
-    if lost == child {
-        return Err(loss_undeclared(log.database()));
-    }
+/// The evidence that `log`'s database, which was born to continue `lost`, may take its first seat. It is asked once, before the
+/// head becomes `Hot` (Pass B §3.1, TB-11(ii), §5 invariant 5). [`link`] decides over the checked head of `lost`.
+async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &RootBasis) -> rtdb_value::error::Result<Linked> {
     let predecessor = log.sibling(lost.uuid());
     let head = match predecessor.head().await {
         Ok(versioned) => versioned,
@@ -1726,43 +1728,55 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &Roo
         Err(error) => return Err(crate::log_error(error)),
     };
     predecessor.check_head(&head.value).map_err(crate::log_error)?;
-    let Head::End {
-        basis: RootBasis::Lost { durable, .. },
-        cause: EndCause::Lost { successor: Some((pool, successor)) },
-        ..
-    } = &head.value
-    else {
-        return Err(loss_undeclared(log.database()));
-    };
-    let continues = if head.value.unrooted_segment().is_some() {
-        // The End stands above every image, so its control record names the birth basis that the loss was judged with.
-        let survivor = predecessor.loss_survivor(&head).await.map_err(crate::log_error)?;
-        survivor.is_some() && survivor == crate::lost_end::Survivor::of(child_basis)
-    } else {
-        matches_loss_basis(lost, durable, child_basis)
-    };
-    if pool.domain != log.db.pool.domain || *successor != log.db.db || !continues {
-        return Err(loss_undeclared(log.database()));
-    }
+    let (declared, birth) = declared_loss(&predecessor, &head, log, child_basis).await?;
+    let linked = link(log.db.db.0, lost.uuid().as_u128(), declared, birth).ok_or_else(|| loss_undeclared(log.database()))?;
     crate::head_annex::HeadAnnex::decode(&head.annex).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
     predecessor.require_end_envelope(&head).await.map_err(crate::log_error)?;
-    Ok(())
+    Ok(linked)
+}
+
+/// What `head`, the checked head of `predecessor`, declares, and the birth of `child` on `child_basis` beside it.
+async fn declared_loss(
+    predecessor: &DatabaseLog, head: &Versioned<Head>, child: &DatabaseLog, child_basis: &RootBasis,
+) -> rtdb_value::error::Result<(Declared, Birth)> {
+    let Head::End { basis: RootBasis::Lost { durable, .. }, cause: EndCause::Lost { successor }, .. } = &head.value else {
+        return Ok((Declared::Nothing, Birth::Other));
+    };
+    let (cut, birth) = loss_sides(durable, child_basis);
+    let cut = if head.value.unrooted_segment().is_some() {
+        // The End stands above every image, so its control record names the birth basis that the loss was judged with.
+        let survivor = predecessor.loss_survivor(head).await.map_err(crate::log_error)?;
+        Cut::Recorded {
+            survivor: survivor.map(crate::lost_end::Survivor::point),
+            born: crate::lost_end::Survivor::of(child_basis).map(crate::lost_end::Survivor::point),
+        }
+    } else {
+        cut
+    };
+    let successor = successor.as_ref().map(|(pool, named)| Named { database: named.0, same_domain: pool.domain == child.db.pool.domain });
+    Ok((Declared::Loss { database: predecessor.db.db.0, successor, cut }, birth))
 }
 
 /// Whether a loss successor of `lost` born on `child_basis` continues exactly `durable`, the point the loss declares. The
 /// successor's first seat requires it of the sealed End, and a declared loss requires it before it seals one.
 pub fn matches_loss_basis(lost: DatabaseId, durable: &DurablePoint, child_basis: &RootBasis) -> bool {
-    match (durable, child_basis) {
-        (DurablePoint::Empty, RootBasis::Empty) => true,
-        (DurablePoint::Checkpoint(checkpoint), RootBasis::Fork { parent, cap }) => {
-            DatabaseId::from(crate::log_address::database(&checkpoint.db)) == lost
-                && checkpoint == parent && *cap == checkpoint.through
-        }
-        (DurablePoint::Fork { parent, cap }, RootBasis::Fork { parent: child_parent, cap: child_cap }) => {
-            parent == child_parent && cap == child_cap
-        }
-        _ => false,
-    }
+    let (cut, birth) = loss_sides(durable, child_basis);
+    continues(lost.uuid().as_u128(), &cut, &birth)
+}
+
+/// The point that a loss declares and the birth of its successor, each as [`continues`] compares them.
+fn loss_sides(durable: &DurablePoint, child_basis: &RootBasis) -> (Cut, Birth) {
+    let (cut, ended_on) = match durable {
+        DurablePoint::Empty => (Cut::Empty, None),
+        DurablePoint::Checkpoint(checkpoint) => (Cut::Checkpoint { database: checkpoint.db.db.0, through: checkpoint.through.0 }, Some(checkpoint)),
+        DurablePoint::Fork { parent, cap } => (Cut::Fork { cap: cap.0 }, Some(parent)),
+    };
+    let birth = match child_basis {
+        RootBasis::Empty => Birth::Empty,
+        RootBasis::Fork { parent, cap } => Birth::Fork { same_parent: ended_on == Some(parent), cap: cap.0 },
+        RootBasis::Checkpoint(_) | RootBasis::Lost { .. } => Birth::Other,
+    };
+    (cut, birth)
 }
 
 enum RecoveryEvidence<'a> {
