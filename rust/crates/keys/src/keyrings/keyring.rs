@@ -27,6 +27,7 @@ use super::{
 mod commit_step;
 mod format;
 mod rotation;
+mod stored;
 
 use commit_step::{BaseStep, Unanswered};
 

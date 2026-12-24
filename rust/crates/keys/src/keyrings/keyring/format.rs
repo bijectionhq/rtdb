@@ -2,11 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bytes::{Buf, BufMut};
-
 use keyhome::{Error, Key32, Result, open as open_sealed, seal as seal_bytes};
+use rtdb_value::byte_reader::{Misread, Reader};
 
-use super::super::ggm::{Cover, Leaf, Node, OBJECT_BITS, PAGE_BITS, Subtree};
+use super::{
+    stored::{self, Entry, NAMES, NODES, PUNCTURES, SUCCESSORS, Shape, Unsound},
+    super::ggm::{Cover, Leaf, Node, OBJECT_BITS, PAGE_BITS, Subtree},
+};
 
 /// The keyring format this build writes and the highest it reads.
 pub const KEYRING_FORMAT: u32 = 3;
@@ -34,8 +36,11 @@ pub struct Keyring {
 
 pub(super) fn seal(key: &Key32, path: &str, keyring: &Keyring, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Vec<u8>> {
     exclude_punctures(&keyring.cover, &keyring.punctures)?;
+    let body = encode(keyring)?;
+    // A keyring that does not open again would lose its databases, so none is stored.
+    decode(&body)?;
     let mut out = KEYRING_FORMAT.to_be_bytes().to_vec();
-    out.extend(seal_bytes(key, &aad(path), &encode(keyring)?, entropy)?);
+    out.extend(seal_bytes(key, &aad(path), &body, entropy)?);
     Ok(out)
 }
 
@@ -66,137 +71,103 @@ fn aad(path: &str) -> Vec<u8> {
     [&KEYRING_FORMAT.to_be_bytes()[..], path.as_bytes()].concat()
 }
 
-/// `length` in the width that the format counts it by.
-fn counted<N: TryFrom<usize>>(length: usize) -> Result<N> {
-    N::try_from(length).map_err(|_| Error::Invalid("a keyring holds more than its format can count".into()))
+fn corrupt(what: &str) -> Error { Error::Corrupt(what.into()) }
+
+/// Appends the count of a run and its entries.
+fn put_run<'a>(out: &mut Vec<u8>, shape: Shape, count: usize, mut entries: impl Iterator<Item = Entry<'a>>) -> Result<()> {
+    let too_much = || Error::Invalid("a keyring holds more than its format can count".into());
+    out.extend(u32::try_from(count).map_err(|_| too_much())?.to_be_bytes());
+    if entries.all(|entry| entry.write(shape, out)) { Ok(()) } else { Err(too_much()) }
+}
+
+fn subtree_head(at: Subtree) -> [u8; 9] {
+    let mut head = [at.depth; 9];
+    head[1..].copy_from_slice(&at.prefix.to_be_bytes());
+    head
 }
 
 fn encode(keyring: &Keyring) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    out.put_u8(OBJECT_BITS);
-    out.put_u8(PAGE_BITS);
-    out.put_u32(counted(keyring.cover.nodes.len())?);
-    for node in &keyring.cover.nodes {
-        out.put_u8(node.at.depth);
-        out.put_u64(node.at.prefix);
-        out.put_slice(node.seed.as_bytes());
-    }
-    out.put_u32(counted(keyring.punctures.len())?);
-    for gone in &keyring.punctures {
-        out.put_u8(gone.depth);
-        out.put_u64(gone.prefix);
-    }
-    let successors: Vec<(&Leaf, &Successor)> = keyring
+    let mut out = vec![OBJECT_BITS, PAGE_BITS];
+    let nodes: Vec<_> = keyring.cover.nodes.iter().map(|node| (subtree_head(node.at), node)).collect();
+    put_run(&mut out, NODES, nodes.len(), nodes.iter()
+        .map(|(head, node)| Entry { head, text: &[], tail: node.seed.as_bytes() }))?;
+
+    let punctures: Vec<_> = keyring.punctures.iter().map(|gone| subtree_head(*gone)).collect();
+    put_run(&mut out, PUNCTURES, punctures.len(), punctures.iter().map(|head| Entry { head, text: &[], tail: &[] }))?;
+
+    let successors: Vec<_> = keyring
         .successors
         .iter()
         .flat_map(|(leaf, all)| all.iter().map(move |successor| (leaf, successor)))
+        .map(|(leaf, successor)| {
+            let head = [leaf.object.to_be_bytes(), leaf.page.to_be_bytes()].concat();
+            let tail = [&successor.page.to_be_bytes()[..], &successor.scope, &successor.segment.to_be_bytes()].concat();
+            (head, successor.patch.as_bytes(), tail)
+        })
         .collect();
-    out.put_u32(counted(successors.len())?);
-    for (leaf, successor) in successors {
-        out.put_u32(leaf.object);
-        out.put_u32(leaf.page);
-        out.put_u16(counted(successor.patch.len())?);
-        out.put_slice(successor.patch.as_bytes());
-        out.put_u32(successor.page);
-        out.put_slice(&successor.scope);
-        out.put_u64(successor.segment);
-    }
-    out.put_u32(counted(keyring.names.len())?);
-    for (object, name) in &keyring.names {
-        out.put_u32(*object);
-        out.put_u16(counted(name.len())?);
-        out.put_slice(name.as_bytes());
-    }
+    put_run(&mut out, SUCCESSORS, successors.len(), successors.iter()
+        .map(|(head, text, tail)| Entry { head, text, tail }))?;
+
+    let names: Vec<_> = keyring.names.iter().map(|(object, name)| (object.to_be_bytes(), name.as_bytes())).collect();
+    put_run(&mut out, NAMES, names.len(), names.iter().map(|(head, text)| Entry { head, text, tail: &[] }))?;
     Ok(out)
 }
 
-fn decode(mut bytes: &[u8]) -> Result<Keyring> {
-    let corrupt = || Error::Corrupt("a keyring body is truncated".into());
-    let need = |bytes: &[u8], n: usize| {
-        if bytes.remaining() >= n {
-            Ok(())
-        } else {
-            Err(corrupt())
-        }
-    };
-    need(bytes, 2)?;
-    if (bytes.get_u8(), bytes.get_u8()) != (OBJECT_BITS, PAGE_BITS) {
+fn read_subtree(entry: &Entry<'_>) -> std::result::Result<Subtree, Misread> {
+    let mut head = Reader::new(entry.head);
+    Ok(Subtree { depth: head.u8()?, prefix: head.u64_be()? })
+}
+
+fn read_successor(entry: &Entry<'_>) -> std::result::Result<(Leaf, u32, [u8; 16], u64), Misread> {
+    let (mut head, mut tail) = (Reader::new(entry.head), Reader::new(entry.tail));
+    let leaf = Leaf { object: head.u32_be()?, page: head.u32_be()? };
+    Ok((leaf, tail.u32_be()?, tail.array()?, tail.u64_be()?))
+}
+
+fn text(entry: &Entry<'_>, what: &str) -> Result<String> {
+    String::from_utf8(entry.text.to_vec()).map_err(|_| corrupt(what))
+}
+
+/// The one keyring that is stored as `bytes`. Entries in another order than [`encode`] writes, or twice, are refused.
+fn decode(bytes: &[u8]) -> Result<Keyring> {
+    let cut = |_: Misread| corrupt("a keyring body is truncated");
+    let mut input = Reader::new(bytes);
+    if input.array::<2>().map_err(cut)? != [OBJECT_BITS, PAGE_BITS] {
         return Err(Error::Unsupported(
             "a keyring leaf layout this build does not read".into(),
         ));
     }
-    need(bytes, 4)?;
-    let mut nodes = Vec::new();
-    for _ in 0..bytes.get_u32() {
-        need(bytes, 41)?;
-        let at = Subtree {
-            depth: bytes.get_u8(),
-            prefix: bytes.get_u64(),
-        };
-        let mut seed = [0; 32];
-        bytes.copy_to_slice(&mut seed);
-        if !at.valid() {
-            return Err(Error::Corrupt("a cover node outside the tree".into()));
-        }
-        nodes.push(Node {
-            at,
-            seed: Key32::new(seed),
-        });
+    let stored = stored::read(input.left()).map_err(|unsound| corrupt(match unsound {
+        Unsound::Truncated => "a keyring body is truncated",
+        Unsound::Trailing => "trailing bytes after a keyring",
+        Unsound::Order => "a keyring's entries are out of order or stand there twice",
+    }))?;
+
+    let mut nodes = Vec::with_capacity(stored.nodes.len());
+    for entry in &stored.nodes {
+        let at = read_subtree(entry).map_err(cut)?;
+        let seed = Reader::new(entry.tail).array().map_err(cut)?;
+        if !at.valid() { return Err(corrupt("a cover node outside the tree")); }
+        nodes.push(Node { at, seed: Key32::new(seed) });
     }
-    need(bytes, 4)?;
     let mut punctures = BTreeSet::new();
-    for _ in 0..bytes.get_u32() {
-        need(bytes, 9)?;
-        let gone = Subtree {
-            depth: bytes.get_u8(),
-            prefix: bytes.get_u64(),
-        };
-        if !gone.valid() {
-            return Err(Error::Corrupt("a puncture outside the tree".into()));
-        }
+    for entry in &stored.punctures {
+        let gone = read_subtree(entry).map_err(cut)?;
+        if !gone.valid() { return Err(corrupt("a puncture outside the tree")); }
         punctures.insert(gone);
     }
-    need(bytes, 4)?;
     let mut successors: BTreeMap<Leaf, BTreeSet<Successor>> = BTreeMap::new();
-    for _ in 0..bytes.get_u32() {
-        need(bytes, 10)?;
-        let leaf = Leaf {
-            object: bytes.get_u32(),
-            page: bytes.get_u32(),
-        };
-        let length = usize::from(bytes.get_u16());
-        need(bytes, length + 28)?;
-        let (patch, rest) = bytes.split_at_checked(length).ok_or_else(corrupt)?;
-        let patch = String::from_utf8(patch.to_vec())
-            .map_err(|_| Error::Corrupt("a patch name".into()))?;
-        bytes = rest;
-        let page = bytes.get_u32();
-        let mut scope = [0; 16];
-        bytes.copy_to_slice(&mut scope);
-        let segment = bytes.get_u64();
+    for entry in &stored.successors {
+        let (leaf, page, scope, segment) = read_successor(entry).map_err(cut)?;
         leaf.index()?;
-        successors.entry(leaf).or_default().insert(Successor {
-            patch,
-            page,
-            scope,
-            segment,
-        });
+        let patch = text(entry, "a patch name")?;
+        successors.entry(leaf).or_default().insert(Successor { patch, page, scope, segment });
     }
-    need(bytes, 4)?;
     let mut names = BTreeMap::new();
-    for _ in 0..bytes.get_u32() {
-        need(bytes, 6)?;
-        let object = bytes.get_u32();
-        let length = usize::from(bytes.get_u16());
-        let (name, rest) = bytes.split_at_checked(length).ok_or_else(corrupt)?;
-        let name = String::from_utf8(name.to_vec())
-            .map_err(|_| Error::Corrupt("an object name".into()))?;
-        bytes = rest;
+    for entry in &stored.names {
+        let object = Reader::new(entry.head).u32_be().map_err(cut)?;
         Leaf { object, page: 0 }.index()?;
-        names.insert(object, name);
-    }
-    if bytes.has_remaining() {
-        return Err(Error::Corrupt("trailing bytes after a keyring".into()));
+        names.insert(object, text(entry, "an object name")?);
     }
     let cover = Cover::from_nodes(nodes);
     exclude_punctures(&cover, &punctures)?;
@@ -206,4 +177,63 @@ fn decode(mut bytes: &[u8]) -> Result<Keyring> {
         successors,
         names,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(names: &[(u32, &str)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (object, name) in names {
+            assert!(Entry { head: &object.to_be_bytes(), text: name.as_bytes(), tail: &[] }.write(NAMES, &mut out));
+        }
+        out
+    }
+
+    fn successor(patch: &str, segment: u64) -> Successor {
+        Successor { patch: patch.into(), page: 1, scope: [7; 16], segment }
+    }
+
+    fn keyring() -> Keyring {
+        let leaf = |page| Leaf { object: 1, page };
+        Keyring {
+            cover: Cover::from_nodes(Vec::new()),
+            punctures: [2, 1].map(|page| Subtree::page(leaf(page)).unwrap()).into(),
+            // The order of the texts is not that of their lengths, which stand before them.
+            successors: [(leaf(1), ["b", "aa", ""].map(|patch| successor(patch, 9)).into()), (leaf(2), [successor("b", 1)].into())].into(),
+            names: [(2, "first".into()), (1, "second".into())].into(),
+        }
+    }
+
+    #[test]
+    fn a_keyring_opens_as_it_was_written() {
+        let keyring = keyring();
+        assert_eq!(decode(&encode(&keyring).unwrap()).unwrap(), keyring);
+    }
+
+    #[test]
+    fn one_object_has_one_name_and_each_run_one_order() {
+        let bytes = encode(&keyring()).unwrap();
+        let sound = named(&[(1, "second"), (2, "first")]);
+        let at = bytes.len() - sound.len();
+        assert_eq!(bytes[at..], sound);
+        for other in [[(1, "second"), (1, "second")], [(1, "first"), (1, "second")], [(2, "first"), (1, "second")]] {
+            let other = [&bytes[..at], &named(&other)].concat();
+            let refused = decode(&other).unwrap_err();
+            assert!(matches!(&refused, Error::Corrupt(why) if why.contains("out of order")), "{refused:?}");
+        }
+        // The two punctures stand behind the layout and the counts of the nodes and of them.
+        let mut turned = bytes.clone();
+        let (first, second) = turned[10..28].split_at_mut(9);
+        first.swap_with_slice(second);
+        assert!(decode(&turned).is_err());
+    }
+
+    #[test]
+    fn cut_or_longer_bytes_are_no_keyring() {
+        let bytes = encode(&keyring()).unwrap();
+        for end in 0..bytes.len() { assert!(decode(&bytes[..end]).is_err(), "{end}"); }
+        assert!(decode(&[&bytes[..], &[0]].concat()).is_err());
+    }
 }

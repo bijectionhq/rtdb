@@ -1,0 +1,170 @@
+{
+  "summary": "The bytes of a keyring behind its layout. The reader admits only the one form that the writer gives a keyring: punctures, successors and names ascend and each stands there once, and an object has one name. The nodes of the cover keep the order that they stand in. So two different byte strings are never the same keyring.",
+  "caller_sources": [
+    "rust/crates/keys/src/keyrings/keyring.rs",
+    "rust/crates/keys/src/keyrings/keyring/format.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::stored::precedes_on": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+    "proof::stored::not_before_itself": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+    "proof::stored::one_more": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+    "proof::stored::one_behind": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+    "proof::stored::follows": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+    "proof::stored::Entry::read": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+    "proof::stored::Entry::write": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+    "proof::stored::read_run": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+    "proof::stored::read": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+    "proof::laws::not_behind_the_last": "verification/verus/stored_keyring/laws.rs",
+    "proof::laws::kept_without_the_last": "verification/verus/stored_keyring/laws.rs",
+    "proof::laws::one_order": "verification/verus/stored_keyring/laws.rs",
+    "proof::laws::a_keyring_has_one_stored_form": "verification/verus/stored_keyring/laws.rs",
+    "proof::laws::an_object_has_one_name": "verification/verus/stored_keyring/laws.rs",
+    "proof::laws::an_entry_is_written": "verification/verus/stored_keyring/laws.rs"
+  },
+  "controls": {
+    "an_object_has_two_names": {
+      "defect": "A second name of one object is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "            if shape.one_a_head { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_stands_twice": {
+      "defect": "The same entry may stand twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "Ordering::Equal => matches!(compare(last.tail, next.tail), Ordering::Less),",
+          "replace": "Ordering::Equal => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_order_is_not_asked": {
+      "defect": "An entry may stand behind a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "            if !follows(shape, last, entry) { return Err(Unsound::Order); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "function": "read_run",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "names_in_any_order": {
+      "defect": "The names have no order.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "text: true, tail: 0, ascends: true, one_a_head: true };",
+          "replace": "text: true, tail: 0, ascends: false, one_a_head: false };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_keyring/laws.rs",
+          "function": "a_keyring_has_one_stored_form",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/stored_keyring/laws.rs",
+          "function": "an_object_has_one_name",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "bytes_behind_a_keyring": {
+      "defect": "Bytes behind the last name are passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "    if input.finish().is_err() { return Err(Unsound::Trailing); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_long_text_is_cut": {
+      "defect": "A text whose length its field cannot hold is written with a length that is cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": " || self.text.len() > u16::MAX as usize\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_is_dropped": {
+      "defect": "The last entry is read and not kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "        entries.push(entry);\n",
+          "replace": "        if entries.len() + 1 < count as usize { entries.push(entry); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "function": "read_run",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_text_is_the_head": {
+      "defect": "The head of an entry is read as its text too.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "find": "let entry = Self { head, text, tail };",
+          "replace": "let entry = Self { head, text: head, tail };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/keyring/stored.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
