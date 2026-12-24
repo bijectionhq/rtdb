@@ -1273,7 +1273,8 @@ impl Forks<'_> {
             log, base, recorded.restore.position, recorded.restore.cap, recorded.restore.at,
         ).await?;
         let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
-        let sealed = log.seal_parked_rewind(working, root.park(end.end())?, cut, restored_deadlines.map(|(_, next)| next), standing, &end)
+        let step = restored_deadlines.map(|(from, next)| rtdb_log::deadline::RootsStep::new(from, next));
+        let sealed = log.seal_parked_rewind(working, root.park(end.end())?, cut, step, standing, &end)
             .await.map_err(write_anomaly)?;
         self.expose_restore(log, epoch, &sealed, &recorded, admission).await?;
         // Without scoped heads no pool holds this database's deadlines, so nothing waits for these roots.

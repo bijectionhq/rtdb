@@ -133,9 +133,20 @@ impl RowDeadlineHead {
     }
 }
 
+/// New roots with the roots that they were computed from.
+pub type RootsStep = Step<RowDeadlineRoots>;
+
+/// The end of `step`, if it began at `decided`, the roots of a head whose pending append is decided.
+pub(crate) fn step_over(step: RootsStep, decided: RowDeadlineRoots) -> Option<RowDeadlineRoots> {
+    match step.over(decided, false) {
+        Placed::Names(next) => Some(next),
+        Placed::Undecided | Placed::Elsewhere => None,
+    }
+}
+
 /// The deadline roots that a head names, or a step away from them ([`HeadRoots::step`]). It is published over that head only,
 /// and only if the head names the roots that the step began at.
-pub type HeadRoots = Staged<Versioned<Head>, Step<RowDeadlineRoots>>;
+pub type HeadRoots = Staged<Versioned<Head>, RootsStep>;
 
 impl HeadRoots {
     /// The roots in the annex of `head`. A pending append is not looked at: a publication over it is refused.

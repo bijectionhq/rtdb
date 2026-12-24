@@ -1093,7 +1093,7 @@ The table says what is registered. A run record says what passed.
 | [`guarded_write`](../verus/guarded_write/area.json) | 30 | 27 | `rust/crates/tx/src/model/effects.rs`, `rust/crates/tx/src/model/submission.rs` |
 | [`hash_split`](../verus/hash_split/area.json) | 31 | 16 | `rust/crates/query-operators/src/hash_split.rs` |
 | [`head_cut`](../verus/head_cut/area.json) | 6 | 10 | `rust/crates/log/src/scoped_head/cut_walk.rs` |
-| [`head_gives_way`](../verus/head_gives_way/area.json) | 7 | 7 | `rust/crates/log/src/database_scope/end_step.rs` |
+| [`head_gives_way`](../verus/head_gives_way/area.json) | 6 | 6 | `rust/crates/log/src/database_scope/end_step.rs` |
 | [`head_round`](../verus/head_round/area.json) | 4 | 6 | `rust/crates/log/src/segment_log/round_step.rs` |
 | [`head_step`](../verus/head_step/area.json) | 8 | 14 | `rust/crates/log/src/scoped_head/head_step.rs` |
 | [`header_commitment`](../verus/header_commitment/area.json) | 17 | 14 | `rust/crates/history/src/frame_header/commitment.rs`, `rust/crates/tx/src/replay/decided.rs`, `rust/crates/tx/src/transact/stated.rs` |

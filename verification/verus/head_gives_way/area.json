@@ -1,5 +1,5 @@
 {
-  "summary": "When a head may give way to another. Each route writes only the kind of head it stands for (admits). A park that carries a decision goes only over the exact head that the caller read, except under a restore, whose committed record must not stay hidden (parks). A pending append of deadline roots is decided before its head is parked (roots). An earlier send counts as this wake only in its own epoch and pool (is_this_wake). A restore that another caller left is withdrawn without a question only if it never named a writer (standing, a_restore_with_a_writer_is_asked).",
+  "summary": "When a head may give way to another. Each route writes only the kind of head it stands for (admits). A park that carries a decision goes only over the exact head that the caller read, except under a restore, whose committed record must not stay hidden (parks). An earlier send counts as this wake only in its own epoch and pool (is_this_wake). A restore that another caller left is withdrawn without a question only if it never named a writer (standing, a_restore_with_a_writer_is_asked).",
   "flags": [
     "--edition",
     "2024",
@@ -14,7 +14,6 @@
   "required_functions": {
     "proof::end_step::admits": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::end_step::parks": "rust/crates/log/src/database_scope/end_step.rs",
-    "proof::end_step::roots": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::end_step::is_this_wake": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::end_step::standing": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::laws::a_restore_with_a_writer_is_asked": "verification/verus/head_gives_way/laws.rs",
@@ -51,23 +50,6 @@
         {
           "file": "rust/crates/log/src/database_scope/end_step.rs",
           "function": "parks",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_pending_append_is_forgotten": {
-      "defect": "The roots of a pending append are dropped.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/database_scope/end_step.rs",
-          "find": "else if pending { Roots::Decided }",
-          "replace": "else if pending { Roots::Kept }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/database_scope/end_step.rs",
-          "function": "roots",
           "category": "postcondition not satisfied"
         }
       ]

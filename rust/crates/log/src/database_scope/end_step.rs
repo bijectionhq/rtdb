@@ -67,23 +67,6 @@ pub(super) fn parks(standing: Option<bool>, restoring: bool) -> Park {
     }
 }
 
-/// Where a parked head takes the roots of its row deadlines from.
-pub(super) enum Roots {
-    Given,
-    /// An append with new roots is pending. What the log holds decides whether it landed.
-    Decided,
-    Kept,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Given <==> given,
-        out is Decided <==> !given && pending,
-))]
-pub(super) fn roots(given: bool, pending: bool) -> Roots {
-    if given { Roots::Given } else if pending { Roots::Decided } else { Roots::Kept }
-}
-
 /// Whether the head that stands is the one that this Resume wanted to install, by an earlier send. `landed` is Logkeeper's
 /// judgment of the seal. Another epoch or pool is another writer's head.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (epoch == installed && same_pool && landed)))]

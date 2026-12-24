@@ -1944,7 +1944,7 @@ impl DatabaseLog {
     /// `kept` is the end that the restore's receipt holds. The fence ran before that receipt was stored, so a scoped head is
     /// parked from it and no keeper of the private segment is asked. A log without scoped heads parks through Logkeeper.
     pub async fn seal_parked_rewind(
-        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, row_deadlines: Option<RowDeadlineRoots>, standing: Option<Bytes>,
+        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, row_deadlines: Option<RootsStep>, standing: Option<Bytes>,
         kept: &crate::KeptEnd,
     ) -> WriteResult<Versioned<Head>> {
         let control = match standing {
@@ -1970,7 +1970,7 @@ impl DatabaseLog {
     #[allow(clippy::too_many_arguments)]
     async fn seal_park(
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, control: Option<ControlDigest>,
-        row_deadlines: Option<RowDeadlineRoots>, birth: Option<&crate::sealed_frame::SealedBirth>, kept: Option<&crate::KeptEnd>,
+        row_deadlines: Option<RootsStep>, birth: Option<&crate::sealed_frame::SealedBirth>, kept: Option<&crate::KeptEnd>,
     ) -> WriteResult<Versioned<Head>> {
         let (through, next) = (next.through(), next.into_next());
         let standing = control.map(|control| control.kind == ControlKind::Standing);
@@ -1992,16 +1992,14 @@ impl DatabaseLog {
             let mut envelope = self.seal_envelope(expected, next.clone());
             if let Some(registers) = &self.scoped_heads {
                 let mut annex = self.read_annex(&observed.head).await?;
-                let source = end_step::roots(row_deadlines.is_some(), annex.row_deadline_append.is_some());
-                if let (end_step::Roots::Given, Some(roots)) = (&source, row_deadlines) {
-                    annex.row_deadlines = roots;
-                    annex.row_deadline_append = None;
-                } else if matches!(source, end_step::Roots::Decided) {
-                    annex.row_deadlines = crate::deadline::decided_row_deadline_roots(
-                        self.segments.as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.now().replication(),
-                    ).await?;
-                    annex.row_deadline_append = None;
-                }
+                let decided = crate::deadline::decided_row_deadline_roots(
+                    self.segments.as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.now().replication(),
+                ).await?;
+                annex.row_deadlines = match row_deadlines {
+                    None => decided,
+                    Some(step) => crate::deadline::step_over(step, decided).ok_or(Refusal::InvalidBasis)?,
+                };
+                annex.row_deadline_append = None;
                 let prepared = self.prepare_seal_annex(annex, control).await?;
                 envelope = envelope.with_annex(prepared);
                 envelope.check()?;
