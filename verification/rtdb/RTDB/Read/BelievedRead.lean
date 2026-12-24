@@ -165,7 +165,7 @@ theorem a_read_since_a_basis_shows_both_ends (basis : Nat) (lo hi : Int) (newer 
     · rw [← last]
       exact stood
     · intro v among
-      exact order v (List.mem_of_mem_filter among)
+      exact order v ((List.mem_filter.mp among).1)
 
 /-- Such a read holds every version written after the basis, so it finds a change if there is one. -/
 theorem a_change_since_the_basis_is_read (basis : Nat) (e v : Version V) (keep : Version V → Bool) (below : e.at_ ≤ basis)

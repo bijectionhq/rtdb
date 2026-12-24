@@ -105,7 +105,9 @@ theorem execute (s : State backend) (db : DatabaseId) (id : SessionId)
   have applied : (ready db).writer.applied = n + 1 := congrArg (fun r : Replica => r.writer.applied) readyReplica
   have still : (ready db).writer.phase = .writable epoch cover [] :=
     congrArg (fun r : Replica => r.writer.phase) readyReplica
-  have writes : (ready db).writes = (waiting db).writes := congrArg Database.Replica.writes readyReplica
+  have writes : (ready db).writes = (waiting db).writes := by
+    have same := congrArg Database.Replica.writes readyReplica
+    exact same
   have replayed : played.nodes id.node = .running id.boot ready := update_at _ _ _
   refine ⟨.replica running trivial ?_, ?_, pending, .log step ?_, early, ?_,
     .replica live ?_ ?_, applied, .replica replayed ?_ ?_, ?_⟩

@@ -57,7 +57,7 @@ theorem session_applied (s : Writer.Session.State) (event : Writer.Session.Event
       | exact Or.inr ⟨_, rfl, rfl⟩
       | exact Or.inl (ready_applied _ _ _)
       | exact Or.inr ⟨_, rfl, ready_applied _ _ _⟩
-      | simp_all [ready_applied]
+      | simp_all
 
 private theorem command_applied {command : Database.Command} {through : Nat}
     (applies : command.event = some (.applied through)) : command = .checkpoint through ∨ command = .replay through := by
