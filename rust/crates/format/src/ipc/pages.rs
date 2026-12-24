@@ -7,11 +7,11 @@
 
 use std::io::SeekFrom;
 
-use arrow_schema::{DataType, Field, UnionMode};
+use arrow_schema::{DataType, Field};
 use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::read::file_block;
+use super::{column_shape::ColumnShape, page_cut, read::file_block};
 use crate::arrow_tail::{TAIL_BYTES, footer_place};
 use crate::file_block::FileBlock;
 
@@ -34,14 +34,9 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(PAGE_LAYOUT, message.to_string())
 }
 
-/// Splits `[start, end)` into chunks of at most `u32::MAX` bytes of `of`.
+/// The chunks of `length` bytes of `of`.
 fn push_span(chunks: &mut Vec<Chunk>, of: ChunkOf, length: u64) {
-    let mut left = length;
-    while left > 0 {
-        let take = left.min(u64::from(u32::MAX));
-        chunks.push(Chunk { length: take as u32, of });
-        left -= take;
-    }
+    chunks.extend(page_cut::chunk_lengths(length).into_iter().map(|length| Chunk { length, of }));
 }
 
 fn page_of(length: u64) -> Vec<Chunk> {
@@ -72,39 +67,36 @@ fn arrow_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
         .map(|(block, record)| Ok((file_block(block, 0..footer_start).map_err(invalid)?, record)))
         .collect::<Result<_>>()?;
     blocks.sort_unstable();
-    let mut pages = Vec::new();
-    let mut at = 0;
-    for (block, record) in blocks {
-        let std::ops::Range { start: offset, end } = block.range();
-        if offset < at { return Err(invalid("Arrow blocks overlap")); }
-        // The schema prefix, or a gap between blocks, is a page of its own.
-        if offset > at { pages.push(page_of(offset - at)); }
-        let columns = if record { column_spans(reader, &schema.fields, &block)? } else { None };
-        pages.push(match columns {
-            Some(chunks) => chunks,
-            None => page_of(end - offset),
-        });
-        at = end;
+    let places: Vec<(u64, u64)> = blocks.iter().map(|(block, _)| (block.range().start, block.range().end)).collect();
+    // The schema prefix, a gap between blocks and the footer are pages of their own.
+    let pieces = page_cut::cut_file(&places, length).ok_or_else(|| invalid("Arrow blocks overlap"))?;
+    let mut pages = Vec::with_capacity(pieces.len());
+    for (block, length) in pieces {
+        let columns = match block.and_then(|block| blocks.get(block)) {
+            Some((block, true)) => column_spans(reader, &schema.fields, block)?,
+            _ => None,
+        };
+        pages.push(columns.unwrap_or_else(|| page_of(length)));
     }
-    pages.push(page_of(length - at));
     PageLayout::new(pages)
 }
 
 /// How many IPC buffers a field of `data_type` writes, its children's included; `None` for a type this layout does not
 /// chunk by column.
 fn buffers(data_type: &DataType) -> Option<usize> {
-    Some(match data_type {
-        DataType::Null => 0,
-        DataType::Utf8 | DataType::Binary | DataType::LargeUtf8 | DataType::LargeBinary => 3,
-        DataType::List(child) | DataType::LargeList(child) | DataType::Map(child, _) => 2 + buffers(child.data_type())?,
-        DataType::FixedSizeList(child, _) => 1 + buffers(child.data_type())?,
-        DataType::Struct(fields) => 1 + children(fields.iter().map(|field| field.as_ref()))?,
-        DataType::Union(fields, UnionMode::Sparse) => 1 + children(fields.iter().map(|(_, field)| field.as_ref()))?,
-        DataType::Union(fields, UnionMode::Dense) => 2 + children(fields.iter().map(|(_, field)| field.as_ref()))?,
+    let own = match ColumnShape::of(data_type) {
+        ColumnShape::Views | ColumnShape::ListViews => return None,
+        shape => shape.buffers(false, 0)?,
+    };
+    let below = match data_type {
+        DataType::List(child) | DataType::LargeList(child) | DataType::Map(child, _) | DataType::FixedSizeList(child, _) =>
+            buffers(child.data_type())?,
+        DataType::Struct(fields) => children(fields.iter().map(|field| field.as_ref()))?,
+        DataType::Union(fields, _) => children(fields.iter().map(|(_, field)| field.as_ref()))?,
         DataType::RunEndEncoded(ends, values) => buffers(ends.data_type())? + buffers(values.data_type())?,
-        DataType::Utf8View | DataType::BinaryView | DataType::ListView(_) | DataType::LargeListView(_) => return None,
-        _ => 2,
-    })
+        _ => 0,
+    };
+    Some(own + below)
 }
 
 fn children<'a>(fields: impl Iterator<Item = &'a Field>) -> Option<usize> {
@@ -132,19 +124,15 @@ fn column_spans(
         starts.push(first.map(|span| u64::try_from(span.offset())).transpose().map_err(invalid)?);
         buffer += count;
     }
-    let mut chunks = Vec::new();
-    let mut cursor = 0u64;
-    let mut open = ChunkOf::Page;
-    for (column, start) in starts.into_iter().enumerate() {
-        let Some(start) = start else { continue };
-        if start < cursor || start > body { return Ok(None); }
-        let length = if open == ChunkOf::Page { metadata + start } else { start - cursor };
-        push_span(&mut chunks, open, length);
-        cursor = start;
-        open = ChunkOf::Column(u16::try_from(column).map_err(invalid)?);
+    let Some(pieces) = page_cut::cut_record(metadata, body, &starts) else { return Ok(None) };
+    let mut chunks = Vec::with_capacity(pieces.len());
+    for (column, length) in pieces {
+        let of = match column {
+            Some(column) => ChunkOf::Column(u16::try_from(column).map_err(invalid)?),
+            None => ChunkOf::Page,
+        };
+        push_span(&mut chunks, of, length);
     }
-    let length = if open == ChunkOf::Page { metadata + body } else { body - cursor };
-    push_span(&mut chunks, open, length);
     if chunks.is_empty() { chunks.push(Chunk { length: 0, of: ChunkOf::Page }); }
     Ok(Some(chunks))
 }

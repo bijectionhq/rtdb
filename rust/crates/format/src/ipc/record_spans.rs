@@ -8,9 +8,9 @@ use arrow_schema::{DataType, Schema};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 
-use rtdb_columnar::ipc::schema_translation_bound;
+use rtdb_columnar::ipc::{message_frame::placed_buffer, schema_translation_bound};
 
-use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, buffer_of, canonical, child_of, funded::sole_grant, invalid, zeros};
+use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, buffer_of, canonical, child_of, column_shape::ColumnShape, funded::sole_grant, invalid, zeros};
 
 /// One uncompressed IPC record whose value buffers still belong to the input pages.
 pub struct RecordSpans {
@@ -74,10 +74,9 @@ impl RecordSpans {
     fn column(&mut self, sources: &[ArrayData]) -> Result<bool> {
         let data_type = sources.first().ok_or_else(|| invalid("Arrow span planning has no page"))?.data_type();
         let rows = sources.iter().try_fold(0usize, |rows, source| allocation_add(rows, source.len()))?;
-        let nulls = if matches!(data_type, DataType::Null) {
-            rows
-        } else {
-            sources.iter().try_fold(0usize, |count, source| allocation_add(count, source.null_count()))?
+        let nulls = match ColumnShape::of(data_type).nulls_without_bitmap(rows) {
+            Some(nulls) => nulls,
+            None => sources.iter().try_fold(0usize, |count, source| allocation_add(count, source.null_count()))?,
         };
         let charge = sole_grant(&mut self.charge)?;
         let descriptors = allocation_add(4096, allocation_mul(sources.len(), 512)?)?;
@@ -194,13 +193,13 @@ impl RecordSpans {
     }
 
     pub fn metadata(&self) -> Result<(Vec<u8>, usize)> {
-        let mut length = 0;
+        let mut length = 0i64;
         let buffers = self.buffers.iter().map(|spans| {
             let bytes = spans.iter().try_fold(0usize, |bytes, span| allocation_add(bytes, span.len()))?;
-            let descriptor = arrow_ipc::Buffer::new(
-                i64::try_from(length).map_err(invalid)?, i64::try_from(bytes).map_err(invalid)?,
-            );
-            length = allocation_add(length, pad(bytes, self.alignment)?)?;
+            let (stated, next) = placed_buffer(length, bytes, self.alignment)
+                .ok_or_else(|| invalid("Arrow body length exceeds the format"))?;
+            let descriptor = arrow_ipc::Buffer::new(length, stated);
+            length = next;
             Ok(descriptor)
         }).collect::<Result<Vec<_>>>()?;
         let mut builder = flatbuffers::FlatBufferBuilder::new();
@@ -215,11 +214,11 @@ impl RecordSpans {
         let mut message = arrow_ipc::MessageBuilder::new(&mut builder);
         message.add_version(arrow_ipc::MetadataVersion::V5);
         message.add_header_type(arrow_ipc::MessageHeader::RecordBatch);
-        message.add_bodyLength(i64::try_from(length).map_err(invalid)?);
+        message.add_bodyLength(length);
         message.add_header(batch.as_union_value());
         let message = message.finish();
         builder.finish(message, None);
-        Ok((builder.finished_data().to_vec(), length))
+        Ok((builder.finished_data().to_vec(), usize::try_from(length).map_err(invalid)?))
     }
 
     /// Returns the aligned V5 continuation prefix and record metadata, plus the body length.

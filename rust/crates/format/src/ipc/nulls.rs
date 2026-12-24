@@ -1,8 +1,8 @@
 use std::{borrow::Cow, io::Read};
 use arrow_ipc::{CompressionType, MetadataVersion, RecordBatch};
-use arrow_schema::{DataType, Schema, UnionMode};
+use arrow_schema::{DataType, Schema};
 use rtdb_value::error::Result;
-use super::{compressed_buffer_length, decoded_buffer_span, invalid, validity::null_rows, within};
+use super::{column_shape::ColumnShape, compressed_buffer_length, decoded_buffer_span, invalid, validity::null_rows, within};
 
 #[cfg(test)]
 mod tests;
@@ -60,31 +60,27 @@ impl NullCounts<'_> {
         self.node += 1;
         let length = usize::try_from(node.length()).map_err(invalid)?;
         let physical = match data_type { DataType::Dictionary(key, _) => key.as_ref(), value => value };
+        let shape = ColumnShape::of(physical);
         if node.null_count() == -1 {
-            let count = match physical {
-                DataType::Null => length,
-                DataType::Union(_, _) | DataType::RunEndEncoded(_, _) => 0,
-                _ => self.validity_count(length)?,
+            let count = match shape.nulls_without_bitmap(length) {
+                Some(nulls) => nulls,
+                None => self.validity_count(length)?,
             };
             let offset = (node.0.as_ptr() as usize).checked_sub(self.metadata_base).and_then(|offset| offset.checked_add(8))
                 .ok_or_else(|| invalid("Arrow null-count slot precedes metadata"))?;
             self.patches.push((offset, i64::try_from(count).map_err(invalid)?));
         }
-        let buffers = match physical {
-            DataType::Null | DataType::RunEndEncoded(_, _) => 0,
-            DataType::Union(_, mode) => usize::from(self.version < MetadataVersion::V5) + if *mode == UnionMode::Dense { 2 } else { 1 },
-            DataType::Struct(_) | DataType::FixedSizeList(_, _) => 1,
-            DataType::List(_) | DataType::LargeList(_) | DataType::Map(_, _) => 2,
-            DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary | DataType::ListView(_) | DataType::LargeListView(_) => 3,
-            DataType::Utf8View | DataType::BinaryView => {
+        let further = match shape {
+            ColumnShape::Views => {
                 let counts = self.batch.variadicBufferCounts().ok_or_else(|| invalid("Arrow view has no variadic buffer counts"))?;
                 if self.variadic >= counts.len() { return Err(invalid("Arrow view exceeds its variadic inventory")); }
                 let count = usize::try_from(counts.get(self.variadic)).map_err(invalid)?;
                 self.variadic += 1;
-                count.checked_add(2).ok_or_else(|| invalid("Arrow view buffer-count overflow"))?
+                count
             }
-            _ => 2,
+            _ => 0,
         };
+        let buffers = shape.buffers(self.version < MetadataVersion::V5, further).ok_or_else(|| invalid("Arrow view buffer-count overflow"))?;
         self.buffer = self.buffer.checked_add(buffers).ok_or_else(|| invalid("Arrow buffer-count overflow"))?;
         match physical {
             DataType::Struct(fields) => for field in fields { self.field(field.data_type(), depth + 1)?; },

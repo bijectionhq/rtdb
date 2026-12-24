@@ -11005,3 +11005,23 @@ verification/verus/roll_run/laws.rs	-	verus	keep	r-w1-core	A roll opens a fresh 
 verification/verus/roll_run/laws.rs	roll_run	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
 verification/verus/roll_run/proof.rs	-	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
 verification/verus/roll_run/proof.rs	roll_run	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
+rust/crates/format/src/ipc/canonical.rs	column_shape	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+rust/crates/format/src/ipc/column_shape.rs	column_shape	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+rust/crates/format/src/ipc/nulls.rs	column_shape	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+rust/crates/format/src/ipc/pages.rs	column_shape	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+rust/crates/format/src/ipc/projection.rs	column_shape	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+rust/crates/format/src/ipc/record_spans.rs	column_shape	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+verification/verus/column_shape/area.json	-	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+verification/verus/column_shape/area.json	column_shape	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+verification/verus/column_shape/laws.rs	-	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+verification/verus/column_shape/laws.rs	column_shape	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+verification/verus/column_shape/proof.rs	-	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+verification/verus/column_shape/proof.rs	column_shape	verus	keep	r-w1-core	the own buffers of a column in an Arrow message	design	active
+rust/crates/format/src/ipc/page_cut.rs	arrow_page_cut	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
+rust/crates/format/src/ipc/pages.rs	arrow_page_cut	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
+verification/verus/arrow_page_cut/area.json	-	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
+verification/verus/arrow_page_cut/area.json	arrow_page_cut	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
+verification/verus/arrow_page_cut/laws.rs	-	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
+verification/verus/arrow_page_cut/laws.rs	arrow_page_cut	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
+verification/verus/arrow_page_cut/proof.rs	-	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active
+verification/verus/arrow_page_cut/proof.rs	arrow_page_cut	verus	keep	r-w1-core	the pages of an Arrow file and the columns of a batch	design	active

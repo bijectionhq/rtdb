@@ -6,12 +6,13 @@ use std::{
 use arrow_array::RecordBatch;
 use arrow_buffer::{Buffer, bit_util::round_upto_multiple_of_64};
 use arrow_ipc::{FieldNode, MetadataVersion};
-use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode};
+use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields};
 use flatbuffers::FlatBufferBuilder;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     BLOCK_ALIGNMENT, PageProjection, addressable, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
+    column_shape::ColumnShape,
     compressed_buffer_length, decoded_buffer_span, invalid,
     ipc_body_aligned, kept_buffer_bound, nulls, validate_lz4_frame, within,
 };
@@ -524,20 +525,10 @@ impl<'a, 'b> Layout<'a, 'b> {
             }
             data_type => data_type,
         };
-        let buffers = match physical {
-            DataType::Null | DataType::RunEndEncoded(_, _) => 0,
-            DataType::Union(_, mode) => {
-                usize::from(self.version < MetadataVersion::V5) + if *mode == UnionMode::Dense { 2 } else { 1 }
-            }
-            DataType::Struct(_) | DataType::FixedSizeList(_, _) => 1,
-            DataType::List(_) | DataType::LargeList(_) | DataType::Map(_, _) => 2,
-            DataType::Utf8
-            | DataType::LargeUtf8
-            | DataType::Binary
-            | DataType::LargeBinary
-            | DataType::ListView(_)
-            | DataType::LargeListView(_) => 3,
-            DataType::Utf8View | DataType::BinaryView => {
+        let shape = ColumnShape::of(physical);
+        let overflow = || invalid("Arrow view buffer-count overflow");
+        let further = match shape {
+            ColumnShape::Views => {
                 let counts = self
                     .batch
                     .variadicBufferCounts()
@@ -546,13 +537,11 @@ impl<'a, 'b> Layout<'a, 'b> {
                 self.position.variadic += 1;
                 // Arrow queues the original counts even for a top-level field it skips.
                 self.retained.native_incompatible |= !keep;
-                usize::try_from(counts.get(start.variadic))
-                    .ok()
-                    .and_then(|count| count.checked_add(2))
-                    .ok_or_else(|| invalid("Arrow view buffer-count overflow"))?
+                usize::try_from(counts.get(start.variadic)).map_err(|_| overflow())?
             }
-            _ => 2,
+            _ => 0,
         };
+        let buffers = shape.buffers(self.version < MetadataVersion::V5, further).ok_or_else(overflow)?;
         let end = start.buffer.checked_add(buffers).ok_or_else(|| invalid("Arrow buffer-count overflow"))?;
         if self.batch.buffers().is_none_or(|buffers| end > buffers.len()) {
             return Err(invalid("Arrow schema exceeds its buffer inventory"));
@@ -563,7 +552,7 @@ impl<'a, 'b> Layout<'a, 'b> {
             return Ok(());
         }
         if keep {
-            let dense = matches!(physical, DataType::Union(_, UnionMode::Dense));
+            let dense = matches!(shape, ColumnShape::DenseUnion);
             self.retained.dense_union |= dense;
             self.retained.requires_full_decoder |= matches!(field.data_type(), DataType::Dictionary(..));
             if self.measure {

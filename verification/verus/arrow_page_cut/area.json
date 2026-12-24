@@ -1,0 +1,155 @@
+{
+  "summary": "The pages of an Arrow file and the columns of its record batches hold every byte once. A block has a page of its own, and a column begins at its first buffer.",
+  "caller_sources": [
+    "rust/crates/format/src/ipc/pages.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_cut::one_piece_more": "rust/crates/format/src/ipc/page_cut.rs",
+    "proof::page_cut::cut_file": "rust/crates/format/src/ipc/page_cut.rs",
+    "proof::page_cut::cut_record": "rust/crates/format/src/ipc/page_cut.rs",
+    "proof::page_cut::chunk_lengths": "rust/crates/format/src/ipc/page_cut.rs",
+    "proof::laws::every_byte_lies_in_one_piece": "verification/verus/arrow_page_cut/laws.rs",
+    "proof::laws::pieces_do_not_overlap": "verification/verus/arrow_page_cut/laws.rs"
+  },
+  "controls": {
+    "overlapping_blocks_are_cut": {
+      "defect": "A block that begins inside the one before it is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "if from < end || to < from || to > length { return None; }",
+          "replace": "if to < from || to > length { return None; }\n        if from < end { end = from; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "function": "cut_file",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_gap_is_left_out": {
+      "defect": "The bytes between two blocks have no page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "if from > end {",
+          "replace": "if from > end && block == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "function": "cut_file",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_footer_has_no_page": {
+      "defect": "The bytes behind the last block have no page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "    Some(pieces)\n}\n\n/// Cuts a record batch",
+          "replace": "    pieces.pop();\n    Some(pieces)\n}\n\n/// Cuts a record batch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "function": "cut_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blocks_that_touch_are_refused": {
+      "defect": "A block that begins where the one before it ends is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "if from < end ||",
+          "replace": "if (block > 0 && from <= end) ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "function": "cut_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_column_begins_without_the_metadata": {
+      "defect": "The piece of a column is counted from its place in the body.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "opened = begins;",
+          "replace": "opened = start;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "function": "cut_record",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "columns_out_of_order_are_cut": {
+      "defect": "A column that begins in front of the one before it is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "if start < last || start > body { return None; }",
+          "replace": "if start > body { return None; }\n            let start = if start < last { last } else { start };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "function": "cut_record",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_last_column_is_lost": {
+      "defect": "The bytes of the last column have no piece.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "    Some(pieces)\n}\n\n/// The lengths of the chunks",
+          "replace": "    pieces.pop();\n    Some(pieces)\n}\n\n/// The lengths of the chunks"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "function": "cut_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chunk_is_lost": {
+      "defect": "A long piece states only its last chunk's worth of bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "let take = if left < u32::MAX as u64 { left as u32 } else { u32::MAX };",
+          "replace": "let take = if left < u32::MAX as u64 { left as u32 } else { u32::MAX - 1 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "function": "chunk_lengths",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

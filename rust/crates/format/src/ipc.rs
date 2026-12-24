@@ -9,6 +9,7 @@ pub mod admission;
 mod allocation;
 mod buffer_layout;
 mod canonical;
+mod column_shape;
 pub mod copy_input;
 pub mod copy_stream;
 mod decoded_schema;
@@ -16,6 +17,8 @@ mod event_projection;
 pub mod flight;
 pub mod funded;
 mod nulls;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod page_cut;
 pub mod pages;
 mod projection;
 pub mod read;

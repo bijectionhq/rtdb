@@ -23,7 +23,7 @@ use rtdb_value::decimal_arrow::{
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY};
 
-use super::{buffer_of, child_of, invalid, zeros};
+use super::{buffer_of, child_of, column_shape::ColumnShape, invalid, zeros};
 use crate::packed_bits::last_byte_mask;
 
 const VERSION: i16 = arrow_ipc::MetadataVersion::V5.0;
@@ -620,13 +620,10 @@ impl Body {
     fn column(&mut self, field: &Field, data: &ArrayData, null_count: usize) -> Result<()> {
         let rows = data.len();
         let length = i64::try_from(rows).map_err(invalid)?;
-        let nulls = match data.data_type() {
-            DataType::Union(..) | DataType::RunEndEncoded(..) => 0,
-            DataType::Null => length,
-            _ => i64::try_from(null_count).map_err(invalid)?,
-        };
+        let unmarked = ColumnShape::of(data.data_type()).nulls_without_bitmap(rows);
+        let nulls = i64::try_from(unmarked.unwrap_or(null_count)).map_err(invalid)?;
         self.nodes.push(arrow_ipc::FieldNode::new(length, nulls));
-        if !matches!(data.data_type(), DataType::Null | DataType::Union(..) | DataType::RunEndEncoded(..)) {
+        if unmarked.is_none() {
             let part = match data.nulls() {
                 Some(validity) if null_count > 0 => Part::bitmap(validity.inner().sliced(), rows),
                 _ => Part::Empty,

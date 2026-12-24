@@ -1,0 +1,105 @@
+{
+  "summary": "Which buffers a column has of its own in an Arrow message is stated once. The writers, the projection of a page, the null counts and the cut of a page by columns count them from here.",
+  "caller_sources": [
+    "rust/crates/format/src/ipc/canonical.rs",
+    "rust/crates/format/src/ipc/nulls.rs",
+    "rust/crates/format/src/ipc/pages.rs",
+    "rust/crates/format/src/ipc/projection.rs",
+    "rust/crates/format/src/ipc/record_spans.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::column_shape::ColumnShape::buffers": "rust/crates/format/src/ipc/column_shape.rs",
+    "proof::column_shape::ColumnShape::nulls_without_bitmap": "rust/crates/format/src/ipc/column_shape.rs",
+    "proof::laws::a_column_without_a_stated_count_has_a_bitmap": "verification/verus/column_shape/laws.rs"
+  },
+  "controls": {
+    "a_union_of_an_old_message_lacks_its_bitmap": {
+      "defect": "The bitmap of a union before the fifth version is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "find": "Self::SparseUnion => Some(if legacy { 2 } else { 1 }),",
+          "replace": "Self::SparseUnion => Some(1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "function": "buffers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "texts_have_two_buffers": {
+      "defect": "The offsets of a text column are not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "find": "            Self::Lists | Self::Values => Some(2),\n            Self::Texts | Self::ListViews => Some(3),",
+          "replace": "            Self::Lists | Self::Values | Self::Texts => Some(2),\n            Self::ListViews => Some(3),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "function": "buffers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "further_buffers_are_forgotten": {
+      "defect": "The buffers behind the views are not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "find": "Some(further + 2)",
+          "replace": "Some(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "function": "buffers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_column_has_no_nulls": {
+      "defect": "A column of nulls says that it has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "find": "Self::Null => Some(rows),",
+          "replace": "Self::Null => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "function": "nulls_without_bitmap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "run_ends_look_for_a_bitmap": {
+      "defect": "A run-end encoded column reads the bitmap of the next column.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "find": "Self::RunEnds | Self::SparseUnion | Self::DenseUnion => Some(0),",
+          "replace": "Self::SparseUnion | Self::DenseUnion => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "function": "nulls_without_bitmap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
