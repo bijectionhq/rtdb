@@ -153,23 +153,6 @@
         }
       ]
     },
-    "only_neighbours_are_compared": {
-      "defect": "A column named twice is found only at the first place.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/domain/declared.rs",
-          "find": "let mut first: usize = 0;",
-          "replace": "let mut first: usize = later;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/domain/declared.rs",
-          "function": "are_distinct",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
     "a_repeated_column_is_taken": {
       "defect": "A column named twice is taken.",
       "mutate": [
@@ -200,24 +183,7 @@
         {
           "file": "rust/crates/value/src/domain/declared.rs",
           "function": "new",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_row_hashes_as_a_value": {
-      "defect": "The string of a row begins with the tag of a value.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/domain/declared.rs",
-          "find": "mixed(step(FNV1A_OFFSET_BASIS, 0), key)",
-          "replace": "mixed(step(FNV1A_OFFSET_BASIS, 1), key)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/domain/declared.rs",
-          "function": "of_row",
-          "category": "postcondition not satisfied"
+          "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
     },
@@ -490,6 +456,11 @@
           "file": "verification/verus/domain_epoch/laws.rs",
           "function": "a_row_shares_no_string_with_a_value",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "of_partition",
+          "category": "assertion failed"
         }
       ]
     },
@@ -545,6 +516,11 @@
         {
           "file": "verification/verus/domain_epoch/laws.rs",
           "function": "a_moved_entry_is_named",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "function": "changes",
           "category": "assertion failed"
         }
       ]
@@ -766,6 +742,57 @@
         {
           "file": "rust/crates/value/src/epochs/expected.rs",
           "function": "domains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_column_is_compared": {
+      "defect": "A column is compared with none before it, so one named twice is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "let mut first: usize = 0;",
+          "replace": "let mut first: usize = later;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "are_distinct",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "bucket_63_does_not_exist": {
+      "defect": "The last bucket is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "if index < 64 { Some",
+          "replace": "if index < 63 { Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_hashes_without_its_tag": {
+      "defect": "The string of a row has no tag, so it can be the string of a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "mixed(step(FNV1A_OFFSET_BASIS, 0), key)",
+          "replace": "mixed(FNV1A_OFFSET_BASIS, key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "of_row",
           "category": "postcondition not satisfied"
         }
       ]
