@@ -201,6 +201,8 @@ pub struct HistoryPolicy {
 impl Default for HistoryPolicy {
     fn default() -> Self {
         Self {
+            // A release that changes this must first finish or end every open Create: its repeat resolves the window again, and the
+            // store refuses a birth root with other bytes.
             default_window: Duration::from_secs(7 * 86_400),
             max_window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
         }

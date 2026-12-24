@@ -835,3 +835,5 @@ impl LifecycleActs {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(in crate::lifecycle) use tests::{founder_control, test_birth_access};
