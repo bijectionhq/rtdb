@@ -27,6 +27,10 @@ Order and time are proved by nothing here. A function that holds a lock's guard 
 or makes a second durable write (scope `durable_writes`), is `schedule`: not covered, with its
 steps proved. Glue may call it, and its basis then says on whose order it rests.
 
+A file that holds a lock and the wake that a change under it owes counts in one shape, `LOCKED`: the
+whole file is that text, so nothing else can take the lock, set the flag or skip the wake. Not shown:
+that a waiter asks for its wake before it looks, and that a guard is dropped at all.
+
 One body with a `match` counts too, under its own basis: a table that gives each variant its
 own text, no two alike. The source shows all that there is to say about it, so it needs no
 proof. `BodyReader.names_each_case` is the whole rule.
@@ -47,6 +51,7 @@ from rust_ast import (Adt, Alias, Const, Decides, FORMAT_MACROS, Fn, Impl, Modul
 COVERED = ("verified", "linked", "glue")
 BASIS = "mechanical: no branch, calls only covered code"
 NAMES_BASIS = "mechanical: names each case, no two alike"
+LOCKED_BASIS = "mechanical: a lock whose guard gives back the wake that it owes"
 HELD_GUARD = "holds a guard across an await"
 SECOND_WRITE = "makes a second durable write"
 STEPS_PROVED = "; its steps are proved"
@@ -78,7 +83,8 @@ PRELUDE = {
 STD_DERIVES = {"Clone", "Copy", "Debug", "Default", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash"}
 # Library types whose methods reach the value they hold.
 # "std:Guard" is what a lock call answers. A function that hands a guard on names its real type.
-GUARDS = {"std:Guard", "std:MutexGuard", "std:RwLockReadGuard", "std:RwLockWriteGuard"}
+GUARDS = {"std:Guard"} | {f"{home}:{guard}" for home in ("std", "parking_lot")
+                          for guard in ("MutexGuard", "RwLockReadGuard", "RwLockWriteGuard")}
 DEREF = {"std:Arc", "std:Rc", "std:Box", "std:Pin", "std:Cow"} | GUARDS
 COLLECTIONS = {"std:" + n for n in ("Vec", "VecDeque", "BTreeSet", "BTreeMap", "HashSet", "HashMap", "BinaryHeap",
                                     "String")}
@@ -89,6 +95,7 @@ POISONING_LOCKS = {"std:Mutex", "std:RwLock"}
 PLAIN_LOCKS = {"parking_lot:Mutex", "parking_lot:RwLock"}
 SAME_TYPE = {"clone", "cloned", "copied", "by_ref", "to_owned", "as_mut", "as_ref", "borrow", "borrow_mut", "to_vec",
              "as_slice"}
+SLICE_OWN = {"len", "is_empty"}  # inherent functions of a slice that may be called by its path
 RESULT, OPTION, FUTURE = ("std", "result", "Result"), ("std", "option", "Option"), ("std", "future", "Future")
 UNIT = ("tuple", ())
 # These pass a value on. On a constant their answer is one as well, which `closed` does not see.
@@ -143,6 +150,73 @@ def known(ty) -> bool:
     if not ty or ty[0] not in ("repo", "lib", "tuple"):
         return False
     return ty[0] == "repo" or all(map(known, ty[1] if ty[0] == "tuple" else ty[2]))
+
+
+# A locked state, word for word but for the names after `$`. The order of the fields of the turn matters: the lock
+# is free before the sleepers wake. The turn's own drop is judged like any other body: it assigns what a call answers.
+LOCKED = """
+$shown struct $lock { state: Mutex<$held>, $wake: Notify, }
+$shown struct $turn<'a> { state: MutexGuard<'a, $held>, wake: $owed<'a>, }
+struct $owed<'a> { $wake: &'a Notify, due: bool, }
+impl $lock {
+    $shown fn new(state: $held) -> Self { Self { state: Mutex::new(state), $wake: Notify::new() } }
+    $shown fn $take(&self) -> $turn<'_> { $turn { state: self.state.lock(), wake: $owed { $wake: &self.$wake, due: false } } }
+    $shown fn $wait(&self) -> Notified<'_> { self.$wake.notified() }
+}
+impl Deref for $turn<'_> { type Target = $held; fn deref(&self) -> &$held { &self.state } }
+impl DerefMut for $turn<'_> { fn deref_mut(&mut self) -> &mut $held { &mut self.state } }
+impl Drop for $turn<'_> { fn drop(&mut self) { self.wake.due = self.state$place.take_wake(); } }
+impl Drop for $owed<'_> { fn $free(&mut self) { if self.due { self.$wake.notify_waiters(); } } }
+"""
+LOCKED_USES = {"use std::ops::{Deref, DerefMut};", "use parking_lot::{Mutex, MutexGuard};",
+               "use tokio::sync::{Notify, futures::Notified};"}
+RUST_WORD = re.compile(r"//[^\n]*|'\w+|->|::|\$?\w+|\S")
+
+
+def rust_words(text: str) -> list[tuple[str, int]]:
+    """The tokens of a text without strings, each with where it starts. Comments go."""
+    return [(found[0], found.start()) for found in RUST_WORD.finditer(text) if not found[0].startswith("//")]
+
+
+def locked_shape() -> re.Pattern:
+    out, seen = [], set()
+    for word, _ in rust_words(LOCKED):
+        name = word[1:]
+        if word == "$shown":
+            out.append(r"(?:pub (?:\( (?:super|crate) \) )?)?")
+        elif word == "$place":
+            out.append(r"(?:\. \w+ )*")
+        elif word[0] == "$":
+            out.append(f"(?P={name}) " if name in seen else rf"(?P<{name}>\w+) ")
+            seen.add(name)
+        else:
+            out.append(re.escape(word) + " ")
+    return re.compile("".join(out).replace(", \\} ", "(?:, )?\\} "))
+
+
+LOCKED_SHAPE = locked_shape()
+
+
+def locked(text: str) -> set[tuple[int, str]]:
+    """The (line, name) of the functions of `LOCKED` that no other rule covers, when the whole file is that text."""
+    words = rust_words(text)
+    last = max((at for at, (word, _) in enumerate(words) if word == "use"), default=-1)
+    body = next((at + 1 for at in range(last, len(words)) if words[at][0] == ";"), len(words)) if last >= 0 else 0
+    joined, starts = "", []
+    for word, at in words[body:]:
+        starts.append((len(joined), at))
+        joined += word + " "
+    shape = LOCKED_SHAPE.fullmatch(joined)
+    if shape is None:
+        return set()
+    spelled = {" ".join(word for word, _ in rust_words(use)) for use in LOCKED_USES}
+    uses = {line + " ;" for line in " ".join(word for word, _ in words[:body]).split(" ;") if line.strip()}
+    others = {use.strip() for use in uses} - spelled
+    if spelled - {use.strip() for use in uses} or len(others) != 1 or not re.fullmatch(
+            rf"use (?:super|crate)(?: :: \w+)* :: {shape['held']} ;", *others):
+        return set()
+    where = dict(starts)
+    return {(text.count("\n", 0, where[shape.start(name)]) + 1, shape[name]) for name in ("take", "wait", "free")}
 
 
 class Scope:
@@ -1462,6 +1536,11 @@ class Judge:
             if not own:
                 self.convert(self.arguments(args)[0], ty)
                 return ty
+        if short(ty) == "std:[]" and name in SLICE_OWN and name in self.config.get("methods", ()) and len(args) == 1:
+            # A function that a type itself has comes before one of a trait. Without this a trait's
+            # `len` for `&[T]`, whose reference is erased here, would take its place.
+            self.arguments(args)
+            return self.trusted(ty, short(ty), ty[2][0] if ty[2] else None, name)
         fns = self.x.methods(ty, name)
         if fns == "derived":
             self.arguments(args)
@@ -1785,7 +1864,13 @@ def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None, i
             running = [aside.submit(judge_rows, (at, at + size)) for at in range(0, len(wanted), size)]
             judged = [answer for part in running for answer in part.result()]
     named = {id(fn): fn for fns in index.fns.values() for fn in fns}
+    shapes: dict[str, set] = {}
     for r, (reason, needs, table, groups, order) in zip(wanted.values(), judged):
+        if reason is not None and Path(r["path"]).stem == "locked":
+            if r["path"] not in shapes:
+                shapes[r["path"]] = locked((root / r["path"]).read_text(encoding="utf-8"))
+            if (r["line"], r["name"]) in shapes[r["path"]]:
+                reason, tables[id(r)] = None, LOCKED_BASIS
         # Until `settle` says otherwise.
         r["reason"] = reason
         if reason is None:

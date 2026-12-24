@@ -12,10 +12,11 @@ import tempfile
 import unittest
 from functools import partial
 from pathlib import Path
+from unittest.mock import patch
 
 import census
 from census_cache import Results, Sources
-from glue import certify
+from glue import LOCKED_BASIS, certify
 
 CONFIG = json.loads((census.HERE / "census-scope.json").read_text())["mechanical_glue"]
 
@@ -54,8 +55,8 @@ COVERED = {"checked", "arrives"}
 
 
 def certified(source: str, files: dict[str, str] | None = None, config: dict = CONFIG,
-              laws: dict[str, str] | None = None) -> dict[str, dict]:
-    """The census rows of a one-crate repository after the rule ran, by function name."""
+              laws: dict[str, str] | None = None, each=False) -> dict[str, dict] | list[dict]:
+    """The census rows of a one-crate repository after the rule ran, by function name, or `each` of them."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         tree = {"src/lib.rs": source, **(files or {})}
@@ -74,7 +75,7 @@ def certified(source: str, files: dict[str, str] | None = None, config: dict = C
                              "tier": "kernel", "status": "verified" if covered else "open", "basis": "-",
                              "item": item})
         certify(rows, config, root, list(tree))
-        return {r["name"]: r for r in rows}
+        return rows if each else {r["name"]: r for r in rows}
 
 
 class Rejected(unittest.TestCase):
@@ -557,6 +558,12 @@ class Accepted(unittest.TestCase):
                           "pub trait Go { fn checked(&self, n: u64) -> u64; }\n"
                           "impl<T: Go> Go for Arc<T> { fn checked(&self, n: u64) -> u64 { /* open */ if n > 1 { 0 } else { n } } }\n")
 
+    def test_the_length_of_a_slice_by_its_path_is_its_own(self):
+        extra = ("pub trait Sized2 { fn len(&self) -> usize; }\n"
+                 "impl<'a, V> Sized2 for &'a [V] { fn len(&self) -> usize { <[V]>::len(self) } }\n")
+        self.accept("fn f(&self, x: &[u64]) -> usize { <[u64]>::len(x) }", extra=extra)
+        Rejected.reject(self, "fn f(&self, x: &Vec<u64>) -> usize { <[u64]>::unlisted(x) }", extra=extra)
+
     def test_projection_and_construction(self):
         self.accept("fn f(&self) -> u64 { self.inner.count }")
         self.accept("fn f(&self) -> &Inner { &self.shared }")
@@ -934,12 +941,76 @@ class MarkerTest(unittest.TestCase):
             self.assertEqual(self.status(marker + self.CONTRACT + "pub fn step() -> u8 { 1 }\n")["step"],
                              ("trusted", "contract taken as given"), marker)
 
+    def test_a_contract_of_a_trait_is_one_where_the_report_must_name_the_body(self):
+        spec = "#[cfg_attr(verus_keep_ghost, verus_verify)]\n"
+        source = (spec + "pub trait Plan { " + self.CONTRACT.strip() + " fn step() -> u8; }\n" + "%s"
+                  "impl Plan for Read {\nfn step() -> u8 { if true { 1 } else { 1 } }\n}\n")
+        found = census.scan(source % spec)
+        self.assertEqual((found["declares"], found["items"][0]["of"]), ({"Plan": ["step"]}, "Plan"))
+        self.assertIsNone(census.scan(source % "")["items"][0]["of"])
+        # The area of this fixture requires no function by name, so the body stays open.
+        self.assertEqual(self.status(source % spec)["step"][0], "open")
+
     def test_a_type_that_is_only_named_is_no_function(self):
         named = ("verus! {\n#[verifier::external_type_specification]\n#[verifier::external_body]\n"
                  "pub struct Named(Foreign);\n}\n")
         self.assertEqual(self.status(named), {})
         self.assertEqual(self.status(named + self.CONTRACT + "pub fn step() -> u8 { 1 }\n"),
                          {"step": ("verified", "area0")})
+
+
+
+class Locked(unittest.TestCase):
+    """The lock whose guard gives back the wake that it owes."""
+
+    TEXT = """use std::ops::{Deref, DerefMut};
+use parking_lot::{Mutex, MutexGuard};
+use tokio::sync::{Notify, futures::Notified};
+use super::Held;
+pub(super) struct Gate { state: Mutex<Held>, roomy: Notify }
+pub(super) struct Turn<'a> { state: MutexGuard<'a, Held>, wake: Wake<'a> }
+struct Wake<'a> { roomy: &'a Notify, due: bool }
+impl Gate {
+    pub(super) fn new(state: Held) -> Self { Self { state: Mutex::new(state), roomy: Notify::new() } }
+    pub(super) fn lock(&self) -> Turn<'_> { Turn { state: self.state.lock(), wake: Wake { roomy: &self.roomy, due: false } } }
+    pub(super) fn roomy(&self) -> Notified<'_> { self.roomy.notified() }
+}
+impl Deref for Turn<'_> { type Target = Held; fn deref(&self) -> &Held { &self.state } }
+impl DerefMut for Turn<'_> { fn deref_mut(&mut self) -> &mut Held { &mut self.state } }
+impl Drop for Turn<'_> { fn drop(&mut self) { self.wake.due = self.state.take_wake(); } }
+impl Drop for Wake<'_> { fn drop(&mut self) { if self.due { self.roomy.notify_waiters(); } } }
+"""
+
+    def test_the_drop_of_the_turn_counts_by_the_call_that_it_makes(self):
+        lib = """mod locked;
+pub struct Held { due: bool }
+impl Held { %s pub fn take_wake(&mut self) -> bool { if self.due { self.due = false; true } else { false } } }
+"""
+        for marker, status in (("", "glue"), ("/* open */", "open")):
+            with patch.dict(globals(), COVERED=COVERED | {"take_wake"}):
+                rows = certified(lib % marker, {"src/locked.rs": self.TEXT}, each=True)
+            turn = min((r for r in rows if r["name"] == "drop"), key=lambda r: r["line"])
+            self.assertEqual(turn["status"], status)
+
+    def found(self, text: str) -> list[str]:
+        rows = certified("mod locked;\npub struct Held;\n", {"src/locked.rs": text}, each=True)
+        return sorted(r["name"] for r in rows if r["basis"] == LOCKED_BASIS and r["status"] == "glue")
+
+    def test_the_whole_shape_counts(self):
+        self.assertEqual(self.found(self.TEXT), ["drop", "lock", "roomy"])
+        self.assertEqual(self.found("//! What it is.\n" + self.TEXT.replace("struct Wake", "/// A wake.\nstruct Wake")),
+                         ["drop", "lock", "roomy"])
+
+    def test_a_shape_with_any_other_text_counts_for_nothing(self):
+        for old, new in (
+            ("notify_waiters", "notify_one"), ("due: false", "due: true"), ("if self.due", "if !self.due"),
+            ("{ state: MutexGuard<'a, Held>, wake: Wake<'a> }", "{ wake: Wake<'a>, state: MutexGuard<'a, Held> }"),
+            ("impl Deref for", "impl Gate { fn peek(&self) { self.state.try_lock(); } }\nimpl Deref for"),
+            ("self.state.take_wake()", "false"), ("parking_lot::", "crate::other::"),
+            ("use super::Held;", "use super::Held;\nuse crate::other::Notify;"),
+        ):
+            self.assertIn(old, self.TEXT)
+            self.assertEqual(self.found(self.TEXT.replace(old, new, 1)), [], new)
 
 
 if __name__ == "__main__":

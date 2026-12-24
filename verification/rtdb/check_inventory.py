@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 from gate import ERRORS, HERE, ROOT
-from run_area import area_inputs, manifests
+from run_area import PINS, area_inputs, manifests
 
 MODEL_ROOTS = (
     "verification/verus",
@@ -46,7 +46,10 @@ def tracked_paths(*roots):
 def model_inputs():
     paths = {(path, "-") for path in tracked_paths(*MODEL_ROOTS)}
     for area, manifest in manifests().items():
-        paths.update((str(path.relative_to(ROOT)), area) for path in area_inputs(manifest))
+        # The pins say which release an area is proved against, so the runner hashes them and a moved pin voids a pass.
+        # They hold no model and no source, and feed no law that a row could name.
+        paths.update((str(path.relative_to(ROOT)), area) for path in area_inputs(manifest)
+                     if path.relative_to(ROOT).as_posix() not in PINS)
     return paths
 
 

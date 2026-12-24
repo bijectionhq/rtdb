@@ -4,6 +4,7 @@
   "exclude": ["verification/", "target/"],
   "verus_areas": ["verification/verus", "verification/rtdb/dependencies"],
   "links": ["verification/rtdb/link/registry.py"],
+  "in_place_controls": "verification/in_place.json",
   "mechanical_glue": {
     "libraries": ["std", "bytes", "parking_lot", "tokio", "tokio_util", "uuid", "zeroize", "imbl"],
     "macros": ["format", "format_args", "write", "writeln", "vec", "concat", "stringify", "line", "file", "column",

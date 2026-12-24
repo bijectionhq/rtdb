@@ -6,7 +6,8 @@ type) gets exactly one status:
 
   verified      a Verus contract on the shipped code, in a module that some Verus area
                 verifies (a module that its flags leave out is only assumed), or
-                in a Cargo Verus crate whose in-place body controls are registered
+                in a Cargo Verus crate with registered body controls, when the crate's
+                recorded run names the function and no file of the crate changed since
   linked        registered against a Lean reference (generated or proved equal),
                 or a composition unit whose semantic law is named in the scope file
   glue          makes no decision, judged only by glue.py from the syntax tree and the
@@ -27,7 +28,10 @@ type) gets exactly one status:
                 In an open function only the text is read, which does not see a second write
   shell         a reviewed shell: census-classified.tsv records the review, but
                 glue.py rejects its body (in scope, not covered)
-  out-of-scope  a scope entry or test code, with its reason
+  out-of-scope  a scope entry or test code, with its reason, or a function that
+                census-test-only.tsv names and that no release build contains (scope
+                `never_shipped`): release_gate.py reads its `cfg` gate and refuses the
+                entry without one
 
 The scan is a pure source inventory: it reads files and runs no compiler,
 prover or test. The same engine serves Bijection, RTDB and Logkeeper; each
@@ -69,6 +73,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from census_cache import Results, Sources, engine_digest, identities  # noqa: E402  (same directory)
 from glue import STEPS_PROVED, certify  # noqa: E402  (same directory)
+try:  # only a repository with a list of functions for tests has it
+    import release_gate  # noqa: E402  (same directory)
+except ModuleNotFoundError:
+    release_gate = None
 from rust_ast import read_tree  # noqa: E402  (same directory)
 # The runner's own reading of an area: its module tree, and the modules that its flags verify.
 RUNNER = next(folder for folder in (HERE.parent, HERE / "verus", HERE.parent / "verus")
@@ -104,10 +112,12 @@ TWIN_BASIS = "contract checks a Verus-only body; the shipped body differs"
 EXTERNAL_BASIS = "verifier::external: Verus does not read it"
 ASSUMED_BASIS = "contract assumed: mounted, but no area verifies it"
 UNUSED_LINK = "linked to an unused definition"
+# Whether Verus reads such a contract at all is unknown until a run names its function.
+UNNAMED_IN_PLACE = "contract that no in-place run of this source names"
 UNCHECKED_BODY = re.compile(r"\bproof\s*\{[^{}]*(?<![.\w])(?:admit\s*\(\s*\)|assume\s*\()")
 PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
 INCLUDE = re.compile(r'\binclude!\s*\(\s*"([^"]+)"\s*\)')
-OWNERS = ()
+OWNERS = ("release_gate.py",) if release_gate else ()
 MOD_DECL = re.compile(r"\bmod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;")
 
 
@@ -419,6 +429,39 @@ def hidden_from_verus(tree: Layout) -> list[tuple[int, int]]:
     return hidden
 
 
+def trait_contracts(code: str, inside) -> tuple[dict[str, list[str]], list[tuple[int, int, str]]]:
+    """The methods whose contract a trait of this file declares, and the impls of a trait that
+    Verus reads, as (start, end, trait). Verus checks each such impl against the trait's contract."""
+    declares: dict[str, list[str]] = {}
+    impls = []
+    if "verus" not in code:
+        return declares, impls
+    for m in re.finditer(r"\b(trait|impl)\b", code):
+        start, attrs = attributes_before(code, m.start())
+        within = any(r.verus for r in inside(m.start()))
+        if not (within or re.search(r"\bverus_verify\b", attrs)):
+            continue
+        brace, end = item_end(code, m.end())
+        if brace < 0:
+            continue
+        if m[1] == "impl":
+            if trait := impl_trait(code, m.end()):
+                impls.append((brace, end, trait))
+            continue
+        name, methods = re.match(r"\s*(\w+)", code[m.end():])[1], []
+        for fn in FN.finditer(code, brace, end):
+            at, said = attributes_before(code, fn.start())
+            if modifiers_before(code, at, fn.start()) & {"spec", "proof"}:
+                continue
+            body, stop = item_end(code, fn.end())
+            signature = code[fn.end():body if body >= 0 else stop]
+            if re.search(r"verus_spec\s*\(", said) and CONTRACT.search(said) or within and CONTRACT.search(signature):
+                methods.append(fn[1])
+        if methods:
+            declares[name] = methods
+    return declares, impls
+
+
 def scan(text: str, impl_contracts: dict | None = None) -> dict:
     """`impl_contracts` maps an attribute macro that emits its impl inside `verus!`
     to {trait: [methods whose contract the trait declares]}."""
@@ -463,6 +506,8 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
     def inside(pos):
         return [r for r in regions if r.start < pos < r.end]
 
+    declares, implementing = trait_contracts(code, inside)
+
     items = []
     ghostly, unchecked = "verus_keep_ghost" in code, "admit" in code or "assume" in code
     for kind, pattern in (("fn", FN), ("enum", ENUM)):
@@ -504,6 +549,7 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
                 "divergent": kind == "fn" and bool(SHIPPED_ONLY.search(body)),
                 "contract": contract,
                 "async": "async" in mods,
+                "of": next((trait for a, b, trait in implementing if a < m.start() < b), None) if kind == "fn" else None,
                 "order": order_of(m.group(1), code[brace:end]) if kind == "fn" else None,
                 "at": m.start(),
             })
@@ -513,11 +559,11 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
         for item in items:  # its inline modules within the file, or None where Verus sees no such item
             unseen = any(first <= item["at"] < last for first, last in hidden)
             item["inside"] = None if unseen else tree.inline(item["at"])
-    return {"items": items, "gated_mods": gated_mods}
+    return {"items": items, "gated_mods": gated_mods, "declares": declares}
 
 
 # The parts of a file's record in `census_cache.Sources`, each made from its text alone.
-SCAN, TREE, NAMES, MOUNTS = range(4)
+SCAN, TREE, NAMES, MOUNTS, GATES = range(5)
 
 
 def read_source(macros: tuple[str, ...], impl_contracts: dict | None, text: str) -> tuple[bytes, ...]:
@@ -526,7 +572,8 @@ def read_source(macros: tuple[str, ...], impl_contracts: dict | None, text: str)
     said = blank_keep_strings(text)
     mounts = PATH_ATTR.findall(said) + INCLUDE.findall(said)
     return tuple(pickle.dumps(part, protocol=5) for part in (
-        scan(text, impl_contracts), read_tree(text, macros), names, mounts))
+        scan(text, impl_contracts), read_tree(text, macros), names, mounts,
+        release_gate.gates_in(text, sys.modules[__name__]) if release_gate else None))
 
 
 # ---------------------------------------------------------------- repository model
@@ -572,11 +619,12 @@ class Repo:
                                     RUNNER / "control_scope.py", RUNNER / "mutants.py")
 
     def inputs(self) -> list[tuple[str, str]]:
-        """The identity of every file that an answer can depend on."""
+        """The identity of every file that an answer can depend on, and which sources git tracks: only those count."""
         written = {str((HERE / name).relative_to(self.root)) for name in ("census.tsv", "census-units.tsv")}
         builds = self.scope.get("never_shipped", {}).get("release_builds", [])
         found = identities(self.root, "*.rs", "*Cargo.toml", "verification", *builds)
-        return sorted(item for item in found.items() if item[0] not in written)
+        tracked = "\0".join(self.git_files("*.rs"))
+        return [("", tracked), *sorted(item for item in found.items() if item[0] not in written)]
 
     def sources(self, files: list[str]) -> Sources:
         """The records of `files`."""
@@ -652,6 +700,14 @@ class Repo:
         A mounted file is not a verified one: `verifying` says which of its modules are.
         """
         self.verifying: dict[str, dict[tuple[str, ...], set[str]]] = defaultdict(lambda: defaultdict(set))
+        # (file, function) -> the areas whose run fails unless the prover's report names it.
+        self.required: dict[tuple[str, str], set[str]] = defaultdict(set)
+        for root in self.scope.get("verus_areas", []):
+            for manifest in sorted((self.root / root).glob("*/area.json")):
+                data = json.loads(manifest.read_text())
+                for unit in (data, *(data.get("units") or {}).values()):
+                    for function, file in unit.get("required_functions", {}).items():
+                        self.required[(file, function.rpartition("::")[2])].add(manifest.parent.name)
         if self.scope.get("verus_staging"):
             return self.staged_mounts()
         mounted: dict[str, set[str]] = defaultdict(set)
@@ -746,39 +802,52 @@ class Repo:
                             mounted[rel].add(area)
         return mounted
 
-    def in_place_controlled(self) -> dict[str, str]:
+    def in_place_controlled(self) -> dict[str, tuple[str, frozenset[tuple[str, int]], int]]:
         """Cargo Verus crates (`[package.metadata.verus] verify = true`) with registered controls.
 
-        A crate verified in place by Cargo Verus counts like a Verus area once the
-        in-place registry holds at least one body control on that crate's own files:
-        the mutation must make the crate's own run fail the mutated function's
-        postcondition. Maps the crate directory to the registry's name for the basis.
+        The in-place registry must hold at least one body control on that crate's own
+        files: the mutation must make the crate's own run fail the mutated function's
+        postcondition. Of such a crate only the functions count that its run named. The
+        runner beside the registry (`in_place.py`) keeps them, and says which record still
+        fits the source. Maps the crate directory to the basis, the (file, line) of each
+        named function, and how many functions an outdated record names.
         """
         entry = self.scope.get("in_place_controls")
         if not entry:
             return {}
         registry = json.loads((self.root / entry).read_text())
-        controlled: dict[str, str] = {}
-        for crate, controls in registry.get("crates", {}).items():
+        runner = Path(entry).with_name("in_place.py")
+        runs = self.module(str(runner)).recorded(self.root, self.root / runner.with_name("in_place_verified.json"))
+        controlled: dict[str, tuple[str, frozenset[tuple[str, int]], int]] = {}
+        for crate, entered in registry.get("crates", {}).items():
+            # RTDB lists what a run must name beside the controls, and names the function of each.
+            asked = entered.get("required")
+            controls = entered if asked is None else entered.get("controls", {})
             manifest = self.root / crate / "Cargo.toml"
             if not manifest.is_file():
                 raise SystemExit(f"{entry}: {crate} has no Cargo.toml")
             if not re.search(r"(?ms)^\[package\.metadata\.verus\]\s*\n[^\[]*?^verify\s*=\s*true\b",
                              manifest.read_text()):
                 raise SystemExit(f"{entry}: {crate} has not opted into Cargo Verus")
-            if not controls:
-                raise SystemExit(f"{entry}: {crate} registers no controls")
+            if not controls:  # nothing shows yet that its run can fail, so its functions stay open
+                continue
             held = False
             for name, control in controls.items():
                 if not control.get("file", "").startswith(crate + "/"):
                     raise SystemExit(f"{entry}: {name} mutates {control.get('file')} outside {crate}")
-                for key in ("item", "declaration", "find"):
+                for key in ("item", "declaration", "find") if asked is None else ("function", "find"):
                     if not control.get(key):
                         raise SystemExit(f"{entry}: {name} needs {key}")
                 if not isinstance(control.get("replace"), str) or control["replace"] == control["find"]:
                     raise SystemExit(f"{entry}: {name} needs a replace that differs from its find")
                 path = self.root / control["file"]
                 text = path.read_text() if path.is_file() else ""
+                if asked is not None:
+                    if control["function"] not in asked or control["find"] not in text:
+                        self.drifted.append(f"{entry}: {name} names no required function, or its text is gone")
+                        continue
+                    held = True
+                    continue
                 if not re.search(rf"\bfn\s+{re.escape(control['declaration'])}\b", text):
                     self.drifted.append(
                         f"{entry}: {name} declaration {control['declaration']} is not in {control['file']}")
@@ -791,10 +860,26 @@ class Repo:
                         continue
                 held = True
             if held:  # a drifted control shows nothing about its crate
-                controlled[crate] = f"cargo-verus {crate}"
+                controlled[crate] = (f"cargo-verus {crate}", *runs.get(crate, (frozenset(), 0)))
         if self.drifted and not self.report_drift:
             raise SystemExit("\n".join(self.drifted))
         return controlled
+
+    def module(self, entry: str):
+        """The Python owner a scope entry names, imported from its own directory."""
+        path = (self.root / entry).resolve()
+        sys.path.insert(0, str(path.parent))
+        try:
+            return __import__(path.stem)
+        finally:
+            sys.path.pop(0)
+
+    def hidden_from_areas(self) -> frozenset[tuple[str, int]]:
+        """The (file, line) of each contract that a gate leaves out of every area, mounted or not."""
+        entry = self.scope.get("in_place_controls")
+        if not entry:
+            return frozenset()
+        return self.module(str(Path(entry).with_name("in_place.py"))).hidden_from_areas(self.root)
 
     def links(self) -> dict[tuple[str, str], str]:
         linked: dict[tuple[str, str], str] = {}
@@ -869,6 +954,36 @@ class Repo:
                 out[(row["path"], row["item"])] = (row["status"], row["reason"])
         return out
 
+    def test_only(self) -> dict[tuple[str, str], tuple[str, str]]:
+        """The functions that only tests, simulations or fuzzing have: (path, item) -> (gate, reason)."""
+        path = HERE / "census-test-only.tsv"
+        out: dict[tuple[str, str], tuple[str, str]] = {}
+        if not path.is_file():
+            return out
+        with path.open(newline="") as f:
+            for row in csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
+                key = (row["path"], row["item"])
+                if key in out or not (row["gate"] or "").strip() or not (row["reason"] or "").strip():
+                    raise SystemExit(f"census-test-only.tsv: {row['path']} {row['item']}: "
+                                     "one row for each function, with its gate and a reason")
+                out[key] = (row["gate"], row["reason"])
+        return out
+
+    def release_gates(self, files: list[str]) -> "release_gate.Gates":
+        """The gates of the source, once nothing that is released selects a feature of `never_shipped`."""
+        said = self.scope.get("never_shipped", {})
+        never = release_gate.Never(said)
+        for manifest in self.git_files("Cargo.toml", "*/Cargo.toml", "*/*/Cargo.toml"):
+            if self.unit_rule(manifest)["tier"] == "out-of-scope":
+                continue
+            for how in release_gate.selected((self.root / manifest).read_text(), never):
+                raise SystemExit(f"{manifest}: {how}, which census-scope.json calls never shipped")
+        for script in said.get("release_builds", []):
+            for line in release_gate.commands((self.root / script).read_text(), never):
+                raise SystemExit(f"{script}: a release build selects a feature that is never shipped: {line}")
+        return release_gate.Gates(files, self.root, never, sys.modules[__name__],
+                                  partial(self.record, part=GATES) if self.known else None)
+
 
 def reject_area_modules(manifest: Path, data: dict) -> None:
     if "units" in data and data.get("model_modules"):
@@ -909,7 +1024,11 @@ def take_census(repo: Repo):
     files = repo.production()
     sources = repo.sources(files)
     mounted = repo.mounts()
-    controlled = repo.in_place_controlled()
+    controlled, gated = repo.in_place_controlled(), repo.hidden_from_areas()
+    repo.outdated = sum(run[2] for run in controlled.values())
+    marked = repo.test_only()
+    gates = repo.release_gates(files) if marked else None
+    used_marks: set[tuple[str, str]] = set()
     linked = repo.links()
     # A link counts only when some theorem uses its Lean definition (scope `lean_reach`).
     unused = repo.unused_links(linked)
@@ -922,6 +1041,11 @@ def take_census(repo: Repo):
         for name, why in scanned[path]["gated_mods"].items():
             for target in resolve_gated(path, name):
                 gated_files[str(Path(target))] = why
+    # A trait of one name in two files could be either, so it gives no contract.
+    declared: dict[str, list] = defaultdict(list)
+    for path in files:
+        for trait, methods in scanned[path]["declares"].items():
+            declared[trait].append(methods)
     # A gated module gates every file below it.
     holders: dict[str, list[str]] = {}
 
@@ -947,7 +1071,12 @@ def take_census(repo: Repo):
             # The areas that verify this function, and do not only take its contract as given.
             checking = (sorted(repo.verifying.get(path, {}).get(item.get("inside", ()), ()))
                         if item["kind"] == "fn" else [])
-            proving = checking if item["contract"] else []
+            proving = checking if item["contract"] and (path, item["line"]) not in gated else []
+            if not proving and len(given := declared.get(item.get("of"), [])) == 1 and name in given[0]:
+                # The contract stands in the trait. It counts where an area requires that the
+                # prover's report names this function, since nothing in its own text would show
+                # that Verus read it.
+                proving = [area for area in checking if area in repo.required.get(key, ())]
             if file_test or item["test"]:
                 status, basis = "out-of-scope", "test code"
             elif rule["tier"] == "out-of-scope":
@@ -977,14 +1106,17 @@ def take_census(repo: Repo):
                 status, basis = "open", UNUSED_LINK
             elif proving:
                 status, basis = "verified", ",".join(proving)
-            elif item["contract"] and item.get("inside", ()) is not None and repo.crate_of(path) in controlled:
-                status, basis = "verified", controlled[repo.crate_of(path)]
+            elif (item["contract"] and (run := controlled.get(repo.crate_of(path)))
+                  and (path, item["line"]) in run[1]):
+                status, basis = "verified", run[0]
             elif rule["tier"] == "composition":
                 law = rule.get("law")
                 status, basis = ("linked", f"composition law {law}") if law else ("open", "composition: law owed")
             else:
                 status = "open"
-                if areas and item["contract"]:
+                if item["contract"] and repo.crate_of(path) in controlled:
+                    basis = UNNAMED_IN_PLACE
+                elif areas and item["contract"]:
                     basis = ASSUMED_BASIS
                 elif areas:
                     basis = "mounted without its own contract"
@@ -993,6 +1125,16 @@ def take_census(repo: Repo):
                 else:
                     basis = "-"
             reviewed = None
+            shut = (gates.of_item(path, item["line"], name)
+                    if key in marked and item["kind"] == "fn" and status != "out-of-scope" else [])
+            if shut:
+                # Another function of the same name without such a gate stays in scope.
+                gate, why = marked[key]
+                if " and ".join(shut) != gate:
+                    raise SystemExit(f"census-test-only.tsv: {path} {name}: the source has the gate "
+                                     f"{' and '.join(shut)!r}, not {gate!r}")
+                used_marks.add(key)
+                status, basis = "out-of-scope", f"in no release build, {gate}: {why}"
             stepped = status in ("verified", "linked") and item.get("async") and item.get("order")
             if stepped:  # a contract says what holds once the function answers, and no more
                 status, basis = "schedule", item["order"] + STEPS_PROVED
@@ -1011,13 +1153,18 @@ def take_census(repo: Repo):
                 **({"stepped": True, "order": item["order"]} if stepped else {}),
             })
     stale = sorted(set(manual) - used_manual)
+    for path, name in sorted(set(marked) - used_marks):
+        raise SystemExit(f"census-test-only.tsv: {path} {name}: no function in scope has this name and a gate "
+                         "that keeps it out of every release build")
+    stale = sorted(set(manual) - used_manual)
     if repo.scope.get("mechanical_glue"):
         certify(rows, repo.scope["mechanical_glue"], repo.root, files,
                 [u["prefix"] for u in repo.units if u["tier"] == "trusted"], partial(sources.part, number=TREE))
     ordered = repo.scope.get("schedule", {})
     for r in rows:
         order = r["kind"] == "fn" and r["item"].get("order")
-        if r["status"] == "open" and order and r["basis"] not in (EXTERNAL_BASIS, TWIN_BASIS, UNUSED_LINK, ASSUMED_BASIS):
+        if r["status"] == "open" and order and r["basis"] not in (EXTERNAL_BASIS, TWIN_BASIS, UNUSED_LINK, ASSUMED_BASIS,
+                                                               UNNAMED_IN_PLACE):
             r["status"], r["order"] = "schedule", order
             r["basis"] = f"{order}; and it decides: {r.get('reason') or r['basis']}"
         if r["status"] == "schedule":
@@ -1058,7 +1205,7 @@ def score(counts) -> tuple[int, int, float]:
     return covered, in_scope, (100.0 * covered / in_scope if in_scope else 0.0)
 
 
-def scoreboard(name: str, rows, issues=None) -> str:
+def scoreboard(name: str, rows, issues=None, outdated: int = 0) -> str:
     counts = tally(rows)
     covered, in_scope, pct = score(counts)
     by = dict(zip(STATUSES, counts))
@@ -1075,7 +1222,9 @@ def scoreboard(name: str, rows, issues=None) -> str:
             f"out of scope {by['out-of-scope']}; "
             f"types {by['type']}); kernel tier {kc}/{ki} = {kp:.2f}%; "
             f"Verus-only twins {sum(r['basis'] == TWIN_BASIS for r in rows)}; "
-            f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}; {order_board(rows)}"
+            f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}; {order_board(rows)}; "
+            f"in-place contracts that no run names {sum(r['basis'] == UNNAMED_IN_PLACE for r in rows)}, "
+            f"named by a run of older source {outdated}"
             + f"; contracts only assumed {sum(r['basis'] == ASSUMED_BASIS for r in rows)}"
             + (f"; stale Link registrations {len(issues[0])}, on Verus models {len(issues[1])}" if issues else ""))
 
@@ -1088,7 +1237,7 @@ def order_board(rows) -> str:
             f"steps proved {sum(r.get('stepped', False) for r in found)})")
 
 
-def render(rows, name: str, issues=None) -> tuple[str, str]:
+def render(rows, name: str, issues=None, outdated: int = 0) -> tuple[str, str]:
     header = ["path", "unit", "tier", "items"] + list(STATUSES) + ["areas"]
     by_file = defaultdict(list)
     for r in rows:
@@ -1117,7 +1266,7 @@ def render(rows, name: str, issues=None) -> tuple[str, str]:
         w.writerow([unit, "+".join(tiers), len(rs), *tally(rs), f"{p:.2f}" if i else "-"])
     c, i, p = score(tally(rows))
     w.writerow(["TOTAL", "-", len(rows), *tally(rows), f"{p:.2f}"])
-    units.write(f"# {scoreboard(name, rows, issues)}\n")
+    units.write(f"# {scoreboard(name, rows, issues, outdated)}\n")
     return out.getvalue(), units.getvalue()
 
 
@@ -1127,7 +1276,8 @@ def summary(repo: Repo, name: str) -> dict:
     rows, stale = census(repo)
     issues = repo.link_issues() if repo.registrations else None
     shown = ("path", "line", "kind", "name", "unit", "tier", "status", "basis", "reason")
-    return {"tables": render(rows, name, issues), "score": scoreboard(name, rows, issues), "stale": stale,
+    return {"tables": render(rows, name, issues, repo.outdated),
+            "score": scoreboard(name, rows, issues, repo.outdated), "stale": stale,
             "issues": issues, "drifted": repo.drifted,
             "rows": pickle.dumps([{k: r[k] for k in shown if k in r} for r in rows], protocol=5)}
 
