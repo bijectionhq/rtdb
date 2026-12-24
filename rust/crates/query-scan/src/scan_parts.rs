@@ -32,7 +32,7 @@ impl<W: ScanEvaluator> Fragment<W> {
         };
         let peer = Arc::clone(fragmenter);
         let memory = Arc::clone(memory);
-        let work = Box::pin(async move { peer.dispatch_reply(&request, &memory).await });
+        let work = Box::pin(async move { peer.dispatch(&request, &memory).await });
         *self = Self::Dispatched { dispatch: fragmenter.start(work), fallback };
     }
 

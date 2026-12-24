@@ -83,7 +83,7 @@ fn slice(data: &ArrayData, rows: Range<usize>, work: &mut MemoryReservation, dep
                 reserve(work, aligned(child.len().div_ceil(8))?)?;
             }
             let result = builder.add_child_data(child).build();
-            work.shrink_to(retained).ok()?;
+            work.settle_to(retained).ok()?;
             return result.ok();
         }
         DataType::Union(fields, UnionMode::Dense) => return dense_union(data, fields, rows, builder, work, child_depth),
@@ -137,7 +137,7 @@ fn dense_union(data: &ArrayData, fields: &UnionFields, rows: Range<usize>, build
     let retained = work.bytes();
     reserve(work, 128 * size_of::<Option<usize>>())?;
     let result = builder.add_buffer(tags_buffer).add_buffer(offsets_buffer).child_data(children).build();
-    work.shrink_to(retained).ok()?;
+    work.settle_to(retained).ok()?;
     result.ok()
 }
 
@@ -222,7 +222,7 @@ fn empty_slot(data: &ArrayData, row: usize, width: usize) -> bool {
 }
 
 fn reserve(work: &mut MemoryReservation, bytes: usize) -> Option<()> {
-    work.grow_to(work.bytes().checked_add(bytes)?).ok()
+    work.extend(bytes).ok()
 }
 
 fn trim_null_padding(nulls: &NullBuffer, work: &mut MemoryReservation) -> Option<Option<NullBuffer>> {

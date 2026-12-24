@@ -44,7 +44,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     }
 
     pub(super) async fn execute_returning(&mut self, sql: &str, arguments: Option<&SqlArguments>) -> Result<ReturnedRows> {
-        let mut returned = ReturnedRows::new(&self.reads.context.memory)?;
+        let mut returned = ReturnedRows::new(&self.reads.context.memory);
         let mut planned = None;
         match arguments {
             None => self.execute_sql_typed(sql, None, &mut planned, Some(&mut returned)).await?,

@@ -93,7 +93,7 @@ impl RecordStatistics<'_> {
             .plus(table.table.table.len())
             .plus(column.len())
             .bytes_or(|| crate::invalid(crate::errors::PLAN_SIZE, "Join statistics size exceeds addressable memory"))?;
-        self.reservation.grow_to(bytes)
+        self.reservation.cover(bytes)
     }
 }
 

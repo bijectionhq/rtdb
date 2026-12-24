@@ -108,8 +108,7 @@ pub(super) fn relayout_result(array: &ArrayRef, source: &Field, target: &Field, 
     let scratch = std::cell::RefCell::new(memory.reserve(bound)?);
     let reserve = |bytes| {
         let mut scratch = scratch.borrow_mut();
-        let grant = crate::memory::sole_charge(&mut scratch)?;
-        grant.grow_to(super::add(grant.bytes(), bytes)?)
+        crate::memory::sole_charge(&mut scratch)?.extend(bytes)
     };
     let (field, array) = relayout_in(Arc::clone(array), source, target, false, Some(&reserve)).map_err(RelayoutError::into_anomaly)?;
     Ok((field, array, scratch.into_inner()))

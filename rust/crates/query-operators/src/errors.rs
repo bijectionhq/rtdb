@@ -214,10 +214,6 @@ pub const MATERIALIZED_BINDING: Code = Code::new(
     "rtdb.query/materialized-binding",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const MATERIALIZED_SIZE: Code = Code::new(
-    "rtdb.query/materialized-size",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const MISSING_RELATION: Code = Code::new(
     "rtdb.query/missing-relation",
     Kind::Incorrect(IncorrectKind::Invalid),

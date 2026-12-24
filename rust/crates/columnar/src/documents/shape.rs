@@ -560,7 +560,7 @@ fn gather_document_column(
     })?;
     let mut scratch = memory.reserve(bound)?;
     let array = copy_nullable_cells(&inputs, &picks)?;
-    sole_charge(&mut scratch)?.shrink_to(array.get_array_memory_size())?;
+    sole_charge(&mut scratch)?.settle_to(array.get_array_memory_size())?;
     Ok(Some((array, scratch)))
 }
 

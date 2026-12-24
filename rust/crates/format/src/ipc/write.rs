@@ -10,7 +10,7 @@ use arrow_ipc::writer::{
 };
 use arrow_schema::{ArrowError, Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_columnar::ipc::{framing::MessagePrefix, message_frame::{MessageFrame, placed_buffer}, schema_translation_bound};
 use rtdb_layout::Paging;
 use rtdb_value::error::{Anomaly, Result};
@@ -80,32 +80,19 @@ pub struct ArrowFileEncoder<W: Write> {
 
 /// An IPC sink whose encoded bytes keep their memory admission when shared with storage.
 pub struct ArrowFileBuffer {
-    bytes: Vec<u8>,
-    reservation: Arc<MemoryReservation>,
+    bytes: PaidVec<u8>,
     failure: Option<Anomaly>,
 }
 
 impl ArrowFileBuffer {
     pub fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { bytes: Vec::new(), reservation: memory.reserve(0)?, failure: None })
+        Ok(Self { bytes: PaidVec::with_capacity(memory, 4096)?, failure: None })
     }
 
     pub fn finish<T>(self, result: Result<T>) -> Result<(bytes::Bytes, T)> {
         if let Some(error) = &self.failure { return Err(error.clone()); }
         let value = result?;
         Ok((bytes::Bytes::from_owner(self), value))
-    }
-
-    fn extend(&mut self, bytes: &[u8]) -> Result<()> {
-        let end = allocation_add(self.bytes.len(), bytes.len())?;
-        if end > self.bytes.capacity() {
-            let capacity = end.max(self.bytes.capacity().saturating_mul(2)).max(4096);
-            let reservation = sole_grant(&mut self.reservation)?;
-            reservation.grow_to(capacity)?;
-            self.bytes.try_reserve_exact(capacity - self.bytes.len()).map_err(invalid)?;
-        }
-        self.bytes.extend_from_slice(bytes);
-        Ok(())
     }
 }
 
@@ -115,7 +102,7 @@ impl AsRef<[u8]> for ArrowFileBuffer {
 
 impl Write for ArrowFileBuffer {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        match self.extend(bytes) {
+        match self.bytes.append(bytes) {
             Ok(()) => Ok(bytes.len()),
             Err(error) => {
                 self.failure = Some(error.clone());
@@ -172,8 +159,7 @@ impl<W: Write> ArrowFileEncoder<W> {
     }
 
     fn reserve_block(&mut self) -> Result<()> {
-        let retained = allocation_add(self.blocks.bytes(), self.per_page)?;
-        sole_grant(&mut self.blocks)?.grow_to(retained)
+        sole_grant(&mut self.blocks)?.extend(self.per_page)
     }
 
     pub fn finish(self) -> Result<W> {

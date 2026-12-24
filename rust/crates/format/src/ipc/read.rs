@@ -1109,7 +1109,7 @@ impl<'a> StreamSource<'a> {
         if self.needs_copy(bytes, dense_unions) {
             let mut backing = grant.split_off(allocation_add(bytes.len(), 256)?)?;
             let body = Buffer::from_slice_ref(bytes);
-            sole_grant(&mut backing)?.shrink_to(body.capacity())?;
+            sole_grant(&mut backing)?.settle_to(body.capacity())?;
             return Ok(rtdb_columnar::ipc::fund_ipc_body(&body, backing, None));
         }
         let raw = match self {

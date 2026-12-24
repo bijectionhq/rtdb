@@ -586,7 +586,7 @@ impl SelectedColumn {
         }
         let output = copy_selected_cells(&inputs, &picks)?;
         let lease = sole_charge(&mut reservation)?;
-        lease.shrink_to(output.get_array_memory_size())?;
+        lease.settle_to(output.get_array_memory_size())?;
         Ok(Some(((output, Arc::clone(field), logical.clone()), reservation)))
     }
 
@@ -1027,7 +1027,7 @@ pub fn distinct_charges<'a>(leases: impl IntoIterator<Item = &'a Arc<MemoryReser
         let pointer = Arc::as_ptr(lease);
         if seen.contains(&pointer) { return Ok(0); }
         let bytes = seen.len().checked_add(1).and_then(|count| count.checked_mul(64)).ok_or_else(size_error)?;
-        scratch.grow_to(bytes)?;
+        scratch.cover(bytes)?;
         seen.insert(pointer);
         lease.backing().iter().try_fold(lease.bytes(), |bytes, source| {
             bytes.checked_add(count(source, seen, scratch)?).ok_or_else(size_error)
@@ -1275,7 +1275,7 @@ pub fn take_arrow_rows<'a>(
                 let logical_size = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
                 bytes = bytes.checked_add(schema).and_then(|bytes| bytes.checked_add(logical_size)).ok_or_else(size_error)?;
             }
-            lease.grow_to(bytes)?;
+            lease.cover(bytes)?;
             let input = sources.len();
             sources.push(vector.map(|(array, field, logical)| (Arc::clone(array), Arc::clone(field), logical.clone(), custody.cloned())));
             positions.insert(key, input);
@@ -1295,7 +1295,7 @@ pub fn take_arrow_rows<'a>(
             flat_copy_bytes(field, array.as_ref(), row)?.checked_mul(4)
                 .and_then(|bytes| bound.checked_add(bytes)).ok_or_else(size_error)
         })?;
-        lease.grow_to(bound)?;
+        lease.cover(bound)?;
         gather_cells(sources, &cells, name)?
     };
     Ok((column, scratch))
@@ -1586,7 +1586,7 @@ impl SelectedColumn {
             }
         }
         let arrays = [adapted.as_ref(), widened_array].into_iter().chain(arrays).collect::<Vec<_>>();
-        sole_charge(&mut scratch)?.grow_to(bytes)?;
+        sole_charge(&mut scratch)?.cover(bytes)?;
         let array = copy_selected_cells(&arrays, &picks)?;
         Ok(Some((array, scratch)))
     }
@@ -1651,7 +1651,7 @@ impl SelectedColumn {
             picks.push(pick);
         }
         let lease = sole_charge(&mut scratch)?;
-        if lease.grow_to(bound).is_err() { return Ok(None); }
+        if lease.cover(bound).is_err() { return Ok(None); }
         let empty;
         if arrays.is_empty() {
             empty = arrow_array::new_empty_array(field.data_type());
@@ -1716,7 +1716,7 @@ impl SelectedColumn {
                         crate::estimate_copy_cell_bytes(source, array.as_ref(), row)?.checked_mul(4)
                             .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
                     })?;
-                    if lease.grow_to(bound).is_err() { return Ok(None); }
+                    if lease.cover(bound).is_err() { return Ok(None); }
                     let Ok(compact) = copy_selected_cells(&[array.as_ref()], &picks) else { return Ok(None); };
                     array = compact;
                     if !reserve_relayout(&mut scratch, array.as_ref())? { return Ok(None); }
@@ -1741,7 +1741,7 @@ impl SelectedColumn {
             crate::estimate_copy_cell_bytes(field, arrays[source].as_ref(), row)?.checked_mul(4)
                 .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
         })?;
-        if lease.grow_to(bound).is_err() { return Ok(None); }
+        if lease.cover(bound).is_err() { return Ok(None); }
         let arrays = arrays.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
         let Ok(array) = copy_selected_cells(&arrays, &picks) else { return Ok(None); };
         if !target.nullable() && array.logical_null_count() != 0 { return Ok(None); }

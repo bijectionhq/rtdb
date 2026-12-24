@@ -38,7 +38,7 @@ fn fragment_frames_keep_source_layouts_and_selection_order() {
         logical: Some(union_type),
     };
     let batch = ColumnBatch::settled(vec![ids, selected, union], cells.len(), memory.reserve(256).unwrap()).unwrap();
-    let mut wire = crate::batch_ipc::FragmentBytes::new(&memory).unwrap();
+    let mut wire = crate::batch_ipc::FragmentBytes::new(&memory);
 
     crate::batch_ipc::encode_batch(&batch, &memory, &mut wire).unwrap();
     assert!(wire.as_slice().len() < width * 2);
@@ -82,7 +82,7 @@ fn a_fragment_splits_repeated_positions_at_the_run_end_width() {
         cells: SelectedRows::Picks(Arc::new(vec![(0, 0); len])),
     });
     let batch = ColumnBatch::settled(vec![selected], len, memory.reserve(256).unwrap()).unwrap();
-    let mut wire = crate::batch_ipc::FragmentBytes::new(&memory).unwrap();
+    let mut wire = crate::batch_ipc::FragmentBytes::new(&memory);
 
     crate::batch_ipc::encode_batch(&batch, &memory, &mut wire).unwrap();
     let frames = crate::batch_ipc::decode_batches(wire.into_ipc_buffer(), &memory).unwrap();
@@ -112,7 +112,7 @@ fn fragment_refiltering_retains_the_decoded_arrow_array() {
     let array = rtdb_columnar::build_array(&ty, &values).unwrap();
     let column = Column::Arrow { array, field, logical: Some(ty) };
     let page = ColumnBatch::settled(vec![column], 2, memory.reserve(256).unwrap()).unwrap();
-    let mut wire = crate::batch_ipc::FragmentBytes::new(&memory).unwrap();
+    let mut wire = crate::batch_ipc::FragmentBytes::new(&memory);
     crate::batch_ipc::encode_batch(&page, &memory, &mut wire).unwrap();
     let mut decoded = crate::batch_ipc::decode_batches(wire.into_ipc_buffer(), &memory).unwrap();
     let page = decoded.pop().unwrap();

@@ -1779,7 +1779,7 @@ impl<'a> Reader<'a> {
 pub(super) fn grow(reservation: &mut Arc<MemoryReservation>, bytes: usize) -> Result<()> {
     let lease = Arc::get_mut(reservation)
         .ok_or_else(|| Anomaly::from_code(crate::errors::READ_SET_MISS, "A read shares its scratch reservation before it is whole"))?;
-    if bytes > lease.bytes() { lease.grow_to(bytes.max(lease.bytes().saturating_mul(2)))?; }
+    if bytes > lease.bytes() { lease.cover(bytes.max(lease.bytes().saturating_mul(2)))?; }
     Ok(())
 }
 

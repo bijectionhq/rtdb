@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use rtdb_value::byte_sum::ByteSum;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, Scan, ScanPath, Schema, TableSource, UnaryOp};
 use rtdb_value::{id::Keyword, list_value::ListView, logical::{ListKind, LogicalType, ScalarType}, error::Result, order::PredicateOrder, ordered::StructFieldsIter, value::Value};
 
@@ -85,7 +85,7 @@ impl ExplainWork {
         let mut state = self.state.borrow_mut();
         let WorkState::Building { reservation, base_bytes, cumulative_buffers } = &mut *state else { return Err(region_error()); };
         let next = add(*cumulative_buffers, bytes)?;
-        Arc::get_mut(reservation).ok_or_else(region_error)?.grow_to(add(*base_bytes, next)?)?;
+        Arc::get_mut(reservation).ok_or_else(region_error)?.cover(add(*base_bytes, next)?)?;
         *cumulative_buffers = next;
         Ok(())
     }
@@ -126,7 +126,7 @@ impl ExplainWork {
         self.admit(array_bytes::<Value>(values.values.len())?)?;
         result.try_reserve_exact(values.values.len()).map_err(|_| allocation_error())?;
         let mut final_buffers = array_bytes::<Value>(result.capacity())?;
-        for value in values.values.drain(..) {
+        for value in values.values.drain() {
             self.check(value.work)?;
             final_buffers = add(final_buffers, value.final_buffers)?;
             result.push(value.value);
@@ -179,7 +179,7 @@ impl<'work> WorkRows<'work> {
             if self.final_buffers > *cumulative_buffers || self.rows.iter().any(|row| row.len() != 3) || schema.len() != 3 { return Err(size_error()); }
             let target = add(*base_bytes, self.final_buffers)?;
             if retained_bytes > target { return Err(invalid(crate::errors::EXPLAIN_SIZE, "Plan description exceeds its allocation bound")); }
-            Arc::get_mut(reservation).ok_or_else(region_error)?.shrink_to(target)?;
+            Arc::get_mut(reservation).ok_or_else(region_error)?.settle_to(target)?;
         }
         let WorkState::Building { reservation, .. } = self.work.state.replace(WorkState::Published) else { return Err(region_error()); };
         let plan = ExplainPlan { schema, rows: Arc::new(self.rows), retained_bytes, _reservation: reservation };
@@ -187,28 +187,10 @@ impl<'work> WorkRows<'work> {
     }
 }
 
-struct ScratchVec<'work, T> { values: Vec<T>, work: &'work ExplainWork, reservation: Option<Arc<MemoryReservation>> }
+struct ScratchVec<'work, T> { values: PaidVec<T>, work: &'work ExplainWork }
 impl<'work, T> ScratchVec<'work, T> {
-    fn new(work: &'work ExplainWork) -> Self { Self { values: Vec::new(), work, reservation: None } }
-    fn push(&mut self, value: T) -> Result<()> {
-        if self.values.len() == self.values.capacity() {
-            let capacity = self.values.capacity().checked_mul(2).ok_or_else(size_error)?.max(8);
-            let old = array_bytes::<T>(self.values.capacity())?;
-            let new = array_bytes::<T>(capacity)?;
-            let overlap = add(add(old, new)?, 256)?;
-            match &mut self.reservation {
-                Some(reservation) => Arc::get_mut(reservation).ok_or_else(region_error)?.grow_to(overlap)?,
-                None => self.reservation = Some(self.work.memory.reserve(overlap)?),
-            }
-            let mut replacement = Vec::new();
-            replacement.try_reserve_exact(capacity).map_err(|_| allocation_error())?;
-            replacement.append(&mut self.values);
-            self.values = replacement;
-            Arc::get_mut(self.reservation.as_mut().ok_or_else(region_error)?).ok_or_else(region_error)?.shrink_to(add(new, 256)?)?;
-        }
-        self.values.push(value);
-        Ok(())
-    }
+    fn new(work: &'work ExplainWork) -> Self { Self { values: PaidVec::new(&work.memory), work } }
+    fn push(&mut self, value: T) -> Result<()> { self.values.push(value) }
     fn pop(&mut self) -> Option<T> { self.values.pop() }
 }
 struct ScratchMap<'work, K, V> { values: BTreeMap<K, V>, work: &'work ExplainWork, reservation: Option<Arc<MemoryReservation>>, admitted: usize }
@@ -217,7 +199,7 @@ impl<'work, K: Ord, V> ScratchMap<'work, K, V> {
     fn insert(&mut self, key: K, value: V) -> Result<()> {
         let next = add(self.admitted, map_node_bytes::<K, V>()?)?;
         match &mut self.reservation {
-            Some(reservation) => Arc::get_mut(reservation).ok_or_else(region_error)?.grow_to(next)?,
+            Some(reservation) => Arc::get_mut(reservation).ok_or_else(region_error)?.cover(next)?,
             None => self.reservation = Some(self.work.memory.reserve(next)?),
         }
         self.admitted = next;
@@ -358,7 +340,7 @@ impl<'work> Descriptor<'work> {
             work.keyword(work.copy_text(op)?)?,
             explanation,
         ])?;
-        for child in children.values.drain(..) { child.rows(add(depth, 1)?, rows)?; }
+        for child in children.values.drain() { child.rows(add(depth, 1)?, rows)?; }
         Ok(())
     }
 }
@@ -376,7 +358,7 @@ fn map<'work, const N: usize>(work: &'work ExplainWork, entries: [(&str, WorkVal
 fn strings<'work>(work: &'work ExplainWork, mut values: ScratchVec<'work, WorkText<'work>>) -> Result<WorkValue<'work>> {
     work.check(values.work)?;
     let mut output = ScratchVec::new(work);
-    for value in values.values.drain(..) { output.push(work.text(value)?)?; }
+    for value in values.values.drain() { output.push(work.text(value)?)?; }
     work.list(output)
 }
 fn joined<'work>(work: &'work ExplainWork, open: &str, values: &ScratchVec<'work, WorkText<'work>>, separator: &str, close: &str) -> Result<WorkText<'work>> {

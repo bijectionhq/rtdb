@@ -253,7 +253,7 @@ impl ThetaTests {
             let kind = comparison(&left_type, &right_type)?;
             let bytes = output.tests.len().checked_add(1)?.checked_mul(4 * size_of::<ThetaTest>())?;
             if let Some(reservation) = &mut output._reservation {
-                Arc::get_mut(reservation)?.grow_to(bytes).ok()?;
+                Arc::get_mut(reservation)?.cover(bytes).ok()?;
             } else {
                 output._reservation = Some(memory.reserve(bytes).ok()?);
             }

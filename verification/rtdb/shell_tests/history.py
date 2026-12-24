@@ -111,8 +111,8 @@ class HistoryShellTests(ShellCase):
     def test_copy_opening_mutants(self):
         for law, original, mutant in (
             ("COPY file reserves before refusing footer disagreement",
-             'sole_grant(&mut decoder)?.grow_to(bound.total()?)?;\n    let layout = layout?;',
-             'let layout = layout?;\n    sole_grant(&mut decoder)?.grow_to(bound.total()?)?;'),
+             'sole_grant(&mut decoder)?.cover(bound.total()?)?;\n    let layout = layout?;',
+             'let layout = layout?;\n    sole_grant(&mut decoder)?.cover(bound.total()?)?;'),
             ("COPY file layout consumes the same parsed message as preflight",
              "checked.add_block(file, extent, header_end, dictionary, message)",
              "checked.add_block(file, extent, header_end, !dictionary, message)"),

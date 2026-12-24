@@ -121,8 +121,7 @@ pub(crate) async fn open(relation: &Relation, execution: &Execution) -> Result<O
         let scorer = if let Some(scorer) = scorers.get(&(origin, analyzer)).and_then(|by_probe| by_probe.get(probe)) {
             Arc::clone(scorer)
         } else {
-            let admission = crate::owned_charge(&mut memory)?;
-            admission.grow_to(admission.bytes().saturating_add(probe.len().saturating_mul(32)).saturating_add(512))?;
+            crate::owned_charge(&mut memory)?.extend(probe.len().saturating_mul(32).saturating_add(512))?;
             let (scorer, used) = bind(execution, scan, column, analyzer, probe).await?;
             footprint.exact_statistics |= used.exact_statistics;
             footprint.text_statistics_partition_limit |= used.text_statistics_partition_limit;
@@ -131,8 +130,7 @@ pub(crate) async fn open(relation: &Relation, execution: &Execution) -> Result<O
             scorer
         };
         if origin != *id {
-            let admission = crate::owned_charge(&mut memory)?;
-            admission.grow_to(admission.bytes().saturating_add(probe.len()).saturating_add(128))?;
+            crate::owned_charge(&mut memory)?.extend(probe.len().saturating_add(128))?;
             scorers.entry((*id, analyzer)).or_default().insert(probe.into(), scorer);
         }
     }
@@ -219,7 +217,7 @@ async fn bind(
                 let mut versions = BTreeSet::new();
                 for entry in corpus_entries(&section, source, TEXT_DOCUMENT, None) {
                     context.check_cancelled()?;
-                    allocation.grow_to(allocation.bytes().saturating_add(96)).map_err(corpus_error)?;
+                    allocation.extend(96).map_err(corpus_error)?;
                     versions.insert(entry.version);
                 }
                 let labels = label_index_versions(source.owner.snapshot(), &database.storage, &context.memory,
@@ -236,7 +234,7 @@ async fn bind(
                     let (term, _) = split_ordered_place(key).ok_or_else(|| section_missing(table))?;
                     let term = String::from_utf8(term).map_err(|_| section_missing(table))?;
                     if query.pattern_match(&term).is_some_and(|scoring| scoring) && !terms.contains(&term) {
-                        allocation.grow_to(allocation.bytes().saturating_add(term.len()).saturating_add(128)).map_err(corpus_error)?;
+                        allocation.extend(term.len().saturating_add(128)).map_err(corpus_error)?;
                         terms.insert(term);
                     }
                 }
@@ -268,7 +266,7 @@ async fn bind(
                             if !mode.needs_postings() { continue; }
                             for entry in place_entries(&section, source, place, TEXT_TERM, Some(term)) {
                                 context.check_cancelled()?;
-                                allocation.grow_to(allocation.bytes().saturating_add(96))?;
+                                allocation.extend(96)?;
                                 versions.insert(entry.version);
                             }
                         }

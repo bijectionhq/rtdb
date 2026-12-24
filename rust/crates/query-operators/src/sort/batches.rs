@@ -875,7 +875,7 @@ impl Runs {
                 .checked_mul(256)
                 .and_then(|bytes| bytes.checked_add(256))
                 .ok_or_else(sort_size_error)?;
-            crate::sole(&mut self.reservation)?.grow_to(bytes)?;
+            crate::sole(&mut self.reservation)?.cover(bytes)?;
             self.files.reserve_exact(capacity - self.files.len());
         }
         self.files.push(file);
@@ -1081,7 +1081,7 @@ async fn read_semantic_page(
             .checked_mul(256)
             .and_then(|bytes| bytes.checked_add(256))
             .ok_or_else(sort_size_error)?;
-        crate::sole(&mut reservation)?.grow_to(bytes)?;
+        crate::sole(&mut reservation)?.cover(bytes)?;
         sources.push(batch);
         spans.push(offset..offset + count);
         rows += count;

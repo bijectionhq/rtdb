@@ -5,7 +5,7 @@
         "rust/crates/format/src/ipc/copy_input.rs"
       ],
       "require": {
-        "COPY file reserves before refusing footer disagreement": "\\.grow_to\\(bound\\.total\\(\\)\\?\\)\\?;\\s*let layout = layout\\?;\\s*let ranges = retained_ranges\\(&file, &decoder\\);\\s*let reader = ArrowFile::from_copy_file\\(file, footer, start, layout, ranges\\)\\?;",
+        "COPY file reserves before refusing footer disagreement": "\\.cover\\(bound\\.total\\(\\)\\?\\)\\?;\\s*let layout = layout\\?;\\s*let ranges = retained_ranges\\(&file, &decoder\\);\\s*let reader = ArrowFile::from_copy_file\\(file, footer, start, layout, ranges\\)\\?;",
         "COPY file layout consumes the same parsed message as preflight": "message_allocation\\(&mut file, start, memory,[\\s\\S]*?checked\\.add_block\\(file, extent, header_end, dictionary, message\\)"
       }
     },

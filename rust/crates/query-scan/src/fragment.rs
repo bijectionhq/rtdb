@@ -138,7 +138,7 @@ impl ScanFragment {
         if self.scan.predicates.iter().any(|predicate| !portable(predicate)) {
             return Err(invalid(crate::errors::FRAGMENT_PREDICATE, "A scan fragment carries only portable predicates"));
         }
-        let mut encoded = FragmentBytes::new(memory)?;
+        let mut encoded = FragmentBytes::new(memory);
         let refused = |error: &dyn std::fmt::Display| {
             invalid(rtdb_format::errors::FRAGMENT_ENCODE, format!("Failed to encode scan fragment: {error}"))
         };
@@ -180,7 +180,7 @@ where
         return Err(Anomaly::from_code(crate::errors::FRAGMENT_BASIS, format!("This node cannot serve the fragment's basis {:?}", fragment.basis)));
     }
     let mut batches = open()?;
-    let mut encoded = FragmentBytes::new(memory)?;
+    let mut encoded = FragmentBytes::new(memory);
     while let Some(batch) = batches.next_batch().await? {
         encode_batch(&batch, memory, &mut encoded)?;
     }
@@ -195,13 +195,8 @@ pub trait ScanFragmenter: Send + Sync {
     /// The fragment's rows as encoded by `evaluate_fragment_batches` on the node it belongs to, or `None` when that node is this one.
     /// An unavailable reader or a declined fragment leaves the coordinator to scan its own capture.
     /// Definite erasure and retired-basis refusals fail the scan regardless of their anomaly category.
-    async fn dispatch(&self, fragment: &ScanFragment) -> Result<Option<Vec<u8>>>;
-
-    async fn dispatch_reply(&self, fragment: &ScanFragment, memory: &Arc<MemoryBudget>) -> Result<Option<FragmentReply>> {
-        let Some(bytes) = self.dispatch(fragment).await? else { return Ok(None) };
-        let memory = Arc::clone(memory);
-        Ok(Some(Box::pin(async move { FragmentBytes::from_vec(bytes, &memory) })))
-    }
+    /// The reply is charged to `memory` as it is read, and stays charged with every batch that is decoded from it.
+    async fn dispatch(&self, fragment: &ScanFragment, memory: &Arc<MemoryBudget>) -> Result<Option<FragmentReply>>;
 
     /// Starts caller-owned work. Dropping the returned future abandons the dispatch.
     fn start(&self, work: FragmentDispatch) -> FragmentDispatch { work }

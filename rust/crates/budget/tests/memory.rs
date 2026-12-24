@@ -7,13 +7,13 @@ fn shrinking_a_lease_releases_every_ancestor_without_changing_peaks() {
     let child = root.scope();
     let leaf = child.scope();
     let mut reservation = leaf.reserve(80).unwrap();
-    assert_eq!(Arc::get_mut(&mut reservation).unwrap().shrink_to(81).unwrap_err().code.name, "rtdb/reservation-growth");
+    assert_eq!(Arc::get_mut(&mut reservation).unwrap().settle_to(101).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(reservation.bytes(), 80);
     for budget in [&root, &child, &leaf] {
         assert_eq!(budget.used_bytes(), 80);
         assert_eq!(budget.peak_bytes(), 80);
     }
-    Arc::get_mut(&mut reservation).unwrap().shrink_to(50).unwrap();
+    Arc::get_mut(&mut reservation).unwrap().settle_to(50).unwrap();
     assert_eq!(reservation.bytes(), 50);
     for budget in [&root, &child, &leaf] {
         assert_eq!(budget.used_bytes(), 50);
@@ -34,8 +34,8 @@ fn shrinking_to_zero_retains_the_budget_identity_until_the_lease_drops() {
     let root = MemoryBudget::new(20);
     let child = root.scope();
     let mut reservation = child.reserve(20).unwrap();
-    Arc::get_mut(&mut reservation).unwrap().shrink_to(0).unwrap();
-    Arc::get_mut(&mut reservation).unwrap().shrink_to(0).unwrap();
+    Arc::get_mut(&mut reservation).unwrap().settle_to(0).unwrap();
+    Arc::get_mut(&mut reservation).unwrap().settle_to(0).unwrap();
     assert!(Arc::ptr_eq(reservation.budget(), &child));
     assert_eq!(root.used_bytes(), 0);
     assert_eq!(child.used_bytes(), 0);
@@ -53,8 +53,8 @@ fn growing_a_lease_charges_only_its_delta_through_every_ancestor() {
     let child = root.scope();
     let leaf = child.scope();
     let mut reservation = leaf.reserve(80).unwrap();
-    Arc::get_mut(&mut reservation).unwrap().grow_to(100).unwrap();
-    Arc::get_mut(&mut reservation).unwrap().grow_to(100).unwrap();
+    Arc::get_mut(&mut reservation).unwrap().cover(100).unwrap();
+    Arc::get_mut(&mut reservation).unwrap().cover(100).unwrap();
     assert_eq!(reservation.bytes(), 100);
     assert!(Arc::ptr_eq(reservation.budget(), &leaf));
     for budget in [&root, &child, &leaf] {
@@ -64,8 +64,8 @@ fn growing_a_lease_charges_only_its_delta_through_every_ancestor() {
     let alias = Arc::clone(&reservation);
     assert!(Arc::get_mut(&mut reservation).is_none());
     drop(alias);
-    Arc::get_mut(&mut reservation).unwrap().shrink_to(0).unwrap();
-    Arc::get_mut(&mut reservation).unwrap().grow_to(25).unwrap();
+    Arc::get_mut(&mut reservation).unwrap().settle_to(0).unwrap();
+    Arc::get_mut(&mut reservation).unwrap().cover(25).unwrap();
     for budget in [&root, &child, &leaf] {
         assert_eq!(budget.used_bytes(), 25);
         assert_eq!(budget.peak_bytes(), 100);
@@ -82,14 +82,14 @@ fn denied_growth_preserves_lease_and_ancestor_counts_until_capacity_returns() {
     let sibling = root.scope();
     let competing = sibling.reserve(60).unwrap();
     let mut reservation = leaf.reserve(30).unwrap();
-    assert_eq!(Arc::get_mut(&mut reservation).unwrap().grow_to(41).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
-    assert_eq!(Arc::get_mut(&mut reservation).unwrap().grow_to(29).unwrap_err().code.name, "rtdb/reservation-shrink");
+    assert_eq!(Arc::get_mut(&mut reservation).unwrap().cover(41).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
+    Arc::get_mut(&mut reservation).unwrap().cover(29).unwrap();
     assert_eq!(reservation.bytes(), 30);
     assert_eq!(root.used_bytes(), 90);
     assert_eq!(sibling.used_bytes(), 60);
     for budget in [&child, &leaf] { assert_eq!(budget.used_bytes(), 30); }
     drop(competing);
-    Arc::get_mut(&mut reservation).unwrap().grow_to(100).unwrap();
+    Arc::get_mut(&mut reservation).unwrap().cover(100).unwrap();
     drop(reservation);
     for budget in [&root, &child, &leaf, &sibling] { assert_eq!(budget.used_bytes(), 0); }
 }
@@ -100,12 +100,12 @@ fn growing_a_lease_rejects_aggregate_overflow_without_releasing_its_original_byt
     let child = root.scope();
     let mut reservation = child.reserve(usize::MAX - 8).unwrap();
     let competing = root.reserve(6).unwrap();
-    assert_eq!(Arc::get_mut(&mut reservation).unwrap().grow_to(usize::MAX).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
+    assert_eq!(Arc::get_mut(&mut reservation).unwrap().cover(usize::MAX).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(reservation.bytes(), usize::MAX - 8);
     assert_eq!(root.used_bytes(), usize::MAX - 2);
     assert_eq!(child.used_bytes(), usize::MAX - 8);
     drop(competing);
-    Arc::get_mut(&mut reservation).unwrap().grow_to(usize::MAX).unwrap();
+    Arc::get_mut(&mut reservation).unwrap().cover(usize::MAX).unwrap();
     drop(reservation);
     assert_eq!(root.used_bytes(), 0);
     assert_eq!(child.used_bytes(), 0);
@@ -120,7 +120,7 @@ fn competing_exclusive_lease_growth_cannot_overdraw_a_shared_ancestor() {
         let start = Arc::clone(&start);
         std::thread::spawn(move || {
             start.wait();
-            let result = Arc::get_mut(&mut lease).unwrap().grow_to(30);
+            let result = Arc::get_mut(&mut lease).unwrap().cover(30);
             (lease, result)
         })
     }).collect::<Vec<_>>();
@@ -225,14 +225,15 @@ fn every_refusal_by_a_budget_is_resource_exhaustion() {
     let root = MemoryBudget::new(100);
     let leaf = root.scope_with_limit(50).scope();
     let mut reservation = leaf.reserve(10).unwrap();
-    let refused_growth = Arc::get_mut(&mut reservation).unwrap().grow_to(51).unwrap_err();
+    let refused_growth = Arc::get_mut(&mut reservation).unwrap().cover(51).unwrap_err();
     drop(reservation);
     for error in [leaf.reserve(51).unwrap_err(), root.reserve(usize::MAX).unwrap_err(), refused_growth] {
         assert!(error.is(&Kind::Busy(BusyKind::ResourceExhausted)), "{error}");
         assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     }
     assert_eq!(root.used_bytes(), 0);
-    assert!(!Arc::get_mut(&mut root.reserve(10).unwrap()).unwrap().shrink_to(11).unwrap_err().is(&Kind::Busy(BusyKind::ResourceExhausted)));
+    let settled = Arc::get_mut(&mut root.reserve(10).unwrap()).unwrap().settle_to(101).unwrap_err();
+    assert!(settled.is(&Kind::Busy(BusyKind::ResourceExhausted)));
 }
 
 #[test]
@@ -316,7 +317,7 @@ fn a_child_refusal_is_counted_on_the_budget_whose_limit_refused() {
     assert_eq!((child.refused_count(), root.refused_count()), (1, 1));
     drop(outside);
     let mut lease = Arc::into_inner(child.reserve(10).unwrap()).unwrap();
-    assert!(lease.grow_to(60).is_err());
+    assert!(lease.cover(60).is_err());
     assert_eq!((child.refused_count(), root.refused_count()), (2, 1));
 }
 

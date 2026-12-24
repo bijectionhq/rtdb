@@ -267,7 +267,7 @@ impl IndexBatch {
             for (row, header) in std::iter::once(first).chain(puts) {
                 let offset = operations.value_offset(row);
                 let bound = ByteSum::of(estimate_read_value_bytes(field, array, offset).ok()?).times(3).plus(1024).get()?;
-                if bound > charge.bytes() { charge.grow_to(bound).ok()?; }
+                charge.cover(bound).ok()?;
                 let typed = *typed.get_or_insert_with(|| self.put_field_types.get(index)
                     .and_then(|logical| to_field(field.name(), logical).ok())
                     .is_some_and(|canonical| canonical.data_type() == field.data_type() && canonical.metadata() == field.metadata()));
@@ -309,7 +309,7 @@ impl IndexBatch {
         let rows: Vec<_> = (0..strings.len()).map(|i| strings.value(i).as_bytes()).collect();
         let column = rtdb_format::fsst::FsstStringColumn::new(&rows);
         drop(rows);
-        Arc::get_mut(&mut lease)?.shrink_to(column.retained_bound()).ok()?;
+        Arc::get_mut(&mut lease)?.settle_to(column.retained_bound()).ok()?;
         let (cached, column, _) = self.text.get_or_init(|| (index, Box::new(column), lease));
         (*cached == index).then_some(column.as_ref())
     }

@@ -90,7 +90,7 @@ impl BatchWindow {
             let entry = 3 * size_of::<ColumnBatch>() + 2 * size_of::<usize>();
             let storage = batches.len().checked_add(1usize).and_then(|count| count.checked_mul(entry))
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(window_size)?;
-            let mut admit = || crate::sole(&mut inventory)?.grow_to(storage);
+            let mut admit = || crate::sole(&mut inventory)?.cover(storage);
             if let Some((proof, _)) = &ordered_input {
                 let page_rows = context.options().batch_rows;
                 // A short page can be the tail; another page would change the ordinary sort's pull boundaries.
@@ -136,7 +136,7 @@ impl BatchWindow {
                     if previous == Some(group) { continue; }
                     let bound = partitions.len().checked_add(1).and_then(|len| len.checked_mul(4 * size_of::<usize>()))
                         .and_then(|bytes| bytes.checked_add(256)).ok_or_else(window_size)?;
-                    crate::sole(&mut partition_storage)?.grow_to(bound)?;
+                    crate::sole(&mut partition_storage)?.cover(bound)?;
                     partitions.push(start + row);
                     previous = Some(group);
                 }

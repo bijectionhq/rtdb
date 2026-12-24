@@ -100,10 +100,7 @@ pub fn from_event_batches<'a>(
 }
 
 fn admit_sketch(reservation: &mut MemoryReservation, name: &str) -> Result<()> {
-    let bytes = reservation.bytes().checked_add(DEFAULT_REGISTER_COUNT * 4 + 256)
-        .and_then(|bytes| bytes.checked_add(name.len()))
-        .ok_or_else(|| invalid("HLL allocation exceeds addressable memory"))?;
-    reservation.grow_to(bytes)
+    reservation.extend(name.len().saturating_add(DEFAULT_REGISTER_COUNT * 4 + 256))
 }
 
 /// A funded fold over event rows that can resume when its caller proves the physical prefix.

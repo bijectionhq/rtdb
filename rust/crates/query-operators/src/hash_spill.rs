@@ -99,7 +99,7 @@ pub(crate) async fn buffer(
         if batch.len == 0 { continue; }
         estimate = estimate.saturating_add(layout.cost(&batch, work.memory())?);
         let inventory = (buffered.pages.len() + 1).saturating_mul(2 * size_of::<ColumnBatch>());
-        if (estimate > limit && (!buffered.pages.is_empty() || batch.len >= 128)) || crate::sole(&mut buffered._reservation)?.grow_to(inventory).is_err() {
+        if (estimate > limit && (!buffered.pages.is_empty() || batch.len >= 128)) || crate::sole(&mut buffered._reservation)?.cover(inventory).is_err() {
             let mut writer = HashWriter::new(layout.clone(), spill, work.memory()).await?;
             while let Some(batch) = buffered.pages.pop_front() {
                 writer.append(batch, work).await?;

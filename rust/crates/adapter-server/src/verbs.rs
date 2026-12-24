@@ -845,7 +845,7 @@ async fn register<P: ChangeFeedPort>(
             let lane = port.admit_keyed(admission, &rows, after).await?;
             let window_bytes = lane.windows().count()
                 .saturating_mul(std::mem::size_of::<(rtdb_domain::cell::KeyHashRange, WriterChangeCursor)>());
-            reservation.grow_to(reservation.bytes().saturating_add(window_bytes.saturating_mul(4)))
+            reservation.extend(window_bytes.saturating_mul(4))
                 .map_err(|_| change_feed_bytes_refusal())?;
             Target::Keyed(KeyedInterest { rows, lane })
         }

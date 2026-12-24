@@ -525,8 +525,7 @@ impl Encoder {
                 }),
             ));
         }
-        charge.shrink_to(retained)
-            .map_err(|_| Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Arrow IPC output exceeds its encoding reservation"))?;
+        charge.settle_to(retained)?;
         reservation.set(charge)
             .map_err(|_| Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Arrow IPC output already has a reservation"))?;
         Ok(frames)

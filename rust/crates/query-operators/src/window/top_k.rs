@@ -211,7 +211,7 @@ fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize, memory_bytes: u
     if total > memory_bytes {
         return Err(rtdb_value::error::Anomaly::from_code(crate::errors::WINDOW_TOP_K_SIZE, "Window top-k exceeds the sort memory limit"));
     }
-    crate::sole(reservation)?.grow_to(total)
+    crate::sole(reservation)?.cover(total)
 }
 
 struct Candidate<const N: usize> {

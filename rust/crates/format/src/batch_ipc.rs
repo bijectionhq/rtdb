@@ -5,7 +5,7 @@ use arrow_buffer::Buffer;
 use arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions, write_message}};
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, IntervalUnit, Schema as ArrowSchema, TimeUnit, UnionMode};
 use bytes::Bytes;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use sha2::{Digest, Sha256};
 use crate::ipc::{OwnedStream, RecordSpans, funded::sole_grant, zeros};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, logical::LogicalType};
@@ -407,38 +407,17 @@ fn wire_field(position: usize, field: &ArrowField, logical: Option<&LogicalType>
 
 /// Fragment IPC and the reservation for the bytes it retains.
 #[derive(Debug)]
-pub struct FragmentBytes { bytes: Vec<u8>, reservation: Arc<MemoryReservation> }
+pub struct FragmentBytes { bytes: PaidVec<u8> }
 
 impl FragmentBytes {
-    pub fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { bytes: Vec::new(), reservation: memory.reserve(0)? })
-    }
-
-    pub fn from_vec(bytes: Vec<u8>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let reservation = memory.reserve(bytes.capacity())?;
-        Ok(Self { bytes, reservation })
-    }
+    pub fn new(memory: &Arc<MemoryBudget>) -> Self { Self { bytes: PaidVec::new(memory) } }
 
     pub fn as_slice(&self) -> &[u8] { &self.bytes }
-    pub fn into_bytes(self) -> Vec<u8> { self.bytes }
     pub fn into_ipc_buffer(self) -> Buffer { Buffer::from(Bytes::from_owner(self)) }
+}
 
-    fn reserve_append(&mut self, bytes: usize) -> io::Result<()> {
-        let required = self.bytes.len().checked_add(bytes).ok_or_else(|| io::Error::other("Fragment byte length overflow"))?;
-        if required > self.bytes.capacity() {
-            let lease = sole_grant(&mut self.reservation).map_err(io::Error::other)?;
-            let capacity = required.max(self.bytes.capacity().saturating_mul(2));
-            let admitted = match lease.grow_to(capacity) {
-                Ok(()) => capacity,
-                Err(_) => {
-                    lease.grow_to(required).map_err(io::Error::other)?;
-                    required
-                }
-            };
-            self.bytes.try_reserve_exact(admitted - self.bytes.len()).map_err(io::Error::other)?;
-        }
-        Ok(())
-    }
+impl std::fmt::Debug for FragmentBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "FragmentBytes({} bytes)", self.bytes.len()) }
 }
 
 impl AsRef<[u8]> for FragmentBytes {
@@ -447,8 +426,7 @@ impl AsRef<[u8]> for FragmentBytes {
 
 impl Write for FragmentBytes {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.reserve_append(bytes.len())?;
-        self.bytes.extend_from_slice(bytes);
+        self.bytes.append(bytes).map_err(io::Error::other)?;
         Ok(bytes.len())
     }
 
@@ -834,7 +812,7 @@ fn try_write_compact_spanned_frame(
         .and_then(|length| length.checked_add(body))
         .and_then(|length| length.checked_add(IPC_END.len())).ok_or_else(overflow)?;
     let prefix = u64::try_from(length).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?.to_be_bytes();
-    out.reserve_append(length.checked_add(prefix.len()).ok_or_else(overflow)?).map_err(fragment_io)?;
+    out.bytes.room_for(length.checked_add(prefix.len()).ok_or_else(overflow)?)?;
     out.write_all(&prefix).map_err(fragment_io)?;
     write_compact_header(out, id, inline_schema).map_err(fragment_io)?;
     out.write_all(&metadata).map_err(fragment_io)?;
@@ -859,7 +837,7 @@ fn try_write_spanned_frame(record: &RecordBatch, options: &IpcWriteOptions, memo
         .and_then(|length| length.checked_add(body))
         .and_then(|length| length.checked_add(IPC_END.len())).ok_or_else(overflow)?;
     let prefix = u64::try_from(length).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?.to_be_bytes();
-    out.reserve_append(length.checked_add(prefix.len()).ok_or_else(overflow)?).map_err(fragment_io)?;
+    out.bytes.room_for(length.checked_add(prefix.len()).ok_or_else(overflow)?)?;
     out.write_all(&prefix).map_err(fragment_io)?;
     out.write_all(&schema).map_err(fragment_io)?;
     out.write_all(&metadata).map_err(fragment_io)?;
@@ -1026,7 +1004,7 @@ fn decode_fragment_batch(page: FundedBatch, memory: &Arc<MemoryBudget>) -> Resul
         let bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?.checked_add(field.size())
             .and_then(|bytes| bytes.checked_add(512 + backing)).ok_or_else(overflow)?;
         let lease = sole_grant(&mut owner)?;
-        lease.shrink_to(bytes)?;
+        lease.settle_to(bytes)?;
         if !nested {
             sole_grant(&mut reservation)?.absorb(lease)?;
         }
@@ -1069,7 +1047,7 @@ mod tests {
         ];
         let (column, charge) = rtdb_columnar::pack_evaluated_column(&values, &memory).unwrap();
         let batch = ColumnBatch::settled(vec![column], 4, charge).unwrap();
-        let mut bytes = FragmentBytes::new(&memory).unwrap();
+        let mut bytes = FragmentBytes::new(&memory);
         encode_batch(&batch, &memory, &mut bytes).unwrap();
         let batches = decode_batches(bytes.into_ipc_buffer(), &memory).unwrap();
         let [frame] = batches.as_slice() else { panic!("one fixed-width IPC frame") };
@@ -1085,16 +1063,22 @@ mod tests {
         }
     }
 
+    fn received(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Buffer {
+        let mut reply = FragmentBytes::new(memory);
+        reply.write_all(bytes).unwrap();
+        reply.into_ipc_buffer()
+    }
+
     #[test]
     fn fragment_bytes_admit_the_accumulated_response() {
-        let memory = MemoryBudget::new(64);
-        let mut out = FragmentBytes::new(&memory).unwrap();
+        let memory = MemoryBudget::new(32 + 64);
+        let mut out = FragmentBytes::new(&memory);
         out.write_all(&[1; 32]).unwrap();
         out.write_all(&[2; 16]).unwrap();
 
         assert!(out.write_all(&[3; 17]).is_err());
         assert_eq!(out.bytes.len(), 48);
-        assert!(memory.used_bytes() >= out.bytes.capacity());
+        assert_eq!((memory.used_bytes(), memory.peak_bytes()), (64, 32 + 64));
         assert_eq!(&out.as_slice()[32..], &[2; 16]);
         drop(out);
         assert_eq!(memory.used_bytes(), 0);
@@ -1123,7 +1107,7 @@ mod tests {
         writer.write(&record).unwrap();
         let expected = writer.into_inner().unwrap();
 
-        let mut actual = FragmentBytes::new(&memory).unwrap();
+        let mut actual = FragmentBytes::new(&memory);
         append_frame(&batch, 1..3, &memory, &mut actual).unwrap();
         assert_eq!(&actual.as_slice()[..8], &(expected.len() as u64).to_be_bytes());
         assert_eq!(&actual.as_slice()[8..], expected.as_slice());
@@ -1155,7 +1139,7 @@ mod tests {
                 columns.push(Column::Arrow { array, field, logical: None });
             }
             let batch = ColumnBatch::settled(columns, 2, memory.reserve(4096).unwrap()).unwrap();
-            let mut bytes = FragmentBytes::new(&memory).unwrap();
+            let mut bytes = FragmentBytes::new(&memory);
             encode_batch(&batch, &memory, &mut bytes).unwrap();
 
             let decoded = decode_batches_observed(bytes.into_ipc_buffer(), &memory, |record| {
@@ -1187,7 +1171,7 @@ mod tests {
             logical: None,
         };
         let batch = ColumnBatch::settled(vec![column], 1, memory.reserve(256).unwrap()).unwrap();
-        let mut reply = FragmentBytes::new(&reply_memory).unwrap();
+        let mut reply = FragmentBytes::new(&reply_memory);
         encode_batch(&batch, &memory, &mut reply).unwrap();
         drop(batch);
         let reply_addresses = reply.as_slice().as_ptr_range();
@@ -1223,7 +1207,7 @@ mod tests {
             Arc::new(StringArray::from(vec![text.as_str()])), Some(NullBuffer::from(validity))));
         let field = Arc::new(ArrowField::new("items", array.data_type().clone(), true));
         let input = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: None }], rows, memory.reserve(256).unwrap()).unwrap();
-        let mut reply = FragmentBytes::new(&reply_memory).unwrap();
+        let mut reply = FragmentBytes::new(&reply_memory);
         encode_batch(&input, &memory, &mut reply).unwrap();
         drop(input);
         let addresses = reply.as_slice().as_ptr_range();
@@ -1259,7 +1243,7 @@ mod tests {
         let source = MemoryBudget::new(16 << 20);
         let memory = MemoryBudget::new(512 << 10);
         let large = "x".repeat(128 << 10);
-        let mut reply = FragmentBytes::new(&source).unwrap();
+        let mut reply = FragmentBytes::new(&source);
         let append = |reply: &mut FragmentBytes, text: &str| {
             let column = Column::Arrow {
                 array: Arc::new(StringArray::from(vec![text])),
@@ -1327,7 +1311,7 @@ mod tests {
         let decode = |frame: &[u8], length: usize| {
             let mut bytes = (length as u64).to_be_bytes().to_vec();
             bytes.extend_from_slice(frame);
-            decode_batches(FragmentBytes::from_vec(bytes, &memory).unwrap().into_ipc_buffer(), &memory)
+            decode_batches(received(&bytes, &memory), &memory)
         };
         let current = stream([(COLUMN_KEY.into(), "arrow".into()), (NAME_KEY.into(), "n".into())].into());
         let decoded = decode(&current, current.len()).unwrap();
@@ -1368,7 +1352,7 @@ mod tests {
             logical: None,
         };
         let batch = ColumnBatch::settled(vec![column, flags], 2, source_memory.reserve(256).unwrap()).unwrap();
-        let mut out = FragmentBytes::new(&memory).unwrap();
+        let mut out = FragmentBytes::new(&memory);
         let (first_col, first_charge) = rtdb_columnar::pack_evaluated_column(&[Value::I64(42)], &source_memory).unwrap();
         let first = ColumnBatch::settled(vec![first_col], 1, first_charge).unwrap();
         encode_batch(&first, &memory, &mut out).unwrap();
@@ -1404,7 +1388,7 @@ mod tests {
             Arc::new((0..rows).map(|row| (row % 2, row / 2)).collect()),
         );
         let batch = ColumnBatch::settled(vec![Column::Selected(selected)], rows, memory.reserve(256).unwrap()).unwrap();
-        let mut out = FragmentBytes::new(&memory).unwrap();
+        let mut out = FragmentBytes::new(&memory);
         encode_batch(&batch, &memory, &mut out).unwrap();
         let frames = decode_batches(out.into_ipc_buffer(), &memory).unwrap();
         let width = i16::MAX as usize;
@@ -1447,11 +1431,11 @@ mod tests {
             Column::Arrow { array: Arc::clone(&direct), field: Arc::clone(&field), logical: Some(logical.clone()) },
             Column::Selected(selected.clone()), Column::Selected(split.clone()),
         ], 4, source_memory.reserve(256).unwrap()).unwrap();
-        let mut actual = FragmentBytes::new(&memory).unwrap();
+        let mut actual = FragmentBytes::new(&memory);
         encode_batch(&batch, &memory, &mut actual).unwrap();
         assert!(actual.as_slice().len() < 32 << 10);
 
-        let mut reference = FragmentBytes::new(&source_memory).unwrap();
+        let mut reference = FragmentBytes::new(&source_memory);
         for rows in [0..2, 2..4] {
             let (array, direct_grant) = compact_arrow_rows(direct.as_ref(), &field, rows.clone(), &source_memory).unwrap();
             let ((selected_array, selected_field, selected_logical), _selected_grant) = selected.fragment_vector(rows.clone(), &source_memory).unwrap();
@@ -1493,7 +1477,7 @@ mod tests {
             Some(NullBuffer::from(vec![true, false, true]))));
         let field = Arc::new(ArrowField::new("nested", array.data_type().clone(), true));
         let batch = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: None }], 3, memory.reserve(1024).unwrap()).unwrap();
-        let mut out = FragmentBytes::new(&memory).unwrap();
+        let mut out = FragmentBytes::new(&memory);
         append_frame(&batch, 1..3, &memory, &mut out).unwrap();
         assert!(!out.as_slice().windows(b"hidden-payload-under-null".len()).any(|bytes| bytes == b"hidden-payload-under-null"));
 
@@ -1519,7 +1503,7 @@ mod tests {
         let field = Arc::new(ArrowField::new("items", array.data_type().clone(), false));
         let batch = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: None }], 2, memory.reserve(1024).unwrap()).unwrap();
         let source_charge = memory.used_bytes();
-        let mut out = FragmentBytes::new(&reply_memory).unwrap();
+        let mut out = FragmentBytes::new(&reply_memory);
         out.write_all(&[0x42; 16]).unwrap();
 
         let error = append_frame(&batch, 1..2, &memory, &mut out).unwrap_err();
@@ -1546,7 +1530,7 @@ mod tests {
         ).unwrap();
         batch.append_column(nested_col, nested_charge, &memory).unwrap();
         batch.append_column(nulls_col, nulls_charge, &memory).unwrap();
-        let mut bytes = FragmentBytes::new(&memory).unwrap();
+        let mut bytes = FragmentBytes::new(&memory);
         encode_batch(&batch, &memory, &mut bytes).unwrap();
         encode_batch(&ColumnBatch::settled(Vec::new(), 2, memory.reserve(256).unwrap()).unwrap(), &memory, &mut bytes).unwrap();
         let decoded = decode_batches(bytes.into_ipc_buffer(), &memory).unwrap();
@@ -1589,16 +1573,16 @@ mod tests {
         let registry = SchemaRegistry::new();
         let registered = registry.register_arrow_batch_schema(&batch).unwrap();
 
-        let mut legacy = FragmentBytes::new(&memory).unwrap();
+        let mut legacy = FragmentBytes::new(&memory);
         encode_batch(&batch, &memory, &mut legacy).unwrap();
         let legacy_len = legacy.as_slice().len();
 
-        let mut compact = FragmentBytes::new(&memory).unwrap();
+        let mut compact = FragmentBytes::new(&memory);
         let ids = encode_batch_compact(&batch, &registry, &memory, &mut compact).unwrap();
         assert_eq!(ids, vec![registered.id()]);
         let compact_len = compact.as_slice().len();
 
-        let mut fast = FragmentBytes::new(&memory).unwrap();
+        let mut fast = FragmentBytes::new(&memory);
         encode_batch_with_registered_schema(&batch, &registered, &memory, &mut fast).unwrap();
         assert_eq!(fast.as_slice(), compact.as_slice());
 
@@ -1694,13 +1678,13 @@ mod tests {
         let batch = ColumnBatch::settled(columns, 2, memory.reserve(4096).unwrap()).unwrap();
         let registry = SchemaRegistry::new();
 
-        let mut full = FragmentBytes::new(&memory).unwrap();
+        let mut full = FragmentBytes::new(&memory);
         encode_batch(&batch, &memory, &mut full).unwrap();
 
-        let mut compact = FragmentBytes::new(&memory).unwrap();
+        let mut compact = FragmentBytes::new(&memory);
         encode_batch_compact(&batch, &registry, &memory, &mut compact).unwrap();
 
-        let mut streamed = FragmentBytes::new(&memory).unwrap();
+        let mut streamed = FragmentBytes::new(&memory);
         let mut emitted = BTreeSet::new();
         encode_batch_compact_stream(&batch, &mut emitted, &registry, &memory, &mut streamed).unwrap();
         encode_batch_compact_stream(&batch, &mut emitted, &registry, &memory, &mut streamed).unwrap();
@@ -1753,7 +1737,7 @@ mod tests {
         let b2 = make_batch("compact-ref-payload");
         let b3 = make_batch("compact-def-payload");
 
-        let mut wire = FragmentBytes::new(&reply_memory).unwrap();
+        let mut wire = FragmentBytes::new(&reply_memory);
         encode_batch(&b1, &memory, &mut wire).unwrap();
         encode_batch_compact(&b2, &registry, &memory, &mut wire).unwrap();
         let mut emitted = BTreeSet::new();
@@ -1789,22 +1773,21 @@ mod tests {
         let registry = SchemaRegistry::new();
         let empty = SchemaRegistry::new();
 
-        let mut ref_frame = FragmentBytes::new(&source_memory).unwrap();
+        let mut ref_frame = FragmentBytes::new(&source_memory);
         encode_batch_compact(&batch, &registry, &source_memory, &mut ref_frame).unwrap();
         let ref_bytes = ref_frame.as_slice().to_vec();
 
-        let mut def_frame = FragmentBytes::new(&source_memory).unwrap();
+        let mut def_frame = FragmentBytes::new(&source_memory);
         let mut emitted = BTreeSet::new();
         encode_batch_compact_stream(&batch, &mut emitted, &registry, &source_memory, &mut def_frame).unwrap();
         let def_bytes = def_frame.as_slice().to_vec();
 
         let decode_with = |bytes: Vec<u8>, resolver: &dyn SchemaResolver, budget: &Arc<MemoryBudget>| {
-            let buf = FragmentBytes::from_vec(bytes, &source_memory).unwrap().into_ipc_buffer();
-            decode_batches_with_schema(buf, resolver, budget)
+            decode_batches_with_schema(received(&bytes, &source_memory), resolver, budget)
         };
 
         // 1. Unknown schema_id via both decode_batches and empty resolver.
-        let err = decode_batches(FragmentBytes::from_vec(ref_bytes.clone(), &source_memory).unwrap().into_ipc_buffer(), &memory).err().unwrap();
+        let err = decode_batches(received(&ref_bytes, &source_memory), &memory).err().unwrap();
         assert_eq!(err.code.name, "rtdb.query/fragment-decode");
         assert_eq!(memory.used_bytes(), 0);
         let err = decode_with(ref_bytes.clone(), &empty, &memory).err().unwrap();
@@ -1836,7 +1819,7 @@ mod tests {
         empty_ipc_body[..8].copy_from_slice(&empty_len.to_be_bytes());
 
         // Smuggled legacy Arrow IPC Schema message inside compact REF frame body.
-        let mut legacy = FragmentBytes::new(&source_memory).unwrap();
+        let mut legacy = FragmentBytes::new(&source_memory);
         encode_batch(&batch, &source_memory, &mut legacy).unwrap();
         let mut smuggled_schema = ref_bytes[..8 + frames::HEADER].to_vec();
         smuggled_schema.extend_from_slice(&legacy.as_slice()[8..]);
@@ -1867,7 +1850,7 @@ mod tests {
 
         // 4. MemoryBudget exhaustion on compact encode preserves prior completed frames.
         let encode_budget = MemoryBudget::new(ref_bytes.len() + 64);
-        let mut out = FragmentBytes::new(&encode_budget).unwrap();
+        let mut out = FragmentBytes::new(&encode_budget);
         let prefix = b"prior-frame-prefix";
         out.write_all(prefix).unwrap();
         let err = encode_batch_compact(&batch, &registry, &encode_budget, &mut out).unwrap_err();
@@ -1887,8 +1870,8 @@ mod tests {
         assert_eq!(registry.resolve_table_schema(42, 7).unwrap().id(), registered.id());
         assert!(registry.resolve_table_schema(42, 8).is_none());
 
-        let mut legacy_stream = FragmentBytes::new(&memory).unwrap();
-        let mut compact_stream = FragmentBytes::new(&memory).unwrap();
+        let mut legacy_stream = FragmentBytes::new(&memory);
+        let mut compact_stream = FragmentBytes::new(&memory);
         let mut emitted = BTreeSet::new();
         for i in 0..10 {
             let batch = oltp_one_row_batch(&memory, i, &format!("user-{i}"));
@@ -1916,13 +1899,13 @@ mod tests {
         let row2 = oltp_one_row_batch(&memory, 20, "beta");
         let registered = writer_registry.register_arrow_batch_schema(&row1).unwrap();
 
-        let mut legacy = FragmentBytes::new(&memory).unwrap();
+        let mut legacy = FragmentBytes::new(&memory);
         encode_batch(&row1, &memory, &mut legacy).unwrap();
 
         let mut emitted = BTreeSet::new();
-        let mut def_frame = FragmentBytes::new(&memory).unwrap();
+        let mut def_frame = FragmentBytes::new(&memory);
         encode_batch_with_registered_schema_stream(&row1, &registered, &mut emitted, &memory, &mut def_frame).unwrap();
-        let mut ref_frame = FragmentBytes::new(&memory).unwrap();
+        let mut ref_frame = FragmentBytes::new(&memory);
         encode_batch_with_registered_schema_stream(&row2, &registered, &mut emitted, &memory, &mut ref_frame).unwrap();
 
         assert!(is_compact_def_frame(def_frame.as_slice()));

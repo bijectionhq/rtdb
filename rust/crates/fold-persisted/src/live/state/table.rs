@@ -863,7 +863,7 @@ pub(super) fn copy_block_column(
     let built = copy_event_cells(arrays, positions)?;
     let retained = built.get_array_memory_size();
     let grant = Arc::get_mut(&mut charge).ok_or_else(|| invalid("A page row reservation is shared before its column is built"))?;
-    if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
+    grant.settle_to(retained)?;
     FundedColumn::admit_transport(built, charge, None)
 }
 

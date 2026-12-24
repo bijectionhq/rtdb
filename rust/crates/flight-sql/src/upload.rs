@@ -105,10 +105,10 @@ impl Service {
                     let retained = wire::add(128, query.capacity())?;
                     let grant = owned(&mut charge)?;
                     // A decoded transaction ID can share the protobuf Any payload's backing.
-                    grant.shrink_to(wire::add(retained, transaction_id.as_ref().map_or(0, |_| command_bytes))?).map_err(status)?;
+                    grant.settle_to(wire::add(retained, transaction_id.as_ref().map_or(0, |_| command_bytes))?).map_err(status)?;
                     let connection = self.tx_or_session(&call, transaction_id.as_ref()).await?;
                     drop(transaction_id);
-                    grant.shrink_to(retained).map_err(status)?;
+                    grant.settle_to(retained).map_err(status)?;
                     Box::pin(self.execute_update(&connection, &query, None)).await?; Ok(update_ack(-1))
                 }
                 Command::CommandPreparedStatementQuery(command) => {
@@ -137,10 +137,10 @@ impl Service {
                     drop(command);
                     let retained = wire::add(128, wire::mul(wire::add(table.schema.capacity(), table.table.capacity())?, 2)?)?;
                     let grant = owned(&mut charge)?;
-                    grant.shrink_to(wire::add(retained, transaction_id.as_ref().map_or(0, |_| command_bytes))?).map_err(status)?;
+                    grant.settle_to(wire::add(retained, transaction_id.as_ref().map_or(0, |_| command_bytes))?).map_err(status)?;
                     let connection = self.tx_or_session(&call, transaction_id.as_ref()).await?;
                     drop(transaction_id);
-                    grant.shrink_to(retained).map_err(status)?;
+                    grant.settle_to(retained).map_err(status)?;
                     let mut native = connection.borrow().await?;
                     // Outside a transaction every batch commits by itself.
                     let mut rows = 0u64;

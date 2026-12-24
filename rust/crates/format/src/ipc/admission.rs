@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_value::error::Result;
 
@@ -128,7 +128,7 @@ struct AdmittedFrame<'a> {
 }
 
 pub(super) struct StreamAdmission<'a> {
-    frames: Result<(Vec<AdmittedFrame<'a>>, Arc<MemoryReservation>)>,
+    frames: Result<PaidVec<AdmittedFrame<'a>>>,
     storage: usize,
     scratch: usize,
     pages: usize,
@@ -138,7 +138,7 @@ pub(super) struct StreamAdmission<'a> {
 
 impl<'a> StreamAdmission<'a> {
     pub(super) fn new(memory: &Arc<MemoryBudget>) -> Self {
-        Self { frames: memory.reserve(0).map(|grant| (Vec::new(), grant)), storage: 0, scratch: 0,
+        Self { frames: Ok(PaidVec::new(memory)), storage: 0, scratch: 0,
             pages: 0, dictionaries: 0, bufferless_fields: None }
     }
 
@@ -146,7 +146,7 @@ impl<'a> StreamAdmission<'a> {
         let bufferless_fields = schema.fields().iter()
             .all(|field| matches!(field.data_type(), DataType::Null))
             .then_some(schema.fields().len());
-        Self { frames: memory.reserve(0).map(|grant| (Vec::new(), grant)), storage: 0, scratch: 0,
+        Self { frames: Ok(PaidVec::new(memory)), storage: 0, scratch: 0,
             pages: 0, dictionaries: 0, bufferless_fields }
     }
 
@@ -194,25 +194,21 @@ impl<'a> StreamAdmission<'a> {
         self.scratch = self.scratch.max(scratch);
         self.pages = allocation_add(self.pages, usize::from(message.header_type() == arrow_ipc::MessageHeader::RecordBatch))?;
         self.dictionaries = allocation_add(self.dictionaries, usize::from(message.header_type() == arrow_ipc::MessageHeader::DictionaryBatch))?;
-        if let Ok((frames, grant)) = &mut self.frames {
-            match cache_stream_frame(frames, grant) {
-                Ok(()) => frames.push(AdmittedFrame { source, frame, storage }),
-                // A late malformed frame takes precedence over cache admission.
-                Err(error) => self.frames = Err(error),
-            }
+        if let Ok(frames) = &mut self.frames && let Err(error) = frames.push(AdmittedFrame { source, frame, storage }) {
+            // A late malformed frame takes precedence over cache admission.
+            self.frames = Err(error);
         }
         Ok(())
     }
 
     pub(super) fn decode(self, memory: &Arc<MemoryBudget>) -> Result<OwnedStream> {
         let inventory = allocation_mul(self.dictionaries, 256)?;
-        let (frames, _frame_charge) = self.frames?;
-        let mut frames = frames.into_iter();
+        let mut frames = self.frames?.into_iter();
         let first = frames.next().ok_or_else(|| invalid("Arrow stream has no schema"))?;
         if !first.frame.body.is_empty() { return Err(invalid("Arrow schema has a body")); }
         let mut schema_charge = memory.reserve(first.storage)?;
         let schema = decoded_schema::adapt(&Arc::new(decode_schema_message(first.frame.message)?))?;
-        sole_grant(&mut schema_charge)?.shrink_to(retained_stream_schema_bound(&schema)?)?;
+        sole_grant(&mut schema_charge)?.settle_to(retained_stream_schema_bound(&schema)?)?;
         let body_storage = self.storage - first.storage;
         let bound = allocation_add(allocation_add(body_storage, self.scratch)?, inventory)?;
         let mut charge = memory.reserve(bound)?;
@@ -231,7 +227,7 @@ impl<'a> StreamAdmission<'a> {
 
     pub(super) fn decode_with_schema(self, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<OwnedStream> {
         let inventory = allocation_mul(self.dictionaries, 256)?;
-        let (frames, _frame_charge) = self.frames?;
+        let frames = self.frames?;
         let schema_charge = memory.reserve(retained_stream_schema_bound(&schema)?)?;
         let bound = allocation_add(allocation_add(self.storage, self.scratch)?, inventory)?;
         let mut charge = memory.reserve(bound)?;
@@ -247,16 +243,6 @@ impl<'a> StreamAdmission<'a> {
         }
         Ok(OwnedStream { schema, pages, _schema_reservation: schema_charge })
     }
-}
-
-fn cache_stream_frame(frames: &mut Vec<AdmittedFrame<'_>>, grant: &mut Arc<MemoryReservation>) -> Result<()> {
-    if frames.len() != frames.capacity() { return Ok(()); }
-    let capacity = allocation_mul(frames.capacity(), 2)?.max(8);
-    let grant = sole_grant(grant)?;
-    let bytes = allocation_mul(capacity, std::mem::size_of::<AdmittedFrame<'_>>())?;
-    grant.grow_to(allocation_add(grant.bytes(), bytes)?)?;
-    frames.try_reserve_exact(capacity - frames.len()).map_err(invalid)?;
-    grant.shrink_to(bytes)
 }
 
 impl AdmittedFrame<'_> {

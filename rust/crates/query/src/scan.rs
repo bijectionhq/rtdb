@@ -142,13 +142,9 @@ pub(crate) fn open_fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragme
     Ok(Box::new(BatchFilter::admitted(Box::new(scan), &predicates, execution.expressions())))
 }
 
-/// Evaluates a delegated scan at the coordinator's exact captured transaction head.
-pub async fn evaluate_fragment(context: Arc<QueryContext>, fragment: &ScanFragment) -> Result<Vec<u8>> {
-    Ok(evaluate_fragment_retained(context, fragment).await?.into_bytes())
-}
-
-/// Evaluates a fragment and keeps the wire allocation charged while the caller sends it.
-pub async fn evaluate_fragment_retained(context: Arc<QueryContext>, fragment: &ScanFragment) -> Result<rtdb_format::FragmentBytes> {
+/// Evaluates a delegated scan at the coordinator's exact captured transaction head. The answer stays charged until the caller
+/// has sent it and drops it.
+pub async fn evaluate_fragment(context: Arc<QueryContext>, fragment: &ScanFragment) -> Result<rtdb_format::FragmentBytes> {
     let cancellation = context.cancellation.clone();
     let owner = context.owner_cancellation.clone();
     let work = async {

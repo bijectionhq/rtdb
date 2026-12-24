@@ -95,7 +95,7 @@ impl CopyStreamEncoder {
                 .and_then(|bytes| bytes.checked_add(message.data.arrow_data.capacity()))
                 .ok_or_else(self.size_error)
         })?;
-        sole_grant(&mut reservation)?.shrink_to(retained)?;
+        sole_grant(&mut reservation)?.settle_to(retained)?;
         Ok(CopyStreamPage { messages, _reservation: reservation })
     }
 }

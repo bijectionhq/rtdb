@@ -276,7 +276,7 @@ impl<'a> ArrowPredicate<'a> {
         };
         let program = Program::bind_builtin(expression, schema)?;
         let retained = program.retained_bytes()?.checked_add(256).ok_or_else(size_error)?;
-        crate::sole(&mut reservation)?.shrink_to(retained)?;
+        crate::sole(&mut reservation)?.settle_to(retained)?;
         Ok(ArrowPredicateAdmission::Bound(Self {
             _marker: PhantomData,
             program,

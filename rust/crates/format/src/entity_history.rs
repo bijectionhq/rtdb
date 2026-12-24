@@ -9,7 +9,7 @@ use rtdb_columnar::builders::{
     FundedBinaryBuilder, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedInt64Builder,
     FundedUInt8Builder, FundedUInt32Builder,
 };
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::MemoryBudget, paid::PaidVec};
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
@@ -20,7 +20,7 @@ use tiling::{Fault, Tiling};
 use crate::event::EncodedEvent;
 use crate::arrow_tail::footer_in;
 use crate::iid_block::{is_fenced, rows_of};
-use crate::ipc::{funded::sole_grant, read::file_block};
+use crate::ipc::read::file_block;
 use crate::batch::EventBatch;
 use crate::table_keys::{TableSlug, TrieKey};
 
@@ -206,10 +206,9 @@ pub fn ranges_matching(bytes: &[u8], root: HistoryRoot, owner: [u8; 32], keep: i
 pub struct HistoryWriter<W> {
     sink: W,
     offset: u64,
-    directory: Vec<u8>,
+    directory: PaidVec<u8>,
     /// The ranges in the directory, held to the rule that its readers hold them to.
     tiling: Tiling,
-    charge: Arc<MemoryReservation>,
     failed_range: bool,
 }
 
@@ -238,19 +237,18 @@ impl<W: Write> Write for RangeSink<'_, W> {
 
 impl<W: Write> HistoryWriter<W> {
     pub fn new(sink: W, owner: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let charge = memory.reserve(4096)?;
-        let mut directory = Vec::with_capacity(charge.bytes());
-        directory.extend(ROOT_MAGIC);
-        directory.extend(owner);
-        directory.extend([0; 4]);
-        Ok(Self { sink, offset: 0, directory, tiling: Tiling::new(), charge, failed_range: false })
+        let mut directory = PaidVec::with_capacity(memory, 4096)?;
+        directory.append(ROOT_MAGIC)?;
+        directory.append(&owner)?;
+        directory.append(&[0; 4])?;
+        Ok(Self { sink, offset: 0, directory, tiling: Tiling::new(), failed_range: false })
     }
 
     pub fn append(&mut self, page: u32, events: &EventBatch) -> Result<()> {
         for first in (0..events.len()).step_by(ROWS_PER_RANGE) {
             let end = (first + ROWS_PER_RANGE).min(events.len());
             let len = end - first;
-            let credit = Credit::with_chunk(self.charge.budget(), 0);
+            let credit = Credit::with_chunk(self.directory.budget(), 0);
             let mut iids = FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, 16)?;
             let mut system_from = FundedInt64Builder::with_capacity(&credit, len)?;
             let mut valid_from = FundedInt64Builder::with_capacity(&credit, len)?;
@@ -301,7 +299,7 @@ impl<W: Write> HistoryWriter<W> {
             let batch = RecordBatch::try_new(Arc::clone(schema()), columns).map_err(invalid)?;
             let encode_bound = batch.get_array_memory_size().checked_add(4096)
                 .ok_or_else(|| invalid("Entity history page size overflow"))?;
-            let _encode = self.charge.budget().reserve(encode_bound)?;
+            let _encode = self.directory.budget().reserve(encode_bound)?;
             let (Some(low), Some(high)) = (low, high) else { return Err(invalid("History range has no rows")) };
             self.write_range(page, first, low, high, &batch)?;
         }
@@ -317,12 +315,8 @@ impl<W: Write> HistoryWriter<W> {
         }
         let first = u32::try_from(first).map_err(invalid)?;
         self.offset.checked_add(MAX_RANGE_BYTES as u64).ok_or_else(|| invalid("History range offset overflow"))?;
-        let lease = sole_grant(&mut self.charge)?;
-        if directory_end > lease.bytes() {
-            lease.grow_to((lease.bytes() * 2).min(MAX_ROOT_BYTES))?;
-        }
         if directory_end > self.directory.capacity() {
-            self.directory.try_reserve_exact(lease.bytes() - self.directory.len()).map_err(invalid)?;
+            self.directory.hold((self.directory.capacity() * 2).min(MAX_ROOT_BYTES))?;
         }
         let mut sink = RangeSink { sink: &mut self.sink, length: 0, digest: Sha256::new(), exceeded: false };
         let written = (|| {
@@ -337,7 +331,9 @@ impl<W: Write> HistoryWriter<W> {
         let rows = u32::try_from(batch.num_rows()).map_err(invalid)?;
         let range = HistoryRange { first: low, last: high, page, first_row: first, rows, offset: self.offset, length, digest: digest.into() };
         self.tiling.accept(&range.span(), u64::MAX).map_err(|fault| invalid(untiled(fault)))?;
-        range.put(&mut self.directory);
+        let mut entry = Vec::with_capacity(ENTRY_BYTES);
+        range.put(&mut entry);
+        self.directory.append(&entry)?;
         self.offset += u64::from(length);
         self.failed_range = false;
         Ok(())
@@ -348,7 +344,7 @@ impl<W: Write> HistoryWriter<W> {
         let count = ((self.directory.len() - HEADER_BYTES) / ENTRY_BYTES) as u32;
         self.directory.get_mut(HEADER_BYTES - 4..HEADER_BYTES).ok_or_else(|| invalid("Entity history directory has no header"))?
             .copy_from_slice(&count.to_le_bytes());
-        let root = HistoryRoot { offset: self.offset, length: self.directory.len() as u32, digest: Sha256::digest(&self.directory).into() };
+        let root = HistoryRoot { offset: self.offset, length: self.directory.len() as u32, digest: Sha256::digest(&self.directory[..]).into() };
         self.sink.write_all(&self.directory).map_err(invalid)?;
         self.sink.flush().map_err(invalid)?;
         Ok((self.sink, root))

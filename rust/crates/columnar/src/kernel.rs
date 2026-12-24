@@ -161,7 +161,7 @@ fn freeze_new_allocations(
     let draw_mut = Arc::get_mut(draw).ok_or_else(|| {
         Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Kernel draw reservation escaped before completion")
     })?;
-    draw_mut.shrink_to(new_total)?;
+    draw_mut.settle_to(new_total)?;
     let mut new_owners = BTreeMap::new();
     for (base, (backing, cap)) in new_allocs {
         let sub_reservation = draw_mut.split_off(cap)?;

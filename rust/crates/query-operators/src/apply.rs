@@ -43,7 +43,7 @@ pub fn document_batch(
     let (fields, arrays, fallback) = match document_fields(batch, positions, schema, &mut reservation, memory)? {
         Some((fields, arrays)) => (fields.into(), arrays, None),
         None => {
-            crate::sole(&mut reservation)?.shrink_to(base)?;
+            crate::sole(&mut reservation)?.settle_to(base)?;
             let projection = rtdb_columnar::gather::project_columns(batch, positions, rtdb_columnar::gather::SelectionCustody::Copy, memory)?;
             let output = crate::result::column_batch(schema, memory, projection)?;
             (output.as_record_batch().schema_ref().fields().clone(), output.as_record_batch().columns().to_vec(), output.schema_reservation().cloned())

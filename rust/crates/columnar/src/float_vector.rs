@@ -275,7 +275,7 @@ pub fn relayout<'a>(
     let row_bytes = len
         .checked_mul(4 * std::mem::size_of::<OutputRow<'_>>())
         .ok_or_else(size_error)?;
-    if charge.grow_to(bound.checked_add(row_bytes).ok_or_else(size_error)?).is_err() {
+    if charge.cover(bound.checked_add(row_bytes).ok_or_else(size_error)?).is_err() {
         return Ok(None);
     }
     let Some(rows) = (0..len)
@@ -294,7 +294,7 @@ pub fn relayout<'a>(
         return Ok(None);
     }
     let Some(array) = gather.finish()? else { return Ok(None); };
-    charge.shrink_to(array.get_array_memory_size())?;
+    charge.settle_to(array.get_array_memory_size())?;
     Ok(Some((array, scratch)))
 }
 

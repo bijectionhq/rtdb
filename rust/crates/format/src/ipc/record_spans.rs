@@ -83,7 +83,7 @@ impl RecordSpans {
         let descriptors = allocation_add(4096, allocation_mul(sources.len(), 512)?)?;
         let scratch = if data_type == &DataType::Boolean { rows.div_ceil(8) } else { 0 };
         let bound = allocation_add(descriptors, allocation_add(scratch, rows.div_ceil(8))?)?;
-        charge.grow_to(allocation_add(charge.bytes(), bound)?)?;
+        charge.extend(bound)?;
         self.nodes.push(arrow_ipc::FieldNode::new(
             i64::try_from(rows).map_err(invalid)?, i64::try_from(nulls).map_err(invalid)?,
         ));
@@ -157,8 +157,7 @@ impl RecordSpans {
         let mut offsets = Vec::<O>::new();
         if shared.is_none() {
             if reserve_offsets {
-                let charge = sole_grant(&mut self.charge)?;
-                charge.grow_to(allocation_add(charge.bytes(), bytes)?)?;
+                sole_grant(&mut self.charge)?.extend(bytes)?;
             }
             offsets.reserve_exact(count);
             offsets.push(O::usize_as(0));

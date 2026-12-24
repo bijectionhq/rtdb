@@ -184,7 +184,7 @@ impl ParameterTypes {
     pub fn from_scope(types: Vec<LogicalType>, scope: AllocationScope) -> Result<Arc<Self>> {
         let bytes = type_bytes(&types)?;
         let mut reservation = scope.into_reservation()?.ok_or_else(shared_reservation)?;
-        owned(&mut reservation)?.shrink_to(bytes)?;
+        owned(&mut reservation)?.settle_to(bytes)?;
         Ok(Arc::new(Self {
             types,
             _reservation: reservation,
@@ -393,7 +393,7 @@ impl LazyValue {
         let mut reservation = memory.reserve(bound()?)?;
         let value = read()?;
         owned(&mut reservation)?
-            .shrink_to(value.retained_bytes()?)?;
+            .settle_to(value.retained_bytes()?)?;
         Ok(&self
             .value
             .get_or_init(|| RetainedValue {

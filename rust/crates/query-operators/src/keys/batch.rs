@@ -441,7 +441,7 @@ impl<'a> Key<'a> {
                     .and_then(|bound| bound.checked_add(4 * size_of::<(usize, Cow<'_, Value>)>()))
                     .ok_or_else(size_error)?;
                 match &mut key._reservation {
-                    Some(reservation) => crate::sole(reservation)?.grow_to(bound)?,
+                    Some(reservation) => crate::sole(reservation)?.cover(bound)?,
                     None => key._reservation = Some(context.memory().reserve(bound)?),
                 }
                 let value = Cow::Owned(key.read_value(index)?);
@@ -732,7 +732,7 @@ impl DecodedKeys {
         let held = self.charge.as_ref().map_or(0, |charge| charge.bytes());
         let bytes = held.checked_add(additional).ok_or_else(size_error)?;
         let result = match &mut self.charge {
-            Some(charge) => crate::sole(charge)?.grow_to(bytes),
+            Some(charge) => crate::sole(charge)?.cover(bytes),
             None => memory.reserve(bytes).map(|charge| self.charge = Some(charge)),
         };
         match result {
@@ -806,7 +806,7 @@ impl BatchKeyIndex {
             .and_then(|bytes| bytes.checked_add(batch_bytes))
             .ok_or_else(size_error)?;
         let lease = crate::sole(&mut reservation)?;
-        lease.shrink_to(retained)?;
+        lease.settle_to(retained)?;
 
         let bytes = positions.len()
             .checked_mul(size_of::<(usize, usize)>())
@@ -824,7 +824,7 @@ impl BatchKeyIndex {
         let _scratch = context.memory().reserve(bytes)?;
         let rows: Vec<_> = positions.iter().map(|position| (position.item.item.batch, position.item.item.row)).collect();
         drop(positions);
-        lease.shrink_to(batch_bytes)?;
+        lease.settle_to(batch_bytes)?;
         let sources: Vec<_> = batches.iter().map(|(batch, _)| batch).collect();
         let columns: Vec<_> = (0..width).collect();
         gather_rows(&sources, &rows, &columns, GatherCustody::RetainSources, context.memory())
@@ -847,7 +847,7 @@ impl BatchKeyIndex {
         let bytes = Positions::allocation_bound(rows)?
             .checked_add(batches)
             .ok_or_else(size_error)?;
-        crate::sole(&mut self.reservation)?.grow_to(bytes)
+        crate::sole(&mut self.reservation)?.cover(bytes)
     }
 
     fn append(&mut self, batch: ColumnBatch, shape: BatchShape, hashes: &[u32]) -> Result<()> {
@@ -965,7 +965,7 @@ impl BatchKeyIndex {
         let bytes = batches.checked_mul(4 * size_of::<(ColumnBatch, BatchShape)>())
             .and_then(|batches| Positions::allocation_bound(rows).ok()?.checked_add(batches))
             .ok_or_else(size_error)?;
-        crate::sole(&mut self.reservation)?.grow_to(bytes)?;
+        crate::sole(&mut self.reservation)?.cover(bytes)?;
         let page = match *retained_source {
             Some((page, _)) => page,
             None => {
@@ -1117,7 +1117,7 @@ impl BatchKeyIndex {
                         .and_then(|keys| keys.checked_add(bytes))
                         .and_then(|base| base.checked_add(Positions::allocation_bound(next).ok()?))
                         .ok_or_else(size_error)?;
-                    crate::sole(&mut scratch)?.grow_to(key_bytes)?;
+                    crate::sole(&mut scratch)?.cover(key_bytes)?;
                     admitted = next;
                 }
                 current.push(u64::from(hash), 0, row)?;
@@ -1136,7 +1136,7 @@ impl BatchKeyIndex {
         drop((current.firsts, current_decoded));
         let remaining = picks.len().checked_mul(size_of::<(usize, usize)>())
             .and_then(|picks| picks.checked_add(bytes)).ok_or_else(size_error)?;
-        crate::sole(&mut scratch)?.shrink_to(remaining)?;
+        crate::sole(&mut scratch)?.settle_to(remaining)?;
         let compact = match positions {
             None if self.compact => select_keys(&batch, &picks, context.memory())?,
             _ => compact_group_key_columns(&batch, &picks, positions, context.memory())?,

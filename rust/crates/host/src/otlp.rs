@@ -85,7 +85,7 @@ impl Payload {
         let bytes = request.encode_to_vec();
         drop(request);
         if let Some(lease) = Arc::get_mut(&mut reservation) {
-            lease.shrink_to(bytes.capacity())?;
+            lease.settle_to(bytes.capacity())?;
         }
         Ok(Self {
             bytes,

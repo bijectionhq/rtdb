@@ -28,7 +28,7 @@ impl HeadMemory {
         let mut held = self.held.lock();
         if held.is_none() { *held = self.node.try_reserve(0); }
         let Some(charge) = held.as_mut().and_then(Arc::get_mut) else { return false };
-        if bytes >= charge.bytes() { charge.grow_to(bytes).is_ok() } else { charge.shrink_to(bytes).is_ok() }
+        charge.settle_to(bytes).is_ok()
     }
 
     /// Makes the charge `bytes`, or refuses the opening that needs them. `largest` is known once the root is read.

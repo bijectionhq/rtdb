@@ -4726,13 +4726,13 @@ class TransactionShellTests(ShellCase):
     def test_held_answer_changes_uses_authenticated_and_charged_membership_evidence(self):
         for law, original, replacement in (
             ("a held membership interest authenticates and charges the redeemed dependency before decoding under its scope",
-             "charge.grow_to(charge.bytes().saturating_add(body.len().saturating_mul(4)))?;", ""),
+             "charge.extend(body.len().saturating_mul(4))?;", ""),
             ("a held membership interest authenticates and charges the redeemed dependency before decoding under its scope",
              "let body = self.answers.redeem(handle).await?;", "let body = address;"),
             ("a recipe-backed interest authenticates the recipe and opens the retained answer",
              "Some(tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?)", "Some(recipe)"),
             ("a recipe-backed interest authenticates the recipe and opens the retained answer",
-             "charge.grow_to(charge.bytes().saturating_add(recipe.len().saturating_mul(4)))?;", ""),
+             "charge.extend(recipe.len().saturating_mul(4))?;", ""),
             ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
              "interest.evidence.check_context(self.id, self.state.incarnation, scope)?;", ""),
             ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",

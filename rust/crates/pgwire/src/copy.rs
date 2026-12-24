@@ -233,7 +233,7 @@ impl CopyInput {
             && frame_charge.bytes() >= body.capacity()
         {
             if body.capacity() > COPY_INPUT_SCRATCH_BYTES {
-                frame_charge.shrink_to(body.capacity())?;
+                frame_charge.settle_to(body.capacity())?;
                 input.reservation = charge;
             }
             input.bytes = body;

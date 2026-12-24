@@ -156,8 +156,7 @@ async fn build_batches_at(
             let predicates = match stacked {
                 Some(stacked) => {
                     for bound in stacked.bounds.iter() {
-                        let lease = crate::owned_charge(&mut state)?;
-                        lease.grow_to(lease.bytes().checked_add(*bound).ok_or_else(|| invalid(crate::errors::OPERATOR_SIZE, "Filter stages exceed addressable memory"))?)?;
+                        crate::owned_charge(&mut state)?.extend(*bound)?;
                         stage_analysis.push(input_execution.analysis.clone().map(|node| node as Arc<dyn rtdb_query_operators::trace::OperatorObservation>));
                         input = input.child(0)?;
                         input_execution = input_execution.child(0);
@@ -168,8 +167,7 @@ async fn build_batches_at(
                     let mut stages = vec![predicate.clone()];
                     while let Op::Filter { predicate, .. } = input.physical().operator() {
                         let bound = rtdb_plan::local_relation_allocation_bound(input.relation())?;
-                        let lease = crate::owned_charge(&mut state)?;
-                        lease.grow_to(lease.bytes().checked_add(bound).ok_or_else(|| invalid(crate::errors::OPERATOR_SIZE, "Filter stages exceed addressable memory"))?)?;
+                        crate::owned_charge(&mut state)?.extend(bound)?;
                         stages.push(predicate.clone());
                         stage_analysis.push(input_execution.analysis.clone().map(|node| node as Arc<dyn rtdb_query_operators::trace::OperatorObservation>));
                         input = input.child(0)?;

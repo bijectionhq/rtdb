@@ -732,12 +732,7 @@ fn finish_event_batch(
                 .ok_or_else(event_size)?;
         }
     }
-    let lease = sole_grant(&mut charge)?;
-    if non_put_bytes <= lease.bytes() {
-        lease.shrink_to(non_put_bytes)?;
-    } else {
-        lease.grow_to(non_put_bytes)?;
-    }
+    sole_grant(&mut charge)?.settle_to(non_put_bytes)?;
     FundedBatch::admit_transport(batch, charge, None)
 }
 
@@ -882,8 +877,7 @@ fn put_batch(
         .and_then(|bytes| bytes.checked_add(layout_bytes))
         .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(event_size)?;
     let mut reservation = if let Some(mut reservation) = copy {
-        let lease = sole_grant(&mut reservation)?;
-        if bound > lease.bytes() { lease.grow_to(bound)?; } else { lease.shrink_to(bound)?; }
+        sole_grant(&mut reservation)?.settle_to(bound)?;
         reservation
     } else { memory.reserve(bound)? };
     let fields = operation_fields(Some(documents.data_type().clone()), false);
@@ -903,7 +897,7 @@ fn put_batch(
     let batch = with_event_positions(batch, headers.iter().map(|header| header.position), None)?;
     let retained = batch.get_array_memory_size().checked_sub(shared_bytes)
         .and_then(|bytes| bytes.checked_add(layout_bytes)).ok_or_else(event_size)?;
-    sole_grant(&mut reservation)?.shrink_to(retained)?;
+    sole_grant(&mut reservation)?.settle_to(retained)?;
     if !shared { return FundedBatch::admit_transport(batch, reservation, None); }
 
     let credit = Credit::with_chunk(memory, 0);
@@ -1449,8 +1443,7 @@ pub fn copy_spill_event_ranges(
         let mut charge = memory.reserve(bound)?;
         let built = rtdb_columnar::copy_event_cells(&values, &picks)?;
         let retained = built.get_array_memory_size();
-        let grant = sole_grant(&mut charge)?;
-        if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
+        sole_grant(&mut charge)?.settle_to(retained)?;
         columns.push(FundedColumn::admit_transport(built, charge, None)?);
     }
     Ok(Some(FundedBatch::from_columns(Arc::clone(schema), columns, count)?.with_schema_reservation(schema_charge)))

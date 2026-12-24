@@ -2002,7 +2002,7 @@ class ProtocolsShellTests(ShellCase):
              "adapter_indexed_interest(selection, basis, positioned, now, &admission.scope,",
              "adapter_indexed_interest(selection, basis, positioned, now, &ReaderScope::Unrestricted,"),
             ("indexed Changes admits the registration scope and charges retained evidence before installation",
-             "charge.grow_to(charge.bytes().saturating_add(captured.saturating_mul(4)))", "Ok(())"),
+             "charge.extend(captured.saturating_mul(4))", "Ok(())"),
             ("indexed Changes captures from the preceding complete cut of a partial cursor",
              "let basis = after.position.saturating_sub(u64::from(after.event.is_some()));", "let basis = after.position;"),
         ):

@@ -102,15 +102,13 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
             Some(charge) => {
                 if appended.is_empty() {
                     let trailing = columns.len() - position;
-                    let bytes = trailing.checked_mul(size_of::<Arc<MemoryReservation>>())
-                        .and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(size_error)?;
-                    lease.grow_to(bytes)?;
+                    lease.extend(trailing.checked_mul(size_of::<Arc<MemoryReservation>>()).ok_or_else(size_error)?)?;
                     appended.reserve_exact(trailing);
                 }
                 appended.push(charge);
             }
             None if appended.is_empty() => {
-                lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
+                lease.extend(column.retained_bytes()?)?;
             }
             None => appended.push(memory.reserve(column.retained_bytes()?)?),
         }
@@ -191,7 +189,7 @@ fn history_vector<A: Array + 'static>(name: &str, len: usize, cell_bytes: usize,
     let bytes = array.get_array_memory_size().checked_add(field.size())
         .and_then(|bytes| bytes.checked_add(logical_bytes)).ok_or_else(size_error)?;
     let lease = Arc::get_mut(&mut charge).ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_SIZE, "A history column's charge is shared"))?;
-    if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
+    lease.settle_to(bytes)?;
     Ok((Column::Arrow { array, field, logical: Some(logical) }, charge))
 }
 

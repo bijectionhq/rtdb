@@ -470,7 +470,7 @@ impl ChangeFeedPort for FeedPort {
         let interest = attachment.adapter_indexed_interest(selection, basis, positioned, now, &admission.scope, &self.opened.cancellation, report)
             .await.map_err(|error| refusal_of(&error))?;
         let captured = interest.captured_bytes().map_err(|error| refusal_of(&error))?;
-        charge.grow_to(charge.bytes().saturating_add(captured.saturating_mul(4)))
+        charge.extend(captured.saturating_mul(4))
             .map_err(|_| crate::protocol::change_feed::change_feed_bytes_refusal())?;
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = head.cut().system_time;

@@ -31,7 +31,7 @@ pub fn batch_from_packed_list(
     };
     let metadata_bound = occupied(&field)?.checked_add(field.size().checked_mul(8).ok_or_else(size_error)?)
         .ok_or_else(size_error)?;
-    let logical = if metadata_bound <= lease.bytes() || lease.grow_to(metadata_bound).is_ok() {
+    let logical = if lease.cover(metadata_bound).is_ok() {
         rtdb_columnar::from_field(&field).ok().filter(|ty| {
             *ty != LogicalType::Nothing && rtdb_columnar::execution_type(ty) == *ty
         })

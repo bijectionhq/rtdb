@@ -132,7 +132,7 @@ impl RegexProgram {
         let capture_cache = checked_mul(2 * QUERY_NFA_LIMIT, regex.captures_len())?;
         Arc::get_mut(&mut reservation)
             .ok_or_else(|| pattern_limit("A regex reservation is already shared"))?
-            .grow_to(checked_add(QUERY_PROGRAM_BYTES, capture_cache)?)?;
+            .cover(checked_add(QUERY_PROGRAM_BYTES, capture_cache)?)?;
         Ok(Self {
             regex,
             _reservation: reservation,

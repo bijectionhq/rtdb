@@ -4,7 +4,7 @@ use bytes::Bytes;
 use http::{HeaderMap, StatusCode};
 use http_body_util::BodyExt;
 use hyper::body::{Body, Frame, Incoming};
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_net::timeout;
 use rtdb_value::error::{Anomaly, Result};
@@ -127,22 +127,16 @@ impl HttpStream {
 
     /// Collects the remaining bounded body and charges the allocation until its last clone drops.
     pub async fn bytes(mut self) -> Result<Bytes> {
-        let mut reservation = self.memory.reserve(0)?;
         let limit = self.remaining;
-        let mut body = Vec::new();
+        let mut body = PaidVec::new(&self.memory);
         while let Some(chunk) = self.read_data().await? {
             let needed = body.len() + chunk.len();
             if needed > body.capacity() {
-                let size = needed.max(body.capacity().saturating_mul(2).min(limit));
-                let Some(held) = Arc::get_mut(&mut reservation) else {
-                    return Err(Anomaly::from_code(crate::errors::OUTBOUND_HTTP, "The memory of an HTTP response is shared before the response is complete"));
-                };
-                held.grow_to(size)?;
-                body.try_reserve_exact(size - body.len()).map_err(|_| response_too_large())?;
+                body.hold(needed.max(body.capacity().saturating_mul(2).min(limit)))?;
             }
-            body.extend_from_slice(&chunk);
+            body.append(&chunk)?;
         }
-        Ok(Bytes::from_owner(Charged { bytes: body, _reservation: reservation }))
+        Ok(Bytes::from_owner(body))
     }
 
     pub async fn json<T: serde::de::DeserializeOwned>(self) -> Result<T> {

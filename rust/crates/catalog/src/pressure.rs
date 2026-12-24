@@ -158,7 +158,7 @@ impl UnpublishedBudget {
             return Err(WritePressure::UnpublishedBytes.into_anomaly());
         }
         let to = usize::try_from(to).map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())?;
-        reservation.grow_to(to).map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())
+        reservation.cover(to).map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())
     }
 }
 
@@ -226,7 +226,7 @@ impl Admission {
             match &self.scope {
                 Scope::Unpublished { budget, .. } => budget.grow(&mut self.reservation, charged)
                     .map_err(|_| budget.limits.refuse(charged))?,
-                Scope::Erasing { .. } | Scope::Read | Scope::Typed => self.reservation.grow_to(usize::try_from(charged)
+                Scope::Erasing { .. } | Scope::Read | Scope::Typed => self.reservation.cover(usize::try_from(charged)
                     .map_err(|_| Anomaly::from_code(crate::errors::READ_ADMISSION, "A read's charge exceeds addressable memory"))?)?,
             }
         }
@@ -249,7 +249,7 @@ impl Admission {
                 |limits| limits.refuse(u64::MAX),
             ));
         };
-        self.reservation.grow_to(target).map_err(|error| match limits {
+        self.reservation.cover(target).map_err(|error| match limits {
             Some(limits) if error.is_memory_exhausted() => limits.refuse(target as u64),
             _ => error,
         })
@@ -302,7 +302,7 @@ impl Admission {
             Scope::Unpublished { batch, .. } => (*batch).max(bytes),
             Scope::Erasing { .. } | Scope::Read | Scope::Typed => 0,
         };
-        self.reservation.shrink_to(usize::try_from(retained)
+        self.reservation.settle_to(usize::try_from(retained)
             .map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())?)?;
         self.charged = 0;
         Ok(self)
@@ -317,7 +317,7 @@ impl Admission {
         if matches!(self.scope, Scope::Typed) {
             let keep = usize::try_from(self.charged).unwrap_or(usize::MAX);
             if keep < self.reservation.bytes() {
-                self.reservation.shrink_to(keep).expect("released typed read charge fits reservation");
+                self.reservation.settle_to(keep).expect("released typed read charge fits reservation");
             }
         }
     }

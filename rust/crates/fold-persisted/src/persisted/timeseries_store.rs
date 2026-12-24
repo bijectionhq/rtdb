@@ -193,7 +193,7 @@ impl PersistedTimeSeriesBlock {
         }
         let held = block.estimated_memory_bytes();
         if let Some(own) = Arc::get_mut(&mut reservation) {
-            if held <= own.bytes() { own.shrink_to(held)?; } else { own.grow_to(held)?; }
+            own.settle_to(held)?;
         }
         Ok((block, reservation))
     }

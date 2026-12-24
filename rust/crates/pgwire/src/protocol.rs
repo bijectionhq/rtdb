@@ -186,7 +186,7 @@ impl ResultLayout {
         let retained = types.iter().try_fold(base, |bytes, ty| {
             bytes.checked_add(ty.retained_bytes()?).ok_or_else(overflow)
         })?;
-        Arc::get_mut(&mut reservation).ok_or_else(|| protocol("A result layout's charge is shared"))?.shrink_to(retained)?;
+        Arc::get_mut(&mut reservation).ok_or_else(|| protocol("A result layout's charge is shared"))?.settle_to(retained)?;
         Ok(Self { schema: Arc::clone(schema), types, _reservation: reservation })
     }
 }

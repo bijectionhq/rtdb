@@ -1888,7 +1888,7 @@ async fn versions_where(
                 let header = events.header(row)?;
                 let charge = Arc::get_mut(&mut found._memory)
                     .ok_or_else(|| invalid(crate::errors::PAGE_METADATA, "An erase selection shares its charge before it is whole"))?;
-                charge.grow_to(charge.bytes().saturating_add(128))?;
+                charge.extend(128)?;
                 found.versions.entry(header.iid).or_default().insert(EraseMark {
                     time: header.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal(),
                 });

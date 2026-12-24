@@ -82,7 +82,7 @@ fn list_parameter_batch(
     }
     let logical = rtdb_columnar::from_field(child)?;
     let metadata = logical.retained_bytes()?.checked_add(512).ok_or_else(rtdb_columnar::size_error)?;
-    crate::sole(&mut reservation)?.shrink_to(metadata)?;
+    crate::sole(&mut reservation)?.settle_to(metadata)?;
     let bound = array.get_array_memory_size().checked_add(4096).ok_or_else(rtdb_columnar::size_error)?;
     let holds_unused_buffers = array.to_data().get_slice_memory_size().is_ok_and(|visible| {
         array.get_buffer_memory_size() > visible.saturating_mul(2).saturating_add(4096)

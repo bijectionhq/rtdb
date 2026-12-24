@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::MemoryBudget, paid::PaidVec};
 use rtdb_columnar::FundedBatch;
 use rtdb_fold_persisted::read::Read;
 use rtdb_domain::claim::ClaimReads;
@@ -144,21 +144,13 @@ pub trait Resolver: Send + Sync {
 
 /// Funded batches from the same statement execution that staged a mutation.
 pub struct ReturnedRows {
-    batches: Vec<FundedBatch>,
-    reservation: Arc<MemoryReservation>,
+    batches: PaidVec<FundedBatch>,
 }
 
 impl ReturnedRows {
-    pub fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { batches: Vec::new(), reservation: memory.reserve(0)? })
-    }
+    pub fn new(memory: &Arc<MemoryBudget>) -> Self { Self { batches: PaidVec::new(memory) } }
 
-    pub fn push(&mut self, batch: FundedBatch) -> Result<()> {
-        let reservation = Arc::get_mut(&mut self.reservation).ok_or_else(crate::overflow)?;
-        reservation.grow_to(reservation.bytes().saturating_add(2 * size_of::<FundedBatch>()))?;
-        self.batches.push(batch);
-        Ok(())
-    }
+    pub fn push(&mut self, batch: FundedBatch) -> Result<()> { self.batches.push(batch) }
 
     pub fn batches(&self) -> &[FundedBatch] { &self.batches }
 }

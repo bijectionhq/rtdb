@@ -134,7 +134,7 @@ fn try_eval_predicate_selection_serial(
     // caller.
     let lease = crate::sole(&mut reservation)?;
     let bound = PredicateSelection::bitmap_bound(len);
-    if bound > lease.bytes() && let Err(error) = lease.grow_to(bound) {
+    if let Err(error) = lease.cover(bound) {
         if error.is_memory_exhausted() {
             return Ok(None);
         }

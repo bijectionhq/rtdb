@@ -218,7 +218,7 @@ async fn cancelling_a_dispatched_fragment_consumes_the_local_alternative() {
             FragmentDepth::new(1).ok()
         }
 
-        async fn dispatch(&self, _: &ScanFragment) -> Result<Option<Vec<u8>>> {
+        async fn dispatch(&self, _: &ScanFragment, _: &Arc<MemoryBudget>) -> Result<Option<rtdb_query_scan::FragmentReply>> {
             std::future::pending().await
         }
     }

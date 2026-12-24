@@ -98,7 +98,7 @@ where
         })?.ok_or(CopyInputError::Framing("Missing Arrow file message"))?;
         bound.add_message(bytes, !dictionary)?;
     }
-    sole_grant(&mut decoder)?.grow_to(bound.total()?)?;
+    sole_grant(&mut decoder)?.cover(bound.total()?)?;
     let layout = layout?;
     let ranges = retained_ranges(&file, &decoder);
     let reader = ArrowFile::from_copy_file(file, footer, start, layout, ranges)?;

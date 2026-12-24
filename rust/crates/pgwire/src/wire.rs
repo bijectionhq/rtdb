@@ -125,7 +125,7 @@ impl<R: AsyncRead + Unpin> Reader<R> {
             {
                 // Growing can hold the old allocation beside the new one while it copies.
                 let _moved = self.memory.reserve(held)?;
-                Arc::get_mut(&mut charge).ok_or_else(|| protocol("A message's charge is shared"))?.grow_to(next)?;
+                Arc::get_mut(&mut charge).ok_or_else(|| protocol("A message's charge is shared"))?.cover(next)?;
                 body.reserve_exact(next - held);
                 body.resize(next, 0);
             }

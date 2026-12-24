@@ -806,7 +806,7 @@ impl CollectionVectors {
             .and_then(|bytes| bytes.checked_add(groups.checked_mul(96)?))
             .and_then(|bytes| bytes.checked_add((self.batches.len() + 1).checked_mul(4 * std::mem::size_of::<ColumnBatch>())?))
             .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "List aggregate allocation overflow"))?;
-        crate::sole(&mut self.reservation)?.grow_to(bytes)
+        crate::sole(&mut self.reservation)?.cover(bytes)
     }
 
     async fn finish(mut self, groups: usize, aggregate: &AggregateExpr, output: &rtdb_plan::Field,

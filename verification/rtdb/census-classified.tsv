@@ -1754,7 +1754,6 @@ rust/crates/query-operators/src/lib.rs	admit_matches	shell	words the refusal tha
 rust/crates/query-operators/src/materialized.rs	new	shell	opens the spilled file for reading
 rust/crates/query-operators/src/window.rs	shifted_span	shell	passes the group and the shift to verified `window_target::run_span` and converts the widths
 rust/crates/query-scan/src/bound_merge.rs	next_batch	shell	reads the input that verified `bound_tie::turn` names; open callees: front_mut (query-scan/src/scan_parts.rs), next_batch (this file)
-rust/crates/query-scan/src/fragment.rs	dispatch_reply	shell	dispatches the fragment once and retains the reply; open callees: dispatch (query-scan/src/scan_parts.rs), from_vec (keys/src/keyrings.rs)
 rust/crates/query/src/catalog_relation.rs	open_system_scan	shell	require_system_relation decides; then the cursor is made; open callees: require_system_relation (query/src/context/snapshot.rs)
 rust/crates/query/src/context.rs	check_cancelled	shell	check_cancellation decides; open callees: check_cancellation (this file)
 rust/crates/query/src/context.rs	create_spill	shell	creates one spill file
@@ -1938,7 +1937,6 @@ rust/crates/session/src/node_runtime.rs	query_instant	shell	passes the call on w
 rust/crates/session/src/node_runtime.rs	reopen	shell	passes the call on with its own arguments
 rust/crates/session/src/node_runtime.rs	reserve_open	shell	passes the call on with its own arguments
 rust/crates/session/src/node_runtime.rs	runtime_now	shell	reads the clock
-rust/crates/session/src/node_runtime.rs	scan_fragment	shell	takes the bytes of scan_fragment_retained; open callees: scan_fragment_retained (this file)
 rust/crates/session/src/node_runtime.rs	session	shell	passes the call to SessionPlacement::open; open callees: open (session/src/portable.rs)
 rust/crates/session/src/node_runtime.rs	shutdown	shell	passes the call on with its own arguments
 rust/crates/session/src/node_runtime.rs	try_reserve_attachment_open	shell	ensure_open decides; then the placement reserves; open callees: ensure_open (this file), try_reserve_open (database/src/attached/driver.rs)
@@ -1951,7 +1949,6 @@ rust/crates/session/src/portable.rs	digest	shell	encodes the floor and takes its
 rust/crates/session/src/scan_dispatch.rs	answer	shell	waits for the task; a task that stopped becomes an error; open callees: task_stopped (effects/src/lib.rs)
 rust/crates/session/src/scan_dispatch.rs	depth	shell	passes the call on with its own arguments
 rust/crates/session/src/scan_dispatch.rs	dispatch	shell	passes the call on with its own arguments
-rust/crates/session/src/scan_dispatch.rs	dispatch_reply	shell	passes the call on with its own arguments
 rust/crates/session/src/scan_dispatch.rs	drop	shell	aborts the task
 rust/crates/session/src/scan_dispatch.rs	start	shell	spawns the work and waits for its answer
 rust/crates/session/src/scoped_writer.rs	from_request	shell	wraps the answer of OrderedTransaction::from_native; open callees: from_native (database/src/transaction.rs)

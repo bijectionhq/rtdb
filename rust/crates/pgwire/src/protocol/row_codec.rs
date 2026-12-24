@@ -62,9 +62,9 @@ impl DataRow {
         let maximum = current.checked_mul(2).ok_or_else(overflow)?.max(needed).max(32);
         let lease = Arc::get_mut(&mut self.reservation)
             .ok_or_else(|| protocol("A result row's charge is shared"))?;
-        lease.grow_to(maximum.checked_add(current).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
+        lease.cover(maximum.checked_add(current).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
         self.bytes.try_reserve_exact(maximum - self.bytes.len()).map_err(|_| overflow())?;
-        lease.shrink_to(self.bytes.capacity().checked_add(256).ok_or_else(overflow)?)
+        lease.settle_to(self.bytes.capacity().checked_add(256).ok_or_else(overflow)?)
     }
 
     pub(super) fn null_cell(&mut self) -> Result<()> {

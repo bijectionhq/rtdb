@@ -479,16 +479,8 @@ impl MemoryReservation {
     pub fn budget(&self) -> &Arc<MemoryBudget> { &self.budget }
     pub fn backing(&self) -> &[Arc<Self>] { &self.backing }
 
-    /// - Admits additional bytes through this lease and every ancestor before the caller allocates them.
-    /// - Requires a total at least as large as the held bytes; allocations are not resized.
-    /// - An admission failure preserves retained bytes and lease sizes; ancestor peaks may record temporary admission.
-    pub fn grow_to(&mut self, bytes: usize) -> Result<()> {
-        let additional = bytes.checked_sub(self.bytes())
-            .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SHRINK, "Reservation growth requires at least the held bytes"))?;
-        self.extend(additional)
-    }
-
     /// Takes `more` bytes beside those it holds, before the caller allocates them.
+    /// A refusal leaves every charge as it was; the peaks of ancestors may record what a refused claim held for a moment.
     pub fn extend(&mut self, more: usize) -> Result<()> {
         self.held.extend(more, &mut Chain(&self.budget)).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
     }
@@ -499,7 +491,7 @@ impl MemoryReservation {
     }
 
     /// Holds exactly `bytes`: what an estimate had too much goes back, and what it lacked is taken. The bytes must cover every
-    /// allocation retained under this lease.
+    /// allocation retained under this lease. A total within what is held is never refused, and the recorded peaks stay.
     pub fn settle_to(&mut self, bytes: usize) -> Result<()> {
         self.held.settle(bytes, &mut Chain(&self.budget)).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
     }
@@ -515,17 +507,6 @@ impl MemoryReservation {
     /// Gives back what `entries` of a container do not need.
     pub(crate) fn trim_room(&mut self, room: &mut Room, entries: usize, kind: Kind) {
         room.trim(entries, kind, &mut self.held, &mut Chain(&self.budget));
-    }
-
-    /// Releases excess capacity from this lease and its parent leases without lowering recorded peaks.
-    /// The requested bytes must cover every allocation retained under this lease; this method does not resize allocations.
-    /// Requesting more than the held bytes returns an error without changing any counters.
-    pub fn shrink_to(&mut self, bytes: usize) -> Result<()> {
-        if bytes > self.bytes() {
-            return Err(Anomaly::from_code(crate::errors::RESERVATION_GROWTH, "A memory reservation can only shrink"));
-        }
-        self.keep(bytes);
-        Ok(())
     }
 
     /// Transfers part of this grant to an independently released reservation for storage with independent backing.

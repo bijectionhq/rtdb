@@ -160,7 +160,7 @@ impl MeteredBody {
         if let Some((was_large, charge)) = &mut self.charge && *was_large == large
             && let Some(charge) = Arc::get_mut(charge)
         {
-            return if bytes >= charge.bytes() { charge.grow_to(bytes) } else { charge.shrink_to(bytes) }.map_err(anomaly);
+            return charge.settle_to(bytes).map_err(anomaly);
         }
         let charge = self.memory.of_size(bytes).reserve(bytes).map_err(anomaly)?;
         self.charge = Some((large, charge));

@@ -129,22 +129,16 @@ impl Credit {
         let shortfall = bytes - state.available;
         let chunk = self.inner.chunk_bytes;
         let desired_add = if chunk == 0 { shortfall } else { shortfall.max(chunk) };
-        let current_reserved = state.reservation.bytes();
-        if let Some(desired_total) = current_reserved.checked_add(desired_add) {
-            match state.reservation.grow_to(desired_total) {
-                Ok(()) => {
-                    state.available = desired_add - shortfall;
-                    state.in_use = new_in_use;
-                    return Ok(());
-                }
-                Err(error) if desired_add == shortfall => return Err(error),
-                Err(_) => {}
+        match state.reservation.extend(desired_add) {
+            Ok(()) => {
+                state.available = desired_add - shortfall;
+                state.in_use = new_in_use;
+                return Ok(());
             }
-        } else if desired_add == shortfall {
-            return Err(allocation_size_overflow());
+            Err(error) if desired_add == shortfall => return Err(error),
+            Err(_) => {}
         }
-        let exact_total = current_reserved.checked_add(shortfall).ok_or_else(allocation_size_overflow)?;
-        state.reservation.grow_to(exact_total)?;
+        state.reservation.extend(shortfall)?;
         state.available = 0;
         state.in_use = new_in_use;
         Ok(())
@@ -165,12 +159,12 @@ impl Credit {
         if chunk == 0 {
             state.available = 0;
             let target = state.in_use;
-            let _ = state.reservation.shrink_to(target);
+            let _ = state.reservation.settle_to(target);
         } else if state.available >= chunk {
             let keep = state.available % chunk;
             state.available = keep;
             let target = state.in_use + keep;
-            let _ = state.reservation.shrink_to(target);
+            let _ = state.reservation.settle_to(target);
         }
     }
 
@@ -180,7 +174,7 @@ impl Credit {
         if state.available != 0 {
             state.available = 0;
             let target = state.in_use;
-            let _ = state.reservation.shrink_to(target);
+            let _ = state.reservation.settle_to(target);
         }
     }
 
@@ -193,7 +187,7 @@ impl Credit {
                 if state.available != 0 {
                     state.available = 0;
                     let target = state.in_use;
-                    let _ = state.reservation.shrink_to(target);
+                    let _ = state.reservation.settle_to(target);
                 }
                 Ok(Arc::new(state.reservation))
             }

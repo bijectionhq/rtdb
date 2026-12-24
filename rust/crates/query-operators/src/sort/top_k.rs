@@ -435,7 +435,7 @@ impl TopKHeap {
         drop(self.key_columns);
         let source_bytes = self.sources.capacity().saturating_mul(size_of::<Option<Source>>());
         let lease = crate::sole(&mut self.reservation)?;
-        lease.shrink_to(source_bytes.saturating_add(256))?;
+        lease.settle_to(source_bytes.saturating_add(256))?;
         lease.absorb(crate::sole(&mut output)?)?;
         Ok(MemoryRun {
             batches: self.sources,

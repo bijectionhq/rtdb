@@ -14,12 +14,8 @@ impl ScanFragmenter for ScanDispatch {
         self.0.depth(database, table, bytes)
     }
 
-    async fn dispatch(&self, fragment: &ScanFragment) -> Result<Option<Vec<u8>>> {
-        self.0.dispatch(fragment).await
-    }
-
-    async fn dispatch_reply(&self, fragment: &ScanFragment, memory: &Arc<MemoryBudget>) -> Result<Option<FragmentReply>> {
-        self.0.dispatch_reply(fragment, memory).await
+    async fn dispatch(&self, fragment: &ScanFragment, memory: &Arc<MemoryBudget>) -> Result<Option<FragmentReply>> {
+        self.0.dispatch(fragment, memory).await
     }
 
     fn start(&self, work: FragmentDispatch) -> FragmentDispatch {

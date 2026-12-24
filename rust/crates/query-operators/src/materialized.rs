@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_lock::Mutex;
 use async_trait::async_trait;
-use rtdb_budget::memory::MemoryReservation;
+use rtdb_budget::{memory::MemoryReservation, paid::PaidVec};
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, poll_nested_batch};
 use rtdb_plan::{MaterializedBinding, Schema};
 use rtdb_value::error::{Anomaly, Result};
@@ -69,38 +69,12 @@ impl BindingScope {
     }
 }
 
-struct BufferedReplay {
-    pages: Vec<ColumnBatch>,
-    reservation: Arc<MemoryReservation>,
-}
-
-impl BufferedReplay {
-    fn push(&mut self, page: ColumnBatch) -> Result<()> {
-        if self.pages.len() == self.pages.capacity() {
-            let capacity = self
-                .pages
-                .capacity()
-                .checked_mul(2)
-                .map(|n| n.max(1))
-                .and_then(|n| n.checked_mul(std::mem::size_of::<ColumnBatch>()))
-                .ok_or_else(materialized_size)?;
-            let lease = crate::sole(&mut self.reservation)?;
-            lease.grow_to(capacity)?;
-            self.pages.reserve_exact(capacity / std::mem::size_of::<ColumnBatch>() - self.pages.len());
-        }
-        self.pages.push(page);
-        Ok(())
-    }
-}
-
-fn materialized_size() -> Anomaly { invalid(crate::errors::MATERIALIZED_SIZE, "Materialized pages exceed addressable memory") }
-
 fn cancelled() -> Anomaly {
     Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query cancelled")
 }
 
 #[derive(Clone)]
-enum Replay { Memory(Arc<BufferedReplay>), Spill(Arc<SpillFile>) }
+enum Replay { Memory(Arc<PaidVec<ColumnBatch>>), Spill(Arc<SpillFile>) }
 
 enum State {
     Unopened { input: BoxBatchCursor, schema: Schema },
@@ -139,7 +113,7 @@ impl ReplayBinding {
         let schema = Arc::new(schema);
         let spill_rows = self.context.materialized_spill_rows();
         let memory_bytes = self.context.materialized_memory_bytes();
-        let mut buffered = BufferedReplay { pages: Vec::new(), reservation: memory.reserve(0)? };
+        let mut buffered = PaidVec::new(memory);
         let mut rows = 0usize;
         let mut bytes = 0usize;
         while let Some(batch) = self.next_batch(&mut input).await? {
@@ -155,11 +129,10 @@ impl ReplayBinding {
             };
             if let Some(batch) = spill {
                 let mut writer = self.context.create_spill().await?;
-                for batch in buffered.pages.into_iter().chain(std::iter::once(batch)) {
+                for batch in buffered.into_iter().chain(std::iter::once(batch)) {
                     self.context.check_cancelled()?;
                     writer.write_columns(batch, Arc::clone(&schema), memory).await?;
                 }
-                drop(buffered.reservation);
                 while let Some(batch) = self.next_batch(&mut input).await? {
                     writer.write_columns(batch, Arc::clone(&schema), memory).await?;
                 }
@@ -179,7 +152,7 @@ impl ReplayBinding {
 }
 
 struct MemoryReference {
-    replay: Arc<BufferedReplay>,
+    replay: Arc<PaidVec<ColumnBatch>>,
     context: Arc<dyn MaterializedWork>,
     next: usize,
 }
@@ -188,7 +161,7 @@ struct MemoryReference {
 impl BatchCursor for MemoryReference {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         self.context.check_cancelled()?;
-        let Some(batch) = self.replay.pages.get(self.next) else { return Ok(None); };
+        let Some(batch) = self.replay.get(self.next) else { return Ok(None); };
         let batch = batch.try_clone(self.context.memory())?;
         self.next += 1;
         Ok(Some(batch))

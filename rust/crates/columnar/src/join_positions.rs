@@ -45,7 +45,7 @@ fn grow(held: &mut Option<Arc<MemoryReservation>>, capacity: usize, limit: usize
     let replacement = capacity.checked_mul(item).ok_or_else(size_error)?;
     let replacement = (replacement != 0).then(|| memory.reserve(replacement)).transpose()?;
     if let Some(reservation) = held {
-        crate::memory::sole_charge(reservation)?.grow_to(bytes)?;
+        crate::memory::sole_charge(reservation)?.cover(bytes)?;
     } else {
         *held = Some(memory.reserve(bytes)?);
     }

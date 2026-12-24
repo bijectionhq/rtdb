@@ -159,8 +159,7 @@ impl ReadAdmission {
         self.bytes(count.checked_mul(size_of::<T>()).ok_or_else(read_overflow)?)
     }
     fn bytes(&mut self, bytes: usize) -> Result<()> {
-        let total = self.0.bytes().checked_add(bytes).ok_or_else(read_overflow)?;
-        Arc::get_mut(&mut self.0).ok_or_else(|| invalid("A Transit decode shares its reservation"))?.grow_to(total)
+        Arc::get_mut(&mut self.0).ok_or_else(|| invalid("A Transit decode shares its reservation"))?.extend(bytes)
     }
     /// Room for the next of `count` declared items. It grows with the items that were read, so a count that the input does not
     /// keep claims nothing.

@@ -61,7 +61,7 @@ pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iter
     let picks = rows.map(|row| (0, row)).collect::<Vec<_>>();
     let output = copy_selected_cells(&[array], &picks)?;
     let lease = crate::memory::sole_charge(&mut reservation)?;
-    lease.shrink_to(output.get_array_memory_size())?;
+    lease.settle_to(output.get_array_memory_size())?;
     Ok((output, reservation))
 }
 

@@ -72,9 +72,9 @@ async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
     impl ScanFragmenter for Replica {
         fn depth(&self, _: &str, _: &TableRef, _: u64) -> Option<FragmentDepth> { FragmentDepth::new(1).ok() }
 
-        async fn dispatch(&self, fragment: &ScanFragment) -> Result<Option<Vec<u8>>> {
+        async fn dispatch(&self, fragment: &ScanFragment, _: &Arc<MemoryBudget>) -> Result<Option<rtdb_query_scan::FragmentReply>> {
             match evaluate_fragment(Arc::clone(&self.context), fragment).await {
-                Ok(bytes) => Ok(Some(bytes)),
+                Ok(bytes) => Ok(Some(Box::pin(std::future::ready(Ok(bytes))))),
                 Err(error) => {
                     if error.code.name == "rtdb.query/fragment-basis" { self.refusals.fetch_add(1, Ordering::Relaxed); }
                     Err(error)
@@ -122,15 +122,20 @@ async fn a_delegated_scan_preserves_definite_refusals() {
     impl ScanFragmenter for Peer {
         fn depth(&self, _: &str, _: &TableRef, _: u64) -> Option<FragmentDepth> { FragmentDepth::new(1).ok() }
 
-        async fn dispatch(&self, _: &ScanFragment) -> Result<Option<Vec<u8>>> {
+        async fn dispatch(&self, _: &ScanFragment, memory: &Arc<MemoryBudget>) -> Result<Option<rtdb_query_scan::FragmentReply>> {
+            let answered = |bytes: &[u8]| -> Result<Option<rtdb_query_scan::FragmentReply>> {
+                let mut reply = rtdb_format::FragmentBytes::new(memory);
+                std::io::Write::write_all(&mut reply, bytes).unwrap();
+                Ok(Some(Box::pin(std::future::ready(Ok(reply)))))
+            };
             match self.0 {
                 Answer::Declined => Ok(None),
                 Answer::Unavailable => Err(Anomaly::from_code(rtdb_value::error::Code::new("test/peer-down", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "The fragment's reader is down")),
                 Answer::Refused(code) => Err(Anomaly::from_code(rtdb_value::error::Code::new(code, rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "The captured cut refused the read")),
                 Answer::Faulted => Err(Anomaly::from_code(rtdb_value::error::Code::new("test/peer-fault", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "The fragment's reader failed")),
-                Answer::Empty => Ok(Some(Vec::new())),
+                Answer::Empty => answered(&[]),
                 Answer::Late(_) => unreachable!(),
-                Answer::Corrupt => Ok(Some(vec![0, 0, 0, 0, 0, 0, 0, 4, 0xff, 0xff, 0xff, 0xff])),
+                Answer::Corrupt => answered(&[0, 0, 0, 0, 0, 0, 0, 4, 0xff, 0xff, 0xff, 0xff]),
             }
         }
 
@@ -214,7 +219,7 @@ async fn a_cold_fragment_sends_selected_fixed_lists_as_arrow() {
 
     let wire = evaluate_fragment(context, &fragment).await.unwrap();
 
-    let (length, bytes) = wire.split_first_chunk::<8>().unwrap();
+    let (length, bytes) = wire.as_slice().split_first_chunk::<8>().unwrap();
     assert_eq!(u64::from_be_bytes(*length) as usize, bytes.len());
     assert!(bytes.len() < width);
     let mut reader = arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(bytes), None).unwrap();
@@ -280,7 +285,7 @@ async fn a_fragment_filters_visible_versions_before_copying_wide_payloads() {
                 timezone: "UTC".into(),
             };
             let wire = evaluate_fragment(Arc::clone(&context), &fragment).await.unwrap();
-            let (length, bytes) = wire.split_first_chunk::<8>().unwrap();
+            let (length, bytes) = wire.as_slice().split_first_chunk::<8>().unwrap();
             assert_eq!(u64::from_be_bytes(*length) as usize, bytes.len());
             let mut reader = arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(bytes), None).unwrap();
             let batch = reader.next().unwrap().unwrap();
@@ -321,7 +326,7 @@ async fn a_delegated_predicate_preserves_short_circuit_and_reached_errors() {
     };
     fragment.scan.predicates = vec![predicate(BinaryOp::NotEq)];
     let wire = evaluate_fragment(Arc::clone(&context), &fragment).await.unwrap();
-    let (length, bytes) = wire.split_first_chunk::<8>().unwrap();
+    let (length, bytes) = wire.as_slice().split_first_chunk::<8>().unwrap();
     assert_eq!(u64::from_be_bytes(*length) as usize, bytes.len());
     let mut reader = arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(bytes), None).unwrap();
     let batch = reader.next().unwrap().unwrap();

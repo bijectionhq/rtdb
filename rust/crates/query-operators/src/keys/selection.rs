@@ -95,7 +95,7 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
         }
         descriptors = 0;
     }
-    lease.shrink_to(metadata.checked_add(descriptors).ok_or_else(size_error)?)?;
+    lease.settle_to(metadata.checked_add(descriptors).ok_or_else(size_error)?)?;
     Ok(Some(ColumnBatch::from_funded_parts(columns, rows.len(), reservation, appended)))
 }
 

@@ -10,13 +10,11 @@ A `MemoryReservation` keeps its budget chain alive until the final shared lease 
 `MemoryBudget::reservation_lease_count` exposes the number of reservation controls a successful reserve creates across that immutable chain, including zero-byte reservations.
 The read-only query allocates nothing and changes no counters; callers can combine an explicit per-control native allowance with payload demand before admission.
 It does not specify allocator-exact control sizes or change the requested-byte accounting contract.
-Exclusive `shrink_to` releases excess bytes from that chain without lowering peaks; attempts to grow the lease fail before changing counters.
-Exclusive `grow_to` admits only the additional bytes through the same budget chain before the caller expands its allocation.
-`extend` takes bytes beside those held, `cover` holds at least a total and `settle_to` exactly one; new callers use these three.
-A growing vector, hash set or ordered set is a `paid::PaidVec`, `PaidHashSet` or `PaidTreeSet`, which claims before an entry goes in.
-The requested total of `grow_to` must be at least the current lease size; rejected growth preserves every retained charge and lease size.
+An exclusive lease changes in three ways, each before the caller allocates: `extend` takes bytes beside those held, `cover` holds at least a total and `settle_to` exactly one.
+What `settle_to` gives back leaves the whole chain without lowering peaks; a refusal preserves every retained charge and lease size.
+A growing vector, hash set or ordered set is a `paid::PaidVec`, `PaidHashSet` or `PaidTreeSet`, which claims before an entry goes in and pays for both buffers while it moves.
 Ancestor peak counters may include temporary admission during a failed attempt.
-Neither operation resizes allocations, and shared lease handles prevent either operation until exclusive access is recovered.
+None of them resizes allocations, and shared lease handles prevent them until exclusive access is recovered.
 Columnar allocation owners re-export these same types and retain their leases through Arrow slices and clones.
 `AllocationScope` retains caller-owned intermediate and result charges until the scope is dropped.
 The scope must outlive every allocation it admits, unless another charged owner takes over that allocation.

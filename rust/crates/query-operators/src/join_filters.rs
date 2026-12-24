@@ -37,7 +37,7 @@ impl IidEntries {
         if len == 0 || len.is_power_of_two() {
             let bytes = (len * 2).max(1).min(self.limit) * (256 + size_of::<Iid>());
             if let Some(reservation) = &mut self.reservation {
-                crate::sole(reservation)?.grow_to(bytes)?;
+                crate::sole(reservation)?.cover(bytes)?;
             } else {
                 self.reservation = Some(memory.reserve(bytes)?);
             }
@@ -50,7 +50,7 @@ impl IidEntries {
         let Self { values, mut reservation, .. } = self;
         let values: Box<[Iid]> = values.into_iter().collect();
         if let Some(reservation) = &mut reservation {
-            crate::sole(reservation)?.shrink_to(std::mem::size_of_val(values.as_ref()))?;
+            crate::sole(reservation)?.settle_to(std::mem::size_of_val(values.as_ref()))?;
         }
         Ok(ExactIids { values, _reservation: reservation })
     }

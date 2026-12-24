@@ -66,7 +66,7 @@ impl ResultArrowSchema {
         let bytes = schema.fields().iter().try_fold(256usize, |bytes, field| {
             field.size().checked_add(32).and_then(|size| size.checked_add(bytes)).ok_or_else(overflow)
         })?;
-        crate::sole(&mut reservation)?.shrink_to(bytes)?;
+        crate::sole(&mut reservation)?.settle_to(bytes)?;
         Ok(Self { schema, reservation })
     }
 

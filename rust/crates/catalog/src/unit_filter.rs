@@ -87,7 +87,7 @@ impl SegmentUnits {
 fn cover(charge: &mut Option<Arc<MemoryReservation>>, bytes: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
     if let Some(held) = charge {
         if held.bytes() >= bytes { return Ok(()); }
-        if let Some(own) = Arc::get_mut(held) { return own.grow_to(bytes); }
+        if let Some(own) = Arc::get_mut(held) { return own.cover(bytes); }
     }
     *charge = Some(memory.reserve(bytes)?);
     Ok(())

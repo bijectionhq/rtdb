@@ -380,13 +380,8 @@ impl Node {
     }
 
     /// Waits for this node's copy to reach the delegated fragment's transaction basis.
-    /// The evaluator checks the exact snapshot it captures after the wait.
-    pub async fn scan_fragment(&self, fragment: &rtdb_query_scan::ScanFragment, catch_up: Duration, cancellation: &CancellationToken) -> Result<Vec<u8>> {
-        Ok(self.scan_fragment_retained(fragment, catch_up, cancellation).await?.into_bytes())
-    }
-
-    /// Serves the fragment with a reservation for the response's retained bytes.
-    pub async fn scan_fragment_retained(&self, fragment: &rtdb_query_scan::ScanFragment, catch_up: Duration,
+    /// The evaluator checks the exact snapshot it captures after the wait. The answer stays charged until it is dropped.
+    pub async fn scan_fragment(&self, fragment: &rtdb_query_scan::ScanFragment, catch_up: Duration,
         cancellation: &CancellationToken) -> Result<rtdb_format::FragmentBytes> {
         self.ensure_open()?;
         let database = self.catalog().database(fragment.database())?;
@@ -416,7 +411,7 @@ impl Node {
         host.side_indexes = Arc::new(host.side_indexes.without_acceleration());
         // A fragment is part of a statement its origin node observes.
         let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone(), ReaderScope::Unrestricted, DeliveryGuard::Unguarded(Unguarded::Fragment)), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
-        rtdb_query::evaluate_fragment_retained(context, fragment).await
+        rtdb_query::evaluate_fragment(context, fragment).await
     }
 
     /// Attaches the exact serving database selected by a placed node's host.

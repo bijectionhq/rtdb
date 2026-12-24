@@ -89,7 +89,7 @@ impl Admission for Budget {
     fn admit(&mut self, bytes: u64) -> Result<()> {
         let total = self.charged().checked_add(bytes).and_then(|total| usize::try_from(total).ok()).ok_or_else(exhausted)?;
         match &mut self.held {
-            Some(held) => held.grow_to(total),
+            Some(held) => held.cover(total),
             None => {
                 let fresh = Arc::try_unwrap(self.limit.reserve(total)?).map_err(|_| exhausted())?;
                 self.held = Some(fresh);
@@ -103,7 +103,7 @@ impl Admission for Budget {
     fn release(&mut self, bytes: u64) {
         if let Some(held) = &mut self.held {
             let keep = held.bytes().saturating_sub(usize::try_from(bytes).unwrap_or(usize::MAX));
-            held.shrink_to(keep).expect("a reservation shrinks to fewer bytes than it holds");
+            held.settle_to(keep).expect("a reservation shrinks to fewer bytes than it holds");
         }
     }
 

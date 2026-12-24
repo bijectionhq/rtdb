@@ -1708,8 +1708,7 @@ impl ErasureReader {
         let bytes = cache.bytes();
         if cache.charge.is_none() { cache.charge = memory.try_reserve(0); }
         let Some(charge) = cache.charge.as_mut().and_then(Arc::get_mut) else { return };
-        let settled = if bytes >= charge.bytes() { charge.grow_to(bytes) } else { charge.shrink_to(bytes) };
-        settled.ok();
+        charge.settle_to(bytes).ok();
     }
 
     /// Fold the selected root before publishing any change. An equal projection preserves

@@ -143,8 +143,7 @@ pub(super) fn gather_column<E: EncodedEvent>(
         let Some(mut charge) = memory.try_reserve(bound) else { return Ok(None); };
         let built = build()?;
         let retained = built.get_array_memory_size();
-        let grant = sole_grant(&mut charge)?;
-        if retained <= grant.bytes() { grant.shrink_to(retained)?; } else { grant.grow_to(retained)?; }
+        sole_grant(&mut charge)?.settle_to(retained)?;
         Arc::clone(FundedColumn::admit_transport(built, charge, None)?.array())
     } else {
         build()?

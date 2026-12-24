@@ -574,8 +574,7 @@ impl MetadataBuilder {
     ) -> Result<(usize, Arc<MemoryReservation>)> {
         let index = self.write_leaf(batch)?;
         let retained = retained_node_bytes(self.nodes.get(index).ok_or_else(|| invalid("Metadata has no node for its new leaf"))?)?;
-        let reserved = crate::ipc::funded::sole_grant(&mut reservation)?;
-        if retained > reserved.bytes() { reserved.grow_to(retained)?; } else { reserved.shrink_to(retained)?; }
+        crate::ipc::funded::sole_grant(&mut reservation)?.settle_to(retained)?;
         Ok((index, reservation))
     }
 

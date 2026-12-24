@@ -57,6 +57,40 @@ impl<T> PaidVec<T> {
         Ok(())
     }
 
+    /// Appends `entries` with at most one move.
+    pub fn append(&mut self, entries: &[T]) -> Result<()> where T: Copy {
+        self.room_for(entries.len())?;
+        self.entries.extend_from_slice(entries);
+        Ok(())
+    }
+
+    /// Pays for `more` entries before they come. Where the budget has no room for a buffer that doubles, it pays for what
+    /// they need.
+    pub fn room_for(&mut self, more: usize) -> Result<()> {
+        let needed = self.entries.len().checked_add(more).ok_or_else(too_large)?;
+        if needed <= self.capacity() { return Ok(()); }
+        let doubled = grown(self.capacity(), needed, FEWEST);
+        match self.move_to(doubled) {
+            Err(_) if doubled > needed => self.move_to(needed),
+            moved => moved,
+        }
+    }
+
+    /// Pays for `capacity` entries in all, for a caller that knows how many can come.
+    pub fn hold(&mut self, capacity: usize) -> Result<()> {
+        if capacity <= self.capacity() { Ok(()) } else { self.move_to(capacity) }
+    }
+
+    /// The entries that are paid for.
+    pub fn capacity(&self) -> usize { self.room.entries() }
+
+    pub fn budget(&self) -> &Arc<MemoryBudget> { self.reservation.budget() }
+
+    pub fn pop(&mut self) -> Option<T> { self.entries.pop() }
+
+    /// Lets go of the entries from `count` on. The buffer stays, and so does its claim.
+    pub fn truncate(&mut self, count: usize) { self.entries.truncate(count); }
+
     /// Takes out all entries. The buffer stays, and so does its claim.
     pub fn drain(&mut self) -> std::vec::Drain<'_, T> { self.entries.drain(..) }
 
@@ -86,6 +120,10 @@ impl<T> Deref for PaidVec<T> {
 
 impl<T> DerefMut for PaidVec<T> {
     fn deref_mut(&mut self) -> &mut [T] { &mut self.entries }
+}
+
+impl<T> AsRef<[T]> for PaidVec<T> {
+    fn as_ref(&self) -> &[T] { &self.entries }
 }
 
 impl<'a, T> IntoIterator for &'a PaidVec<T> {
@@ -191,6 +229,25 @@ mod tests {
         paid.fill_to(20, 9).unwrap();
         assert_eq!((paid.len(), paid[4], paid[19], memory.used_bytes()), (20, 4, 9, 20 * 8));
         assert_eq!(paid.into_iter().count(), 20);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn appended_bytes_double_where_there_is_room_and_take_what_they_need_otherwise() {
+        let memory = MemoryBudget::new(100);
+        let mut paid = PaidVec::new(&memory);
+        paid.append(&[1u8; 20]).unwrap();
+        paid.append(&[2]).unwrap();
+        assert_eq!((paid.capacity(), memory.used_bytes(), memory.peak_bytes()), (40, 40, 60));
+        paid.append(&[3; 25]).unwrap();
+        assert_eq!((paid.len(), paid.capacity(), memory.used_bytes(), memory.peak_bytes()), (46, 46, 46, 86));
+        assert!(paid.append(&[4; 9]).unwrap_err().is_memory_exhausted());
+        assert_eq!((paid.len(), memory.used_bytes()), (46, 46), "a refusal changes nothing");
+        paid.truncate(1);
+        paid.append(&[5; 45]).unwrap();
+        paid.hold(50).unwrap();
+        assert_eq!((paid.as_ref()[1], paid.pop(), paid.capacity(), memory.used_bytes()), (5, Some(5), 50, 50));
+        drop(paid);
         assert_eq!(memory.used_bytes(), 0);
     }
 

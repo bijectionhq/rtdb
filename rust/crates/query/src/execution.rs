@@ -173,12 +173,7 @@ impl Execution {
             let retained = programs.iter().try_fold(0, |bytes, program| {
                 rtdb_budget::allocation::checked_add(bytes, program.retained_bytes()?)
             })?;
-            let lease = crate::owned_charge(&mut reservation)?;
-            if retained <= bound {
-                lease.shrink_to(retained)?;
-            } else {
-                lease.grow_to(retained)?;
-            }
+            crate::owned_charge(&mut reservation)?.settle_to(retained)?;
             return Ok(ListCursor::from_expressions(programs, execution, Some(reservation), page_rows, Arc::clone(&self.context)));
         }
         use rtdb_value::logical::ListKind;

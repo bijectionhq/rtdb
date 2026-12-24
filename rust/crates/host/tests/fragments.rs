@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_session::session::Session;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_query_scan::{FragmentDepth, FragmentOrigin, ScanFragment, ScanFragmenter};
+use rtdb_query_scan::{FragmentDepth, FragmentOrigin, FragmentReply, ScanFragment, ScanFragmenter};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
@@ -43,12 +44,12 @@ impl ScanFragmenter for Loopback {
     fn depth(&self, _: &str, _: &TableRef, persisted_bytes: u64) -> Option<FragmentDepth> {
         (self.enabled.load(Ordering::Relaxed) && persisted_bytes > 0).then(|| FragmentDepth::new(2).unwrap())
     }
-    async fn dispatch(&self, fragment: &ScanFragment) -> Result<Option<Vec<u8>>> {
+    async fn dispatch(&self, fragment: &ScanFragment, _: &Arc<MemoryBudget>) -> Result<Option<FragmentReply>> {
         *self.last.lock() = Some(fragment.clone());
         if self.failing.lock().contains(&fragment.prefix.to_string()) { self.failed.fetch_add(1, Ordering::Relaxed); return Err(Anomaly::from_code(FRAGMENT_NODE_DOWN, "The fragment's node is down")); }
         let bytes = self.node.get().unwrap().scan_fragment(fragment, Duration::from_secs(1), &CancellationToken::new()).await?;
         self.read.fetch_add(1, Ordering::Relaxed);
-        Ok(Some(bytes))
+        Ok(Some(Box::pin(std::future::ready(Ok(bytes)))))
     }
 }
 
@@ -224,7 +225,7 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
         .expect("the wait ends when the basis is applied, not at the catch-up deadline").unwrap().unwrap_err();
     assert_eq!(error.code.name, "rtdb.query/fragment-basis", "the reader reached the basis and then compared its exact transaction key");
     let displaced = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
-    assert!(displaced == at_first_basis, "a capture the catch-up probe displaced is still read as of its basis");
+    assert!(displaced.as_slice() == at_first_basis.as_slice(), "a capture the catch-up probe displaced is still read as of its basis");
 
     let _ = answers(&mut session).await;
     let fragment = fragmenter.last.lock().clone().unwrap();
@@ -239,7 +240,7 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     put(&placed, "users", vec![user(1000, "later")]).await;
     let _ = rows(session.query_sql("SELECT name FROM users WHERE _id = 1000", vec![]).await.unwrap()).await;
     let replayed = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
-    assert!(replayed == at_basis, "the reader answers as of the fragment's basis after later writes");
+    assert!(replayed.as_slice() == at_basis.as_slice(), "the reader answers as of the fragment's basis after later writes");
 
     drop(session);
     placed.stop().await;
@@ -260,7 +261,7 @@ async fn a_block_flush_past_a_fragments_basis_does_not_refuse_its_replay() {
     delete(&placed, "users", &mut tables.users, |_| true, EntityId::Integer).await;
     placed.flush(DATABASE).await;
     let replayed = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
-    assert!(replayed == at_basis, "a flush past the basis leaves the replay reading as of it");
+    assert!(replayed.as_slice() == at_basis.as_slice(), "a flush past the basis leaves the replay reading as of it");
     let mut wrong_time = fragment;
     wrong_time.basis.system_time = rtdb_value::timestamp::Timestamp(wrong_time.basis.system_time.0 + 1);
     let error = node.scan_fragment(&wrong_time, Duration::ZERO, &CancellationToken::new()).await.unwrap_err();
@@ -281,7 +282,7 @@ async fn a_fragment_carries_the_predicates_its_reader_evaluates_alike_and_no_oth
     assert!(!filtered.scan.predicates.is_empty(), "a literal filter travels with the fragment");
     let mut unfiltered = filtered.clone();
     unfiltered.scan.predicates.clear();
-    let read = |fragment: rtdb_query_scan::ScanFragment| { let node = node.clone(); async move { node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap().len() } };
+    let read = |fragment: rtdb_query_scan::ScanFragment| { let node = node.clone(); async move { node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap().as_slice().len() } };
     assert!(read(filtered).await < read(unfiltered).await, "and the reader returns only the rows that pass it");
     let _ = rows(session.query_sql("SELECT _id FROM orders WHERE _id > ?", vec![Value::I64(500)]).await.unwrap()).await;
     assert!(fragmenter.last.lock().as_ref().unwrap().scan.predicates.is_empty(), "a filter on a parameter stays with the coordinator");

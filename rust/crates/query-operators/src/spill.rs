@@ -284,7 +284,7 @@ impl BlockingWriter {
         })? {
             return Ok(());
         }
-        let mut fragments = FragmentBytes::new(memory)?;
+        let mut fragments = FragmentBytes::new(memory);
         encode_batch(batch, memory, &mut fragments)?;
         let bytes = fragments.as_slice();
         self.write_frame_with(Some(2), bytes.len() as u64, |file| file.write_all(bytes).map_err(io_error))

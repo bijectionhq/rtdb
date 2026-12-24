@@ -165,7 +165,7 @@ fn native(
     let retained = value.retained_bytes()?;
     Arc::get_mut(&mut reservation)
         .ok_or_else(|| wire::invalid("A Transit conversion shares its reservation"))?
-        .shrink_to(retained)?;
+        .settle_to(retained)?;
     Ok(DecodedTransit { value, reservation })
 }
 

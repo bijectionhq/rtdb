@@ -93,9 +93,9 @@ mod tests {
         }
         drop(other);
         let mut grown = std::sync::Arc::try_unwrap(node.reserve(60).unwrap()).unwrap();
-        let ended = end_of_read(grown.grow_to(130).unwrap_err(), true);
+        let ended = end_of_read(grown.cover(130).unwrap_err(), true);
         assert_eq!((ended.context[NEEDED].as_u64(), ended.context[ALLOWED].as_u64()), (Some(130), Some(100)));
-        let scoped = end_of_read(grown.grow_to(130).unwrap_err(), false);
+        let scoped = end_of_read(grown.cover(130).unwrap_err(), false);
         assert!(scoped.code == READ_OVER_MEMORY && scoped.context.is_empty());
     }
 

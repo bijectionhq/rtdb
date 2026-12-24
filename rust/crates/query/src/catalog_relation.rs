@@ -148,7 +148,7 @@ impl CatalogColumns {
                 Cell::Type(_) | Cell::TrieKey(_) => return Err(catalog_layout()),
             };
             self.bound = checked(self.bound, scale(buffer_bytes, 4)?)?;
-            owned_charge(&mut self.reservation)?.grow_to(self.bound)?;
+            owned_charge(&mut self.reservation)?.cover(self.bound)?;
             let builder = builder.as_any_mut();
             macro_rules! primitive {
                 ($builder:ty, $value:expr) => {{
@@ -277,7 +277,7 @@ impl CatalogColumns {
         if retained > reservation.bytes() {
             return Err(Anomaly::from_code(crate::errors::CATALOG_ALLOCATION_BOUND, "System catalog rows exceed their reserved allocation"));
         }
-        owned_charge(&mut reservation)?.shrink_to(retained)?;
+        owned_charge(&mut reservation)?.settle_to(retained)?;
         Ok(ColumnBatch::sharing(columns, rows, reservation))
     }
 }
@@ -857,7 +857,7 @@ fn column_bindings<'a>(
             checked(bytes, checked(name.capacity(), scale(ty.retained_bytes()?, 4)?)?)
         })?;
         let grant = owned_charge(&mut grant)?;
-        grant.shrink_to(bytes)?;
+        grant.settle_to(bytes)?;
         owned_charge(&mut inventory)?.absorb(grant)?;
         bindings.push(binding);
     }
@@ -1013,8 +1013,7 @@ fn artefact_inventory<'a>(
                     let key_bytes = checked(object.capacity(), owner.capacity())?;
                     match files.entry((table, object)) {
                         Entry::Vacant(file) => {
-                            let bytes = checked(inventory.bytes(), checked(256, key_bytes)?)?;
-                            owned_charge(&mut inventory)?.grow_to(bytes)?;
+                            owned_charge(&mut inventory)?.extend(checked(256, key_bytes)?)?;
                             file.insert((historical, owner, artefact));
                         }
                         Entry::Occupied(mut file) => match (file.get().2.file_size, artefact.file_size) {

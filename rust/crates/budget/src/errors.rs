@@ -42,14 +42,6 @@ pub const RESERVATION_BUDGET: Code = Code::new(
     "rtdb/reservation-budget",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const RESERVATION_GROWTH: Code = Code::new(
-    "rtdb/reservation-growth",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const RESERVATION_SHRINK: Code = Code::new(
-    "rtdb/reservation-shrink",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const RESERVATION_SIZE: Code = Code::new(
     "rtdb/reservation-size",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),

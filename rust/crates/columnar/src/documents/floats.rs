@@ -88,13 +88,12 @@ pub fn copy_float_cells<'a>(
             None => crate::estimate_null_copy_cell_bytes(target)?,
         };
         let lease = sole_charge(&mut charge)?;
-        let bound = cell_bytes.checked_mul(4).and_then(|cell| lease.bytes().checked_add(cell)).ok_or_else(overflow)?;
-        lease.grow_to(bound)?;
+        lease.extend(cell_bytes.checked_mul(4).ok_or_else(overflow)?)?;
         picks.push(cell.map_or(FloatCell::Null, FloatCell::Arrow));
     }
     let array = gather_float_layout(target, &picks)?;
     drop(picks);
-    sole_charge(&mut charge)?.shrink_to(array.get_array_memory_size())?;
+    sole_charge(&mut charge)?.settle_to(array.get_array_memory_size())?;
     Ok((array, charge))
 }
 

@@ -549,7 +549,7 @@ fn project_parameter_array(
         if array.len() != 1 || array.data_type() == &DataType::Null {
             let descriptors = array.get_array_memory_size().checked_sub(array.get_buffer_memory_size())
                 .and_then(|bytes| bytes.checked_add(64)).ok_or_else(parameter_projection_size)?;
-            page.grow_to(retained.checked_add(descriptors).ok_or_else(parameter_projection_size)?)?;
+            page.extend(descriptors)?;
         }
         let view = if array.len() == 1 { Arc::clone(array) } else { array.slice(0, 1) };
         let lends_backing = backing <= PARAMETER_PROJECTION_RETENTION_SLACK
@@ -562,7 +562,7 @@ fn project_parameter_array(
             return Ok(view);
         }
         drop(view);
-        page.shrink_to(retained)?;
+        page.settle_to(retained)?;
     }
 
     let bound = estimate_copy_cell_bytes(field, array.as_ref(), 0)?.checked_mul(2)
@@ -761,7 +761,7 @@ impl rtdb_columnar::BatchCursor for RowBatchedColumns {
             if offset + count < batch.len { self.pending = Some((Arc::clone(&batch), offset + count)); }
             let bytes = (sources.len() + 1).checked_mul(256).and_then(|bytes| bytes.checked_add(256))
                 .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Output batch inventory exceeds addressable memory"))?;
-            crate::owned_charge(&mut reservation)?.grow_to(bytes)?;
+            crate::owned_charge(&mut reservation)?.cover(bytes)?;
             sources.push(batch);
             spans.push(offset..offset + count);
             rows += count;

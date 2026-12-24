@@ -45,17 +45,16 @@ impl DocumentBuilder {
         let Value::Struct(mut document) = reader.read(array, row)? else { return Ok(false); };
         document.retain(|name, value| !matches!(value, Value::Undefined) && named.contains(name));
         let cell = sole_charge(&mut cell)?;
-        cell.shrink_to(Value::document_retained_bytes(&document)?)?;
+        cell.settle_to(Value::document_retained_bytes(&document)?)?;
 
         let lease = sole_charge(&mut self.reservation)?;
         if self.rows.len() == self.rows.capacity() {
             let old = self.rows.capacity();
             let capacity = old.checked_mul(2).ok_or_else(overflow)?.max(4);
             let entry = std::mem::size_of::<StructFields<Value>>();
-            let peak = capacity.checked_mul(entry).and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(overflow)?;
-            lease.grow_to(peak)?;
+            lease.extend(capacity.checked_mul(entry).ok_or_else(overflow)?)?;
             self.rows.reserve_exact(capacity - old);
-            lease.shrink_to(peak - old * entry)?;
+            lease.settle_to(lease.bytes() - old * entry)?;
         }
         lease.absorb(cell)?;
         self.rows.push(document);
@@ -70,8 +69,7 @@ impl DocumentBuilder {
         let layout_charge = sole_charge(&mut layout)?;
         for name in rows.iter().flat_map(|row| row.keys()) {
             if names.contains(name) { continue; }
-            let bytes = name.len().checked_add(256).and_then(|bytes| layout_charge.bytes().checked_add(bytes)).ok_or_else(overflow)?;
-            layout_charge.grow_to(bytes)?;
+            layout_charge.extend(name.len().checked_add(256).ok_or_else(overflow)?)?;
             names.insert(name);
             columns.push(name.clone());
         }
@@ -80,7 +78,7 @@ impl DocumentBuilder {
             columns.capacity().checked_mul(std::mem::size_of::<String>()).and_then(|bytes| bytes.checked_add(128)).ok_or_else(overflow)?,
             |bytes, name| bytes.checked_add(name.capacity()).ok_or_else(overflow),
         )?;
-        layout_charge.shrink_to(bytes)?;
+        layout_charge.settle_to(bytes)?;
         sole_charge(&mut reservation)?.absorb(layout_charge)?;
         for row in &mut rows { row.values_mut().try_for_each(Value::admit_object_dates)?; }
         Ok(Documents(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Submitted(columns), _reservation: reservation })))
@@ -213,7 +211,7 @@ impl Documents {
                     .and_then(|bytes| bytes.checked_add(entry)).ok_or_else(overflow)
             })?;
             let reservation = sole_charge(&mut reservation)?;
-            reservation.grow_to(retained.checked_add(temporary).ok_or_else(overflow)?)?;
+            reservation.cover(retained.checked_add(temporary).ok_or_else(overflow)?)?;
             let mut document = StructFields::new();
             for ((field, column), reader) in children() {
                 let mut value = if bottom(field) { Value::Undefined } else { reader.read(column.as_ref(), row)? };
@@ -226,7 +224,7 @@ impl Documents {
                 return Err(Anomaly::from_code(crate::errors::DOCUMENT_PRESENCE, "Document presence names an unknown column"));
             }
             retained = retained.checked_add(Value::document_retained_bytes(&document)?).ok_or_else(overflow)?;
-            reservation.shrink_to(retained)?;
+            reservation.settle_to(retained)?;
             rows.push(document);
         }
         Ok(Self(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Decoded(layout), _reservation: reservation })))
@@ -537,14 +535,12 @@ impl ArrowDocuments {
         fn convert(cell: ArrowCell<'_>, depth: usize, allow_bottom: bool, found_float: &mut bool, lease: &mut MemoryReservation) -> Result<Option<Json>> {
             if depth > MAX_DEPTH { return Ok(None); }
             let physical = cell.physical()?;
-            let bound = lease.bytes().checked_add(cell.field.name().len()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
-            lease.grow_to(bound)?;
+            lease.extend(cell.field.name().len().checked_add(512).ok_or_else(overflow)?)?;
             Ok(Some(if let Some((field, array, range)) = physical.sequence_range()
                 && physical.float_list_span().is_some() && compatible_float_cell(cell, None) {
                 if depth == MAX_DEPTH && !range.is_empty() { return Ok(None); }
                 *found_float = true;
-                let bytes = range.len().checked_mul(std::mem::size_of::<Json>()).and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(overflow)?;
-                lease.grow_to(bytes)?;
+                lease.extend(range.len().checked_mul(std::mem::size_of::<Json>()).ok_or_else(overflow)?)?;
                 let items = range.map(|row| {
                     let cell = (ArrowCell { field, array, row }).physical()?;
                     Ok(if cell.is_null()? {
@@ -817,7 +813,7 @@ fn copy_argument_column(pages: &[&RecordBatch], index: usize, memory: &Arc<Memor
     let column = crate::copy_nullable_cells(&sources, &cells)?;
     drop(sources);
     drop(cells);
-    sole_charge(&mut reservation)?.shrink_to(column.get_array_memory_size())?;
+    sole_charge(&mut reservation)?.settle_to(column.get_array_memory_size())?;
     Ok(Arc::clone(FundedColumn::admit_transport(column, reservation, None)?.array()))
 }
 

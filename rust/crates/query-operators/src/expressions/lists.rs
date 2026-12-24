@@ -71,7 +71,6 @@ pub async fn numeric_constructor(
     let field = Arc::new(Field::new("value", array.data_type().clone(), false));
     let column = Column::Arrow { array, field, logical: Some(logical) };
     let bytes = owned_projection_bytes(&column)?;
-    let reservation = crate::sole(&mut owner)?;
-    if bytes <= reservation.bytes() { reservation.shrink_to(bytes)?; } else { reservation.grow_to(bytes)?; }
+    crate::sole(&mut owner)?.settle_to(bytes)?;
     Ok(Some((column, owner)))
 }

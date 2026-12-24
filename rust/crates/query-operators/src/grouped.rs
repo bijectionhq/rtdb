@@ -100,7 +100,7 @@ impl<'a> Rows<'a> {
                     .and_then(|len| len.checked_mul(4 * (size_of::<(Layout, CellReadCheck<'_>)>() + 1)))
                     .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Read check inventory exceeds addressable memory"))?;
                 match &mut reservation {
-                    Some(reservation) => crate::sole(reservation)?.grow_to(bytes)?,
+                    Some(reservation) => crate::sole(reservation)?.cover(bytes)?,
                     None => reservation = Some(work.memory().reserve(bytes)?),
                 }
                 additional.insert(layout, check);
