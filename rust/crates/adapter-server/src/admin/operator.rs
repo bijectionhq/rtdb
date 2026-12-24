@@ -245,7 +245,7 @@ impl OperatorService {
             let mode = match proto::PoolRetirementMode::try_from(body.mode) {
                 Ok(proto::PoolRetirementMode::RetireIfEmpty) => PoolRetirement::RetireIfEmpty,
                 Ok(proto::PoolRetirementMode::BeginDrain) => PoolRetirement::BeginDrain,
-                Err(_) => return Err(before(Reason::InvalidRequest(Default::default()))),
+                Ok(proto::PoolRetirementMode::Unspecified) | Err(_) => return Err(before(Reason::InvalidRequest(Default::default()))),
             };
             let pool = rtdb_cell_records::pool_name::data_pool(&body.pool).map_err(|_| before(Reason::InvalidRequest(Default::default())))?;
             if headers.contains_key("authorization") { return Err(before(Reason::Unauthorized(Default::default()))); }

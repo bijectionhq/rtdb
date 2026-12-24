@@ -561,12 +561,14 @@ message RetirePoolRequest {
   optional uint64 writer_epoch = 3;
   // BeginDrain closes incoming admission. RetireIfEmpty checks the settled
   // route references and permanently retires the pool when they are empty.
+  // Required: a request without a mode is refused and retires nothing.
   PoolRetirementMode mode = 4;
 }
 
 enum PoolRetirementMode {
-  POOL_RETIREMENT_MODE_RETIRE_IF_EMPTY = 0;
+  POOL_RETIREMENT_MODE_UNSPECIFIED = 0;
   POOL_RETIREMENT_MODE_BEGIN_DRAIN = 1;
+  POOL_RETIREMENT_MODE_RETIRE_IF_EMPTY = 2;
 }
 
 message PoolRetired {

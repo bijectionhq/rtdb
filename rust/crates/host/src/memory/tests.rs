@@ -268,9 +268,12 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
         if matches!(refusal.reason, Some(Reason::Unauthorized(_))) && refusal.effect == Effect::NotApplied as i32));
     let mut wrong_epoch = drain.clone();
     wrong_epoch.writer_epoch = Some(0);
-    let reply = client.retire_pool(with_chain(wrong_epoch, &chain)).await.unwrap().into_inner();
-    assert!(matches!(reply.outcome, Some(Outcome::Refusal(refusal))
-        if matches!(refusal.reason, Some(Reason::InvalidRequest(_))) && refusal.effect == Effect::NotApplied as i32));
+    // The pool is empty, so a mode that was left out would retire it for ever if it meant anything.
+    for malformed in [wrong_epoch, ask("pool-b", PoolRetirementMode::Unspecified, 5)] {
+        let reply = client.retire_pool(with_chain(malformed, &chain)).await.unwrap().into_inner();
+        assert!(matches!(reply.outcome, Some(Outcome::Refusal(refusal))
+            if matches!(refusal.reason, Some(Reason::InvalidRequest(_))) && refusal.effect == Effect::NotApplied as i32));
+    }
 
     let occupied = ask("pool-a", PoolRetirementMode::RetireIfEmpty, 2);
     let listing = assignment_chain(&signer, holder, Coverage::Cell, retire.with(Right::Read), Access::RECOVER.union(Access::READ), now);
