@@ -17,6 +17,7 @@ use crate::funded::{
 
 pub mod framing;
 pub mod message_frame;
+pub mod message_place;
 
 /// Funded [`BufferAllocator`] for `arrow-ipc` decoding.
 ///

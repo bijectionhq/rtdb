@@ -28,7 +28,7 @@ use crate::packed_bits::last_byte_mask;
 const VERSION: i16 = arrow_ipc::MetadataVersion::V5.0;
 pub(super) const FILE_MAGIC: &[u8; 6] = b"ARROW1";
 pub(super) use rtdb_columnar::ipc::framing::END_OF_STREAM as EOS_MARKER;
-use rtdb_columnar::ipc::{framing::MessagePrefix, message_frame::placed_buffer};
+use rtdb_columnar::ipc::{framing::MessagePrefix, message_frame::placed_buffer, message_place::refilled_metadata};
 
 /// Whether every field of `schema` is encoded directly by the canonical RTDB IPC encoder.
 pub(super) fn supports(schema: &Schema) -> bool {
@@ -228,11 +228,11 @@ pub(super) fn encode_padded_record_batch(schema: &Schema, page: &RecordBatch, me
         usize::try_from(metadata_length).map_err(invalid)?,
         usize::try_from(body_length).map_err(invalid)?,
     );
-    if body.length > body_length || metadata.len() + 8 > metadata_end || metadata_end % 8 != 0 {
-        return Err(Anomaly::from_code(crate::errors::PATCHED_PAGE_OUTGROWN, "A patched page does not fit the block it replaces"));
-    }
+    let outgrown = || Anomaly::from_code(crate::errors::PATCHED_PAGE_OUTGROWN, "A patched page does not fit the block it replaces");
+    let stated = refilled_metadata(metadata.len(), metadata_length).ok_or_else(outgrown)?;
+    if body.length > body_length { return Err(outgrown()); }
     let mut block = Vec::with_capacity(metadata_end + body_end);
-    block.extend_from_slice(MessagePrefix::new(true, metadata_length - 8).bytes());
+    block.extend_from_slice(MessagePrefix::new(true, stated).bytes());
     block.extend_from_slice(&metadata);
     block.resize(metadata_end, 0);
     body.write(&mut block).map_err(io_error)?;

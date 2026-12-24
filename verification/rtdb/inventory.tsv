@@ -10678,3 +10678,19 @@ verification/verus/unbound_run/laws.rs	-	verus	keep	r-w1-core	A timer ends an id
 verification/verus/unbound_run/laws.rs	unbound_run	verus	keep	r-w1-core	A timer ends an id only after it heard that no name, attach, discard, other pool or loss has it, and that its caller had its time (unbound_run)	design	active
 verification/verus/unbound_run/proof.rs	-	verus	keep	r-w1-core	A timer ends an id only after it heard that no name, attach, discard, other pool or loss has it, and that its caller had its time (unbound_run)	design	active
 verification/verus/unbound_run/proof.rs	unbound_run	verus	keep	r-w1-core	A timer ends an id only after it heard that no name, attach, discard, other pool or loss has it, and that its caller had its time (unbound_run)	design	active
+rust/crates/columnar/src/ipc.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+rust/crates/columnar/src/ipc/framing.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+rust/crates/columnar/src/ipc/message_frame.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+rust/crates/columnar/src/ipc/message_place.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+rust/crates/format/src/ipc/admission.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+rust/crates/format/src/ipc/buffer_layout.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+rust/crates/format/src/ipc/canonical.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+rust/crates/format/src/ipc/read.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+rust/crates/format/src/ipc/write.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+rust/crates/value/src/field.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+verification/verus/message_place/area.json	-	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+verification/verus/message_place/area.json	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+verification/verus/message_place/laws.rs	-	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+verification/verus/message_place/laws.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+verification/verus/message_place/proof.rs	-	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active
+verification/verus/message_place/proof.rs	message_place	verus	keep	r-w1-core	The prefix, metadata and body of an Arrow message are read where they were written (message_place)	design	active

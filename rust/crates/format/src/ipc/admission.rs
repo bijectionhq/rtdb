@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
-use rtdb_columnar::{FundedBatch, FundedColumn};
+use rtdb_columnar::{FundedBatch, FundedColumn, ipc::message_place::{body_place, metadata_place}};
 use rtdb_value::error::Result;
 
 use crate::arrow_tail::footer_in;
@@ -17,7 +17,7 @@ use super::{
     buffer_layout::{LayoutFault, content, decoded_after, placed, prefixed}, decoded_schema, funded::sole_grant, invalid, nulls, read_error, within,
     read::{
         OwnedStream, StreamSource, block_header, decode_schema_message, file_block, read_footer_place, revalidate_normalized_message,
-        slice_message_prefix, stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
+        message_fault, stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
     },
 };
 
@@ -616,15 +616,18 @@ pub(super) struct StreamFrame<'a> {
 }
 
 pub(super) fn stream_message<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<StreamFrame<'a>>> {
-    let length = slice_message_prefix(bytes, position)?.metadata_length;
-    if length == 0 { return Ok(None); }
-    let end = allocation_add(*position, usize::try_from(length).map_err(invalid)?)?;
-    let header = bytes.get(*position..end).ok_or_else(|| invalid("Arrow stream metadata is truncated"))?;
+    let place = metadata_place(bytes, *position).map_err(|fault| message_fault(fault, "Arrow stream metadata is truncated"))?;
+    if place.is_empty() {
+        *position = place.end;
+        return Ok(None);
+    }
+    let metadata_end = place.end;
+    let header = within(bytes, place)?;
     let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
-    let body_end = allocation_add(end, usize::try_from(message.bodyLength()).map_err(invalid)?)?;
-    if body_end > bytes.len() { return Err(invalid("Arrow stream body is truncated")); }
-    *position = body_end;
-    Ok(Some(StreamFrame { header, message, body: end..body_end }))
+    let body = body_place(metadata_end, message.bodyLength(), bytes.len())
+        .map_err(|fault| message_fault(fault, "Arrow stream body is truncated"))?;
+    *position = body.end;
+    Ok(Some(StreamFrame { header, message, body }))
 }
 
 /// Bounds the footer, dictionaries and all record batches decoded from an immutable IPC file.

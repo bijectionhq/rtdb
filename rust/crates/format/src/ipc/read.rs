@@ -12,7 +12,10 @@ use arrow_ipc::reader::FileDecoder;
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::{FundedAllocation, FundedBatch, frame_digest::FRAME_DIGEST_LEN};
+use rtdb_columnar::{
+    FundedAllocation, FundedBatch, frame_digest::FRAME_DIGEST_LEN,
+    ipc::message_place::{MessageFault, block_cut, lead, metadata_place},
+};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
@@ -750,7 +753,7 @@ fn read_block_copy(reader: &mut dyn RetainedReader, block: &arrow_ipc::Block, ra
 /// A block of `length` bytes that `fill` writes, in an allocation of its own whose body starts aligned `body_start` bytes in.
 /// Decoding copies no such block again.
 fn own_block(length: usize, body_start: usize, fill: impl FnOnce(&mut [u8]) -> Result<()>) -> Result<Buffer> {
-    let padding = (BLOCK_ALIGNMENT - body_start % BLOCK_ALIGNMENT) % BLOCK_ALIGNMENT;
+    let padding = lead(body_start, BLOCK_ALIGNMENT);
     let mut owned = MutableBuffer::from_len_zeroed(allocation_add(padding, length)?);
     fill(owned.as_slice_mut().get_mut(padding..).ok_or_else(|| invalid("Arrow place passes the end of its bytes"))?)?;
     Ok(Buffer::from(owned).slice(padding))
@@ -764,21 +767,14 @@ fn copy_block(block: &arrow_ipc::Block, bytes: &[u8]) -> Result<Buffer> {
 }
 
 pub(super) fn block_message(block: &arrow_ipc::Block, bytes: &[u8]) -> Result<(std::ops::Range<usize>, usize)> {
-    let metadata_end = usize::try_from(block.metaDataLength()).map_err(invalid)?;
-    let body_length = usize::try_from(block.bodyLength()).map_err(invalid)?;
-    if bytes.len() != allocation_add(metadata_end, body_length)? {
-        return Err(invalid("Arrow block differs from its footer length"));
-    }
+    let metadata_end = block_cut(block.metaDataLength(), block.bodyLength(), bytes.len())
+        .ok_or_else(|| invalid("Arrow block differs from its footer length"))?;
     Ok((block_header(within(bytes, 0..metadata_end)?)?, metadata_end))
 }
 
 /// The place of the message in a block's metadata, after its length prefix.
 pub(crate) fn block_header(metadata: &[u8]) -> Result<std::ops::Range<usize>> {
-    let mut prefix = 0;
-    let length = slice_message_prefix(metadata, &mut prefix)?.metadata_length;
-    let header_end = allocation_add(prefix, usize::try_from(length).map_err(invalid)?)?;
-    if header_end > metadata.len() { return Err(invalid("Arrow block header exceeds its metadata")); }
-    Ok(prefix..header_end)
+    metadata_place(metadata, 0).map_err(|fault| message_fault(fault, "Arrow block header exceeds its metadata"))
 }
 
 pub(super) fn block_bound(block: &arrow_ipc::Block, bytes: &[u8], dictionary: bool) -> Result<usize> {
@@ -938,12 +934,14 @@ fn stream_body_alignment(schema: &Schema) -> usize {
 
 pub(super) use rtdb_columnar::ipc::framing::{MessagePrefix, read_message_prefix};
 
-pub(super) fn slice_message_prefix(bytes: &[u8], position: &mut usize) -> Result<MessagePrefix> {
-    let truncated = || invalid("Arrow IPC prefix is truncated");
-    let mut input = bytes.get(*position..).ok_or_else(truncated)?;
-    let prefix = read_message_prefix(&mut input).map_err(|_| truncated())?.ok_or_else(truncated)?;
-    *position += prefix.bytes().len();
-    Ok(prefix)
+/// What is wrong with the place of a message, where `outside` says which part passes the end of its bytes.
+pub(super) fn message_fault(fault: MessageFault, outside: &'static str) -> Anomaly {
+    invalid(match fault {
+        MessageFault::Prefix => "Arrow IPC prefix is truncated",
+        MessageFault::Negative => "Arrow message states a negative length",
+        MessageFault::Overflow => "Arrow allocation exceeds addressable memory",
+        MessageFault::Outside => outside,
+    })
 }
 
 fn read_message_header(reader: &mut (impl Read + ?Sized)) -> Result<Option<(Vec<u8>, usize)>> {
@@ -1136,7 +1134,7 @@ pub(super) fn align_ipc_block(block: Buffer, body_start: usize) -> Buffer {
     if block.get(body_start..).is_none_or(ipc_body_aligned) {
         return block;
     }
-    let padding = (BLOCK_ALIGNMENT - body_start % BLOCK_ALIGNMENT) % BLOCK_ALIGNMENT;
+    let padding = lead(body_start, BLOCK_ALIGNMENT);
     let mut aligned = MutableBuffer::new(padding + block.len());
     aligned.extend_zeros(padding);
     aligned.extend_from_slice(block.as_slice());
@@ -1228,10 +1226,7 @@ pub fn validate_decimal_metadata(schema: arrow_ipc::Schema<'_>) -> Result<()> {
 }
 
 pub(super) fn schema_message_metadata(bytes: &[u8]) -> Result<arrow_ipc::Schema<'_>> {
-    let mut position = 0;
-    let length = slice_message_prefix(bytes, &mut position)?.metadata_length;
-    let end = allocation_add(position, usize::try_from(length).map_err(invalid)?)?;
-    let header = bytes.get(position..end).ok_or_else(|| invalid("Arrow schema message is truncated"))?;
-    arrow_ipc::root_as_message(header).map_err(invalid)?.header_as_schema().ok_or_else(|| invalid("Arrow message has no schema"))
+    let place = metadata_place(bytes, 0).map_err(|fault| message_fault(fault, "Arrow schema message is truncated"))?;
+    arrow_ipc::root_as_message(within(bytes, place)?).map_err(invalid)?.header_as_schema().ok_or_else(|| invalid("Arrow message has no schema"))
 }
 

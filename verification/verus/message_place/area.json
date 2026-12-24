@@ -1,0 +1,277 @@
+{
+  "summary": "The prefix of an Arrow message is written and read by one rule, and a message that was written is read back as its metadata with the zeros and its body. Metadata, body and block are places inside the bytes that are held, or are refused.",
+  "caller_sources": [
+    "rust/crates/columnar/src/ipc.rs",
+    "rust/crates/columnar/src/ipc/framing.rs",
+    "rust/crates/format/src/ipc/admission.rs",
+    "rust/crates/format/src/ipc/canonical.rs",
+    "rust/crates/format/src/ipc/read.rs",
+    "rust/crates/format/src/ipc/write.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::message_place::word": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::signed": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::prefix_extent": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::MessagePrefix::new": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::MessagePrefix::take": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::MessagePrefix::bytes": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::MessagePrefix::has_continuation": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::stated_metadata": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::metadata_place": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::body_place": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::block_cut": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::refilled_metadata": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::lead": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::put_message": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::a_prefix_is_a_front": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::a_written_message_is_read": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::message_place::a_prefix_has_one_form": "rust/crates/columnar/src/ipc/message_place.rs",
+    "proof::laws::a_message_is_read_as_it_was_written": "verification/verus/message_place/laws.rs",
+    "proof::laws::two_prefixes_that_state_the_same_are_the_same": "verification/verus/message_place/laws.rs",
+    "proof::laws::a_fetched_prefix_is_whole": "verification/verus/message_place/laws.rs",
+    "proof::laws::a_placed_buffer_is_found": "verification/verus/message_place/laws.rs"
+  },
+  "controls": {
+    "a_negative_length_is_written_as_none": {
+      "defect": "A negative length is stated as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "(length - i32::MIN) as u32 + 0x8000_0000",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_large_word_is_read_as_no_length": {
+      "defect": "A word past 2 GiB is read as zero and ends the stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "(word - 0x8000_0000) as i32 + i32::MIN",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_marker_is_taken_for_a_whole_prefix": {
+      "defect": "The length behind the marker is not fetched.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if word == u32::MAX { 8 } else { 4 }",
+          "replace": "4"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "prefix_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_marker_is_left_out": {
+      "defect": "A prefix with a marker is built without it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if continuation { [255u8, 255, 255, 255, a, b, c, d] } else { [a, b, c, d, 0, 0, 0, 0] }",
+          "replace": "[a, b, c, d, 0, 0, 0, 0]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "new",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_cut_prefix_moves_the_reader": {
+      "defect": "A prefix that is not whole takes its first half from the input.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "        let continuation = first == u32::MAX;\n",
+          "replace": "        let continuation = first == u32::MAX;\n        *input = ahead;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_length_is_not_written": {
+      "defect": "The marker is written without the length.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if self.continuation { 8 } else { 4 }",
+          "replace": "4"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_prefix_has_a_marker": {
+      "defect": "A legacy prefix is told as one with a marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "-> bool { self.continuation }",
+          "replace": "-> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "has_continuation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_prefix_counts_as_metadata": {
+      "defect": "The metadata is said to begin at its prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "        Some(end) => Ok(start..end),",
+          "replace": "        Some(end) => Ok(position..end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "stated_metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_body_passes_the_end": {
+      "defect": "A body that ends behind the bytes is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "field::span(metadata_end, length, held)",
+          "replace": "field::span(metadata_end, length, usize::MAX)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "body_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_keeps_bytes_behind_its_body": {
+      "defect": "Bytes that the footer does not name are taken as part of the block.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "(held - cut) as u64 == body as u64",
+          "replace": "(held - cut) as u64 >= body as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "block_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "metadata_outgrows_the_block": {
+      "defect": "Metadata that does not fit is written over the body.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if metadata <= length as usize { Some(length) } else { None }",
+          "replace": "Some(length)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "refilled_metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_body_begins_off_its_alignment": {
+      "defect": "A part gets no bytes in front of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if past == 0 { 0 } else { alignment - past }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "lead",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_zeros_are_not_written": {
+      "defect": "The prefix states zeros that are not written.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "    let padding = frame.padding();",
+          "replace": "    let padding = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "put_message",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_metadata_is_refused": {
+      "defect": "Metadata that ends with the bytes is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if place.end > bytes.len() {",
+          "replace": "if place.end >= bytes.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "function": "metadata_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

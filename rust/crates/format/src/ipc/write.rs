@@ -11,7 +11,7 @@ use arrow_ipc::writer::{
 use arrow_schema::{ArrowError, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
-use rtdb_columnar::ipc::{framing::MessagePrefix, message_frame::{MessageFrame, placed_buffer}, schema_translation_bound};
+use rtdb_columnar::ipc::{message_frame::{MessageFrame, placed_buffer}, message_place::{metadata_place, put_message, stated_metadata}, schema_translation_bound};
 use rtdb_layout::Paging;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -22,7 +22,7 @@ use super::{
         retained_stream_schema_bound,
     },
     canonical, decoded_schema::normalize_stream_slices, funded::sole_grant, invalid,
-    read::slice_message_prefix,
+    read::message_fault,
     zeros,
 };
 
@@ -372,7 +372,7 @@ impl PreparedStreamRow {
     /// Appends the messages without allocating an intermediate framed copy of their bodies.
     pub fn append_to(&self, bytes: &mut Vec<u8>) {
         for (frame, message) in &self.messages {
-            append_encapsulated(bytes, *frame, &message.ipc_message, &message.arrow_data);
+            put_message(bytes, *frame, &message.ipc_message, &message.arrow_data);
         }
     }
 }
@@ -480,19 +480,12 @@ fn encapsulated(metadata: &[u8], body: &[u8]) -> Result<(MessageFrame, usize)> {
     Ok((frame, length))
 }
 
-fn append_encapsulated(output: &mut Vec<u8>, frame: MessageFrame, metadata: &[u8], body: &[u8]) {
-    output.extend_from_slice(MessagePrefix::new(true, frame.metadata_length()).bytes());
-    output.extend_from_slice(metadata);
-    output.extend_from_slice(zeros(frame.padding()));
-    output.extend_from_slice(body);
-}
-
 /// Writes one funded V5 IPC stream message with its continuation marker and eight-byte metadata alignment.
 pub fn encapsulate(metadata: &[u8], body: &[u8], memory: &Arc<MemoryBudget>) -> Result<Bytes> {
     let (frame, length) = encapsulated(metadata, body)?;
     let reservation = memory.reserve(length)?;
     let mut output = Vec::with_capacity(length);
-    append_encapsulated(&mut output, frame, metadata, body);
+    put_message(&mut output, frame, metadata, body);
     Ok(super::funded::RetainedBytes::with_reservation(output, reservation)?.into_bytes())
 }
 
@@ -655,10 +648,9 @@ pub fn encode_schema_message(schema: &Schema, tracker: &mut DictionaryTracker, o
 }
 
 fn patch_schema_frame(bytes: &mut [u8], schema: &crate::ipc_decimal::DecimalSchema) -> Result<()> {
-    let mut position = 0;
-    let length = slice_message_prefix(bytes, &mut position)?.metadata_length;
-    let end = allocation_add(position, usize::try_from(length).map_err(invalid)?)?;
-    schema.patch_message(bytes.get_mut(position..end).ok_or_else(|| invalid("Arrow schema frame is truncated"))?)
+    let truncated = "Arrow schema frame is truncated";
+    let place = metadata_place(bytes, 0).map_err(|fault| message_fault(fault, truncated))?;
+    schema.patch_message(bytes.get_mut(place).ok_or_else(|| invalid(truncated))?)
 }
 struct FirstSchemaWriter<W> { inner: W, schema: Arc<crate::ipc_decimal::DecimalSchema>, pending: Vec<u8>, expected: Option<usize>, complete: bool }
 impl<W: Write> Write for FirstSchemaWriter<W> {
@@ -672,9 +664,9 @@ impl<W: Write> Write for FirstSchemaWriter<W> {
             self.pending.extend_from_slice(head); bytes = rest;
             if self.pending.len() == target {
                 if self.expected.is_none() {
-                    let mut position = 0;
-                    let size = slice_message_prefix(&self.pending, &mut position).map_err(std::io::Error::other)?.metadata_length;
-                    self.expected = Some(allocation_add(position, usize::try_from(size).map_err(std::io::Error::other)?).map_err(std::io::Error::other)?);
+                    let place = stated_metadata(&self.pending, 0)
+                        .map_err(|fault| std::io::Error::other(message_fault(fault, "Arrow schema frame is truncated")))?;
+                    self.expected = Some(place.end);
                     if self.expected.is_some_and(|end| end < self.pending.len()) { return Err(std::io::Error::other("Invalid Arrow schema frame")); }
                 }
                 if self.expected == Some(self.pending.len()) {

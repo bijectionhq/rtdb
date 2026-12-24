@@ -2,39 +2,20 @@
 
 use std::io::{self, Read};
 
-use super::message_frame::MessageFrame;
+use super::{message_frame::MessageFrame, message_place::prefix_extent};
 
-const CONTINUATION: [u8; 4] = [0xff; 4];
+pub use super::message_place::MessagePrefix;
 
 /// End of a V5 IPC stream.
 pub const END_OF_STREAM: [u8; 8] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
 
-pub struct MessagePrefix {
-    bytes: [u8; 8],
-    extent: usize,
-    pub metadata_length: i32,
-}
-
 impl MessagePrefix {
-    /// Builds a prefix for an already padded metadata length.
-    pub fn new(continuation: bool, metadata_length: i32) -> Self {
-        let mut bytes = END_OF_STREAM;
-        let extent = if continuation { 8 } else { 4 };
-        let length = metadata_length.to_le_bytes();
-        if continuation { bytes[4..].copy_from_slice(&length) } else { bytes[..4].copy_from_slice(&length) }
-        Self { bytes, extent, metadata_length }
-    }
-
     /// The prefix plus metadata must end at the selected alignment.
     pub fn padded(metadata_length: usize, continuation: bool, alignment: usize) -> io::Result<(Self, usize)> {
         let frame = MessageFrame::of(metadata_length, continuation, alignment)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Arrow IPC metadata framing exceeds its wire length"))?;
         Ok((Self::new(continuation, frame.metadata_length()), frame.padding()))
     }
-
-    pub fn bytes(&self) -> &[u8] { if self.has_continuation() { &self.bytes } else { &self.bytes[..4] } }
-
-    pub fn has_continuation(&self) -> bool { self.extent == 8 }
 }
 
 /// Reads legacy and continuation-prefixed metadata, distinguishing EOF from a partial prefix.
@@ -42,9 +23,12 @@ pub fn read_message_prefix(reader: &mut (impl Read + ?Sized)) -> io::Result<Opti
     let Some(first) = (&mut *reader).bytes().next().transpose()? else { return Ok(None); };
     let mut word = [first, 0, 0, 0];
     reader.read_exact(&mut word[1..])?;
-    let continuation = word == CONTINUATION;
-    if continuation { reader.read_exact(&mut word)?; }
-    Ok(Some(MessagePrefix::new(continuation, i32::from_le_bytes(word))))
+    if prefix_extent(word) == word.len() { return Ok(MessagePrefix::take(&mut &word[..])); }
+    let mut held = [0; 8];
+    let (marker, length) = held.split_at_mut(4);
+    marker.copy_from_slice(&word);
+    reader.read_exact(length)?;
+    Ok(MessagePrefix::take(&mut &held[..]))
 }
 
 #[cfg(test)]
