@@ -91,7 +91,7 @@ fn all_reasons() -> Vec<Reason> {
             guard_index: None,
         }),
         Reason::CursorExpired(refusal::CursorExpired {
-            floor: None,
+            end: None,
             restores: None,
         }),
         Reason::LogRegressed(refusal::LogRegressed { head: None }),

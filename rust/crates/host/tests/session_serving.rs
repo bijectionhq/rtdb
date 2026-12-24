@@ -5280,6 +5280,7 @@ async fn named_global_feed_changes_incarnation_when_home_applies_a_restore() {
 #[tokio::test]
 async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, MissedRestores};
+    use rtdb_typed::changes::FeedEnd;
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -5347,9 +5348,9 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     seat.maintenance().set_history_window(std::time::Duration::from_micros(5)).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
     let expired = driver.adapter_changes(request(first.basis.position(), None), &cancel).await.unwrap();
-    let AdapterChanges::Expired { floor, floor_time, restores } = expired else { panic!("a cursor below the floor expires: {expired:?}") };
+    let AdapterChanges::Expired { end: FeedEnd::Retired { floor }, time, restores } = expired else { panic!("a cursor below the floor expires: {expired:?}") };
     assert!(floor > first.basis.position());
-    assert!(floor_time.is_none_or(|time| time > first.system_time), "the floor's batch time is above the expired cursor's");
+    assert!(time.is_none_or(|time| time > first.system_time), "the floor's batch time is above the expired cursor's");
     let resumed = driver.adapter_changes(request(floor, None), &cancel).await.unwrap();
     assert!(!matches!(resumed, AdapterChanges::Expired { .. }), "the feed goes on from its floor: {resumed:?}");
     match restores {
@@ -5477,13 +5478,13 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
         seat.maintenance().restore_to(first.system_time).await.unwrap();
         for ranges in [Vec::new(), place(b"public")] {
             let answer = driver.adapter_changes(request(cap, ranges.clone()), &cancel).await.unwrap();
-            let AdapterChanges::Expired { floor, restores: MissedRestores::Last(restore), .. } = answer else {
+            let AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Cut { head: floor }, restores: MissedRestores::Last(restore), .. } = answer else {
                 panic!("the reader never hears of the erase again: {answer:?}")
             };
             assert_eq!(restore.cap, cap);
             assert!(erased.basis.position() < restore.at && restore.at <= floor);
             let resumed = driver.adapter_changes(request(floor, ranges), &cancel).await.unwrap();
-            assert!(matches!(resumed, AdapterChanges::Touches { .. }), "the feed goes on from its floor: {resumed:?}");
+            assert!(matches!(resumed, AdapterChanges::Touches { .. }), "the feed goes on from that head: {resumed:?}");
             markers.push(restore.at);
         }
         let marker = *markers.last().unwrap();
@@ -5559,6 +5560,63 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     assert!(matches!(answer, AdapterChanges::Expired { .. }), "{answer:?}");
 }
 
+/// A reader stands exactly at the cap of a restore. Without an erase in the undone interval it goes on after the marker and no
+/// feed expires. An erase of a sample after the restore is none of the interval: the reader gets the marker all the same, and its
+/// feed ends at the erase.
+#[tokio::test]
+async fn a_series_reader_at_the_cap_passes_a_restore_before_an_erase() {
+    use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::{changes::FeedEnd, instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType}, submit::Mutation};
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+    def.valid_mode = rtdb_typed::model::ValidMode::Instant;
+    def.columns = ["value", "label"].into_iter().map(|name| ColumnDef {
+        name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+    }).collect();
+    submit_typed!(&writer, epoch, 9, vec![Mutation::Define(def)]);
+    let put = |series: &[u8]| Mutation::InstantSeries(Edit {
+        table: notes(), place: b"public".to_vec(), series_id: series.to_vec(), key_payload: series.to_vec(),
+        label: b"public".to_vec(), op: Op::Put(Sample {
+            at_micros: 10, value: vec![1], label: b"public".to_vec(), units: [b"unit/gone".to_vec()].into(),
+            expires_micros: None, accepted_micros: None, expires_after_micros: None,
+        }),
+    });
+    clock.advance_by(10);
+    let first = submit_typed!(&writer, epoch, 1, vec![put(b"a")]);
+    clock.advance_by(10);
+    submit_typed!(&writer, epoch, 2, vec![put(b"b")]);
+
+    let seat = Seat::new(writer);
+    let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let page = async |after| driver.adapter_changes(AdapterChangesRequest {
+        columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: None, after_event: None, holds_nothing_at: None,
+        pinned_rows: Default::default(), scan_events: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
+    }, &cancel).await.unwrap();
+    clock.advance_by(10);
+    seat.maintenance().restore_to(first.system_time).await.unwrap();
+    let cap = first.basis.position();
+    let AdapterChanges::Restored { past, .. } = page(cap).await else { panic!("nothing in the interval was erased") };
+    assert_eq!(past.cap(), cap);
+    assert!(matches!(page(past.at()).await, AdapterChanges::Touches { .. }), "the feed goes on without a rebuild");
+
+    clock.advance_by(10);
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    let erase = Mutation::Erase(rtdb_typed::submit::EraseUnits {
+        units: [b"unit/gone".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+    });
+    let erased = submit_typed!(seat.handle(), epoch, 3, vec![erase]).basis.position();
+    let AdapterChanges::Restored { past: again, .. } = page(cap).await else { panic!("the erase came after the restore") };
+    assert_eq!((again.cap(), again.at()), (cap, past.at()));
+    let ended = page(past.at()).await;
+    assert!(matches!(ended, AdapterChanges::Expired { end: FeedEnd::Cut { head }, .. } if head == erased), "{ended:?}");
+}
+
 /// A reader who held nothing at its opening lists every kept version of a sample past an erase of another one.
 #[tokio::test]
 async fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
@@ -5605,7 +5663,7 @@ async fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
     }, &cancel).await;
     for held in [None, Some(before_erase)] {
         let answer = page(defined, held).await.unwrap();
-        assert!(matches!(answer, AdapterChanges::Expired { .. }), "{answer:?}");
+        assert!(matches!(answer, AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Cut { head }, .. } if head == opened), "{answer:?}");
     }
     let answer = page(defined, Some(opened)).await.unwrap();
     let AdapterChanges::Touches { touches, .. } = answer else { panic!("the feed opened past the erase: {answer:?}") };
@@ -5620,7 +5678,8 @@ async fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
 
     clock.advance_by(10);
     let later = submit_typed!(writer, epoch, 5, vec![erase(b"unit/held")]).basis.position();
-    assert!(matches!(page(defined, Some(opened)).await.unwrap(), AdapterChanges::Expired { .. }), "an erase after the opening ends the feed");
+    assert!(matches!(page(defined, Some(opened)).await.unwrap(),
+        AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Cut { head }, .. } if head == later), "an erase after the opening ends the feed");
     assert!(matches!(page(defined, Some(later)).await.unwrap(), AdapterChanges::Touches { .. }), "a new feed opens past it");
 
     // The restore undoes the commits of the erases and not the erases.
@@ -5820,13 +5879,13 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
     let request = |after, through| AdapterChangesRequest {
         columns: None, table: table.clone(), ranges: Vec::new(), after, through, after_event: None, pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, scope: rtdb_value::labels::ReaderScope::Unrestricted,
     };
-    let AdapterChanges::Expired { floor, .. } =
+    let AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Retired { floor }, .. } =
         read_adapter_changes_from_floor(&head, &files, &request(0, None), deleted).await.unwrap()
     else {
         panic!("cursor zero below a positive pinned floor must expire");
     };
     assert_eq!(floor, deleted);
-    let AdapterChanges::Expired { floor, .. } =
+    let AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Retired { floor }, .. } =
         read_adapter_changes_from_floor(&head, &files, &request(put, None), deleted).await.unwrap()
     else {
         panic!("cursor strictly below the pinned floor must expire");
@@ -5893,7 +5952,7 @@ async fn a_forks_feed_from_position_0_expires_below_the_time_floor_it_inherits()
         let feed = HostedDatabase::new(child, Arc::clone(&cell.memory));
         let answer = feed.adapter_changes(request.clone(), &cancellation).await.unwrap();
         if pruned {
-            let AdapterChanges::Expired { floor, .. } = answer else { panic!("the floor passed the first two edits: {answer:?}") };
+            let AdapterChanges::Expired { end: rtdb_typed::changes::FeedEnd::Retired { floor }, .. } = answer else { panic!("the floor passed the first two edits: {answer:?}") };
             assert_eq!(floor, written[2]);
             continue;
         }

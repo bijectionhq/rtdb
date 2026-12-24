@@ -28,7 +28,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, envelope, feed_window, group_limit, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, names_series},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, WhyEnded, feed_end, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, envelope, feed_window, group_limit, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, names_series},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
@@ -1504,13 +1504,14 @@ impl MemoryDatabase {
         cursor.ordinal().is_some() && cursor.version().0 == self.retention.floor && self.history[&self.retention.floor].feed.is_empty()
     }
 
-    /// The end of a feed at `cursor`, which can go on from `floor`.
-    fn expired_feed(&self, cursor: ChangeCursor, floor: u64) -> ExpiredFeed {
-        let floor = rtdb_typed::changes::floor_after(cursor.version().0, cursor.ordinal().is_some(), floor);
+    /// The end of a feed at `cursor` for the reader of `scope`.
+    fn expired_feed(&self, cursor: ChangeCursor, scope: &ReaderScope, why: WhyEnded) -> ExpiredFeed {
+        let whole = *scope == ReaderScope::Unrestricted;
+        let end = feed_end(whole, cursor.version().0, cursor.ordinal().is_some(), self.head, why);
         let time = |at: u64| self.history.get(&at).and_then(|entry| entry.state.time);
-        let last_restore = self.restores.iter().rev().find(|(_, at)| *at <= floor)
+        let last_restore = self.restores.iter().rev().find(|(_, at)| *at <= end.at())
             .map(|&(cap, at)| LastRestore { cap: Version(cap), at: Version(at), cap_time: time(cap) });
-        ExpiredFeed { floor: Version(floor), floor_time: time(floor), last_restore }
+        ExpiredFeed { end, time: if whole { time(end.at()) } else { None }, last_restore }
     }
 
     /// Every erase of `(cap, at]` that removed a row of `rows`, or of any table without them. A reader who held nothing at
@@ -1688,10 +1689,10 @@ impl MemoryDatabase {
         self.require_live()?;
         let after = cursor.version().0;
         if self.is_feed_expired(after) || self.is_told_no_more(cursor) {
-            return Ok(Changes::Expired(self.expired_feed(cursor, self.retention.floor)));
+            return Ok(Changes::Expired(self.expired_feed(cursor, scope, WhyEnded::Unread { readable: self.retention.floor })));
         }
         if after > self.head { return Err(basis_ahead()); }
-        let ended = || Ok(Changes::Expired(self.expired_feed(cursor, self.head)));
+        let ended = || Ok(Changes::Expired(self.expired_feed(cursor, scope, WhyEnded::Erased)));
         let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound");
         let upper = through.unwrap_or(self.head);
         if upper > self.head || upper < after {
@@ -1758,7 +1759,7 @@ impl MemoryDatabase {
         }
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
         let starts_empty = after == 0 && cursor.ordinal().is_none();
-        let holds_nothing_of = |at: u64| starts_empty || opened.is_some_and(|opened| at <= opened);
+        let holds_nothing_of = |at: u64| rtdb_typed::changes::holds_nothing_of(after, cursor.ordinal().is_some(), opened, at);
         for (&at, entry) in self.history.range((start, Included(through))) {
             for IntervalErase { reads, may_read, .. } in entry.erased.series_erases(at, &entry.state, Some(rows), scope) {
                 if erase_notice(ErasedRow { reads, may_read, starts_empty: holds_nothing_of(at), named: false }) == EraseNotice::End {
@@ -1773,8 +1774,6 @@ impl MemoryDatabase {
         let mut event_count = 0;
         let mut bytes = 0usize;
         let mut next = ChangeCursor::Commit(Version(through));
-        // An erase that ends the feed answers what a cursor below the retained history gets, with the head as the floor: it names no
-        // erase.
         let mut puts = CommitPuts::default();
         for ((at, ordinal), time, stored) in candidates {
             if stored.change.table != rows.table { continue; }

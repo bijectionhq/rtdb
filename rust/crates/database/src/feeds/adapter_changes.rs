@@ -7,12 +7,13 @@
 //! key's bytes, which no erased version is read for: as the erase of a requested range of that one key, or as the erase
 //! of a wider requested range with the keys it still holds put again beside it. Exact version erasures of a named key
 //! deliver the key's surviving point image as a put at the erasing commit. An erase that leaves no label of a row a
-//! label-scoped reader may hold ends that reader's feed as an expired cursor. Otherwise it admits only the
+//! label-scoped reader may hold ends that reader's feed. Otherwise it admits only the
 //! touches the rtdb.v1 feed would show it, and custody withholds every touch from it while the database holds custody
 //! groups. A cursor at or inside a restore's undone interval reads the restore's marker, and a page stops at the next
 //! restore's position, as `Lineage::feed_bound` decides. At the cap the reader goes on without a rebuild, so there the
-//! marker is given only if no erase of the interval removed a row it may hold ([`PastRestore`]): otherwise the cursor
-//! expires. A cursor below the retained history reads the floor and the newest restore whose record lies at or below it, as `Lineage::restore_coverage` decides.
+//! marker is given only if no erase of the interval removed a row it may hold ([`PastRestore`]): otherwise the feed
+//! ends. An end says why to a reader of every row alone ([`feed_end`]), and names the newest restore whose record lies at or below
+//! its position, as `Lineage::restore_coverage` decides.
 
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 
@@ -21,7 +22,7 @@ use rtdb_fold_persisted::persisted::{FeedWindow, PageRows, feed_iid_bounds, feed
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
 use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, page_start::PageStart, row_commit::RowCommit};
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, RemovalSeen, names_series, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
+use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, RemovalSeen, names_series, FeedEnd, WhyEnded, feed_end, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::{FeedHistory, recorded_position};
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
@@ -149,7 +150,7 @@ impl AdapterChangesRequest {
     /// Whether the reader cannot hold what the erase at `at` took: no page gave him anything yet, or the feed opened empty at
     /// a head that had the erase.
     fn holds_nothing_of(&self, at: u64) -> bool {
-        self.start().is_empty() || self.holds_nothing_at.is_some_and(|opened| at <= opened)
+        rtdb_typed::changes::holds_nothing_of(self.after, self.after_event.is_some(), self.holds_nothing_at, at)
     }
 
     /// Where the request itself stands, beside any lane.
@@ -418,7 +419,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
     Ok((touches, markers))
 }
 
-/// A restore a cursor below the floor missed: back to the batch at `cap`, recorded at `at`. `cap_time` is the batch
+/// A restore that the reader of an ended feed missed: back to the batch at `cap`, recorded at `at`. `cap_time` is the batch
 /// time at `cap`, absent for the empty prefix or once that batch is no longer readable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExpiredRestore {
@@ -455,10 +456,10 @@ impl MissedRestores {
 pub enum AdapterChanges {
     /// The cursor is at or inside the undone interval `[cap, at)` of a restore; `cap_time` is the batch time at `cap`.
     Restored { past: PastRestore, cap_time: Option<Timestamp> },
-    /// The cursor precedes the retained history. `floor` is a whole commit after the cursor from which the feed can go on, at batch time `floor_time` while
-    /// that batch still reads. `restores` names the newest restore whose record lies at or below the floor. A feed that an erase ends answers this with the applied head as the floor, also where
-    /// a restore undid the batch of the erase.
-    Expired { floor: u64, floor_time: Option<Timestamp>, restores: MissedRestores },
+    /// No page follows the cursor, for the cause that `end` names to a reader of every row. `time` is the batch time of the
+    /// commit that `end` names while that batch still reads, and never stated to a reader of labels. `restores` names the newest
+    /// restore whose record lies at or below that commit.
+    Expired { end: FeedEnd, time: Option<Timestamp>, restores: MissedRestores },
     /// The touches in `(after, through]`, ascending by position, with the batch time of every position a page can
     /// end at. `seen` is the applied head.
     Touches {
@@ -502,7 +503,7 @@ pub async fn read_adapter_changes_from_floor(
         through_time = time(through).await?;
     }
     let mut touches = match collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, &nomination, &time, head.fold(), None).await {
-        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&FeedHistory::from_head(head), request.start(), seen, &time).await,
+        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return FeedEnding::of(head, Follows::Rows(request), request.start()).end(WhyEnded::Erased, &time).await,
         touches => touches?,
     };
     add_schema_touches(head, storage, request, page_end(through, frontier), |_| true, &mut budget, &mut touches).await?;
@@ -565,7 +566,7 @@ pub(crate) async fn read_adapter_keyed_changes(
         Ok::<_, Anomaly>(page)
     }.await;
     let mut page = match page {
-        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&FeedHistory::from_head(head), request.start(), seen, &time).await,
+        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return FeedEnding::of(head, Follows::Rows(request), request.start()).end(WhyEnded::Erased, &time).await,
         page => page?,
     };
     // A definition has no key, so every lane of the table is owed it.
@@ -687,7 +688,6 @@ pub async fn read_adapter_owner_changes(
     let (home, owner) = (&*home, &*owner);
     let mut budget = storage.read_budget()?;
     let time = |position| owner_time(owner, storage, line, position);
-    let history = FeedHistory::from_head(home);
     let (after_time, through) = match open_window(
         home, owner, cells, storage, request.start(), request.through, complete, min_floor, Follows::Rows(request), &time,
     ).await? {
@@ -711,7 +711,7 @@ pub async fn read_adapter_owner_changes(
     let mut touches = match collect_touches(owner, storage, request, &mut budget, after, after_time, through, through_time,
         &nomination, &time, home.fold(), cells).await
     {
-        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&history, request.start(), complete, &time).await,
+        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return FeedEnding::of(home, Follows::Rows(request), request.start()).end(WhyEnded::Erased, &time).await,
         touches => touches?,
     };
     touches.sort_by_key(|touch| (touch.at, touch.event_key));
@@ -884,6 +884,15 @@ fn names_edit_by_address(
         })
 }
 
+/// Whether the request resumes at such a receipt. An edit that lost its address since cannot be compared, but the mark of its
+/// erase ends the feed.
+fn resumes_by_address(head: &CapturedHead, request: &AdapterChangesRequest) -> bool {
+    let manifest = head.fold().meta.instant_series();
+    if !manifest.is_instant_series_table(&request.table) { return false; }
+    let Some((receipt, edits)) = request.after_event.zip(manifest.events.get(&Version(request.after))) else { return false };
+    names_edit_by_address(edits, &head.fold().snapshot().iids(&request.table), &request.table, &receipt)
+}
+
 /// The page end of a scan over the table's writer slots, which name no place.
 fn local_slot_frontier(
     index: &IndexHead, request: &AdapterChangesRequest, through: u64, requested: usize,
@@ -1050,13 +1059,6 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
                 return Err(cursor_expired());
             }
-        }
-        let iids = head.fold().snapshot().iids(table);
-        // An edit that lost its address since cannot be compared, but the mark of its erase ends the feed.
-        if let Some((receipt, edits)) = request.after_event.zip(manifest.events.get(&Version(after)))
-            && names_edit_by_address(edits, &iids, table, &receipt)
-        {
-            return Err(cursor_expired());
         }
         let mut touches = Vec::new();
         let masks = head.fold().snapshot().lineage_erasures();
@@ -1624,6 +1626,14 @@ impl Follows<'_> {
         }
     }
 
+    /// Whether the reader reads every row of every table that the feed follows, so that no erase is a secret to it.
+    fn reads_every_row(self) -> bool {
+        match self {
+            Follows::Rows(request) => request.scope == ReaderScope::Unrestricted,
+            Follows::Every(scopes) => !scopes.is_empty() && scopes.iter().all(|scope| **scope == ReaderScope::Unrestricted),
+        }
+    }
+
     /// Whether the reader opened empty at a head that had the erase at `at`.
     fn opened_past(self, at: u64) -> bool {
         matches!(self, Follows::Rows(request) if request.holds_nothing_at.is_some_and(|opened| at <= opened))
@@ -1648,7 +1658,8 @@ async fn past_restore(
 }
 
 /// Every erase of the interval that the restore `mark` undid the batches of, over the rows that `follows` names. `head`
-/// holds the rows and `order` places the erases on the line. A listing that cannot read all of them ends in an error.
+/// holds the rows and `order` places the erases on the line. A listing that cannot read all of them ends in an error. The one
+/// it leaves out is an erase of a sample with a newer one above the marker, at which the feed that goes on ends.
 /// A reader who opened empty past an erase is listed as one who never read what it took.
 async fn interval_erases(
     head: &CapturedHead, order: &rtdb_fold_persisted::HeadState, storage: &DatabaseFiles,
@@ -1682,8 +1693,9 @@ async fn interval_erases(
                 let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
                 let holds = !follows.opened_past(at.0);
                 let (reads, may_read) = (holds && reads, holds && may_read);
-                // An erase above the marker replaced the mark of any earlier one, and either ends the feed.
-                if at.0 > cap { erases.push(IntervalErase { at: at.0.min(mark.at), reads, may_read }); }
+                // A page of rows after the marker ends at the mark. A feed that names no rows never meets it.
+                let at = rtdb_typed::changes::mark_counts_at(at.0, mark.at, matches!(follows, Follows::Rows(_)));
+                erases.push(IntervalErase { at, reads, may_read });
             }
             continue;
         }
@@ -1755,6 +1767,7 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     let settled = home.fold().meta.held_copies_settled();
     let upper = start.reach(through, seen, settled, CHANGE_WINDOW);
     let history = FeedHistory::from_head(home);
+    let ending = FeedEnding::of(home, follows, start);
     // The head has settled the edits and erase marks of a series below this version, so no page can tell of them.
     let min_floor = min_floor.max(match follows {
         Follows::Rows(request) if home.fold().meta.instant_series().is_instant_series_table(&request.table) =>
@@ -1786,16 +1799,16 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
         Ok::<_, Anomaly>(at)
     };
     if after < min_floor || (start.inside && named == Some(Version(after))) {
-        return expired_floor(&history, start, floor(after).await?, time).await.map(Err);
+        return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err);
     }
     if let Some(shown) = shown_after(after) {
-        return expired_floor(&history, start, floor(shown).await?, time).await.map(Err);
+        return ending.end(WhyEnded::Untold { from: floor(shown).await? }, time).await.map(Err);
     }
     let restore = history.restore(after);
     let finishes_cap = start.finishes(restore.map(|mark| mark.position));
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
         let Some(past) = past_restore(owner, home.fold(), storage, after, mark, follows, cells).await? else {
-            return expired_floor(&history, start, seen.max(mark.at), time).await.map(Err);
+            return ending.end(WhyEnded::Erased, time).await.map(Err);
         };
         let cap_time = if mark.position == 0 { None } else { optional_batch_time(time, mark.position).await? };
         return Ok(Err(AdapterChanges::Restored { past, cap_time }));
@@ -1804,10 +1817,13 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
     }
     let Some(after_time) = optional_batch_time(time, after).await? else {
-        return expired_floor(&history, start, floor(after).await?, time).await.map(Err);
+        return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err);
     };
     if cursor_is_expired(home, storage, start, seen, min_floor, after_time, floor_time).await? {
-        return expired_floor(&history, start, floor(after).await?, time).await.map(Err);
+        return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err);
+    }
+    if matches!(follows, Follows::Rows(request) if resumes_by_address(owner, request)) {
+        return ending.end(WhyEnded::Untold { from: seen }, time).await.map(Err);
     }
     let through = if finishes_cap { after } else { history.bound(after, upper)?.through };
     Ok(Ok((after_time, through)))
@@ -2033,26 +2049,49 @@ async fn optional_batch_time<Fut: Future<Output = Result<Timestamp>> + Send>(
     }
 }
 
-/// The end of the feed that a page from `start` belongs to. Its floor lies after the cursor, also where the versions that this
-/// head serves end at it.
-async fn expired_floor<Fut: Future<Output = Result<Timestamp>> + Send>(
-    history: &FeedHistory<'_>, start: PageStart, floor: u64, time: &(impl Fn(u64) -> Fut + Sync),
-) -> Result<AdapterChanges> {
-    let floor = rtdb_typed::changes::floor_after(start.after, start.inside, floor);
-    let restores = match history.coverage(floor) {
-        None => MissedRestores::Never,
-        Some(mark) => MissedRestores::Last(ExpiredRestore {
-            cap: mark.position,
-            at: mark.at,
-            cap_time: if mark.position == 0 {
-                None
-            } else {
-                optional_batch_time(time, mark.position).await?
-            },
-        }),
-    };
-    let floor_time = optional_batch_time(time, floor).await?;
-    Ok(AdapterChanges::Expired { floor, floor_time, restores })
+/// The feed that a page from `start` belongs to, as its end needs it.
+struct FeedEnding<'a> {
+    /// The head whose line the reader follows. It is applied through every erase that a page of the feed can meet.
+    home: &'a CapturedHead,
+    start: PageStart,
+    /// The reader reads every row that the feed follows.
+    whole: bool,
+}
+
+impl<'a> FeedEnding<'a> {
+    fn of(home: &'a CapturedHead, follows: Follows<'_>, start: PageStart) -> Self {
+        Self { home, start, whole: follows.reads_every_row() }
+    }
+
+    async fn end<Fut: Future<Output = Result<Timestamp>> + Send>(
+        &self, why: WhyEnded, time: &(impl Fn(u64) -> Fut + Sync),
+    ) -> Result<AdapterChanges> {
+        let end = feed_end(self.whole, self.start.after, self.start.inside, applied_position(self.home), why);
+        // A reader of labels gets the same for every cause, because all of it is made of the cursor and the head alone.
+        if matches!(end, FeedEnd::Anew { .. }) {
+            return Ok(AdapterChanges::Expired { end, time: None, restores: MissedRestores::of(self.home, end.at()) });
+        }
+        let restores = match FeedHistory::from_head(self.home).coverage(end.at()) {
+            None => MissedRestores::Never,
+            Some(mark) => MissedRestores::Last(ExpiredRestore {
+                cap: mark.position,
+                at: mark.at,
+                cap_time: if mark.position == 0 {
+                    None
+                } else {
+                    optional_batch_time(time, mark.position).await?
+                },
+            }),
+        };
+        let time = optional_batch_time(time, end.at()).await?;
+        Ok(AdapterChanges::Expired { end, time, restores })
+    }
+}
+
+/// The end of a feed at the whole commit `after`, below the floor of the archive that it reads, for a reader of every row.
+pub fn end_below_floor(home: &CapturedHead, after: u64, floor: u64) -> (FeedEnd, MissedRestores) {
+    let end = feed_end(true, after, false, applied_position(home), WhyEnded::Unread { readable: floor });
+    (end, MissedRestores::of(home, end.at()))
 }
 
 /// What a page learned of one erasing batch.
@@ -3364,7 +3403,7 @@ mod tests {
 
         for (after, min_floor, expected) in [(1, 0, 2), (2, 3, 3)] {
             assert!(matches!(change_window(&head, &storage, PageStart { after, inside: false }, None, min_floor, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
-                ChangeWindow::Stopped(AdapterChanges::Expired { floor, floor_time: Some(Timestamp(20)), .. }) if floor == expected));
+                ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor }, time: Some(Timestamp(20)), .. }) if floor == expected));
         }
         assert!(matches!(change_window(&head, &storage, PageStart { after: 2, inside: true }, None, 2, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
             ChangeWindow::Open { after_time: Timestamp(20), .. }));
@@ -3399,7 +3438,7 @@ mod tests {
                 Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
             match window {
                 ChangeWindow::Open { .. } => assert!(open, "{after} {inside}"),
-                ChangeWindow::Stopped(AdapterChanges::Expired { floor: 3, .. }) => assert!(!open, "{after} {inside}"),
+                ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor: 3 }, .. }) => assert!(!open, "{after} {inside}"),
                 _ => panic!("{after} {inside}"),
             }
         }
@@ -3434,10 +3473,10 @@ mod tests {
             match expired {
                 None => assert!(matches!(window, ChangeWindow::Open { after_time: Timestamp::MIN, through: 4, .. }), "{floor_time}"),
                 Some(first) => assert!(matches!(window,
-                    ChangeWindow::Stopped(AdapterChanges::Expired { floor, .. }) if floor == first), "{floor_time}"),
+                    ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor }, .. }) if floor == first), "{floor_time}"),
             }
             // The same feed goes on from the version that its end names.
-            if let ChangeWindow::Stopped(AdapterChanges::Expired { floor, .. }) = window {
+            if let ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor }, .. }) = window {
                 assert!(matches!(
                     change_window(&head, &storage, PageStart { after: floor, inside: false }, None, 0, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
                     ChangeWindow::Open { .. }
@@ -3448,7 +3487,7 @@ mod tests {
                 let quiet = change_window(&head, &storage, PageStart { after: 4, inside: false }, None, 0, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
                 assert!(matches!(quiet, ChangeWindow::Open { through: 4, .. }));
                 let inside = change_window(&head, &storage, PageStart { after: 4, inside: true }, None, 0, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
-                assert!(matches!(inside, ChangeWindow::Stopped(AdapterChanges::Expired { floor: 4, .. })));
+                assert!(matches!(inside, ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor: 4 }, .. })));
             }
             // Versions 2 and 3 have the times 10 and 20. A merge takes what ended at the floor too.
             for (after, open_through) in [(2, 11), (3, 29)] {
@@ -3486,7 +3525,21 @@ mod tests {
         )));
 
         assert!(matches!(change_window(&head, &storage, PageStart { after: 1, inside: false }, None, 2, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
-            ChangeWindow::Stopped(AdapterChanges::Expired { floor: 4, .. })));
+            ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor: 4 }, .. })));
+
+        // The restore stands beside each end and replaces none. A reader of labels is told the same whatever ended its feed.
+        let start = PageStart { after: 1, inside: false };
+        let current = applied_cut(&head, &storage).await.unwrap();
+        let time = |position: u64| batch_time_at(&head, &storage, current, position);
+        let causes = [WhyEnded::Unread { readable: 4 }, WhyEnded::Erased, WhyEnded::Untold { from: 5 }];
+        for (why, told) in causes.into_iter().zip([FeedEnd::Retired { floor: 4 }, FeedEnd::Cut { head: 5 }, FeedEnd::Reread { from: 5 }]) {
+            for (scope, told) in [(ReaderScope::Unrestricted, told), (ReaderScope::PublicOnly, FeedEnd::Anew { at: 5 })] {
+                let ended = FeedEnding::of(&head, Follows::Every(&[&scope]), start).end(why, &time).await.unwrap();
+                let AdapterChanges::Expired { end, time, restores: MissedRestores::Last(restore) } = ended else { panic!("{ended:?}") };
+                assert_eq!((end, restore.cap, restore.at), (told, 2, 4));
+                assert!(scope == ReaderScope::Unrestricted || time.is_none(), "a time would tell which commit was judged");
+            }
+        }
     }
 
     #[test]

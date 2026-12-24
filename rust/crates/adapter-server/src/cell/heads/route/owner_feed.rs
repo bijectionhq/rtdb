@@ -5,7 +5,7 @@ use std::{future::pending, time::Duration};
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
-use rtdb_database::{feeds::MissedRestores, read_capture::CapturedHead};
+use rtdb_database::read_capture::CapturedHead;
 use logkeeper_contract::effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_auth::AnswerRelease;
 use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::AdmittedCapability};
@@ -22,14 +22,14 @@ use rtdb_value::{coord::Version, timestamp::Timestamp};
 use crate::protocol::lapse_step::micros_until_lapse;
 use crate::protocol::principal::principal_pin_name;
 use crate::protocol::{
-    ChangeFeedPort, FeedPage, FeedRead, RowChangeResponse, SealedChangeResponse, database::to_wire,
+    ChangeFeedPort, FeedPage, FeedRead, RowChangeResponse, SealedChangeResponse,
     decode::data::{DecodedOwnerScope, DecodedSealedChanges},
     interests::{Admission, InterestId, InterestIndex, WatchedWitness},
-    pages::{TypedChangesRead, cursor_expired, live_hold},
+    pages::{TypedChangesRead, live_hold},
     change_feed::WitnessAdvances,
 };
 
-use super::{sealed_changes::{archive_refusal, render_owner_page, sealed_error}, *};
+use super::{sealed_changes::{archive_refusal, below_archive_floor, render_owner_page, sealed_error}, *};
 
 /// A passive feed port. The protocol driver owns the stream and decides when to read, wait or process a command.
 pub struct OwnerFeedPort {
@@ -150,9 +150,7 @@ impl OwnerSnapshot {
             .await.map_err(sealed_error())?;
         let floor = archive.floor();
         if after < floor.position {
-            return Err(cursor_expired(proto::Cut {
-                database_id: to_wire(authority.database()), position: floor.position, time_micros: floor.time_micros,
-            }, MissedRestores::of(archive.home(), floor.position)));
+            return Err(below_archive_floor(archive.home(), authority.database(), after, floor));
         }
         let seat = archive.live_owner(&scope.cells).await.map_err(archive_refusal)?;
         authority.require_local_owner(&seat, local_pool)?;

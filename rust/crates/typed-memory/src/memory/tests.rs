@@ -1,6 +1,6 @@
 use super::*;
 use rtdb_typed::{
-    changes::{HeldFeed, PinnedChanges},
+    changes::{FeedEnd, HeldFeed, PinnedChanges},
     filter::ValidSelect,
     generation_floor::GenerationLease,
     interest::ChangeProjection,
@@ -1561,8 +1561,8 @@ fn a_closed_binding_wins_over_a_full_bound_whatever_chooses_the_alternative() {
     }
 }
 
-/// An erase leaves no label by which a scoped reader could be shown the row it held, so that reader's feed ends as an
-/// expired cursor does. A reader of another label never could read the row and learns nothing, and a reader from genesis
+/// An erase leaves no label by which a scoped reader could be shown the row it held, so that reader's feed ends, and its end
+/// says what an expired cursor's says. A reader of another label never could read the row and learns nothing, and a reader from genesis
 /// holds nothing. A reader whose label is the row's place is judged by the place.
 #[test]
 fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
@@ -1596,12 +1596,16 @@ fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
             assert_eq!(follow(&db, b"one", &scoped(b"other")).unwrap(), []);
         } else {
             let ended = follow(&db, b"one", &scoped(b"one")).unwrap_err();
-            assert_eq!(ended, ExpiredFeed { floor: Version(3), floor_time: Some(Timestamp(3)), last_restore: None });
-            assert_eq!(follow_from(&db, ended.floor.0, b"one", &scoped(b"one")).unwrap(), [], "the feed goes on from its floor");
+            assert_eq!(ended, ExpiredFeed { end: FeedEnd::Anew { at: 3 }, time: None, last_restore: None });
+            assert_eq!(follow_from(&db, ended.end.at(), b"one", &scoped(b"one")).unwrap(), [], "the feed goes on from there");
             assert_eq!(follow(&db, b"one", &scoped(b"other")).unwrap(), [], "a reader of another label learns nothing");
             assert_eq!(follow_from(&db, 0, b"one", &scoped(b"one")).unwrap(), [ChangeAction::Schema], "a reader from genesis holds nothing");
             let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
             assert_eq!(follow(&reopened, b"one", &scoped(b"one")).unwrap_err(), ended);
+            let mut collected = reopened;
+            collected.reclaim(Version(3)).unwrap();
+            assert_eq!(follow(&collected, b"one", &scoped(b"one")).unwrap_err(), ended, "a lost history says no more than the erase");
+            assert_eq!(follow(&collected, b"one", &ReaderScope::Unrestricted).unwrap_err().end, FeedEnd::Retired { floor: 3 });
         }
     }
 }
@@ -1866,8 +1870,9 @@ fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold(
                 let page = follow(&db, 2, b"one", &holder);
                 if erases {
                     let Changes::Expired(ended) = page.unwrap() else { panic!("the reader may hold the erased row") };
-                    assert_eq!((ended.floor, ended.last_restore.map(|restore| (restore.cap, restore.at))),
-                        (Version(marker), Some((Version(2), Version(marker)))));
+                    let told = if holder == ReaderScope::Unrestricted { FeedEnd::Cut { head: marker } } else { FeedEnd::Anew { at: marker } };
+                    assert_eq!((ended.end, ended.last_restore.map(|restore| (restore.cap, restore.at))),
+                        (told, Some((Version(2), Version(marker)))));
                 } else {
                     restored(page.unwrap(), marker);
                 }
@@ -7383,7 +7388,7 @@ fn a_keyed_feed_ends_where_the_erase_of_its_row_is_told_under_another_value_of_t
         let page = db.keyed_changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &keyed, &ReaderScope::Unrestricted);
         match page.unwrap() {
             Changes::Page { .. } => None,
-            Changes::Expired(ended) => Some(ended.floor),
+            Changes::Expired(ended) => Some(Version(ended.end.at())),
             Changes::Restored { .. } => panic!("no restore"),
         }
     };
@@ -8898,7 +8903,7 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
 
 /// The end of a feed says from where it goes on, whatever ended it and wherever the cursor stands in its commit.
 #[test]
-fn an_embedded_feed_that_ends_names_a_floor_after_its_cursor_from_which_it_goes_on() {
+fn an_embedded_feed_that_ends_names_a_commit_after_its_cursor_from_which_it_goes_on() {
     use rtdb_value::labels::LabelScope;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -8917,11 +8922,12 @@ fn an_embedded_feed_that_ends_names_a_floor_after_its_cursor_from_which_it_goes_
     let reader = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), ..Default::default() });
     let read = |db: &MemoryDatabase, cursor| db.changes(cursor, None, ChangeLimits::default(), &selection, &reader).unwrap();
     let inside = |at, ordinal| ChangeCursor::Event { version: Version(at), ordinal: NonZeroU64::new(ordinal).unwrap() };
-    let ends = |db: &MemoryDatabase, cursor: ChangeCursor, floor| {
+    let ends = |db: &MemoryDatabase, cursor: ChangeCursor, head| {
         let Changes::Expired(ended) = read(db, cursor) else { panic!("the feed ends at {cursor:?}") };
-        assert_eq!(ended.floor, Version(floor));
-        assert!(ChangeCursor::Commit(ended.floor) != cursor && ChangeCursor::Commit(ended.floor).covers(cursor));
-        assert!(matches!(read(db, ChangeCursor::Commit(ended.floor)), Changes::Page { .. }));
+        assert_eq!(ended.end, FeedEnd::Anew { at: head });
+        let next = ChangeCursor::Commit(Version(head));
+        assert!(next != cursor && next.covers(cursor));
+        assert!(matches!(read(db, next), Changes::Page { .. }));
     };
     apply(&mut db, 4, vec![erase_unit(b"unit/ada")]);
     for cursor in [ChangeCursor::Commit(Version(2)), inside(2, 1), ChangeCursor::Commit(Version(3)), inside(3, 1)] {
@@ -8930,7 +8936,10 @@ fn an_embedded_feed_that_ends_names_a_floor_after_its_cursor_from_which_it_goes_
     db.reclaim(Version(4)).unwrap();
     apply(&mut db, 5, vec![labelled(4, b"unit/cid")]);
     for cursor in [ChangeCursor::Commit(Version(0)), ChangeCursor::Commit(Version(3)), inside(3, 2)] {
-        ends(&db, cursor, 4);
+        ends(&db, cursor, 5);
+        let whole = db.changes(cursor, None, ChangeLimits::default(), &selection, &ReaderScope::Unrestricted).unwrap();
+        let Changes::Expired(ended) = whole else { panic!("the history before the floor is gone") };
+        assert_eq!(ended.end, FeedEnd::Retired { floor: 4 });
     }
     assert!(db.changes(ChangeCursor::Commit(Version(6)), None, ChangeLimits::default(), &selection, &reader).is_err(),
         "a cursor past the head did not expire");
@@ -12987,8 +12996,8 @@ fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
     };
     for database in [&parent, &child] {
         let Changes::Expired(ended) = follow(database, cap, b"one", &ReaderScope::Unrestricted).unwrap() else { panic!("the reader may hold the sample") };
-        assert_eq!(ended.floor, Version(database.head));
-        assert!(ended.floor > Version(cap));
+        assert_eq!(ended.end, FeedEnd::Cut { head: database.head });
+        assert!(ended.end.at() > cap);
         // The mark names no place, so the feed of another place of the table ends as well.
         assert!(matches!(follow(database, cap, b"two", &ReaderScope::Unrestricted).unwrap(), Changes::Expired(_)));
         assert!(matches!(follow(database, database.head, b"one", &ReaderScope::Unrestricted).unwrap(), Changes::Page { .. }));
@@ -13112,7 +13121,8 @@ fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
         }.unwrap()
     };
     let every = ReaderScope::Unrestricted;
-    assert!(matches!(page(&db, None, defined, &every), Changes::Expired(_)), "a reader who may hold the erased sample reads again");
+    let Changes::Expired(ended) = page(&db, None, defined, &every) else { panic!("a reader who may hold the erased sample reads again") };
+    assert_eq!(ended.end, FeedEnd::Cut { head: opened }, "the history stands");
     assert!(matches!(page(&db, Some(before_erase), defined, &every), Changes::Expired(_)), "it was erased after the opening");
     let Changes::Page { groups, .. } = page(&db, Some(opened), defined, &every) else { panic!("the feed opened past the erase") };
     let told = groups.into_iter().flat_map(|group| group.events).map(|event| event.change).collect::<Vec<_>>();
@@ -13125,7 +13135,8 @@ fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
     assert!(matches!(erased.action, ChangeAction::ErasedAddress) && erased.place.is_empty() && erased.id.is_empty());
     // A reader of labels cannot be told of an edit without a name, and could keep the sample that such an edit replaced.
     let labels = ReaderScope::scoped(LabelScope { read: [vec![1]].into(), ..Default::default() });
-    assert!(matches!(page(&db, Some(opened), defined, &labels), Changes::Expired(_)));
+    let Changes::Expired(ended) = page(&db, Some(opened), defined, &labels) else { panic!("no event tells it of the edit") };
+    assert_eq!((ended.end, ended.time), (FeedEnd::Anew { at: opened }, None));
     assert!(db.changes_holding_nothing(Version(db.head + 1), ChangeCursor::Commit(Version(defined)), None, ChangeLimits::default(),
         &selection, &every).is_err(), "no feed opened past the head");
 
@@ -13137,7 +13148,8 @@ fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {
     assert!(matches!(page(&restored, Some(opened), cap, &every), Changes::Restored { .. }));
 
     apply(&mut db, 6, vec![erase_unit(b"unit/held")]);
-    assert!(matches!(page(&db, Some(opened), defined, &every), Changes::Expired(_)), "an erase after the opening ends the feed");
+    let Changes::Expired(ended) = page(&db, Some(opened), defined, &every) else { panic!("an erase after the opening ends the feed") };
+    assert_eq!(ended.end, FeedEnd::Cut { head: db.head }, "a further end lies above the first");
     assert!(matches!(page(&db, Some(db.head), defined, &every), Changes::Page { .. }), "a new feed opens past it");
 }
 

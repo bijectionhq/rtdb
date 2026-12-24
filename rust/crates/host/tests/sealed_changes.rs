@@ -20,6 +20,7 @@ use rtdb_adapter_server::protocol::{
     seal_evidence::decode,
 };
 use rtdb_adapter_server::cell::heads::route::{BoundHeads, NodeHeads};
+use rtdb_adapter_server::protocol::proto::refusal::cursor_expired::End;
 use rtdb_adapter_server::verbs;
 use rtdb_auth::{
     AuthConfig, Authenticator, Method, MethodRule, PasswordHash,
@@ -491,7 +492,8 @@ async fn a_suspended_database_lists_every_tables_commits_through_its_fence_and_w
 
     let below = owner.page("rows", cut - 1, 2).await.unwrap_err();
     let Reason::CursorExpired(expired) = below else { panic!("expected a cursor below the floor: {below:?}") };
-    assert_eq!(expired.floor.unwrap().position, cut);
+    let Some(End::Retired(floor)) = expired.end else { panic!("the history below the floor is gone: {expired:?}") };
+    assert_eq!(floor.position, cut);
     assert_eq!(sealed_changes(&owner.heads, sealed_request(owner.db, cut, None, 2)).await.err(), Some(Reason::NoDecision(Empty {})),
         "without an owner scope only an ended database is read");
     assert_eq!(log.head().await.unwrap(), suspended, "no read seats a writer or moves the head");
@@ -678,7 +680,8 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         let Some(Reason::CursorExpired(expired)) = err else {
             panic!("expected CursorExpired for after={below}, got {err:?}");
         };
-        assert_eq!(expired.floor.unwrap().position, floor_pos);
+        let Some(End::Retired(floor)) = expired.end else { panic!("the history below the floor is gone: {expired:?}") };
+        assert_eq!(floor.position, floor_pos);
     }
     assert!(matches!(
         sealed_changes(&authorized, sealed_request(db, terminal + 1, None, 1)).await.err(),
@@ -1355,9 +1358,9 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
 
     let below_floor = sealed_changes(&authorized, sealed_request(db, 0, Some(cap_pos), 10)).await.unwrap_err();
     let Reason::CursorExpired(expired) = below_floor else { panic!("expected a retired cursor: {below_floor:?}") };
-    assert_eq!(expired.floor, Some(proto::Cut {
+    assert_eq!(expired.end, Some(End::Retired(proto::Cut {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: floor_pos, time_micros: Some(definition.system_time.0),
-    }));
+    })));
     let at_cap = sealed_changes(&authorized, sealed_request(db, floor_pos, Some(cap_pos), 10)).await.unwrap();
     assert_exact_seal(&at_cap, cap_pos);
     assert_eq!(events(&at_cap).last(), Some(&(cap_pos, b"k".to_vec(), "put")));
@@ -1365,6 +1368,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     // The restore undid the batch of the erase and not the erase, which no page after the marker tells of.
     let over_the_erase = sealed_changes(&authorized, sealed_request(db, cap_pos, None, 10)).await.unwrap_err();
     let Reason::CursorExpired(expired) = over_the_erase else { panic!("the reader may hold the erased row: {over_the_erase:?}") };
+    assert!(matches!(expired.end, Some(End::Cut(_))), "the history stands: {expired:?}");
     let Some(proto::refusal::cursor_expired::Restores::LastRestore(restore)) = expired.restores else { panic!("the refusal names the restore") };
     assert_eq!((restore.cap, restore.at), (Some(cap_pos), Some(marker)));
 }

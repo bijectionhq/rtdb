@@ -32,8 +32,9 @@ would pass the mark ends the feed (`erase_notice`). An edit over an erased sampl
   (`require_series_labels`), so no edit that he is not told of takes a sample that he reads.
   A reader of labels gets no address without a key: his feed ends there, and he reads again.
 * A read starts the copy over (`old` and `m`). It follows each end of a feed: the mark, an expired cursor, a restore, and
-  a cursor that names an edit by its address, as an earlier build wrote it. After a restore a mark above its cap ends the feed of
-  a reader below it. The judge refuses a drop of such a table. A reader who starts empty has `old = []`, and `m` is the head of his first page. The mark does not end that
+  a cursor that names an edit by its address, as an earlier build wrote it. A mark between the cap of a
+  restore and its marker ends the feed of a reader at the cap. A mark above the marker ends it once the pages after the marker
+  reach it (`one_mark_covers_each_erase`, and Verus `feed_end`). The judge refuses a drop of such a table. A reader who starts empty has `old = []`, and `m` is the head of his first page. The mark does not end that
   page, because each of its edits is served by a head that holds the erase.
 * A reader who opens a feed at any cursor and holds nothing (`ChangesOpen.holds_nothing`) has `old = []` too, and `m` is the head
   that the server saw when the feed opened. A mark at or below `m` ends no page, and a mark above it ends the feed (`open_`).

@@ -177,13 +177,14 @@ message ChangesOpen {
   // Inclusive final version, strictly greater than after. Presence requests evidence.
   optional uint64 through = 11;
   // A named PinFeed hold of the opener, already admitted through the selected history.
-  // Refuses FeedPinLapsed once the hold ended or was replaced, and CursorExpired for a cursor before the hold.
+  // Refuses FeedPinLapsed once the hold ended or was replaced, and CursorExpired.anew for a cursor before the hold.
   optional uint64 pin_id = 12;
   reserved 13;
   reserved "reuse_certificates";
   // The opener keeps no row, sample or answer of this database from an earlier read or page. An erase at or below the
   // head that the server saw when the feed opened then does not end the feed: every page is served after it and shows
   // nothing that it took. An erase above that head ends the feed as before, and the retained floor stays.
+  // So a reader of every row whose feed an erase ended (CursorExpired.cut) opens again at its cursor and goes on.
   // A reader who opens again and still holds rows of an earlier feed must leave it out.
   // Rows that were read at a head below that one, also after the opening and from another server, must not be combined
   // with this feed: it says nothing of an erase between the two heads.
@@ -641,7 +642,7 @@ message SealedChangesRequest {
   // The request has no writer epoch.
   OwnerScope owner_scope = 12;
   // A named PinFeed hold of the caller, checked before and after each page read.
-  // Refuses FeedPinLapsed once the hold ended or was replaced, and CursorExpired for a cursor before the hold.
+  // Refuses FeedPinLapsed once the hold ended or was replaced, and CursorExpired.anew for a cursor before the hold.
   optional uint64 pin_id = 13;
 }
 

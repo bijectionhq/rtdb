@@ -1415,7 +1415,7 @@ class ProtocolsShellTests(ShellCase):
             ("bytes.saturating_add(charge) > byte_limit", "bytes > byte_limit"),
             ("NonZeroU64::new(ordinal).expect(\"one-based event ordinal\")", "NonZeroU64::new(event_count as u64 + 1).unwrap()"),
             ("stored, scope, starts_empty) {\n                return ended();", "stored, scope, starts_empty) {\n                continue;"),
-            ("self.expired_feed(cursor, self.head)", "self.expired_feed(cursor, after)"),
+            ("self.expired_feed(cursor, scope, WhyEnded::Erased)", "self.expired_feed(cursor, scope, WhyEnded::Unread { readable: self.head })"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
         self.check_rejected_replacements(

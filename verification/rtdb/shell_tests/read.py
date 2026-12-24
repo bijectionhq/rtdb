@@ -873,9 +873,20 @@ class ReadShellTests(ShellCase):
             "mark.filter(|at| includes(at.0))", ("mark.filter(|_| false)",),
         )
 
+    def test_a_reader_of_labels_is_not_told_why_its_feed_ended(self):
+        for original, replacement in (
+            ("=> request.scope == ReaderScope::Unrestricted,", "=> request.scope != ReaderScope::PublicOnly,"),
+            ("scopes.iter().all(|scope| **scope", "scopes.iter().any(|scope| **scope"),
+            ("AdapterChanges::Expired { end, time: None, restores", "AdapterChanges::Expired { end, time: Some(time(end.at()).await?), restores"),
+        ):
+            self.check_rejected_replacements(
+                "sealed-changes", "only a reader of every row is told why its feed ended, and a reader of labels gets what the cursor and the head say",
+                original, (replacement,),
+            )
+
     def test_a_feed_opened_empty_passes_no_later_erase(self):
         for original, replacement in (
-            ("self.holds_nothing_at.is_some_and(|opened| at <= opened)", "self.holds_nothing_at.is_some()"),
+            ("holds_nothing_of(self.after, self.after_event.is_some(), self.holds_nothing_at, at)", "holds_nothing_of(self.after, self.after_event.is_some(), self.holds_nothing_at, 0)"),
             ("matches!(self, Follows::Rows(request) if request.holds_nothing_at.is_some_and(|opened| at <= opened))",
              "matches!(self, Follows::Rows(request) if request.holds_nothing_at.is_some())"),
             ("request.holds_nothing_at.is_some_and(|opened| opened > seen)", "false"),
@@ -892,7 +903,7 @@ class ReadShellTests(ShellCase):
             ("(cap + 1..=mark.at).contains(at)", "*at > mark.at"),
             ("Ok(IntervalErases::whole(cap, mark.at, erases))",
              "Ok(IntervalErases::whole(cap, mark.at, Vec::new()))"),
-            ("if at.0 > cap { erases.push(", "if at.0 > mark.at { erases.push("),
+            ("mark_counts_at(at.0, mark.at, matches!(follows, Follows::Rows(_)))", "mark_counts_at(at.0, mark.at, true)"),
         ):
             self.check_rejected_replacements(
                 "sealed-changes", "a restore's marker is given only where the erases of its interval were judged",

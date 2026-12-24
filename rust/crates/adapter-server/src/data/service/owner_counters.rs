@@ -4,6 +4,7 @@ use rtdb_adapter_api::evidence::edep;
 use rtdb_adapter_api::typed::owner_counter::{address_from_wire, address_to_wire};
 use rtdb_database::{delivery::cleared::{Cleared, NoErasable}, feeds::{ExpiredRestore, MissedRestores}};
 use rtdb_database::read_tokens::MAX_OWNER_COUNTER_CURSOR_BYTES;
+use rtdb_typed::changes::FeedEnd;
 use rtdb_value::labels::ReaderScope;
 
 use crate::protocol::ingress_step::WriterRead;
@@ -90,11 +91,9 @@ impl DataService {
                         || cursor.due_through_micros != due_through.0
                 }) {
                     return Err(refused(crate::protocol::pages::cursor_expired(
-                        proto::Cut {
-                            database_id: body.database_id,
-                            position: held.cut.basis.position(),
-                            time_micros: None,
-                        },
+                        body.database_id,
+                        FeedEnd::Anew { at: held.cut.basis.position() },
+                        None,
                         last_restore.map_or(MissedRestores::Never, MissedRestores::Last),
                     )));
                 }
@@ -165,13 +164,13 @@ fn the_counter_page_and_an_expired_cursor_report_the_same_optional_cap_time() {
         let captured = ExpiredRestore::from(RestoreMark { position, cap: Timestamp(cap), at: 7 });
         let page = restore_marker(captured);
         assert_eq!(page, proto::ChangesRestored { cap: Some(position), at: Some(7), cap_time_micros: expected });
-        let refusal = cursor_expired(proto::Cut::default(), MissedRestores::Last(captured));
+        let refusal = cursor_expired(Default::default(), FeedEnd::Anew { at: 9 }, None, MissedRestores::Last(captured));
         let Reason::CursorExpired(expired) = refusal else { panic!("expected an expired cursor") };
         assert_eq!(expired.restores, Some(Restores::LastRestore(page)));
     }
     // A refusal claims that no restore was missed only where the history was read.
     for (missed, expected) in [(MissedRestores::Never, Some(Restores::NoRestore(proto::Empty {}))), (MissedRestores::Unread, None)] {
-        let Reason::CursorExpired(expired) = cursor_expired(proto::Cut::default(), missed) else { panic!("expected an expired cursor") };
+        let Reason::CursorExpired(expired) = cursor_expired(Default::default(), FeedEnd::Anew { at: 9 }, None, missed) else { panic!("expected an expired cursor") };
         assert_eq!(expired.restores, expected);
     }
 }

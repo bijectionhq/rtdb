@@ -76,7 +76,7 @@ impl BoundHeads {
             {
                 let position = archive.home().cut().basis.position();
                 return Err(crate::protocol::pages::cursor_expired(
-                    proto::Cut { database_id: request.database_id, position, time_micros: None },
+                    request.database_id, rtdb_typed::changes::FeedEnd::Anew { at: position }, None,
                     rtdb_database::feeds::MissedRestores::of(archive.home(), position),
                 ));
             }

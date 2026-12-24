@@ -21,7 +21,8 @@ A maintained view reads a feed and has to hear of each change that can move it. 
   another row of the batch, and where the store does not hold those labels: an erase by unit before it names its rows, an erase
   of another database, a batch that the head let go. A keyed lane ends at an erase in its place that signed no address, and a
   lane of a declared column at the erase of a row that was put again under another value. A feed of samples ends at each erase
-  in its table that names no sample. No filter is asked.
+  in its table that names no sample. No filter is asked. What such an end tells a reader is not modelled here: a reader of every
+  row learns whether an erase or a lost history was the cause, and a reader of labels does not (Verus `feed_end`).
 * `a_feed_gives_the_sweep_of_an_admitted_row`: an expiry. No event stands at the instant at which a row expires. The writer's
   sweep deletes the row at a later version, and the pages give that delete to a selection that admitted the stored image, also
   to a reader who was away. Between the two a read hides the row and the feed is silent, so a follower who needs the instant

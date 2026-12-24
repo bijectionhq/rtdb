@@ -86,7 +86,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "a refusal says that no restore was missed only after it read the history": "impl From<rtdb_history::lineage::RestoreMark> for ExpiredRestore \\{[\\s\\S]*?Self \\{ cap: mark\\.position, at: mark\\.at, cap_time: mark\\.cap_time_micros\\(\\)\\.map\\(Timestamp\\) \\}[\\s\\S]*?FeedHistory::from_head\\(head\\)\\.coverage\\(floor\\)\\.map_or\\(Self::Never, \\|mark\\| Self::Last\\(mark\\.into\\(\\)\\)\\)[\\s\\S]*?let restores = match history\\.coverage\\(floor\\) \\{\\s*None => MissedRestores::Never,"
+        "a refusal says that no restore was missed only after it read the history": "impl From<rtdb_history::lineage::RestoreMark> for ExpiredRestore \\{[\\s\\S]*?Self \\{ cap: mark\\.position, at: mark\\.at, cap_time: mark\\.cap_time_micros\\(\\)\\.map\\(Timestamp\\) \\}[\\s\\S]*?FeedHistory::from_head\\(head\\)\\.coverage\\(floor\\)\\.map_or\\(Self::Never, \\|mark\\| Self::Last\\(mark\\.into\\(\\)\\)\\)[\\s\\S]*?let restores = match FeedHistory::from_head\\(self\\.home\\)\\.coverage\\(end\\.at\\(\\)\\) \\{\\s*None => MissedRestores::Never,"
       }
     },
     {
@@ -94,7 +94,7 @@
         "rust/crates/adapter-server/src/data/service/owner_counters.rs"
       ],
       "require": {
-        "owner counter pages and expired cursors share the captured cap instant": "let\\s+last_restore\\s+=\\s+held\\.last_restore\\.map\\(ExpiredRestore::from\\);[\\s\\S]*?return\\s+Err\\(refused\\(crate::protocol::pages::cursor_expired\\(\\s+proto::Cut\\s+\\{\\s+database_id:\\s+body\\.database_id,\\s+position:\\s+held\\.cut\\.basis\\.position\\(\\),\\s+time_micros:\\s+None,\\s+\\},\\s+last_restore\\.map_or\\(MissedRestores::Never,\\s+MissedRestores::Last\\),\\s+\\)\\)\\);[\\s\\S]*?last_restore:\\s+last_restore\\.map\\(crate::protocol::pages::restore_marker\\),"
+        "owner counter pages and expired cursors share the captured cap instant": "let\\s+last_restore\\s+=\\s+held\\.last_restore\\.map\\(ExpiredRestore::from\\);[\\s\\S]*?return\\s+Err\\(refused\\(crate::protocol::pages::cursor_expired\\(\\s+body\\.database_id,\\s+FeedEnd::Anew\\s+\\{\\s+at:\\s+held\\.cut\\.basis\\.position\\(\\)\\s+\\},\\s+None,\\s+last_restore\\.map_or\\(MissedRestores::Never,\\s+MissedRestores::Last\\),\\s+\\)\\)\\);[\\s\\S]*?last_restore:\\s+last_restore\\.map\\(crate::protocol::pages::restore_marker\\),"
       }
     },
     {

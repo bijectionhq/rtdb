@@ -133,11 +133,12 @@ impl ChangeRow {
     }
 }
 
-/// The history a cursor needs is not there to deliver: it is below the retained floor, or an erase removed a row the reader
-/// may hold and left nothing to show it by. Both answer alike, so the answer tells of no row, no erase and no range. The
-/// reader takes a new read and follows from its cut.
+/// No page follows the cursor: it is below the retained floor, or an erase removed a row the reader may hold and left nothing
+/// to show it by. The SQL feeds answer both alike for every reader and do not say which, so the answer claims of no version that
+/// it is gone, and tells of no row, no erase and no range. The reader takes a new read and follows from its cut. The typed
+/// feeds turn it into a [`rtdb_typed::changes::FeedEnd`].
 pub fn cursor_expired() -> Anomaly {
-    Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The retained history no longer covers the changes cursor")
+    Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The feed cannot go on from this changes cursor. Read again and follow from the basis of that read")
 }
 
 /// The answer to a cursor that a drop at version `at` left behind, both counted as the reader counts. The code is that of

@@ -1676,7 +1676,7 @@ async fn a_refusal_that_ends_a_feed_denies_no_pin_that_the_feed_holds() {
 
     for (cursor_pin_id, expected) in [(None, Effect::NotApplied), (Some(23), Effect::MayHaveApplied)] {
         let mut backend = FeedBackend::at(9);
-        backend.refused = Some(proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None }));
+        backend.refused = Some(proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { end: Some(proto::refusal::cursor_expired::End::Cut(cut(42))), restores: None }));
         let (commands, mut replies) = open_feed(&backend, proto::ChangesOpen { cursor_pin_id, ..feed_open(5) }, 1 << 20);
         if cursor_pin_id.is_some() {
             assert!(matches!(next_outcome(&mut replies).await, Outcome::CursorPinned(_)));
@@ -2050,7 +2050,7 @@ async fn a_feed_ends_at_a_refusal_or_a_restore_marker_and_a_second_open_is_inval
     assert_eq!((error.code(), error.message()), (tonic::Code::Internal, "invalid adapter changes restore position"));
 
     let mut backend = FeedBackend::at(9);
-    backend.refused = Some(proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None }));
+    backend.refused = Some(proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { end: Some(proto::refusal::cursor_expired::End::Cut(cut(42))), restores: None }));
     let (commands, mut replies) = open_feed(&backend, feed_open(5), 1 << 20);
     register(&commands, 1, at_home());
     next_outcome(&mut replies).await;
@@ -3726,7 +3726,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
     assert_eq!(reply.outcome, Some(Reply::PoolFeed(pool_watch_reply(Ok(page)))));
 
     let reason = proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired {
-        floor: Some(cut(17)),
+        end: Some(proto::refusal::cursor_expired::End::Anew(cut(17))),
         ..Default::default()
     });
     page_sender.unbounded_send(Err(reason.clone())).unwrap();

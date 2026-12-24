@@ -24,6 +24,8 @@ pub use window_step::{EdgeSide, WindowEdge};
 pub mod envelope;
 mod erase_notice;
 pub use erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, reaches_table, read_erased};
+mod feed_end;
+pub use feed_end::{FeedEnd, WhyEnded, feed_end, holds_nothing_of, mark_counts_at};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod past_restore;
 pub use past_restore::{IntervalErase, IntervalErases, PastRestore};
@@ -255,16 +257,14 @@ pub enum Changes {
     Expired(ExpiredFeed),
 }
 
-/// The history after the cursor is not there to deliver: it lies below the retained floor, or an erase took a row that the
-/// reader may hold and left nothing to show it by. The two look alike, so the answer tells of no row and no erase. The
-/// reader takes a new read at `floor` or later and follows from its cut.
+/// No page can follow the cursor. A reader of every row is told why, and a reader of labels only that it reads anew
+/// ([`FeedEnd`]). A restore that it missed stands beside each of them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExpiredFeed {
-    /// A whole commit after the cursor ([`floor_after`]).
-    pub floor: Version,
-    /// `None` if the commit at `floor` keeps no time.
-    pub floor_time: Option<Timestamp>,
-    /// The newest restore whose marker lies at or below `floor`.
+    pub end: FeedEnd,
+    /// The time of the commit that `end` names. `None` if that commit keeps none, and for a reader of labels.
+    pub time: Option<Timestamp>,
+    /// The newest restore whose marker lies at or below that commit.
     pub last_restore: Option<LastRestore>,
 }
 

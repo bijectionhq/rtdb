@@ -2,7 +2,7 @@ use rtdb_adapter_api::evidence::edep;
 use rtdb_auth::{AnswerRelease, ConfiguredRead};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedDatabase};
-use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefinition, LineClock, MissedRestores, applied_position, read_adapter_changes_from_floor, read_adapter_owner_changes,
+use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefinition, LineClock, applied_position, end_below_floor, read_adapter_changes_from_floor, read_adapter_owner_changes,
     read_feed_definition, read_sealed_registry_window};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_history::certificate::Selection;
@@ -16,7 +16,7 @@ use rtdb_value::timestamp::Timestamp;
 use crate::protocol::principal::principal_pin_name;
 use crate::protocol::decode::data::SealedChangeRange;
 use crate::protocol::pages::{OpenedEnd, TypedChangeSource, TypedChangesRead, cursor_expired, live_hold, project_typed_changes};
-use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::InterestIndex};
+use crate::protocol::{RowChangeResponse, SealedChangeResponse, database::to_wire, interests::InterestIndex};
 
 use super::*;
 
@@ -130,11 +130,7 @@ impl BoundHeads {
                 };
                 (rows, Some((window, memory)))
             }
-            Some(Err(AdapterChanges::Expired { floor, floor_time, restores })) => {
-                let cut = proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: floor,
-                    time_micros: floor_time.map(|time| time.0) };
-                return Err(cursor_expired(cut, restores));
-            }
+            Some(Err(AdapterChanges::Expired { end, time, restores })) => return Err(cursor_expired(to_wire(database), end, time, restores)),
             Some(Err(AdapterChanges::Restored { past, cap_time })) => {
                 (RowChangeResponse::Restored { cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0) }, None)
             }
@@ -203,9 +199,7 @@ impl BoundHeads {
         let pin = self.archive_pin(request, pool, home, None).await?;
         let floor = archive.floor();
         if request.after < floor.position {
-            return Err(cursor_expired(proto::Cut {
-                database_id: Bytes::copy_from_slice(&request.database.0), position: floor.position, time_micros: floor.time_micros,
-            }, MissedRestores::of(home, floor.position)));
+            return Err(below_archive_floor(home, request.database, request.after, floor));
         }
         home.check_not_undone(request.after).map_err(|error| refusal(&error))?;
         let table = owner.table.table_ref();
@@ -285,6 +279,14 @@ pub(super) async fn render_owner_page<A: Sync>(
                 }
                 restored => restored,
             })
+}
+
+/// The refusal of a cursor below the floor of an archive. Only a reader of every row is admitted to one (`require_feed_visibility`).
+pub(super) fn below_archive_floor(
+    home: &CapturedHead, database: DatabaseId, after: u64, floor: rtdb_log::restorable_floor::RestorableFloor,
+) -> Reason {
+    let (end, restores) = end_below_floor(home, after, floor.position);
+    cursor_expired(to_wire(database), end, floor.time_micros.map(Timestamp), restores)
 }
 
 fn wire_cut(cut: TimedCut) -> proto::Cut {

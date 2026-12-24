@@ -19,7 +19,8 @@ pub enum EraseNotice {
     Show,
     /// The feed goes on and says nothing.
     Pass,
-    /// The feed ends as it does for an expired history, whose answer names no row, no erase and no range.
+    /// The feed ends, and its answer names no row and no range. It tells a reader of every row alone that an erase was the
+    /// cause (`feed_end`).
     End,
 }
 

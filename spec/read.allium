@@ -1528,7 +1528,9 @@ entity EmbeddedTypedFeedPage {
     -- The rows of one commit come in the order of table, place and row identifier, and two events of one row in the order of the commit. The hosted feed keeps the order of the commit for all rows.
     -- An erase that a fork inherited ends the feed of a reader of labels only if it took a row under a label that he reads, because the fork finds the labels in its own history. The hosted feed ends for each such reader.
     -- The feed of a fork starts at its birth cut, and a cursor below that has expired. The hosted feed also gives the retained versions that the fork inherited.
-    -- A reader at the cap of a restore gets the marker if the erase of a series came after the marker, and his feed ends at the erase. The hosted store keeps the newest erase of a table of series alone, so there his feed ends at once.
+    -- A reader at the cap of a restore gets the marker if the erase of a series came after the marker, and his feed ends at the erase. The hosted store keeps the newest erase of a table of series alone. So where one inside the undone interval was followed by one after the marker, the embedded feed ends at once, and the hosted one gives the marker first and ends at the later erase.
+    -- A hosted feed that names no rows meets no such end, so there the newest erase after the marker counts into the interval.
+    -- A reader at the cap needs no rebuild and no expiry where no erase of the interval took a row or a sample that he may hold. An erase outlives the restore of its batch, so where one did, he holds a version that is gone, and no page after the marker says so.
     -- The feed has no floor by time, because the embedded store drops history by version alone, and no erase entry retires there.
     after_version: Integer
     after_ordinal: Integer?
@@ -1608,8 +1610,8 @@ entity TypedFeedPage {
     -- A retired erase entry names no row any more, so a cursor before the last retired erase that reached this history expires, whatever table it follows, and a cursor inside the commit of that erase expires as well.
     -- An erase of an ancestor counts there from the version that reflected it, and one that a restore undid from the version of the restore.
     -- The named floor is that version, and the native feed gives no version before it.
-    -- Whatever ends a typed feed, the hosted and the embedded engine name a floor: a whole commit after the refused cursor, from which the same feed can go on.
-    -- A cursor inside a commit can get that same commit as its floor, because the end of a commit lies after each event in it.
+    -- Whatever ends a typed feed, the hosted and the embedded engine name a whole commit after the refused cursor, from which the same feed can go on.
+    -- A cursor inside a commit can get that same commit, because the end of a commit lies after each event in it.
     -- The floor of a cursor below the retained history is the retained floor, that of an erase is the applied head, or the version through which every shard is complete, and that of an erase under a restore is at or after the marker.
     -- The same feed is answered at the floor that its end names, while the head has not moved: by a page, or by the marker of a restore.
     -- Only a floor in an undone interval can lead to one more end, where an erase of that interval is due to the reader.
@@ -1645,10 +1647,19 @@ entity TypedFeedPage {
     -- A reader who never could read the slice must not learn that it existed, so its feed goes on unchanged.
     -- The erase leaves no label of the row it removed, so a label-scoped feed is judged by the labels that the erasing batch names, and by the row's place where the place is the label.
     -- Where the store can no longer tell, the feed ends.
-    -- A feed that ends at an erase gives the answer of an expired cursor with the head as the floor, which names no row, no erase and no range.
+    -- The end of a typed feed says why to a reader of every row, in one of three ways, and names no row and no range.
+    -- It is retired where the history no longer holds every version after the cursor, and names the floor from which it does. It is retired for no other cause.
+    -- It is cut where an erase took a row that the reader may hold, and names the head. The history after the cursor stands, so the end does not claim that a version is gone.
+    -- It is to be reread where a page cannot tell of a change at or below the cursor: a held copy that was shown later, or a commit whose receipts have another order now.
+    -- The same request after a cut ends again. A reader who drops what he holds opens again at the same cursor and says that he holds nothing, and passes every erase up to that head. So each further cut names a later head, or the feed goes on or is retired.
+    -- That way is closed inside a commit, for a pin, an owner scope or a sealed read, and for a keyed, indexed or witnessed interest. Those readers read anew at the head or later.
+    -- A reader of labels gets one answer for every cause: to read anew at the head or later, without a time. It is made of the cursor and the head alone, so it does not tell of an erase. For that reader the way of an empty opening passes the same erases, but an edit of a series without a name ends the feed again.
+    -- A reader of labels can still learn of an erase from what the feed does and not from its answer: from an end where a cursor so close to the head cannot have expired, or from an empty opening that passes where the first one ended. No rule hides that, short of ending such feeds at times that rest on no erase.
+    -- The newest restore at or below the named commit stands beside each of these answers and replaces none.
+    -- The SQL feeds give every reader the one error of an expired cursor, which does not say which cause holds.
     -- An SQL page delivers the changes before the erase first, and the read that resumes there gets that answer. The typed feeds end at once.
     -- A restore undoes the batch of an erase and not the erase, and a reader at its cap resumes after its marker, where no page tells of the erase.
-    -- So a reader at the cap who may hold such a row gets the answer of an expired cursor, which names the restore, in place of the marker.
+    -- So a reader at the cap who may hold such a row gets the end of an erase, which names the restore, in place of the marker.
     -- The hosted feed, the embedded feed and the sealed feed make the marker through `PastRestore`, which judges the erases of the interval.
     -- A feed that reads more than one table or scope gives the marker only if each of them passes.
     -- A feed that starts before the first commit holds nothing and passes the erase.
@@ -1676,7 +1687,7 @@ entity TypedFeedPage {
     -- An edit that an erase took the place from is told to every unrestricted reader of the table, whatever places or keys they follow. The feed of a reader of labels ends there.
     -- The receipt of an edit of a series names its position in the commit, and neither its place nor its series. So an erase changes no receipt, and a cursor inside the commit goes on over it.
     -- Both engines give the edits of a series in the order of the submission, so the order says nothing of a series that an erase takes.
-    -- A cursor that names an edit by its place or its series, as an earlier build wrote it, ends as an expired cursor does, because the order of the receipts of that edit can have changed.
+    -- A cursor that names an edit by its place or its series, as an earlier build wrote it, ends the feed, which is then to be reread, because the order of the receipts of that edit can have changed.
     -- A reader who gets an erased address for a series compares his copy of the table with a read. An erased put can have replaced a sample that he was given before, and no other event says that it is gone.
     -- A follower whose cursor is at or after the first commit and before the erase, and who may hold the sample, is not left to that address: his feed ends at the mark of the erase.
     -- So a follower of a series holds each sample of the table, or he was told to compare, or his feed ends at the newest mark, which covers every earlier erase (`RTDB.Read.SeriesCopy`).
@@ -1736,7 +1747,7 @@ entity TypedFeedPage {
     -- A row that was deleted and put again can have another value in a declared key column. An erase is signed for the column only if every image that it takes, and the newest put of the row, have one value there.
     -- The hosted engine reads no whole history for this, so that a long one refuses no erase. It asks for one value in all images that the row ever showed, unless the erase takes the newest put alone. So a hosted erase can name no lane where the embedded one names the lane of the value.
     -- An image that nobody can read counts as another value, and so does one from an earlier table of the name. A null counts as a value, and a delete counts with the value of the put below it.
-    -- An erase that is signed without the column names no lane of it. Every lane of the place that has yet to pass its commit ends as an expired cursor, unless it starts before the first commit. A lane that consumed all changes of the row ends too, because its reader can hold an image that is gone.
+    -- An erase that is signed without the column names no lane of it. Every lane of the place that has yet to pass its commit ends as at any erase, unless it starts before the first commit. A lane that consumed all changes of the row ends too, because its reader can hold an image that is gone.
     -- An earlier build signed such an erase under the value of the newest image. A lane that holds a change of the row before it, under another value, ends in the same way, because no marker of the lane names the row.
     -- When the ledger cannot resolve membership and the key may lie in the range, the feed still emits an erase of the requested range.
     -- A feed over exact places on a single-owner history opens only the rows its signed keyed routes name in the page's window.

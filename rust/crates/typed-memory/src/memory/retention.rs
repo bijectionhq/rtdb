@@ -20,7 +20,7 @@ use rtdb_value::{
 };
 
 use rtdb_typed::{
-    changes::{ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, ExpiredFeed, FeedWindow, HeldFeed, KeyedSelection, PinnedChanges, feed_hold_step::{Held, held}, feed_window, lanes::Lane},
+    changes::{ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, ExpiredFeed, FeedWindow, HeldFeed, KeyedSelection, PinnedChanges, WhyEnded, feed_hold_step::{Held, held}, feed_window, lanes::Lane},
     filter::ValidSelect,
     interest::{IndexedSelection, RegistryHistory, RegistryPin, RegistrySnapshot, Selection, indexed_change_window},
 };
@@ -274,11 +274,11 @@ impl MemoryDatabase {
         if after > through || through > self.head {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid sealed change page bound"));
         }
-        let expired = |floor| Ok(IndexedSealedChanges::Expired(self.expired_feed(ChangeCursor::Commit(Version(after)), floor)));
-        if self.is_feed_expired(after) { return expired(self.retention.floor); }
+        let expired = |why| Ok(IndexedSealedChanges::Expired(self.expired_feed(ChangeCursor::Commit(Version(after)), scope, why)));
+        if self.is_feed_expired(after) { return expired(WhyEnded::Unread { readable: self.retention.floor }); }
         let through = match feed_window(after, through, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
             FeedWindow::Restored(&restore) => {
-                let Some(past) = self.past_restore(after, restore, after == 0, None, None, scope) else { return expired(self.head); };
+                let Some(past) = self.past_restore(after, restore, after == 0, None, None, scope) else { return expired(WhyEnded::Erased); };
                 let cap_time = self.history.get(&past.cap()).and_then(|entry| entry.state.time);
                 return Ok(IndexedSealedChanges::Restored { cap: Version(past.cap()), at: Version(past.at()), cap_time });
             }

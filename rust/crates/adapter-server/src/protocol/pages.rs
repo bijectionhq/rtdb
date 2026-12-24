@@ -18,7 +18,7 @@ use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, FeedDefinition, MissedRestores},
 };
 use rtdb_value::coord::{DatabaseId, Version};
-use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, LeftOut, PastRestore, Replaced, RowChange, WriterChangeCursor, group_limit, owed, retain_latest_rows};
+use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, LeftOut, PastRestore, Replaced, RowChange, WriterChangeCursor, group_limit, owed, retain_latest_rows};
 use rtdb_typed::model::{Defined, Row, TableName};
 use rtdb_typed::interest::ChangeProjection;
 
@@ -181,10 +181,7 @@ async fn project_change_window<A>(
             AdapterChanges::Restored { past, cap_time } => {
                 if restored.is_none_or(|(held, _)| past.at() < held.at()) { restored = Some((past, cap_time)); }
             }
-            AdapterChanges::Expired { floor, floor_time, restores } => {
-                let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
-                return Err(cursor_expired(floor, restores));
-            }
+            AdapterChanges::Expired { end, time, restores } => return Err(cursor_expired(to_wire(database), end, time, restores)),
             // A place that moved owners changes where its touches were read, never which touches the page holds: interests
             // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
             AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, owner_evidence, named_by } => {
@@ -544,9 +541,10 @@ pub fn live_hold(
     match hold {
         FeedHold::Live(hold) => Ok(hold),
         FeedHold::Lapsed => Err(Reason::FeedPinLapsed(proto::Empty {})),
-        FeedHold::Before { floor } => Err(cursor_expired(
-            proto::Cut { database_id: to_wire(database), position: floor, time_micros: None }, MissedRestores::Unread,
-        )),
+        // The history before the hold may stand, and the hold does not keep it.
+        FeedHold::Before { floor } => {
+            Err(cursor_expired(to_wire(database), FeedEnd::Anew { at: floor }, None, MissedRestores::Unread))
+        }
     }
 }
 
@@ -558,15 +556,23 @@ pub(crate) fn restore_marker(restore: rtdb_database::feeds::ExpiredRestore) -> p
     }
 }
 
-/// The refusal of a cursor below the floor. It confirms that no restore was missed only where the history was read.
-pub fn cursor_expired(floor: proto::Cut, restores: MissedRestores) -> Reason {
-    use proto::refusal::cursor_expired::Restores;
+/// The refusal of a cursor that no page follows. `time` is that of the commit that `end` names. It confirms that no restore was
+/// missed only where the history was read.
+pub fn cursor_expired(database_id: bytes::Bytes, end: FeedEnd, time: Option<rtdb_value::timestamp::Timestamp>, restores: MissedRestores) -> Reason {
+    use proto::refusal::cursor_expired::{End, Restores};
+    let cut = proto::Cut { database_id, position: end.at(), time_micros: time.map(|time| time.0) };
+    let end = match end {
+        FeedEnd::Retired { .. } => End::Retired(cut),
+        FeedEnd::Cut { .. } => End::Cut(cut),
+        FeedEnd::Reread { .. } => End::Reread(cut),
+        FeedEnd::Anew { .. } => End::Anew(cut),
+    };
     let restores = match restores {
         MissedRestores::Last(restore) => Some(Restores::LastRestore(restore_marker(restore))),
         MissedRestores::Never => Some(Restores::NoRestore(proto::Empty {})),
         MissedRestores::Unread => None,
     };
-    Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(floor), restores })
+    Reason::CursorExpired(proto::refusal::CursorExpired { end: Some(end), restores })
 }
 
 /// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.

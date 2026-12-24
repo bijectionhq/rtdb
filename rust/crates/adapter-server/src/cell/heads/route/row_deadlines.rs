@@ -4,6 +4,7 @@ use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosit
 use rtdb_cell::head_access::{ArmedDeadlinePosition, ArmedDueGate, Db, EventTimer, FiredDatabasePage, FiredDatabasePosition, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, ListedDeadline, Pool, StandingDeadlines};
 use rtdb_database::feeds::{ExpiredRestore, MissedRestores};
 use rtdb_trust::trust_roots::AdmittedCapability;
+use rtdb_typed::changes::FeedEnd;
 use rtdb_value::{coord::WriterEpoch, id::TableRef, labels::ReaderScope, page::Cursor, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -130,9 +131,7 @@ impl BoundHeads {
             Err(PendingRowDuesError::CursorExpired { last_restore }) => {
                 capture.clear(()).await.map(drop).map_err(capture_error)?;
                 if self.sealed_read_scope(database).await? != (admitted, pool, reader_scope) { return Err(Reason::Unavailable(Empty {})); }
-                return Err(cursor_expired(proto::Cut {
-                    database_id, position: resumed_cut, time_micros: None,
-                },
+                return Err(cursor_expired(database_id, FeedEnd::Anew { at: resumed_cut }, None,
                 last_restore.map_or(MissedRestores::Never, |mark| MissedRestores::Last(ExpiredRestore {
                     cap: mark.cap.0, at: mark.at.0, cap_time: mark.cap_time_micros.map(Timestamp),
                 }))));
@@ -192,7 +191,7 @@ const PENDING_CURSOR: u8 = 1;
 const PENDING_WATERMARK: u8 = 2;
 
 fn reopen_pending_dues() -> Reason {
-    Reason::CursorExpired(proto::refusal::CursorExpired { floor: None, restores: None })
+    Reason::CursorExpired(proto::refusal::CursorExpired { end: None, restores: None })
 }
 
 fn pending_capture_refusal(

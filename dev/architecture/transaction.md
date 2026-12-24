@@ -1002,7 +1002,7 @@ A wake that has seen a loss does not end before its lane has passed it, also whe
 Every Changes page says in `left_out` what its start leaves out, whether it is live, sealed, inherited by a fork or read after a restore.
 A keyed page that starts before the signed line names the last version that nobody can name, holds the changes after it, and so tells the reader how far to rebuild. It is the loss that a firing over the same range states.
 A line that records no start names no version: the page says that the loss is unrecorded.
-Below the raised floor there is no page at all, but an expired cursor with the floor. A page of rows read in full leaves nothing out and says so. A client refuses a page that says neither.
+Below the raised floor there is no page at all, but an expired cursor that is retired at the floor. A page of rows read in full leaves nothing out and says so. A client refuses a page that says neither.
 The ordinary Changes feed may still show the rows of an inherited or unsigned range. The statement says that the gate judged no source there, so a handler that wants those rows reads them and still gives the range up.
 An instant series table signs no row address for its edits.
 A non-keyed reaction can follow such a table: each edit wakes it as a row change does (`row_deadlines::reactions::observe`), and the gate takes the commits of a range from the edits that the head retains (`firing_sources::changed_series`).
@@ -1013,7 +1013,7 @@ An erase that takes a sample wakes every reaction of the sample's place, at the 
 A restore below an erase wakes the places that it can still name, and tells every enrollment on a table of a loss where it cannot (`restored_wake::told_of`, `ReactionRegistry::unnamed_losses`). That loss is one wake at `ReactionAddress::of_enrollment`, settled by the firing that names exactly its version.
 A restore that could undo the wake of an erase whose ledger entry is retired is refused before its record (`ForkHistory::require_named_erases`). If an entry retires after that judgement, `places_consumed_at` tells every enrollment on every followed table.
 The writer takes the places from the fold of the erase (`StagedWrite::erased_series`), and the head keeps only the table. They name no series and no time, so a reaction on a part of the key range is woken as well.
-A page from before the erase then answers an expired cursor with the applied head as its floor. This names no erase and no row. That the cursor has expired rests on the server's word: no evidence shows the reader that an erase was the cause. The reaction does not stop: its handler rebuilds once, and the next page starts at that floor.
+A page from before the erase then answers an expired cursor that is cut at the applied head, or for a reader of labels one that is only to be read anew there. This names no row. It rests on the server's word: no evidence shows the reader that an erase was the cause. The reaction does not stop: its handler rebuilds once, and the next page starts at that head.
 The page sends no erased range, because such a range promises that the rows it leaves standing follow it.
 The firing gate judges no source for the erase, since the erase edits no series.
 An erase that a fork takes over from its parent wakes the fork's reactions as well.

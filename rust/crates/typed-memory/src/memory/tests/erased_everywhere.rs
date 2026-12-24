@@ -151,7 +151,7 @@ fn the_key_of_an_erased_row_goes_as_the_floor_reaches_the_erase_and_no_further_c
     let ErasureState::Purged { observed, .. } = &state else { panic!("no key is left") };
     assert_eq!(*observed, Timestamp(9), "the purge took until the key went");
     let Changes::Expired(ended) = read(&db, inside(4)) else { panic!("the commit of the erase is told no more") };
-    assert_eq!(ended.floor, Version(4));
+    assert_eq!(ended.end, rtdb_typed::changes::FeedEnd::Retired { floor: 4 });
     assert!(matches!(read(&db, ChangeCursor::Commit(Version(4))), Changes::Page { .. }));
     assert_eq!(standing_rows(&db), 1);
 

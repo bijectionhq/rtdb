@@ -159,27 +159,43 @@ message Refusal {
     uint32 mutation_index = 1;
     bytes owner = 2;
   }
-  // The history after a changes cursor is not there to deliver: it lies below
-  // the retained history, or an erase took a row that the reader may hold.
-  // floor is a whole commit after the cursor, from which the same feed can go
-  // on. For a cursor inside a commit it can be that commit. floor's time is
-  // absent once the batch at floor is no longer readable. restores names the newest in-place restore whose record lies at
-  // or below floor, kept past the history window, or confirms that the
-  // database never folded one. Absent, the refusal carries no evidence either
-  // way. last_restore's cap_time_micros is absent once the batch at cap is no
-  // longer readable.
-  // It rests on this server's word. It does not say which of the two causes
-  // holds, and carries nothing that the reader can check for an erase.
+  // No page follows the cursor. end names the cause to a reader of every row, each time with a whole commit at or after the
+  // cursor, from which the same feed can follow a read. The commit of a cursor inside it can be that one, because its end
+  // lies after each event in it. The time of that commit is absent once its batch is no longer readable.
+  // restores stands beside each cause. It names the newest in-place restore whose record lies at or below that commit, kept
+  // past the history window, or confirms that the database never folded one. Absent, the refusal carries no evidence either
+  // way. last_restore's cap_time_micros is absent once the batch at cap is no longer readable.
+  // The refusal rests on this server's word and carries nothing that the reader can check.
   message CursorExpired {
-    // `uint64 floor = 1` is retired in favour of the Cut floor.
-    reserved 1;
-    Cut floor = 4;
+    // `uint64 floor = 1` and the Cut `floor = 4` did not say why the feed ended.
+    reserved 1, 4, 5;
+    reserved "floor", "keeper_feed_floor";
+    // Absent for a cursor that names no position here: open again without it.
+    oneof end {
+      // The history no longer holds every version after the cursor, and from this commit on it does. No feed tells of all that
+      // lies between. A version below it can still be read where a cut or a pin keeps it, so a reader that has to see every
+      // version does not move its cursor here without a read of what stands.
+      Cut retired = 6;
+      // An erase at or below this commit, the head, took a row that the reader may hold. The history after the cursor stands.
+      // The same request ends in the same way each time. A reader who drops all that it holds of the database opens again at
+      // the same cursor with ChangesOpen.holds_nothing and passes every erase up to the head, so a later end of this kind names a
+      // later head. For a cursor inside a commit it opens at the commit before that one. Where the feed refuses
+      // holds_nothing (a keyed, indexed or witnessed interest, a cursor pin, an owner scope, a sealed read), and for any
+      // reader who keeps what it holds, it takes a new read at this commit or later and follows from its cut.
+      Cut cut = 7;
+      // The history stands and no erase ended the feed, but no page can tell of a change at or below the cursor: a held copy
+      // was shown later, or the receipts of the cursor's commit have another order now. The reader takes a new read at this
+      // commit or later, in place of all that it holds.
+      Cut reread = 8;
+      // The reader takes a new read at this commit or later, in place of all that it holds. A reader of labels gets this for
+      // every cause, with the head as the commit and without its time, so the answer does not tell of an erase. Every reader
+      // gets it for a cursor before the start of a pin, and for one of another incarnation, epoch or owner.
+      Cut anew = 9;
+    }
     oneof restores {
       Empty no_restore = 2;
       ChangesRestored last_restore = 3;
     }
-    reserved 5;
-    reserved "keeper_feed_floor";
   }
   message LogRegressed { Cut head = 1; }
   message BackupErased { uint64 erase_at = 1; }

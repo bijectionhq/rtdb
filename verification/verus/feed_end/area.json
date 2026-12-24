@@ -1,0 +1,306 @@
+{
+  "summary": "Why a feed ends (spec/read.allium). A reader of every row is told one of three causes. The history is retired only where the cursor lies below the readable floor, so an erase or a head never passes for a lost history. An erase cuts the feed at the head, and the versions after the cursor stand. A change that no page can tell sends the reader back to a read. A reader of labels gets one end for every cause, made of the cursor and the head alone. A reader who drops what it holds and opens again passes each erase up to the head of the cut, so a further cut names a later head. An erase of a sample above a restore leaves the marker to a reader at the cap, and the feed ends at the erase. Believed of the callers: that they give the floor from which the history is whole, the head that holds the erase, and the true reader, and that a page of rows asks for the mark of its table.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "feed_end",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::feed_end::FeedEnd::at": "rust/crates/typed/src/changes/feed_end.rs",
+    "proof::feed_end::feed_end": "rust/crates/typed/src/changes/feed_end.rs",
+    "proof::feed_end::holds_nothing_of": "rust/crates/typed/src/changes/feed_end.rs",
+    "proof::feed_end::mark_counts_at": "rust/crates/typed/src/changes/feed_end.rs",
+    "proof::laws::lost_history_is_said_only_below_the_floor": "verification/verus/feed_end/laws.rs",
+    "proof::laws::a_reader_of_labels_cannot_tell_the_causes": "verification/verus/feed_end/laws.rs",
+    "proof::laws::who_opens_again_empty_passes_every_erase_up_to_the_cut": "verification/verus/feed_end/laws.rs",
+    "proof::laws::a_further_cut_lies_above_the_first": "verification/verus/feed_end/laws.rs",
+    "proof::laws::each_end_lies_after_the_cursor": "verification/verus/feed_end/laws.rs",
+    "proof::laws::an_edit_without_a_name_cuts_no_reader_of_every_row": "verification/verus/feed_end/laws.rs",
+    "proof::laws::an_erase_above_a_restore_leaves_the_marker_and_ends_the_feed_after_it": "verification/verus/feed_end/laws.rs",
+    "proof::laws::a_feed_without_rows_gets_no_marker_below_the_newest_mark": "verification/verus/feed_end/laws.rs"
+  },
+  "controls": {
+    "an_erase_told_as_lost_history": {
+      "defect": "An erase ends the feed, and the reader is told that the history below the head is gone, so it skips versions that stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "WhyEnded::Erased => FeedEnd::Cut { head: floor_after(after, inside, head) },",
+          "replace": "WhyEnded::Erased => FeedEnd::Retired { floor: floor_after(after, inside, head) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "function": "feed_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_told_above_the_cursor_alone": {
+      "defect": "A cursor that does not lie below the floor is told that its history is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "if after < readable || (inside && after == readable) {",
+          "replace": "if after <= readable {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "function": "feed_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_of_labels_is_told_the_cause": {
+      "defect": "A reader of labels at the end of a commit is told why its feed ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "    if !whole {",
+          "replace": "    if !whole && inside {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "function": "feed_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_of_labels_gets_the_floor": {
+      "defect": "A reader of labels gets the floor of a lost history and the head of an erase, and tells the two apart by the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "        return FeedEnd::Anew { at: floor_after(after, inside, head) };",
+          "replace": "        return FeedEnd::Anew { at: match why { WhyEnded::Unread { readable } => readable, _ => floor_after(after, inside, head) } };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "function": "feed_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_shown_later_told_as_a_cut": {
+      "defect": "A held copy that was shown later is told as an erase, and an empty opening at the same cursor never shows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "WhyEnded::Untold { from } => FeedEnd::Reread { from: floor_after(after, inside, from) },",
+          "replace": "WhyEnded::Untold { from } => FeedEnd::Cut { head: floor_after(after, inside, from) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "function": "feed_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_at_the_cursor": {
+      "defect": "The end names a head that is not after the cursor, and the reader meets the same end again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "WhyEnded::Erased => FeedEnd::Cut { head: floor_after(after, inside, head) },",
+          "replace": "WhyEnded::Erased => FeedEnd::Cut { head },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "function": "feed_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_opening_is_ignored": {
+      "defect": "A feed that opened empty past the erase ends at it again, for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "        Some(head) => at <= head,",
+          "replace": "        Some(_) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "function": "holds_nothing_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_after_the_opening_is_passed": {
+      "defect": "A reader who opened empty passes an erase of a row that a page gave it since.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "        Some(head) => at <= head,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "function": "holds_nothing_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_floor_is_not_answered": {
+      "defect": "The end of a lost history names no version to read at.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "    pub fn at(self) -> u64 {\n        match self {\n            FeedEnd::Retired { floor } => floor,",
+          "replace": "    pub fn at(self) -> u64 {\n        match self {\n            FeedEnd::Retired { .. } => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_above_the_restore_counts_into_the_interval": {
+      "defect": "An erase above a restore keeps its marker from a reader at the cap, although the feed that goes on ends at the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "    if told_later || newest < marker { newest } else { marker }\n}",
+          "replace": "    if newest < marker { newest } else { marker }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "function": "mark_counts_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replaced_mark_is_forgotten": {
+      "defect": "A feed that names no rows passes a restore over an erase whose mark a newer one replaced, and never hears of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "    if told_later || newest < marker { newest } else { marker }\n}",
+          "replace": "    newest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "function": "mark_counts_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_promises_nothing": {
+      "defect": "The decision promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "    !whole ==> (out matches FeedEnd::Anew { at } && at == next_after(after, inside, head)),\n    whole && why is Erased ==> (out matches FeedEnd::Cut { head: cut } && cut == next_after(after, inside, head)),\n    whole ==> (why matches WhyEnded::Untold { from } ==>\n        (out matches FeedEnd::Reread { from: again } && again == next_after(after, inside, from))),\n    whole ==> (why matches WhyEnded::Unread { readable } ==>\n        (lies_below(after, inside, readable) ==> (out matches FeedEnd::Retired { floor } && floor == readable))\n        && (!lies_below(after, inside, readable)\n            ==> (out matches FeedEnd::Reread { from } && from == next_after(after, inside, head)))),\n",
+          "replace": "    true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "lost_history_is_said_only_below_the_floor",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "a_reader_of_labels_cannot_tell_the_causes",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "who_opens_again_empty_passes_every_erase_up_to_the_cut",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "a_further_cut_lies_above_the_first",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "each_end_lies_after_the_cursor",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_notice_promises_nothing": {
+      "defect": "The decision about one erase promises nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "find": "        out == (if shows(row.reads, row.named) { EraseNotice::Show }\n            else if may_hold(row.reads, row.may_read, row.starts_empty) { EraseNotice::End }\n            else { EraseNotice::Pass }),",
+          "replace": "        true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "who_opens_again_empty_passes_every_erase_up_to_the_cut",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "a_further_cut_lies_above_the_first",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "an_edit_without_a_name_cuts_no_reader_of_every_row",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "an_erase_above_a_restore_leaves_the_marker_and_ends_the_feed_after_it",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_mark_promises_nothing": {
+      "defect": "Where the mark counts is not promised.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "find": "    out == (if told_later || newest < marker { newest } else { marker }),",
+          "replace": "    true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "an_erase_above_a_restore_leaves_the_marker_and_ends_the_feed_after_it",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "a_feed_without_rows_gets_no_marker_below_the_newest_mark",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

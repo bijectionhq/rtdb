@@ -610,7 +610,7 @@ message ChangeCursor {
 // the typed change feed's, selected as the request's interests select.
 // Custody and erase masking apply before paging so nothing masked is revealed.
 // Every positive-position page carries its Exact writer seal with inline
-// genesis. Refuses CursorExpired below the pinned restorable floor,
+// genesis. Refuses CursorExpired.retired below the pinned restorable floor,
 // BasisRetired{HOLD_EXPIRED} outside the hold, BasisRetired{DISPOSED} once
 // disposed, and CutUnsealable above terminal.
 
@@ -642,7 +642,8 @@ message OwnerScope {
 //
 // An erase in (cap, at) stays applied, and no page past at tells of it. A
 // cursor at cap whose reader may hold an erased row receives CursorExpired
-// with this restore as last_restore instead of the marker, and rebuilds.
+// with this restore as last_restore instead of the marker, and rebuilds. The end is
+// then cut, or anew for a reader of labels.
 
 message ChangesRestored {
   // The last commit position visible after the restore.
