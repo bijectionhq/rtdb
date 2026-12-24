@@ -233,6 +233,7 @@ control	verification/verus/fresh_cut/laws.rs	owed	a_leased_answer_holds_every_ea
 control	verification/verus/group_budget/laws.rs	owed	a_group_ends		No negative control breaks the promise yet.
 control	verification/verus/head_round/laws.rs	owed	only_another_writer_fences_the_seat		No negative control breaks the promise yet.
 control	verification/verus/header_commitment/laws.rs	owed	header_commits_record names_what_its_body_reads sealed_header written_opens		No negative control breaks the promise yet.
+control	verification/verus/header_image/proof.rs	accepted	ClockBounds::is_valid		A copy of `ClockBounds::is_valid` of Logkeeper with the same rule and the same body. Logkeeper controls the original, in `law/src/clock_bounds.rs`, in its area `append_claim`.
 control	verification/verus/held_seat/laws.rs	owed	an_answer_is_final		No negative control breaks the promise yet.
 control	verification/verus/held_tail/laws.rs	owed	a_certified_walk_leaves_no_gap		No negative control breaks the promise yet.
 control	verification/verus/history_floor/laws.rs	owed	a_pin_at_the_cap_stays a_raise_keeps_no_more a_renewed_cursor_keeps_its_origin		No negative control breaks the promise yet.

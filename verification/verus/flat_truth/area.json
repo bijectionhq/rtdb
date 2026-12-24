@@ -32,6 +32,40 @@
     "proof::laws::a_negated_comparison_is_the_negation": "verification/verus/flat_truth/laws.rs"
   },
   "controls": {
+    "a_negated_comparison_stays_as_it_was": {
+      "defect": "The comparison of the law is not negated.",
+      "mutate": [
+        {
+          "file": "verification/verus/flat_truth/laws.rs",
+          "find": "a_failed_comparison_is_the_negated_one(relation, out, left@, right@); }\n    out\n",
+          "replace": "a_failed_comparison_is_the_negated_one(relation, out, left@, right@); }\n    relation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/flat_truth/laws.rs",
+          "function": "a_negated_comparison_is_the_negation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_constant_on_the_left_keeps_its_comparison": {
+      "defect": "The comparison of the law is not mirrored.",
+      "mutate": [
+        {
+          "file": "verification/verus/flat_truth/laws.rs",
+          "find": "a_swapped_comparison_is_mirrored(relation, out, left@, right@); }\n    out\n",
+          "replace": "a_swapped_comparison_is_mirrored(relation, out, left@, right@); }\n    relation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/flat_truth/laws.rs",
+          "function": "a_constant_on_the_left_mirrors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "texts_all_tie": {
       "defect": "Two texts that differ take one place in the order.",
       "mutate": [

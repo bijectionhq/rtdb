@@ -15,6 +15,23 @@
     "proof::laws::a_set_of_keys_has_one_form": "verification/verus/frame_keys/laws.rs"
   },
   "controls": {
+    "an_ascent_starts_with_a_key": {
+      "defect": "A walk that has met no key is promised to have a last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "find": "verus_spec(out => ensures out.last() is None)",
+          "replace": "verus_spec(out => ensures out.last() is Some)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_key_may_come_before_the_last": {
       "defect": "A key is not compared with the one before it.",
       "mutate": [

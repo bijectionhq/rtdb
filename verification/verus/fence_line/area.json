@@ -34,6 +34,125 @@
     "proof::laws::no_lineage_stands_before_the_first": "verification/verus/fence_line/laws.rs"
   },
   "controls": {
+    "the_law_asks_about_the_sealed_lineage": {
+      "defect": "The law asks whether the seal holds its own lineage.",
+      "mutate": [
+        {
+          "file": "verification/verus/fence_line/laws.rs",
+          "find": "FenceSpan::lineage(sealed).contains(asked)",
+          "replace": "FenceSpan::lineage(sealed).contains(sealed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fence_line/laws.rs",
+          "function": "a_seal_of_one_lineage_takes_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_ledger_is_its_own_neighbour": {
+      "defect": "A ledger is next to itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "proof! { first_difference(one.0@, next.0@, 16); }\n    false\n",
+          "replace": "proof! { first_difference(one.0@, next.0@, 16); }\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "neighbouring",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_has_no_end": {
+      "defect": "A span ends with the ids.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "        self.upper\n    }",
+          "replace": "        FenceUpper::IdEnd\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "FenceSpan::upper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_starts_at_its_ledger": {
+      "defect": "A span starts at the first lineage of its ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "        self.from\n    }",
+          "replace": "        FenceLineage::first(self.from.ledger)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_lineage_precedes": {
+      "defect": "A lineage precedes the ones below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "matches!(self.cmp(&other), Ordering::Less)",
+          "replace": "matches!(self.cmp(&other), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_lineages_compare_backwards": {
+      "defect": "The order of two lineages is turned round.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "{ Some(self.cmp(other)) }",
+          "replace": "{ Some(other.cmp(self)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ledger_starts_at_its_second_epoch": {
+      "defect": "The first lineage of a ledger has epoch 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "            marker: 0,\n            epoch: 0,\n",
+          "replace": "            marker: 0,\n            epoch: 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_span_takes_its_end": {
       "defect": "The seal of a lineage takes the next one too, so the owner that moved on is shut out.",
       "mutate": [

@@ -48,6 +48,23 @@
     "proof::laws::an_opening_gives_back_its_leaf": "verification/verus/header_image/laws.rs"
   },
   "controls": {
+    "an_extension_is_kept_without_its_bytes": {
+      "defect": "A header that cannot be read is kept without its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/header.rs",
+          "find": "ExtensionBytes { segment, encoded } }",
+          "replace": "{ let _ = encoded; ExtensionBytes { segment, encoded: Vec::new() } } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/header.rs",
+          "function": "extension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_offset_of_zero_is_read": {
       "defect": "One frame has two signed headers: the offset zero is written in one and left out in the other.",
       "mutate": [

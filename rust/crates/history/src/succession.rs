@@ -379,10 +379,12 @@ pub struct Timers {
 impl Timers {
     /// With the timer that `fate` asks for, if it asks for one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        self.deadlines || (fate matches Fate::TakenOver { timer, .. } && timer is Deadlines) ==> out.deadlines,
-        self.conversions || (fate matches Fate::TakenOver { timer, .. } && timer is Conversions) ==> out.conversions,
-        self.first_expiry || (fate matches Fate::TakenOver { timer, .. } && timer is FirstExpiry) ==> out.first_expiry,
-        self.index_stages || (fate matches Fate::TakenOver { timer, .. } && timer is IndexStages) ==> out.index_stages,
+        out.deadlines == (self.deadlines || (fate matches Fate::TakenOver { timer, .. } && timer is Deadlines)),
+        out.conversions == (self.conversions || (fate matches Fate::TakenOver { timer, .. } && timer is Conversions)),
+        out.first_expiry == (self.first_expiry || (fate matches Fate::TakenOver { timer, .. } && timer is FirstExpiry)),
+        out.index_stages == (self.index_stages || (fate matches Fate::TakenOver { timer, .. } && timer is IndexStages)),
+        out.report == (self.report || (fate matches Fate::TakenOver { timer, .. } && timer is Report)),
+        out.follow_up == (self.follow_up || (fate matches Fate::TakenOver { timer, .. } && timer is FollowUp)),
     ))]
     fn with(self, fate: Fate) -> Self {
         let Fate::TakenOver { form: _, timer } = fate else { return self; };

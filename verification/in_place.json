@@ -1645,6 +1645,204 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "an_import_hides_its_cut": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::import_cut",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "    pub fn import_cut(self) -> Option<Imported> {\n        match self.start {\n            ForkStart::Imported(cut) => Some(cut),",
+          "replace": "    pub fn import_cut(self) -> Option<Imported> {\n        match self.start {\n            ForkStart::Imported(_) => None,"
+        },
+        "a_branch_has_no_cut": {
+          "function": "rtdb_history::lineage::birth::ForkOrigin::point",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "    pub fn point(self) -> Option<ForkPoint> {\n        match self {\n            Self::Branch { from } => Some(from),",
+          "replace": "    pub fn point(self) -> Option<ForkPoint> {\n        match self {\n            Self::Branch { .. } => None,"
+        },
+        "two_entries_of_a_filter_are_not_compared": {
+          "function": "rtdb_history::fork_filter::are_disjoint",
+          "file": "rust/crates/history/src/fork_filter.rs",
+          "find": "    while at < entries.len() {\n        let entry = &entries[at];\n        let mut later",
+          "replace": "    while at < entries.len() && false {\n        let entry = &entries[at];\n        let mut later"
+        },
+        "an_empty_range_is_taken": {
+          "function": "rtdb_history::fork_filter::ForkIdRange::new",
+          "file": "rust/crates/history/src/fork_filter.rs",
+          "find": "        range.check()?;\n",
+          "replace": ""
+        },
+        "a_range_of_ids_counts_as_a_whole_place": {
+          "function": "rtdb_history::fork_filter::ForkFilterEntry::selects_whole_places",
+          "file": "rust/crates/history/src/fork_filter.rs",
+          "find": "Some(ids) => ids.holds_every_id(),",
+          "replace": "Some(_) => true,"
+        },
+        "an_unlawful_entry_is_taken": {
+          "function": "rtdb_history::fork_filter::ForkFilterEntry::new",
+          "file": "rust/crates/history/src/fork_filter.rs",
+          "find": "        entry.check()?;\n",
+          "replace": ""
+        },
+        "a_filter_promises_no_entry": {
+          "function": "rtdb_history::fork_filter::ForkFilter::entries",
+          "file": "rust/crates/history/src/fork_filter.rs",
+          "find": "verus_spec(out => ensures out@ == self.listed()))]\n    pub fn entries",
+          "replace": "verus_spec(out => ensures out@.len() == 0))]\n    pub fn entries"
+        },
+        "a_refusal_has_the_number_of_a_commit": {
+          "function": "rtdb_history::history_pin::SettlesOn::number",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "            Self::Refusal => 1,",
+          "replace": "            Self::Refusal => 2,"
+        },
+        "a_read_pin_has_another_number": {
+          "function": "rtdb_history::history_pin::PinClass::number",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "            Self::Read => 1,",
+          "replace": "            Self::Read => 3,"
+        },
+        "a_read_pin_is_limited_as_durable": {
+          "function": "rtdb_history::history_pin::PinClass::limit",
+          "file": "rust/crates/history/src/history_pin.rs",
+          "find": "            Self::Read => LimitKind::PinRead,",
+          "replace": "            Self::Read => LimitKind::PinDurable,"
+        },
+        "a_fork_hides_its_cut": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::point",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "        from.point()\n",
+          "replace": "        { let _ = from; None }\n"
+        },
+        "an_import_names_another_root": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::imported_root",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "        Some(root)\n",
+          "replace": "        { let _ = root; Some([0; 32]) }\n"
+        },
+        "a_fork_names_no_child": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::child",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "            ForkStart::Ordinary { child, .. } => child,",
+          "replace": "            ForkStart::Ordinary { .. } => DatabaseId([0; 16]),"
+        },
+        "a_branch_counts_as_a_loss": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::branch",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "            ForkOrigin::Branch { from } => Some(from),\n            ForkOrigin::SucceedsLoss { .. } => None,",
+          "replace": "            ForkOrigin::Branch { .. } => None,\n            ForkOrigin::SucceedsLoss { .. } => None,"
+        },
+        "a_cut_without_a_time_has_one": {
+          "function": "rtdb_history::lineage::birth::ForkPoint::time_micros",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "if self.cut.system_time.0 == i64::MIN { None }",
+          "replace": "if self.cut.system_time.0 == i64::MAX { None }"
+        },
+        "a_fork_counts_as_created": {
+          "function": "rtdb_history::lineage::birth::Birth::forked",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "            Self::Forked(fork) => Some(fork),",
+          "replace": "            Self::Forked(_) => None,"
+        },
+        "a_fork_hides_its_filter": {
+          "function": "rtdb_history::lineage::birth::Birth::filter_digest",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "Some(point) => point.filter,\n                None => None,",
+          "replace": "Some(_) => None,\n                None => None,"
+        },
+        "a_birth_names_no_database": {
+          "function": "rtdb_history::lineage::birth::Birth::database",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "            Self::Created { database, .. } => database,",
+          "replace": "            Self::Created { .. } => DatabaseId([0; 16]),"
+        },
+        "a_created_database_counts_as_forked": {
+          "function": "rtdb_history::lineage::birth::Birth::created",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "Self::Created { database, writer_epoch, .. } => Some((database, writer_epoch)),",
+          "replace": "Self::Created { .. } => None,"
+        },
+        "a_fork_signs_other_terms": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::terms",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "ensures out == self.signs()))]\n    pub fn terms(self) -> BirthTerms { self.terms }",
+          "replace": "ensures out != self.signs()))]\n    pub fn terms(self) -> BirthTerms { self.terms }"
+        },
+        "a_birth_signs_other_terms": {
+          "function": "rtdb_history::lineage::birth::Birth::terms",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "ensures out == self.signs()))]\n    pub fn terms(self) -> BirthTerms {\n",
+          "replace": "ensures out != self.signs()))]\n    pub fn terms(self) -> BirthTerms {\n"
+        },
+        "a_birth_signs_another_statement": {
+          "function": "rtdb_history::lineage::birth::Birth::statement",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "ensures out == self.signs().statement",
+          "replace": "ensures out != self.signs().statement"
+        },
+        "a_birth_signs_another_audience": {
+          "function": "rtdb_history::lineage::birth::Birth::audience",
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "ensures out == self.signs().audience",
+          "replace": "ensures out != self.signs().audience"
+        },
+        "a_refused_restore_has_another_code": {
+          "function": "rtdb_history::lineage::restore::invalid",
+          "file": "rust/crates/history/src/lineage/restore.rs",
+          "find": "    Anomaly::from_code(crate::errors::INVALID_RESTORE, message)\n",
+          "replace": "    Anomaly::from_code(crate::errors::INVALID_BIRTH, message)\n"
+        },
+        "a_malformed_scope_has_another_code": {
+          "function": "rtdb_history::lineage::restore::malformed_scope",
+          "file": "rust/crates/history/src/lineage/restore.rs",
+          "find": "{ invalid(\"A restore scope change is malformed\") }",
+          "replace": "{ Anomaly::from_code(crate::errors::INVALID_BIRTH, \"A restore scope change is malformed\") }"
+        },
+        "unread_birth_has_another_code": {
+          "function": "rtdb_history::lineage::unread_birth",
+          "file": "rust/crates/history/src/lineage.rs",
+          "find": "    invalid(format!(\"A birth does not decode: {error}\"))",
+          "replace": "    Anomaly::from_code(crate::errors::FORK_RANGE, format!(\"A birth does not decode: {error}\"))"
+        },
+        "unset_statement_has_another_code": {
+          "function": "rtdb_history::lineage::unset_statement",
+          "file": "rust/crates/history/src/lineage.rs",
+          "find": "    invalid(\"A birth requires its 32-byte statement, not all zero\")",
+          "replace": "    Anomaly::from_code(crate::errors::FORK_RANGE, \"A birth requires its 32-byte statement, not all zero\")"
+        },
+        "unknown_class_has_another_code": {
+          "function": "rtdb_history::lineage::unknown_class",
+          "file": "rust/crates/history/src/lineage.rs",
+          "find": "    invalid(\"The birth names an unknown database class\")",
+          "replace": "    Anomaly::from_code(crate::errors::FORK_RANGE, \"The birth names an unknown database class\")"
+        },
+        "unfit_import_has_another_code": {
+          "function": "rtdb_history::lineage::unfit_import",
+          "file": "rust/crates/history/src/lineage.rs",
+          "find": "    invalid(\"An imported genesis requires its root and a nonempty predecessor cut\")",
+          "replace": "    Anomaly::from_code(crate::errors::FORK_RANGE, \"An imported genesis requires its root and a nonempty predecessor cut\")"
+        },
+        "own_history_has_another_code": {
+          "function": "rtdb_history::lineage::own_history",
+          "file": "rust/crates/history/src/lineage.rs",
+          "find": "    invalid(\"A fork cannot continue its own history\")",
+          "replace": "    Anomaly::from_code(crate::errors::FORK_RANGE, \"A fork cannot continue its own history\")"
+        },
+        "a_deadline_arms_a_report_too": {
+          "function": "rtdb_history::succession::Timers::with",
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "Timer::Conversions => Self { conversions: true, ..self },",
+          "replace": "Timer::Conversions => Self { conversions: true, report: true, ..self },"
+        },
+        "a_deadline_arms_no_timer": {
+          "function": "rtdb_history::succession::Timers::with",
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "Timer::Deadlines => Self { deadlines: true, ..self },",
+          "replace": "Timer::Deadlines => self,"
+        },
+        "a_branch_takes_over_a_refused_debt": {
+          "function": "rtdb_history::succession::Succession::takes_over",
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "Fate::Lost(_) | Fate::Ended(_) | Fate::Refused => false,",
+          "replace": "Fate::Lost(_) | Fate::Ended(_) | Fate::Refused => true,"
+        },
         "a_class_number_is_read_as_another": {
           "function": "rtdb_history::history_pin::PinClass::of_number",
           "file": "rust/crates/history/src/history_pin.rs",
