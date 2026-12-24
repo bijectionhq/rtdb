@@ -334,8 +334,10 @@ mod tests {
 
     impl Ledger {
         /// A ledger whose entry `n` stands at position `10 * n` and closed the unit `n`.
-        async fn of(entries: std::ops::RangeInclusive<u8>) -> Self {
-            let store = Arc::new(rtdb_unit_store::memory::units());
+        async fn of(entries: std::ops::RangeInclusive<u8>) -> Self { Self::over(rtdb_unit_store::memory::units(), entries).await }
+
+        async fn over(store: UnitStore, entries: std::ops::RangeInclusive<u8>) -> Self {
+            let store = Arc::new(store);
             let marks = Arc::new(PublicationKeys::new(Arc::clone(store.keys()), rtdb_keys::names::LineageId(*ISSUER.as_bytes())));
             let marking = store.sealing(Arc::clone(&marks), rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), ISSUER, 0));
             let ledger = Self { store, marks, marking };
@@ -383,6 +385,134 @@ mod tests {
         for number in 1..=4 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
         ledger.outlives(4).await.unwrap();
         assert_eq!(ledger.outlives(5).await.unwrap_err().code, crate::errors::CLOSED_UNITS_SHORT);
+    }
+
+    /// A recovery region that takes every copy while it is there.
+    #[derive(Clone, Default)]
+    struct Region(Arc<std::sync::atomic::AtomicBool>);
+
+    impl Region {
+        fn is_away(&self, away: bool) { self.0.store(away, std::sync::atomic::Ordering::Relaxed); }
+
+        fn answers(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
+            if self.0.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(BlobError::Remote { key: key.to_string(), message: "The recovery region is away".into() });
+            }
+            Ok(())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl rtdb_unit_store::unit_store::RecoveryCopies for Region {
+        fn bucket_name(&self) -> &str { "region" }
+        async fn ship(&self, key: &ObjectKey, _: Bytes) -> rtdb_blob::error::Result<()> { self.answers(key) }
+        async fn read(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<Bytes>> { self.answers(key).map(|()| None) }
+        async fn retire(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> { self.answers(key) }
+    }
+
+    /// Unrun.
+    #[tokio::test]
+    async fn no_try_writes_an_object_while_the_recovery_region_is_away() {
+        let region = Region::default();
+        let ledger = Ledger::over(rtdb_unit_store::memory::units().with_recovery_history(region.clone()), 1..=2).await;
+        let written = async || {
+            let mut keys = Vec::new();
+            for directory in [markers(DOMAIN, ISSUER).unwrap(), stored(DOMAIN, ISSUER).unwrap()] {
+                for object in ledger.store.list(Some(directory.key())).await.unwrap() { keys.push(object.key); }
+            }
+            keys
+        };
+        region.is_away(true);
+        for _ in 0..3 { assert!(ledger.close(1, true).await.is_err()); }
+        assert!(written().await.is_empty(), "each try would have left another run");
+        region.is_away(false);
+        ledger.close(1, true).await.unwrap();
+        let first = written().await;
+        assert_eq!(first.len(), 3, "a marker, a filter and a page");
+        region.is_away(true);
+        for _ in 0..3 { assert!(ledger.close(2, true).await.is_err() && ledger.outlives(1).await.is_err()); }
+        assert_eq!(written().await, first);
+        region.is_away(false);
+        ledger.close(2, true).await.unwrap();
+        ledger.outlives(2).await.unwrap();
+    }
+
+    type Act = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
+    /// A store where another pass acts just before the first read of `target`.
+    struct Meanwhile {
+        inner: Arc<dyn rtdb_blob::BlobStore>,
+        target: ObjectKey,
+        act: std::sync::Mutex<Option<Act>>,
+    }
+
+    #[async_trait::async_trait]
+    impl rtdb_blob::BlobStore for Meanwhile {
+        fn namespace(&self) -> &rtdb_blob::NamespaceId { self.inner.namespace() }
+
+        async fn read(
+            &self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &rtdb_blob::ReadContext,
+        ) -> rtdb_blob::error::Result<Bytes> {
+            if key == &self.target {
+                let act = self.act.lock().unwrap().take();
+                if let Some(act) = act { act.await; }
+            }
+            self.inner.read(key, range, ctx).await
+        }
+
+        async fn head(&self, key: &ObjectKey, ctx: &rtdb_blob::ReadContext) -> rtdb_blob::error::Result<rtdb_blob::BlobMeta> {
+            self.inner.head(key, ctx).await
+        }
+        async fn get_tagged(
+            &self, key: &ObjectKey, ctx: &rtdb_blob::ReadContext,
+        ) -> rtdb_blob::error::Result<Option<(Bytes, rtdb_blob::Tag)>> { self.inner.get_tagged(key, ctx).await }
+        async fn list_page(
+            &self, prefix: Option<&ObjectKey>, after: Option<&rtdb_blob::ListContinuation>, limit: usize, ctx: &rtdb_blob::ReadContext,
+        ) -> rtdb_blob::error::Result<rtdb_blob::ListPage> { self.inner.list_page(prefix, after, limit, ctx).await }
+        async fn create(&self, _: &ObjectKey, _: Bytes) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { unreachable!() }
+        async fn replace(&self, _: &ObjectKey, _: &rtdb_blob::Tag, _: Bytes) -> rtdb_blob::error::Result<rtdb_blob::ReplaceOutcome> {
+            unreachable!()
+        }
+        async fn delete_tagged(&self, _: &ObjectKey, _: &rtdb_blob::Tag) -> rtdb_blob::error::Result<rtdb_blob::DeleteOutcome> {
+            unreachable!()
+        }
+        async fn stage(&self, _: &ObjectKey, _: rtdb_blob::StagePayload) -> rtdb_blob::error::Result<rtdb_blob::UploadToken> {
+            unreachable!()
+        }
+        async fn complete(&self, _: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> { unreachable!() }
+        async fn abort(&self, _: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<rtdb_blob::AbortOutcome> { unreachable!() }
+        async fn completed(&self, _: &rtdb_blob::UploadToken) -> rtdb_blob::error::Result<Option<rtdb_blob::BlobMeta>> {
+            unreachable!()
+        }
+        fn certifies_tagged_absence(&self) -> bool { true }
+    }
+
+    /// Unrun. The late pass listed the entries before the other one wrote its run, retired entry 1 and removed it.
+    #[tokio::test]
+    async fn a_pass_that_was_overtaken_reports_no_missing_entry_and_writes_nothing() {
+        use crate::retirement::{Retirement, tests::plant};
+
+        let memory = Arc::new(rtdb_unit_store::memory::MemoryUnits::new());
+        let ledger = Arc::new(Ledger::over(memory.reader(|inner| inner), 1..=2).await);
+        let first = entry_key(DOMAIN, ISSUER, 10).unwrap();
+        let act: Act = Box::pin({
+            let (memory, ledger, first) = (Arc::clone(&memory), Arc::clone(&ledger), first.clone());
+            async move {
+                ledger.close(2, true).await.unwrap();
+                ledger.outlives(1).await.unwrap();
+                plant(&ledger.store, DOMAIN, ISSUER, None, Retirement { through: 10, floor: 11, digest: [0; 32], entries: 1 }).await;
+                memory.retire(&first).await.unwrap();
+            }
+        });
+        let target = ObjectKey::new(rtdb_blob::FamilySpace::Unit.prefix()).unwrap().join(&first).unwrap();
+        let late = memory.reader(|inner| Arc::new(Meanwhile { inner, target, act: std::sync::Mutex::new(Some(act)) }));
+        let settled = Settled { through: 20, entries: 2 };
+        close(&late, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, settled, true).await.unwrap();
+        assert_eq!(retirement::entries(retirement::frontier(&ledger.store, DOMAIN, ISSUER).await.unwrap()), 1, "the other pass acted");
+        assert!(crate::erase_ledger::stored_positions(&ledger.store, DOMAIN, ISSUER).await.unwrap() == [20]);
+        let closed = ledger.opened().await;
+        assert_eq!(closed.standing.named.len(), 1, "the late pass wrote no second run");
+        for number in 1..=2 { assert!(closed.holds(&unit(number)).await.unwrap(), "{number}"); }
     }
 
     /// Unrun. The filter and the page of a run stand, and its writer stopped before the marker.
