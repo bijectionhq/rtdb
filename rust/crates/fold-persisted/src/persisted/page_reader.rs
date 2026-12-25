@@ -3,7 +3,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
-use super::{last_below::{LastBelow, Parts}, page_choice::{self, IdSummary, PageSeen}, page_times::PageTimes, read_ahead::ReadAhead};
+use super::{last_below::{LastBelow, Parts}, page_choice::{self, IdSummary, PageSeen}, page_routes::Routes, page_times::PageTimes, read_ahead::ReadAhead};
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::stream::{FuturesOrdered, StreamExt};
@@ -1592,10 +1592,27 @@ impl RoutedPages {
     }
 }
 
+/// The pages of `trie` whose paths `admits`. An index without a root is refused, because it would answer "no page" for a file
+/// that can hold rows.
 pub async fn route_pages(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
     _slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(Iid, Iid) -> bool,
 ) -> Result<RoutedPages> {
+    find_routes(storage, memory, check_cancelled, trie, admits).await?.for_reader().ok_or_else(|| no_root(storage, trie))
+}
+
+/// The refusal of a page index without a root, told to an operator at its first time. Every writer writes a root, over a file
+/// without a row too.
+fn no_root(storage: &BufferPool, trie: &CatalogTrie) -> Anomaly {
+    metadata_told(storage.object_store(), &trie.metadata_key(),
+        rtdb_format::errors::CORRUPT_TRIE_METADATA.because("The page index of a trie has no root"))
+}
+
+/// As [`route_pages`], with an index that has no root as its own case. It is the only one that is [`Routes::Unknown`] here.
+async fn find_routes(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
+    trie: &CatalogTrie, admits: impl Fn(Iid, Iid) -> bool,
+) -> Result<Routes<RoutedPages>> {
     storage.record_file_route();
     let metadata_key = trie.metadata_key();
     let mut file = PageReader::for_trie(storage, trie)?;
@@ -1619,8 +1636,7 @@ pub async fn route_pages(
         (None, Some(full)) => Topology::Full(full.file.nodes()),
         (None, None) => Topology::Full(&[]),
     };
-    // Every writer writes a root, over a file without a row too. Without one no page is routed, and a read would find nothing.
-    let root = topology.root().ok_or_else(|| file.damaged("The page index of a trie has no root"))?;
+    let Some(root) = topology.root() else { return Ok(Routes::Unknown) };
     let mut pages = BTreeMap::new();
     let page_walk::Reached { leaves, depth: branch_depth } = page_walk::walk(&topology, root, &RouteRead { check: check_cancelled, admits })?;
     for (leaf, bounds) in leaves {
@@ -1631,7 +1647,7 @@ pub async fn route_pages(
         let digest = trie.metadata_file.expected.as_ref().map(|expected| expected.sha256);
         MembershipReader::new(metadata_key, length, point, digest)
     });
-    Ok(RoutedPages { membership, file, pages, branch_depth, _compact: compact, _full: full })
+    Ok(Routes::To(RoutedPages { membership, file, pages, branch_depth, _compact: compact, _full: full }))
 }
 
 /// `file`, the Arrow data file of `trie`, opened for an erase to read every page of.
@@ -1661,13 +1677,13 @@ pub struct ErasedPages {
 
 /// The pages of one persisted trie's data object holding a version of one of `iids` ordered at or below `t_e` and the
 /// ordinal `iids` gives its erase there. With `routed`, only the pages its page index routes a subject to are read;
-/// without, every page is read. A file whose metadata no longer opens is still read
-/// ([`every_page_of`]). A page that does not open because its key is punctured is counted, not
+/// without, every page is read. A file whose metadata no longer opens is still read ([`every_page_of`]), and so is one whose
+/// page index has no root, which an operator is told. A page that does not open because its key is punctured is counted, not
 /// read; a data file whose footer does not open holds no page that opens.
 #[doc(hidden)]
 pub async fn erased_pages_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, subjects: &rtdb_fold_core::erasure::ErasedSubjects, table: &rtdb_value::id::TableRef,
+    _slug: &TableSlug, trie: &CatalogTrie, subjects: &rtdb_fold_core::erasure::ErasedSubjects, table: &rtdb_value::id::TableRef,
     routed: bool,
 ) -> Result<ErasedPages> {
     use rtdb_fold_core::erasure::Slot;
@@ -1679,27 +1695,31 @@ pub async fn erased_pages_of(
         Err(error) if unreadable(&error) => return Ok(ErasedPages::default()),
         Err(error) => return Err(error),
     };
-    let (mut file, pages) = if parquet {
-        (reader, None)
+    let (mut file, routes) = if parquet {
+        (reader, Routes::Unknown)
     } else if routed {
-        match route_pages(
+        match find_routes(
             storage,
             memory,
             || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) },
-            slug,
             trie,
             |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some(),
         )
         .await
         {
-            Ok(RoutedPages { file, pages, .. }) => (file, Some(pages.into_keys().collect::<Vec<usize>>())),
+            Ok(Routes::To(RoutedPages { file, pages, .. })) => (file, Routes::To(pages.into_keys().collect::<Vec<usize>>())),
+            // A damaged file never stops an erase.
+            Ok(Routes::Unknown) => {
+                let _told = no_root(storage, trie);
+                (every_page_of(reader, trie, memory).await?, Routes::Unknown)
+            }
             // spec/erasure.allium: if punctured routing metadata prevents an audit from routing
             // the file, read its exact data pages using the footer instead of aborting the pass.
-            Err(error) if unreadable(&error) => (every_page_of(reader, trie, memory).await?, None),
+            Err(error) if unreadable(&error) => (every_page_of(reader, trie, memory).await?, Routes::Unknown),
             Err(error) => return Err(error),
         }
     } else {
-        (every_page_of(reader, trie, memory).await?, None)
+        (every_page_of(reader, trie, memory).await?, Routes::Unknown)
     };
     let mut cold = if parquet {
         match file.open_event_file(memory).await {
@@ -1718,7 +1738,7 @@ pub async fn erased_pages_of(
         Err(error) => return Err(error),
     } };
     let mut found = ErasedPages::default();
-    for page in pages.unwrap_or_else(|| (0..count).collect()) {
+    for page in routes.for_erase(count) {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
         let (batch, _charge) = if let Some((events, _)) = &mut cold {
             events.read_event_page_reserved(page, &[], memory).map_err(|error| file.told(error))?
@@ -3761,9 +3781,11 @@ pub(in crate::persisted) mod zone_map_tests {
         .unwrap();
 
         let mut meta_builder = MetadataBuilder::new(true, true, StatsSeed::from_subkey(&[1u8; 32]));
-        let l0 = meta_builder.write_leaf(&b0).unwrap();
-        let l1 = (leaves == 2).then(|| meta_builder.write_leaf(&b1).unwrap());
-        meta_builder.write_iid_branch([Some(l0), l1, None, None]).unwrap();
+        if leaves > 0 {
+            let l0 = meta_builder.write_leaf(&b0).unwrap();
+            let l1 = (leaves == 2).then(|| meta_builder.write_leaf(&b1).unwrap());
+            meta_builder.write_iid_branch([Some(l0), l1, None, None]).unwrap();
+        }
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let meta_bytes = metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
@@ -3865,6 +3887,22 @@ pub(in crate::persisted) mod zone_map_tests {
             assert_eq!(refused.context.get("page"), Some(&1usize.into()));
             assert_eq!(refused.context.get("key"), Some(&trie.data_key().to_string().into()));
         }
+    }
+
+    #[tokio::test]
+    async fn an_index_without_a_root_is_refused_and_told_once() {
+        let (pool, memory, descriptor) = sealed_parquet_fixture_with_leaves(0).await;
+        let recorder = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let store = pool.object_store().as_ref().clone().with_damage_told_to(recorder.clone());
+        let pool = Arc::new(BufferPool::new(Arc::new(store), 8 << 20, rtdb_effects::system::monotonic()));
+        let trie = CatalogTrie::published(&descriptor).unwrap();
+        let slug = TableSlug::recorded("public$cold").unwrap();
+        for _ in 0..2 {
+            let refused = route_pages(&pool, &memory, || Ok(()), &slug, &trie, |_, _| true).await.err().unwrap();
+            assert!(refused.is(&Kind::Fault(FaultKind::CorruptObject)));
+            assert_eq!(refused.context.get("key"), Some(&trie.metadata_key().to_string().into()));
+        }
+        assert_eq!(recorder.take().len(), 1);
     }
 
     #[tokio::test]

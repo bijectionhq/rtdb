@@ -1,0 +1,84 @@
+{
+  "summary": "Which pages of a data file a read opens. A page index without a root says of no page that it holds nothing: a reader has no answer then and refuses, and an erase reads every page.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_routes::Routes::for_reader": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+    "proof::page_routes::Routes::for_erase": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+    "proof::page_routes::every_page": "rust/crates/fold-persisted/src/persisted/page_routes.rs"
+  },
+  "controls": {
+    "an_erase_takes_an_index_without_a_root_for_no_page": {
+      "defect": "An erase finds no page in a file whose index has no root, and leaves its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "Routes::Unknown => every_page(count) };",
+          "replace": "Routes::Unknown => Vec::new() };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "function": "for_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erase_reads_no_page_that_the_index_names": {
+      "defect": "An erase passes over the pages that the index names.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "Routes::To(pages) => return pages,",
+          "replace": "Routes::To(_) => return Vec::new(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "function": "for_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_loses_the_pages_that_the_index_names": {
+      "defect": "A reader refuses a file whose index names its pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "Routes::To(routed) => Some(routed), Routes::Unknown => None }\n    }",
+          "replace": "Routes::To(_) => None, Routes::Unknown => None }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "function": "for_reader",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_page_is_left_out": {
+      "defect": "An erase that reads every page begins at the second one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "    let mut page = 0;",
+          "replace": "    let mut page = 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "function": "every_page",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}
