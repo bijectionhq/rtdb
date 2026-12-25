@@ -296,8 +296,10 @@ impl WriteView<'_> {
     async fn cut_evidence(&self, at: Lsn, lookup: HomeFrameLookup<'_>) -> Result<Option<SealedFrame>> {
         let state = self.database.require_prefix()?;
         let memory = !matches!(lookup, HomeFrameLookup::Parked(_));
+        let log = &self.database.db_log;
         EvidencePort {
-            store: self.database.store.as_ref(), domain: &self.database.options.domain, log: &self.database.db_log,
+            store: self.database.store.as_ref(), domain: &self.database.options.domain,
+            database: log.database, replication: log.replication(), seat: log.seat(),
             recent: memory.then_some(self), at, lookup, holding: None,
         }.find(state).await
     }
@@ -790,7 +792,9 @@ async fn seat_segment(
 struct EvidencePort<'a> {
     store: &'a UnitStore,
     domain: &'a str,
-    log: &'a rtdb_log::segment_log::SegmentLog,
+    database: Uuid,
+    replication: logkeeper_contract::Replication,
+    seat: Option<&'a rtdb_log::segment_log::SeatedLog>,
     /// The writer whose recent frames are read.
     recent: Option<&'a WriteView<'a>>,
     at: Lsn,
@@ -807,8 +811,12 @@ impl EvidencePort<'_> {
             at: at.0, head: state.head.0, floor: state.log_floor.0,
             // A log position, as `at` is: the predecessor root's `through`.
             inherited: own_birth::taken_through(state.transactions.head().meta.birth_edge().map(|edge| edge.through.0)),
-            seated: self.log.seat().is_some(), memory: self.recent.is_some(),
+            seated: self.seat.is_some(), memory: self.recent.is_some(),
         };
+        self.search(wanted).await
+    }
+
+    async fn search(self, wanted: evidence_run::Wanted) -> Result<Option<SealedFrame>> {
         let Ok((end, _)) = drive(lent(evidence_run::begin(wanted), self), |((ask, _), mut port)| async move {
             let told = port.answer(ask).await.unwrap_or_else(evidence_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
@@ -823,7 +831,7 @@ impl EvidencePort<'_> {
             // A retained frame whose segment is gone has an archive entry before reclamation releases the key.
             Err(evidence_run::Refusal::NotOwn) =>
                 Err(Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
-                    .with_context("position", at.0.into())),
+                    .with_context("position", wanted.at.into())),
             Err(evidence_run::Refusal::Foreign | evidence_run::Refusal::Stray) => Err(invalid_evidence()),
         }
     }
@@ -833,18 +841,18 @@ impl EvidencePort<'_> {
 
         let at = self.at;
         let frame = match ask {
-            Ask::Archive => archived_frame(self.store, self.domain, self.log.database, at, self.log.replication()).await?,
+            Ask::Archive => archived_frame(self.store, self.domain, self.database, at, self.replication).await?,
             Ask::Memory => match self.recent {
                 Some(writer) => writer.recent_frame(at).await?,
                 None => None,
             },
             Ask::Segment => {
-                self.holding = match self.log.seat() {
+                self.holding = match self.seat {
                     Some(seat) => seat_segment(seat, at).await?,
                     None => None,
                 };
                 let parked = if let HomeFrameLookup::Parked(log) = self.lookup { Some(log) } else { None };
-                if self.log.seat().is_none() && parked.is_none() { return Ok(Told::Unlooked); }
+                if self.seat.is_none() && parked.is_none() { return Ok(Told::Unlooked); }
                 if self.holding.is_none() && let Some(log) = parked {
                     self.holding = log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?
                         .filter(|(segment, _)| segment.genesis.db.same_database(&log.db))
@@ -953,38 +961,23 @@ impl ArchiveSource {
         let cut = Cut::new(log.database.into_bytes(), position);
         let at = state.stream.own_lsn(cut.version())?;
         let lookup = if wait_acknowledged { HomeFrameLookup::Acknowledged } else { HomeFrameLookup::Retained };
-        let frame = EvidencePort { store: self.store.as_ref(), domain: &self.domain, log, recent: None, at, lookup, holding: None }
-            .find(state).await?;
+        let frame = EvidencePort {
+            store: self.store.as_ref(), domain: &self.domain, database: log.database, replication: log.replication(), seat: log.seat(),
+            recent: None, at, lookup, holding: None,
+        }.find(state).await?;
         if let Some(frame) = &frame { frame.require_home_cut(cut, at, log.facts())?; }
         Ok(frame)
     }
 
     /// Reads the original Home frame from its live segment or retained seal pack.
     async fn frame(&self, log: &DatabaseLog, at: Lsn) -> Result<Option<SealedFrame>> {
-        let mut nominated_genesis = None;
-        if let Some((segment, segment_end)) = log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?
-            && segment.genesis.db.same_database(&log.db)
-        {
-            match log.retained_frame(&segment, at, segment_end).await? {
-                rtdb_log::HistoryRead::Held(frame) => return Ok(Some(frame)),
-                rtdb_log::HistoryRead::Released(_) => {
-                    nominated_genesis = Some(segment.genesis);
-                }
-                rtdb_log::HistoryRead::Uncommitted => {
-                    if segment_end.is_some() {
-                        nominated_genesis = Some(segment.genesis);
-                    }
-                }
-                rtdb_log::HistoryRead::Lost(loss) => return Err(loss.into_anomaly()),
-            }
-        }
-        let kept = archived_frame(self.store.as_ref(), &self.domain, log.database(), at, log.verifier.now().replication()).await?;
-        if let Some(kept) = &kept
-            && nominated_genesis.as_ref().is_some_and(|genesis| kept.witness.genesis != *genesis)
-        {
-            return Err(invalid_evidence());
-        }
-        Ok(kept)
+        // Whoever archives knows the log's end and has applied nothing. The log says which segment holds the position, so its
+        // answer comes before the archive's.
+        let wanted = evidence_run::Wanted { at: at.0, head: at.0, floor: 0, inherited: 0, seated: true, memory: false };
+        EvidencePort {
+            store: self.store.as_ref(), domain: &self.domain, database: log.database(), replication: log.verifier.now().replication(),
+            seat: None, recent: None, at, lookup: HomeFrameLookup::Parked(log), holding: None,
+        }.search(wanted).await
     }
 
     /// The feed of `database`'s archive, its packs sealed under publications tagged with the writer epoch `epoch`, as a writer's
