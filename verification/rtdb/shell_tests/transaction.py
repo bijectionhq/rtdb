@@ -923,7 +923,7 @@ class TransactionShellTests(ShellCase):
             ("positioned witnesses drain the observation before invalidation ends their row stream",
              "if !interests.witness_invalidated(id) { continue; }", ("let _ = interests.witness_invalidated(id);",)),
             ("partial positioned cursors still owe rows at the invalidating commit",
-             "(position == observed && !partial)", ("position == observed",)),
+             "scan::told_through(position, partial, observed)", ("scan::told_through(position, false, observed)",)),
             ("embedded positioned pages judge the witness and drain its selected rows at the observed cut",
              "interest.drained(cursor.version().0, cursor.ordinal().is_some(), at.0)", ("cursor.version() >= at",)),
             ("embedded positioned pages judge the witness and drain its selected rows at the observed cut",

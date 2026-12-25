@@ -99,7 +99,7 @@
       ],
       "require": {
         "both frontier bounds use database scoped order": "after\\.order\\(cut\\.basis\\)\\.is_none_or\\(std::cmp::Ordering::is_gt\\)\\s*\\|\\| cut\\.basis\\.order\\(self\\.through\\.basis\\)\\.is_none_or\\(std::cmp::Ordering::is_gt\\)",
-        "the first changed registry cut stops before advancing the affirmative frontier": "for position in \\(after \\+ 1\\)\\.\\.=through\\.min\\(after\\.saturating_add\\(INDEXED_CHANGE_WINDOW\\)\\) \\{[\\s\\S]*?if snapshot\\.pin\\.digest != opening\\.pin\\.digest \\{\\s*changed = Some\\(snapshot\\.pin\\);\\s*break;\\s*\\}\\s*through_cut = snapshot\\.pin\\.cut;"
+        "the first changed registry cut stops before advancing the affirmative frontier": "while let Some\\(position\\) = scan::next\\(after, compared, through, INDEXED_CHANGE_WINDOW\\) \\{[\\s\\S]*?if snapshot\\.pin\\.digest != opening\\.pin\\.digest \\{\\s*changed = Some\\(snapshot\\.pin\\);\\s*break;\\s*\\}\\s*through_cut = snapshot\\.pin\\.cut;\\s*compared = position;"
       }
     },
     {

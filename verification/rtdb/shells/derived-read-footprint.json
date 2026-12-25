@@ -264,7 +264,7 @@
       ],
       "require": {
         "positioned membership events read captured data destinations, never the registry place or an empty whole table": "(?s)let rows = positioned\\.then.*?match evidence\\.footprint\\(\\)\\.membership_destinations\\(\\) \\{\\s*Some\\(places\\) => selected\\.at\\(places\\),\\s*None => Some\\(selected\\),.*?Selection::of\\(Predicate \\{ filter, \\.\\.rows \\}, ChangeProjection::Full\\)",
-        "partial positioned cursors still owe rows at the invalidating commit": "self\\.rows\\.is_none\\(\\) \\|\\| position > observed \\|\\| \\(position == observed && !partial\\)"
+        "partial positioned cursors still owe rows at the invalidating commit": "self\\.rows\\.is_none\\(\\) \\|\\| scan::told_through\\(position, partial, observed\\)"
       }
     },
     {
