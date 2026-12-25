@@ -3,7 +3,7 @@ use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, net::SocketAddr, sync
 use futures::{StreamExt, channel::mpsc, stream::FuturesUnordered};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::register::{Db, NodeId};
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, MayStand, Result}}, logkeeper_contract::effects::{Monotonic, WallClock}};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, Kind, MayStand, Result}}, logkeeper_contract::effects::{Monotonic, WallClock}};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_due::due_runner::limits::within_limits;
@@ -48,6 +48,15 @@ pub enum AdapterOrigin {
 pub enum AdapterWriter {
     Local { catalog: String, hold: InUse },
     Peer(rtdb_identity::network_caps::CellChannel),
+}
+
+/// What became of a handover that did not fail.
+#[must_use]
+enum HandedOver {
+    /// A candidate took the database.
+    Taken,
+    /// This node held no writer of it. Nothing moved.
+    NotHeld,
 }
 
 pub struct Mover {
@@ -390,7 +399,12 @@ impl Mover {
         budget: &DispatchBudget,
         target: crate::lifecycle::acts::MoveFenceTarget,
     ) -> Result<()> {
-        self.hand_over_to(db_id, std::slice::from_ref(candidate), budget, target).await
+        match self.hand_over_to(db_id, std::slice::from_ref(candidate), budget, target).await? {
+            HandedOver::Taken => Ok(()),
+            HandedOver::NotHeld => Err(Anomaly::from_code(
+                rtdb_cell_records::errors::MOVE_TO, format!("This node holds no writer of {db_id}, so it moved nothing"),
+            )),
+        }
     }
 
     /// As [`Self::hand_over_for`], to the first of `candidates` that takes the database. The fence comes before the first
@@ -403,7 +417,7 @@ impl Mover {
         candidates: &[WriterPeer],
         budget: &DispatchBudget,
         target: crate::lifecycle::acts::MoveFenceTarget,
-    ) -> Result<()> {
+    ) -> Result<HandedOver> {
         if budget.expired() { return Err(dispatch_unavailable()); }
         let expected_epoch = target.expected().map(|(writer_epoch, _)| writer_epoch);
         let planned = budget.run(self.residency.plan_jobs_for_epoch(db_id, expected_epoch)).await.ok_or_else(dispatch_unavailable)?;
@@ -414,7 +428,7 @@ impl Mover {
                 tracing::warn!(%db_id, code = %error.code.name, "A writer that cannot read its key left its jobs to the successor");
             },
         }
-        let Some(fenced) = self.residency.acts().move_writer_for(Db(db_id.uuid()), target, budget).await? else { return Ok(()) };
+        let Some(fenced) = self.residency.acts().move_writer_for(Db(db_id.uuid()), target, budget).await? else { return Ok(HandedOver::NotHeld) };
         let request = Request::SealHandoff { db_id, handed: fenced.version, last_writer: fenced.last_writer };
         let mut refused = None;
         for (at, candidate) in candidates.iter().enumerate() {
@@ -422,7 +436,7 @@ impl Mover {
             let last = at + 1 == candidates.len();
             let turn = if last { budget.clone() } else { budget.capped(TARGET_WITHIN) };
             let error = match self.dialer.request_writer_peer(candidate, &request, &turn).await {
-                Ok(Answer::Verdict(Verdict::Accept { .. })) => return Ok(()),
+                Ok(Answer::Verdict(Verdict::Accept { .. })) => return Ok(HandedOver::Taken),
                 Ok(Answer::Refused(refusal)) => refusal,
                 Ok(other) => Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?})", candidate.addr())),
                 Err(error) => error,
@@ -508,7 +522,9 @@ impl Mover {
     }
 
     fn left_behind(&self, db_id: DatabaseId, error: &Anomaly) {
-        if self.residency.seats().held(Db(db_id.uuid())).is_some() {
+        if error.is(&Kind::Conflict(ConflictKind::Quarantined)) {
+            tracing::error!(%db_id, "A drain found this database quarantined; no node serves it until its quarantine is cleared");
+        } else if self.residency.seats().held(Db(db_id.uuid())).is_some() {
             tracing::error!(%db_id, code = %error.code.name,
                 "A drain could not move this database; this node serves it until it stops, and then the next request moves it");
         } else {
@@ -546,7 +562,8 @@ impl Mover {
         let moved = if successors.is_empty() {
             self.residency.park(db_id).await
         } else {
-            self.hand_over_to(db_id, &successors, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await
+            // A database that this node does not hold is what a drain wants.
+            self.hand_over_to(db_id, &successors, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await.map(|HandedOver::Taken | HandedOver::NotHeld| ())
         };
         let Err(error) = moved else { return false };
         if self.residency.key_seat(db_id).is_none() {

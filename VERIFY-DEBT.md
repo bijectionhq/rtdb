@@ -4028,6 +4028,8 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes Verus `compaction_step` (7 new functions, 2 new controls), the Lean build of `RTDB.Repr.Account` and `RTDB` with a new census, and link `--area compaction_step` (`link_in_merge_order`, `link_kept_count`, 2 new controls).
   By reading: that `merge.rs` takes its rows in merge order, asks them as the walk does and writes each kept row, in every output file.
   Already passed on these inputs: `lean/RTDB.Repr.Account`, `lean/RTDB`.
+- fix(cell): an operator's Move that found the database quarantined, or this node without its writer, is refused and not told as completed. Nothing was compiled, proved or run.
+  Owes the build and the tests of `rtdb-cell`, the tests of Moves and drains in `rust/crates/host/tests/cell.rs`, and the shell gates `membership` and `operator-authority` with their mutants. No test drives a Move over a writer that equivocated.
 - fix(writer, cell): a move that fails before its fence keeps the writer and the seat (`seat/occupancy.rs` `move_keeps_writer`). Nothing was compiled, proved, elaborated or run.
   Owes the tests of `rtdb-writer` (new: `a_move_that_fails_before_its_fence_keeps_the_writer`) and `rtdb-cell`, Verus `retained_watch_ack` (2 new controls), link `seat_machine` (2 new controls), the Lean build of `RTDB.System.SuccessorCut`, and the shell gate `membership` with its mutants.
   Already passed on these inputs: `lean/RTDB.System.SuccessorCut`.

@@ -166,7 +166,8 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "a handover that failed behind its fence may have moved the database": "let Some\\(fenced\\) = self\\.residency\\.acts\\(\\)\\.move_writer_for\\([^;]*\\)\\.await\\? else \\{ return Ok\\(\\(\\)\\) \\};[\\s\\S]*?Err\\(MayStand::behind\\(refused\\.unwrap_or_else\\(dispatch_unavailable\\)\\)\\.into_anomaly\\(\\)\\)"
+        "an operator's Move of a database that this node does not hold is no success": "HandedOver::Taken => Ok\\(\\(\\)\\),\\s*HandedOver::NotHeld => Err\\(",
+        "a handover that failed behind its fence may have moved the database": "let Some\\(fenced\\) = self\\.residency\\.acts\\(\\)\\.move_writer_for\\([^;]*\\)\\.await\\? else \\{ return Ok\\(HandedOver::NotHeld\\) \\};[\\s\\S]*?Err\\(MayStand::behind\\(refused\\.unwrap_or_else\\(dispatch_unavailable\\)\\)\\.into_anomaly\\(\\)\\)"
       }
     },
     {

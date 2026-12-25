@@ -17,6 +17,7 @@ use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use rtdb_writer::EquivocationReport;
 
+use super::verbs::quarantined_during;
 use super::wake_run::{self, Act, End, Looked, Told, Unfinished};
 use super::{LifecycleActs, MoveFenceTarget, SealOp, SealOutcome};
 use crate::decide::{self, Place, Wake, WakeRefused};
@@ -149,7 +150,8 @@ impl LifecycleActs {
         self.roll_locked(db, &tenancy, reopening).await
     }
 
-    /// Fences the local writer under the database turn and returns its predecessor for the planned handoff.
+    /// Fences the local writer under the database turn and returns its predecessor for the planned handoff. `None` says that
+    /// this node holds no writer of `db`, and nothing else: a database that got quarantined did not move.
     pub async fn move_writer(&self, db: Db, budget: &DispatchBudget) -> Result<Option<Handed>> {
         self.move_writer_for(db, MoveFenceTarget::AnyHeld, budget).await
     }
@@ -162,7 +164,7 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;
         if self.settle_incident(db, &tenancy).await? {
-            return Ok(None);
+            return Err(quarantined_during("move"));
         }
         self.heads.fence_for_move(db, target).await
     }

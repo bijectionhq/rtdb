@@ -868,6 +868,8 @@ class ControlPlaneShellTests(ShellCase):
              'Write, WriteStatus, WriteStatus::into_status,', 'Write, Status, std::convert::identity,'),
             ("a node that ended a maintenance call without a typed error leaves it open",
              '.map_err(WriteStatus::of_node)', '.map_err(WriteStatus::refused)'),
+            ("an operator's Move of a database that this node does not hold is no success",
+             'HandedOver::NotHeld => Err(Anomaly::from_code(', 'HandedOver::NotHeld => Ok(()), _ => Err(Anomaly::from_code('),
             ("a handover that failed behind its fence may have moved the database",
              'Err(MayStand::behind(refused.unwrap_or_else(dispatch_unavailable)).into_anomaly())', 'Err(refused.unwrap_or_else(dispatch_unavailable))'),
             ("a move that sent its fence without an answer may have closed the segment",

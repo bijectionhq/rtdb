@@ -345,7 +345,7 @@
         "rust/crates/cell/src/lifecycle/acts/wake.rs"
       ],
       "require": {
-        "a source waiting for its database turn spends the caller deadline before fencing": "pub\\s*async\\s*fn\\s*move_writer_for\\(\\s*&self,\\s*db:\\s*Db,\\s*target:\\s*MoveFenceTarget,\\s*budget:\\s*&DispatchBudget,\\s*\\)\\s*->\\s*Result<Option<Handed>>\\s*\\{\\s*let\\s*tenancy\\s*=\\s*self\\.residency\\.tenancy\\(db\\);\\s*let\\s*_turn\\s*=\\s*budget\\.run\\(tenancy\\.lock_turn\\(\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?;\\s*if\\s*self\\.settle_incident\\(db,\\s*&tenancy\\)\\.await\\?\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*self\\.heads\\.fence_for_move\\(db,\\s*target\\)\\.await"
+        "a source waiting for its database turn spends the caller deadline before fencing": "pub\\s*async\\s*fn\\s*move_writer_for\\(\\s*&self,\\s*db:\\s*Db,\\s*target:\\s*MoveFenceTarget,\\s*budget:\\s*&DispatchBudget,\\s*\\)\\s*->\\s*Result<Option<Handed>>\\s*\\{\\s*let\\s*tenancy\\s*=\\s*self\\.residency\\.tenancy\\(db\\);\\s*let\\s*_turn\\s*=\\s*budget\\.run\\(tenancy\\.lock_turn\\(\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?;\\s*if\\s*self\\.settle_incident\\(db,\\s*&tenancy\\)\\.await\\?\\s*\\{\\s*return\\s*Err\\(quarantined_during\\(\"move\"\\)\\);\\s*\\}\\s*self\\.heads\\.fence_for_move\\(db,\\s*target\\)\\.await"
       }
     },
     {
