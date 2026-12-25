@@ -371,7 +371,6 @@ impl PreparedGeometry {
             other.edge_tree(),
             best,
             |left, right| super::distance_lower_bound(&self.space, left, right),
-            |best| best - super::distance_slack(best),
             |a, b, best, work| {
                 super::space_segment_distance(&self.space, left[a], right[b], best, work)
             },
@@ -497,22 +496,45 @@ mod tests {
         }
     }
 
+    /// Two parts of a shape whose distances differ by less than the slack: the nearer one decides.
+    #[test]
+    fn a_part_that_is_nearer_by_less_than_the_slack_is_measured() -> anyhow::Result<()> {
+        use super::Preparation;
+        let metres = |metres: f64| metres / crate::predicates::MIN_CURVATURE_RADIUS_METRES.to_radians();
+        let space = GeometrySpace::wgs84_xy();
+        let origin = Geometry::new(Kind::Point, Coords::Point([0., 0.]), space.clone());
+        let shape = Geometry::new(
+            Kind::MultiPoint,
+            Coords::MultiPoint(vec![Some([0., metres(100.0005)]), Some([0., metres(99.9998)])]),
+            space,
+        );
+        let mut work = GeometryWork::default();
+        let exact = crate::predicates::distance(&origin, &shape, &mut work)?;
+        assert!(exact < 100.0);
+        let left = PreparedGeometry::new(origin, Preparation::Metric, &mut work)?;
+        let right = PreparedGeometry::new(shape, Preparation::Metric, &mut work)?;
+        assert_eq!(left.distance(&right, &mut work)?, exact);
+        assert_eq!(right.distance(&left, &mut work)?, exact);
+        Ok(())
+    }
+
     #[test]
     fn metric_preparation_preserves_pruning_and_exact_contact() -> anyhow::Result<()> {
         use super::Preparation;
         let space = GeometrySpace::wgs84_xy();
-        let line = |latitude| {
+        // The second line leaves the first, so one pair of edges is nearest.
+        let line = |latitude: f64, rise: f64| {
             Geometry::new(
                 Kind::LineString,
-                Coords::Points((0..128).map(|i| [i as f64 / 1000., latitude]).collect()),
+                Coords::Points((0..128).map(|i| [i as f64 / 1000., latitude + rise * i as f64]).collect()),
                 space.clone(),
             )
         };
         let mut work = GeometryWork::with_limits(12000, 1 << 20);
-        let left = PreparedGeometry::new(line(0.), Preparation::Metric, &mut work)?;
-        let right = PreparedGeometry::new(line(0.01), Preparation::Metric, &mut work)?;
+        let left = PreparedGeometry::new(line(0., 0.), Preparation::Metric, &mut work)?;
+        let right = PreparedGeometry::new(line(0.01, 1e-4), Preparation::Metric, &mut work)?;
         let distance = left.distance(&right, &mut work)?;
-        // The parallels are a meridian arc apart along their whole length.
+        // The nearest places are the first of each line, on one meridian.
         let expected = crate::geodesy::inverse(0.0, 0.0, 0.01, 0.0).s12;
         assert!((distance - expected).abs() <= crate::predicates::distance_slack(expected));
         assert!(work.usage().steps < 12000);

@@ -1,5 +1,6 @@
 //! A packed STR tree for bounded geometry admission and query refinement.
 use crate::{
+    predicates::places::may_be_nearer,
     GeometryRefusal,
     GeometryWork,
 };
@@ -85,13 +86,13 @@ impl PackedBoxes {
     }
 
     /// Best-first refinement of leaf pairs under a caller-supplied conservative
-    /// distance bound. Only the frontier is retained, never a pair matrix.
+    /// distance bound. Only the frontier is retained, never a pair matrix. No
+    /// pair is passed over that can be nearer than the answer, by however little.
     pub fn closest_pairs<F>(
         &self,
         other: &Self,
         mut best: f64,
         lower_bound: impl Fn([f64; 4], [f64; 4]) -> f64,
-        threshold: impl Fn(f64) -> f64,
         mut refine: F,
         work: &mut GeometryWork,
     ) -> Result<f64, GeometryRefusal>
@@ -140,7 +141,7 @@ impl PackedBoxes {
              -> Result<(), GeometryRefusal> {
                 work.charge(1)?;
                 let lower = lower_bound(*self.nodes.bbox(left), *other.nodes.bbox(right));
-                if lower < threshold(best) {
+                if may_be_nearer(lower, best) {
                     work.allocate(64)?;
                     pending.push(Candidate { lower, left, right });
                 }
@@ -151,7 +152,7 @@ impl PackedBoxes {
             while let Some(Candidate { lower, left, right }) = pending.pop() {
                 work.release(64);
                 work.charge(1)?;
-                if lower >= threshold(best) {
+                if !may_be_nearer(lower, best) {
                     break;
                 }
                 if let (Some(left), Some(right)) = (self.nodes.item_of(left), other.nodes.item_of(right)) {
@@ -308,7 +309,6 @@ mod pair_tests {
             &right,
             1.0,
             |_, _| 0.0,
-            |best| best,
             |i, j, best, _| {
                 visited.push((i, j));
                 Ok(best)

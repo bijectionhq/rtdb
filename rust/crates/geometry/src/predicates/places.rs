@@ -135,6 +135,26 @@ pub(crate) fn reaches(distance: f64, slack: f64, limit: f64) -> bool {
     at_most(nearest, limit)
 }
 
+/// Whether what lies at `lower` or farther can be nearer than `best`. What is passed over isn't: no distance from `lower` on is
+/// below `best`. A bound that is no number passes over nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !out ==> forall|distance: f64| lower.ieee_le(distance) ==> #[trigger] best.ieee_le(distance),
+        best.ieee_le(lower) ==> !out,
+))]
+pub(crate) fn may_be_nearer(lower: f64, best: f64) -> bool {
+    let out = !at_most(best, lower);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if !out {
+            assert forall|distance: f64| lower.ieee_le(distance) implies #[trigger] best.ieee_le(distance) by {
+                in_order(best, lower, distance);
+            }
+        }
+    }
+    out
+}
+
 /// How far to seek what [`reaches`] accepts within `limit`: as far as `guess` where the test refuses that distance itself, and
 /// `whole`, the farthest that there is, where it doesn't.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -1,5 +1,5 @@
 {
-  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, that of a cell holds every latitude between its sides, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in, if rounding keeps the order. A position that is told as certainly inside a circle or outside it is so itself, and a box has a pole whatever its longitude. A cover is sought as far as the test by distance accepts a position, since the test refuses that reach itself. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
+  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, that of a cell holds every latitude between its sides, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in, if rounding keeps the order. A position that is told as certainly inside a circle or outside it is so itself, and a box has a pole whatever its longitude. What is passed over in the search for the nearest is no nearer than what was found. A cover is sought as far as the test by distance accepts a position, since the test refuses that reach itself. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
   "caller_sources": [
     "rust/crates/geometry/src/arcs.rs",
     "rust/crates/geometry/src/cells.rs",
@@ -9,6 +9,7 @@
     "rust/crates/geometry/src/predicates.rs",
     "rust/crates/geometry/src/predicates/collection.rs",
     "rust/crates/geometry/src/predicates/prepared.rs",
+    "rust/crates/geometry/src/predicates/segment_distance.rs",
     "rust/crates/geometry/src/spatial_tree.rs",
     "rust/crates/geometry/src/topology.rs"
   ],
@@ -70,6 +71,7 @@
     "proof::places::way_in_parts": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::box_has": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::reaches": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::places::may_be_nearer": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::sought_to": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::settled": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::in_circle": "rust/crates/geometry/src/predicates/places.rs",
@@ -719,6 +721,23 @@
         {
           "file": "rust/crates/geometry/src/predicates/places.rs",
           "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_that_is_little_nearer_is_passed_over": {
+      "defect": "What is nearer than the best by less than a millimetre is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "let out = !at_most(best, lower);",
+          "replace": "let out = !at_most(lowered(best, 1e-3), lower);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "may_be_nearer",
           "category": "postcondition not satisfied"
         }
       ]
