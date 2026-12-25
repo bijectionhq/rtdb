@@ -3902,6 +3902,7 @@
       "areas_only": [
         "rust/crates/typed/src/changes/prior_slices.rs",
         "rust/crates/typed/src/expiry.rs",
+        "rust/crates/typed/src/filter/kernels.rs",
         "rust/crates/typed/src/filter/mask.rs",
         "rust/crates/typed/src/filter/meaning.rs",
         "rust/crates/typed/src/filter/valid.rs",
