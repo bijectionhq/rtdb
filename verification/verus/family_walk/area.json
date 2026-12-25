@@ -1,5 +1,5 @@
 {
-  "summary": "Which databases of a fork family a scan reads: the one it was asked for and every live descendant, the children of one that is being disposed of but not that one itself, and a parked member without its writer only at the prefix that a quorum confirms.",
+  "summary": "Which databases of a fork family a scan reads: the one it was asked for and every live descendant, the children of one that is being disposed of but not that one itself, and a parked member without its writer only at the prefix that a quorum confirms. A member is read by the right to a root only if an unbroken line of births, recorded on both sides, leads from it to that root.",
   "caller_sources": [
     "rust/crates/cell/src/pool_reads/family.rs"
   ],
@@ -14,7 +14,12 @@
     "proof::family_step::takes": "rust/crates/cell/src/pool_reads/family_step.rs",
     "proof::family_step::read_by": "rust/crates/cell/src/pool_reads/family_step.rs",
     "proof::laws::no_living_child_is_hidden": "verification/verus/family_walk/laws.rs",
-    "proof::laws::an_unconfirmed_prefix_is_not_read": "verification/verus/family_walk/laws.rs"
+    "proof::laws::an_unconfirmed_prefix_is_not_read": "verification/verus/family_walk/laws.rs",
+    "proof::family_step::Climb::from": "rust/crates/cell/src/pool_reads/family_step.rs",
+    "proof::family_step::Climb::at": "rust/crates/cell/src/pool_reads/family_step.rs",
+    "proof::family_step::Climb::rise": "rust/crates/cell/src/pool_reads/family_step.rs",
+    "proof::family_step::passes": "rust/crates/cell/src/pool_reads/family_step.rs",
+    "proof::laws::only_a_descendant_is_read": "verification/verus/family_walk/laws.rs"
   },
   "controls": {
     "a_member_under_disposal_is_read": {
@@ -65,6 +70,125 @@
           "file": "rust/crates/cell/src/pool_reads/family_step.rs",
           "function": "read_by",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unlisted_child_climbs": {
+      "defect": "A database that claims a parent which does not list it is read by the right to that parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "            Rung::Child { parent, listed: true } => parent,\n            Rung::Child { listed: false, .. } | ",
+          "replace": "            Rung::Child { parent, .. } => parent,\n            "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "rise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_founder_stands_for_the_root": {
+      "defect": "A climb that ends at another founder has reached the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "Rung::Disposed | Rung::Founder => return Rise::Refused,",
+          "replace": "Rung::Disposed => return Rise::Refused,\n            Rung::Founder => return Rise::Reached,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "rise",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_climb_goes_round": {
+      "defect": "A climb that comes back to a database where it was goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "if self.path[at] == parent { return Rise::Refused; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "rise",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_climb_reads_the_member_again": {
+      "defect": "Each step reads the records of the member and not those of the parent it came to.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "self.path[self.path.len() - 1]",
+          "replace": "self.path[0]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_climb_begins_nowhere": {
+      "defect": "A climb begins without the member that was asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "        path.push(member);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_living_ancestor_is_passed": {
+      "defect": "A fork is scanned as a family of its own while its parent lives.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "Some(false) => Passes::HasLiveAncestor,\n        Some(true) | None =>",
+          "replace": "Some(_) | None =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_climb_has_no_limit": {
+      "defect": "A climb goes on past its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "find": "if self.path.len() >= self.most { return Rise::Refused; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "rise",
+          "category": "invariant not satisfied before loop"
         }
       ]
     }

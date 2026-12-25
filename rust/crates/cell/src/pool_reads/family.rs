@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_cell_records::standing::Standing;
 use super::*;
-use super::family_step::{Met, ReadBy, Rest, Takes, read_by, takes};
+use super::family_step::{Climb, Met, Passes, ReadBy, Rest, Rise, Rung, Takes, passes, read_by, takes};
 use crate::cut_views::{CutView, HeadSelector};
 
 const CROSS_POOL: Code = Code::new(
@@ -108,13 +108,15 @@ impl PoolReads {
             if !roster.ancestors.insert(parent) || roster.ancestors.len() > max_members {
                 return Err(incomplete());
             }
-            if parent != roster.root {
-                let (_, head) = self.family_head(parent).await?;
-                if !matches!(head.value, Head::End { .. }) {
-                    return Err(ProtectedRowUnreadable.into());
-                }
+            let ended = if parent == roster.root { None } else {
+                Some(matches!(self.family_head(parent).await?.1.value, Head::End { .. }))
+            };
+            match passes(ended) {
+                Passes::On => {}
+                Passes::HasLiveAncestor => return Err(ProtectedRowUnreadable.into()),
             }
-            roster.ancestor = lineage::lineage(store, parent.uuid()).await?.parent().map(DatabaseId::from);
+            // A lost record refuses here. It does not make this ancestor the last one.
+            roster.ancestor = lineage::recorded_parent(store, parent.uuid(), parent != roster.root).await?.map(DatabaseId::from);
         }
         if roster.ancestor.is_none() {
             roster.ancestors.clear();
@@ -191,21 +193,24 @@ impl PoolReads {
         if receipts.disposal_admitted(member.uuid()).await? {
             return Err(ProtectedRowUnreadable.into());
         }
-        let mut current = member.uuid();
-        let mut seen = BTreeSet::new();
-        while current != root.uuid() {
-            if !seen.insert(current) || receipts.disposal_settled(current).await?.is_some() {
-                return Err(ProtectedRowUnreadable.into());
+        let mut climb = Climb::from(member.uuid().as_u128(), lineage::MAX_CLOSURE_MEMBERS);
+        loop {
+            let current = uuid::Uuid::from_u128(climb.at());
+            let rung = if receipts.disposal_settled(current).await?.is_some() {
+                Rung::Disposed
+            } else if let Some(parent) = lineage::recorded_parent(store, current, current != member.uuid()).await? {
+                let listed = lineage::has_child(store, parent, current).await?
+                    || lineage::disposing_children(store, parent).await?.contains(&current);
+                Rung::Child { parent: parent.as_u128(), listed }
+            } else {
+                Rung::Founder
+            };
+            match climb.rise(rung, root.uuid().as_u128()) {
+                Rise::On => {}
+                Rise::Reached => return Ok(()),
+                Rise::Refused => return Err(ProtectedRowUnreadable.into()),
             }
-            let parent = lineage::lineage(store, current).await?.parent().ok_or(ProtectedRowUnreadable)?;
-            if !lineage::has_child(store, parent, current).await?
-                && !lineage::disposing_children(store, parent).await?.contains(&current)
-            {
-                return Err(ProtectedRowUnreadable.into());
-            }
-            current = parent;
         }
-        Ok(())
     }
 
     async fn family_head(

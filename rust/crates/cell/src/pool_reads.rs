@@ -28,6 +28,7 @@ use rtdb_cell_records::records::{NamePlace, NameRecord, under_way};
 use rtdb_cell_due::due_store::DueStore;
 
 mod family;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod family_step;
 mod reach_step;
 mod still_head;

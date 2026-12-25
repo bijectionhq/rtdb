@@ -1,6 +1,7 @@
 //! Which databases of a fork family a scan reads, and whether a member may be read without its writer.
 //!
-//! The walk over a family follows the edges from each parent to its children. The Verus area `family_walk` proves these steps.
+//! The walk over a family follows the edges from each parent to its children. A member that is asked for alone is followed
+//! upwards instead, to the root whose right the caller has. The Verus area `family_walk` proves these steps.
 
 #![allow(unexpected_cfgs)]
 
@@ -77,5 +78,120 @@ pub(super) fn read_by(rest: Rest) -> ReadBy {
         Rest::Ended => ReadBy::Prefix,
         Rest::Parked { recorded, answered: Some(answered) } => if answered == recorded { ReadBy::Prefix } else { ReadBy::Nobody },
         Rest::Parked { answered: None, .. } => ReadBy::Nobody,
+    }
+}
+
+/// What the records say of the database that a climb stands at. A record that cannot be read, or that lost the birth it should
+/// tell of, is none of these: the driver ends the climb with that error.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Rung {
+    /// Its disposal is over.
+    Disposed,
+    /// It is certain that no database bore it.
+    Founder,
+    /// `parent` bore it. `listed` says that `parent` lists it too, alive or under disposal.
+    Child { parent: u128, listed: bool },
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Rise {
+    On,
+    /// The root bore the database that the climb stood at.
+    Reached,
+    Refused,
+}
+
+/// A climb from a member of a family to its root.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct Climb {
+    /// The member, and then each parent up to the database that the climb stands at.
+    pub(super) path: Vec<u128>,
+    /// How long the path may get.
+    pub(super) most: usize,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl Climb {
+    /// The climb stands somewhere, and it was nowhere twice.
+    pub(super) open spec fn is_sound(&self) -> bool {
+        &&& self.path@.len() > 0
+        &&& forall|i: int, j: int| 0 <= i < j < self.path@.len() ==> #[trigger] self.path@[i] != #[trigger] self.path@[j]
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Climb {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.is_sound(), out.path@ == seq![member], out.most == most))]
+    pub(super) fn from(member: u128, most: usize) -> Self {
+        let mut path = Vec::new();
+        path.push(member);
+        Self { path, most }
+    }
+
+    /// The database whose records are read next.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.is_sound(), ensures out == self.path@.last()))]
+    pub(super) fn at(&self) -> u128 { self.path[self.path.len() - 1] }
+
+    /// Goes one step up from [`Self::at`], of which the records say `rung`. A step counts only where both sides record the
+    /// birth. A parent where the climb was before, or a path that is too long, refuses.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).is_sound(),
+        ensures
+            final(self).is_sound(), final(self).most == old(self).most,
+            out is Reached <==> rung == (Rung::Child { parent: root, listed: true }),
+            out is On ==> old(self).path@.len() < old(self).most
+                && (rung matches Rung::Child { parent, listed: true } && final(self).path@ == old(self).path@.push(parent)),
+            !(out is On) ==> final(self).path@ == old(self).path@,
+            rung matches Rung::Child { parent, listed: true } ==> !old(self).path@.contains(parent) && parent != root
+                && old(self).path@.len() < old(self).most ==> out is On,
+    ))]
+    pub(super) fn rise(&mut self, rung: Rung, root: u128) -> Rise {
+        let parent = match rung {
+            Rung::Child { parent, listed: true } => parent,
+            Rung::Child { listed: false, .. } | Rung::Disposed | Rung::Founder => return Rise::Refused,
+        };
+        if parent == root { return Rise::Reached; }
+        if self.path.len() >= self.most { return Rise::Refused; }
+        let mut at = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= self.path@.len(),
+                old(self).is_sound(),
+                self.path@ == old(self).path@, self.most == old(self).most,
+                self.path@.len() < self.most,
+                rung == (Rung::Child { parent, listed: true }), parent != root,
+                forall|i: int| 0 <= i < at ==> #[trigger] self.path@[i] != parent,
+            decreases self.path@.len() - at,
+        ))]
+        while at < self.path.len() {
+            if self.path[at] == parent { return Rise::Refused; }
+            at += 1;
+        }
+        self.path.push(parent);
+        Rise::On
+    }
+}
+
+/// What the walk above the root of a scan says at one ancestor.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Passes {
+    On,
+    /// The ancestor still lives, so the family is read from there.
+    HasLiveAncestor,
+}
+
+/// `ended` is what the head of an ancestor says, and `None` stands for the database that the scan was asked for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is HasLiveAncestor <==> ended == Some(false)))]
+pub(super) fn passes(ended: Option<bool>) -> Passes {
+    match ended {
+        Some(false) => Passes::HasLiveAncestor,
+        Some(true) | None => Passes::On,
     }
 }

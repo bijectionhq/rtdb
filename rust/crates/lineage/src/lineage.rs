@@ -1821,6 +1821,16 @@ pub async fn require_recorded(store: &UnitStore, database: Uuid) -> Result<()> {
     Descent::unfolded(Vec::new()).require(store, database, &lineage(store, database).await?).await
 }
 
+/// The database that bore `database`, or `None` only where it is certain that none did. A manifest that is lost, or that was
+/// lost and written again, records no birth, and that alone does not make a founder. `led_to` says that another database led
+/// here, as a child does to its parent: then the birth record has to say that the family begins here.
+pub async fn recorded_parent(store: &UnitStore, database: Uuid, led_to: bool) -> Result<Option<Uuid>> {
+    let own = lineage(store, database).await?;
+    let descent = if led_to { Descent::above(Vec::new()) } else { Descent::unfolded(Vec::new()) };
+    descent.require(store, database, &own).await?;
+    Ok(own.parent())
+}
+
 fn unrecorded() -> Anomaly {
     Anomaly::from_code(crate::errors::LINEAGE_MANIFEST, "A database of the lineage has no manifest, or one that does not record its birth")
 }
@@ -2991,6 +3001,10 @@ mod tests {
         let replacing = Descent::folded(Vec::new(), Some(Uuid::from_u128(6)));
         assert_eq!(chain_of(&store, replacement, replacing).await.unwrap(), [replacement], "its loss was declared in another Cell");
         for founder in [lost, replacement, Uuid::from_u128(9)] { require_recorded(&store, founder).await.unwrap(); }
+        for led_to in [false, true] {
+            assert_eq!(recorded_parent(&store, Uuid::from_u128(9), led_to).await.is_err(), led_to,
+                "a database that another one leads to is a founder only if its birth record says so");
+        }
     }
 
     #[tokio::test]

@@ -6,6 +6,7 @@ pub mod key_watch;
 pub mod mover;
 mod pass_step;
 pub mod pool_acts;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod queue_step;
 pub mod residency;
 mod wait_step;

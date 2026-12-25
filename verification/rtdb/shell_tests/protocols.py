@@ -2427,6 +2427,12 @@ class ProtocolsShellTests(ShellCase):
 
     def test_cross_pool_family_relay(self):
         for law, original, mutant in (
+            ("a scan takes its root for the top of the family only where the records are sure of it",
+             "lineage::recorded_parent(store, parent.uuid(), parent != roster.root).await?.map",
+             "lineage::lineage(store, parent.uuid()).await?.parent().map"),
+            ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
+             "lineage::recorded_parent(store, current, current != member.uuid()).await?",
+             "lineage::lineage(store, current).await?.parent()"),
             ("a relayed session carries one call", "is_some_and(|session| !session.takes())", "is_some_and(|_| false)"),
             ("each session that a pool member relays is opened for one call", "extensions.insert(RelayedCall::new());", ""),
             ("FX1 choose the member's route before constructing a same-pool delegation",
@@ -2457,7 +2463,7 @@ class ProtocolsShellTests(ShellCase):
             ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
              "|| !reaches(coverage, root, &rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0))", ""),
             ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
-             "!lineage::has_child(store, parent, current).await?", "false"),
+             "let listed = lineage::has_child(store, parent, current).await?\n                    || ", "let listed = true || "),
             ("FX4 a remote reply agrees with the fixed member and ceiling and carries the origin's keeper witness",
              "DeliveryCutoff::relayed(&witness, &anchor,", "DeliveryCutoff::relayed(&witness, &RelayAnchor::sample(&self.monotonic),"),
             ("FX4 a remote reply agrees with the fixed member and ceiling and carries the origin's keeper witness",
