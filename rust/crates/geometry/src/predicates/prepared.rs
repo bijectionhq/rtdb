@@ -435,17 +435,7 @@ impl PreparedGeometry {
         }
         let relation = self.point(point, work)?;
         if accuracy > 0.0 {
-            let mut boundary = f64::INFINITY;
-            for &edge in self.edges() {
-                boundary = super::space_segment_distance(
-                    &self.space,
-                    (point, point),
-                    edge,
-                    boundary,
-                    work,
-                )?;
-            }
-            return super::settled(point, accuracy, boundary, relation, &self.geometry, self.edges(), work);
+            return super::by_edges(point, accuracy, relation, &self.geometry, self.edges(), work);
         }
         Ok(super::places::settled(false, relation == Rel::Outside))
     }

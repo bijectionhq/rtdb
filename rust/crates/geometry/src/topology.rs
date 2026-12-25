@@ -884,6 +884,20 @@ pub(crate) fn visit_boundary(
     work: &mut GeometryWork,
     visit: &mut impl FnMut(BoundaryPiece, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
 ) -> Result<bool, GeometryRefusal> {
+    visit_boundary_at(geometry, members, domain, &|_| true, work, visit)
+}
+
+/// The pieces of [`visit_boundary`] that lie on the edges that are asked for,
+/// by their two positions as written. All edges are read once and may cover a
+/// piece, but no other edge is cut or judged.
+pub(crate) fn visit_boundary_at(
+    geometry: &Geometry,
+    members: &[&Geometry],
+    domain: BoundaryDomain,
+    asked: &dyn Fn((Pos, Pos)) -> bool,
+    work: &mut GeometryWork,
+    visit: &mut impl FnMut(BoundaryPiece, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
+) -> Result<bool, GeometryRefusal> {
     work.scoped(|work| {
         let frame = &geometry.space.frame;
         let parts = Parts {
@@ -896,7 +910,7 @@ pub(crate) fn visit_boundary(
             matches!(domain, BoundaryDomain::Areas) && !shape.geographic;
         for id in 0..shape.edges.len() {
             let edge = &shape.edges[id];
-            if edge.role == Role::Collapsed {
+            if edge.role == Role::Collapsed || !asked(edge.raw) {
                 continue;
             }
             let stop = work.scoped(|work| -> Result<bool, GeometryRefusal> {

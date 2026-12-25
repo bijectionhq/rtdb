@@ -439,29 +439,27 @@ fn classify_with(
         Some(edges) => edges,
         None => { fresh = segments(area); &fresh }
     };
-    let mut boundary = f64::INFINITY;
-    for &edge in edges {
-        boundary = space_segment_distance(&area.space, (point, point), edge, boundary, work)?;
-    }
-    settled(point, accuracy, boundary, relation, area, edges, work)
+    by_edges(point, accuracy, relation, area, edges, work)
 }
 
 /// The classification of a position at a known accuracy above zero, from its
-/// distance to the nearest edge and its own relation. A cut along the
-/// antimeridian is interior: where an area has an edge there, the boundary
-/// that is left is asked before a position counts as uncertain.
-fn settled(
-    point: Pos, accuracy: f64, nearest_edge: f64, relation: Rel, area: &Geometry, edges: &[(Pos, Pos)],
-    work: &mut GeometryWork,
+/// own relation and its distances to the edges. Every edge of an area bounds
+/// it, but for those along the antimeridian: where the area goes on beyond
+/// 180, they are a cut. Only those are asked for what they bound.
+fn by_edges(
+    point: Pos, accuracy: f64, relation: Rel, area: &Geometry, edges: &[(Pos, Pos)], work: &mut GeometryWork,
 ) -> Result<Classification, GeometryRefusal> {
-    let mut near = within_slack(nearest_edge, accuracy);
-    if near {
-        work.charge(edges.len())?;
-        let cut = area.space.frame.is_geographic()
-            && is_area(area)
-            && edges.iter().any(|(p, q)| p[0].abs() == 180.0 && q[0].abs() == 180.0);
-        near = !cut || collection::reaches_boundary(point, accuracy, area, &[area], work)?;
+    let ends = crate::arcs::seam::Ends::new();
+    let may_be_cut = area.space.frame.is_geographic() && is_area(area);
+    let on_seam = |(p, q): (Pos, Pos)| may_be_cut && ends.seam(p) && ends.seam(q);
+    let (mut boundary, mut seam) = (f64::INFINITY, f64::INFINITY);
+    for &edge in edges {
+        let nearest = if on_seam(edge) { &mut seam } else { &mut boundary };
+        *nearest = space_segment_distance(&area.space, (point, point), edge, *nearest, work)?;
     }
+    let near = within_slack(boundary, accuracy)
+        || within_slack(seam, accuracy)
+            && collection::reaches_boundary(point, accuracy, area, &[area], &on_seam, work)?;
     Ok(places::settled(near, relation == Rel::Outside))
 }
 

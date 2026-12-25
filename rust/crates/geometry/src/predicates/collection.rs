@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     topology::{
-        visit_boundary,
+        visit_boundary_at,
         BoundaryDomain,
     },
     Geometry,
@@ -19,15 +19,16 @@ use crate::{
 };
 
 /// Whether the boundary of the members' union comes as near to a position as
-/// its accuracy.
+/// its accuracy, at the edges that are asked for.
 pub(super) fn reaches_boundary(
     point: Pos,
     accuracy: f64,
     geometry: &Geometry,
     members: &[&Geometry],
+    asked: &dyn Fn((Pos, Pos)) -> bool,
     work: &mut GeometryWork,
 ) -> Result<bool, GeometryRefusal> {
-    visit_boundary(geometry, members, BoundaryDomain::Union, work, &mut |piece, work| {
+    visit_boundary_at(geometry, members, BoundaryDomain::Union, asked, work, &mut |piece, work| {
         let distance = space_segment_distance(
             &geometry.space,
             (point, point),
@@ -85,7 +86,7 @@ pub(super) fn classify(
         let inside = relevant.iter().try_fold(false, |inside, member| {
             Ok::<_, GeometryRefusal>(inside || point_relation(point, member, work)? != Rel::Outside)
         })?;
-        let reaches = reaches_boundary(point, accuracy, geometry, &relevant, work)?;
+        let reaches = reaches_boundary(point, accuracy, geometry, &relevant, &|_| true, work)?;
         Ok(settled(reaches, !inside))
     })
 }
@@ -194,7 +195,7 @@ mod tests {
     fn a_cut_along_the_antimeridian_is_no_boundary() -> Result<(), GeometryRefusal> {
         let split = json!({"type":"MultiPolygon","coordinates":[square(179.0,-1.0,180.0,1.0)["coordinates"],square(-180.0,-1.0,-179.0,1.0)["coordinates"]]});
         let whole = square(-1.0, -1.0, 1.0, 1.0);
-        let cap = square(-180.0, 60.0, 180.0, 90.0);
+        let cap = json!({"type":"Polygon","coordinates":[[[-180,60],[-90,60],[0,60],[90,60],[180,60],[180,90],[-180,90],[-180,60]]]});
         let half = square(179.0, -1.0, 180.0, 1.0);
         for (at, turned) in [([180.0, 0.0], [0.0, 0.0]), ([-179.99, 0.5], [0.01, 0.5]), ([179.0, 0.0], [-1.0, 0.0]), ([180.0, 1.0], [0.0, 1.0]), ([178.0, 0.0], [-2.0, 0.0])] {
             let expected = match turned[0] {
