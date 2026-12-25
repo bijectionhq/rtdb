@@ -69,12 +69,25 @@ fn timestamp_range_children_keep_declared_names_and_metadata() {
 
 #[test]
 fn list_extension_type_decoding_preserves_the_child_type_and_nullability() {
-    let child = Field::new("endpoints", DataType::Timestamp(ArrowTimeUnit::Nanosecond, Some("Europe/London".into())), true);
+    let child = Field::new("endpoints", DataType::Timestamp(ArrowTimeUnit::Microsecond, Some("UTC".into())), true);
     let field = extension("range", DataType::FixedSizeList(Arc::new(child), 2), "rtdb.tstz-range").with_nullable(true);
     assert_eq!(from_field(&field).unwrap(), LogicalType::List { kind: ListKind::TimestampTzRange,
-        element: Box::new(LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Nanosecond, timezone: Some("Europe/London".into()) }).maybe()) }.maybe());
+        element: Box::new(LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }).maybe()) }.maybe());
     let field = extension("set", DataType::List(Arc::new(Field::new("unobserved", DataType::Null, false))), "rtdb.set");
     assert_eq!(from_field(&field).unwrap(), LogicalType::List { kind: ListKind::Set, element: Box::new(LogicalType::Nothing) });
+}
+
+/// Bounds of seconds were read as so many microseconds. (Unrun.)
+#[test]
+fn the_bounds_of_a_period_are_microseconds_in_utc() {
+    for (unit, zone) in [
+        (ArrowTimeUnit::Second, Some("UTC")), (ArrowTimeUnit::Millisecond, Some("UTC")), (ArrowTimeUnit::Nanosecond, Some("UTC")),
+        (ArrowTimeUnit::Microsecond, None), (ArrowTimeUnit::Microsecond, Some("Europe/London")),
+    ] {
+        let child = Field::new("endpoints", DataType::Timestamp(unit, zone.map(Into::into)), false);
+        let field = extension("range", DataType::FixedSizeList(Arc::new(child), 2), "rtdb.tstz-range");
+        assert_eq!(from_field(&field).unwrap_err().code.name, "rtdb.value/invalid-type", "{unit:?} {zone:?}");
+    }
 }
 
 #[test]

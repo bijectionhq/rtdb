@@ -257,7 +257,8 @@ pub(crate) fn visit_array_elements<'a>(text: &'a str, strict_quotes: bool, mut v
 /// A period holds its start and not its end, so it is `[from,to)`. An absent bound is an open end, which no instant reaches, so
 /// both brackets say the same beside one. A range with other brackets, and one that does not start before it ends, is refused.
 pub fn read_tstzrange(text: &str) -> Result<Option<Period>> {
-    if text == "empty" { return Ok(None); }
+    let text = text.trim_ascii();
+    if text.eq_ignore_ascii_case("empty") { return Ok(None); }
     let shape = || invalid("A period is written [from,to), without a text for an open end");
     let (inner, from_held) = match text.strip_prefix('[') {
         Some(inner) => (inner, true),

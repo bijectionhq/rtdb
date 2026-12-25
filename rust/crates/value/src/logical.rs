@@ -408,6 +408,14 @@ impl LogicalType {
         }))
     }
 
+    fn is_period_bound(&self) -> bool {
+        match self {
+            Self::Maybe(bound) => bound.is_period_bound(),
+            Self::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(zone) }) => zone == "UTC",
+            _ => false,
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         match self {
             Self::Maybe(value) if !matches!(value.as_ref(), Self::Scalar(_) | Self::List { .. } | Self::Struct(_)) => {
@@ -436,6 +444,10 @@ impl LogicalType {
                     return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "Negative fixed-size list width"));
                 }
                 element.validate()?;
+                // A period has its bounds in microseconds. Bounds of another unit would be read as so many microseconds.
+                if *kind == ListKind::TimestampTzRange && !element.is_period_bound() {
+                    return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "The bounds of a period are timestamps in microseconds with the time zone UTC"));
+                }
             }
             Self::Struct(children) => { for child in children.values() { child.validate()?; } }
             Self::Scalar(scalar) => scalar.validate()?,

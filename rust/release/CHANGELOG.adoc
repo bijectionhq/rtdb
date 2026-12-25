@@ -1075,6 +1075,7 @@ Such a value holds no instant, but `CONTAINS` was true of it where its two bound
 
 * PostgreSQL takes `[a,a)` for the empty range. RTDB refuses it, as XTDB does. The text `empty` is NULL, as before.
 * `(,b)` and `[a,]` are periods with an open end. They were NULL.
+* A `rtdb.tstz-range` column of Arrow whose bounds are not microseconds with the time zone UTC is refused. Its numbers were read as microseconds, so bounds of 86400 seconds were 1970-01-01T00:00:00.0864Z.
 * A text of another shape, such as `(a,b]`, is refused. It was NULL.
 
 === A set holds no member twice

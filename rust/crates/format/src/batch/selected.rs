@@ -543,20 +543,15 @@ fn range_endpoint_type() -> LogicalType {
     LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) })
 }
 
-/// The ticks at the two ends of a stored range, or `None` where an end is missing or is no timestamp. A copy keeps a range
-/// that does not start before it ends as it is, so that one damaged cell stops no flush and no merge. Its reader refuses it.
+/// The microseconds at the two ends of a stored range, or `None` where an end is missing or is of another type. A copy keeps a
+/// range that does not start before it ends as it is, so that one damaged cell stops no flush and no merge. Its reader refuses
+/// it.
 fn range_endpoints(field: &Field, array: &dyn Array, row: usize) -> Option<[i64; 2]> {
-    use arrow_array::types::{TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType};
     let (field, values, start, _) = list_span(field, array, row);
     let endpoint = |position| {
         let Cell::Stored(field, values, index) = select(field, values, position) else { return None };
-        Some(match field.data_type() {
-            DataType::Timestamp(arrow_schema::TimeUnit::Second, _) => values.as_primitive::<TimestampSecondType>().value(index),
-            DataType::Timestamp(arrow_schema::TimeUnit::Millisecond, _) => values.as_primitive::<TimestampMillisecondType>().value(index),
-            DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, _) => values.as_primitive::<TimestampMicrosecondType>().value(index),
-            DataType::Timestamp(arrow_schema::TimeUnit::Nanosecond, _) => values.as_primitive::<TimestampNanosecondType>().value(index),
-            _ => return None,
-        })
+        matches!(field.data_type(), DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some(_)))
+            .then(|| values.as_primitive::<arrow_array::types::TimestampMicrosecondType>().value(index))
     };
     Some([endpoint(start)?, endpoint(start + 1)?])
 }
@@ -1117,7 +1112,7 @@ mod tests {
     }
 
     #[test]
-    fn timestamp_ranges_read_raw_endpoint_ticks_from_selected_legs() {
+    fn a_range_with_bounds_of_other_units_is_refused() {
         use arrow_array::{FixedSizeListArray, TimestampNanosecondArray};
         use arrow_schema::{TimeUnit as ArrowUnit, UnionFields};
 
@@ -1131,11 +1126,10 @@ mod tests {
         let ranges = FixedSizeListArray::try_new(item, 2, endpoints, None).unwrap();
         let mut field = Field::new("v", ranges.data_type().clone(), false);
         field.set_metadata([(EXTENSION_NAME_KEY.into(), rtdb_columnar::ExtensionType::TimestampTzRange.name().into())].into());
-        let target = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(range_endpoint_type()) };
-        let target = LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(target) };
-        let events = [1, 0, 1, 1].map(|row| ArrowOnly(PutColumn::Stored(&field, &ranges, row)));
-        let values = [1, 0, 1, 1].map(|row| rtdb_columnar::read_value(&field, &ranges, row).unwrap()).to_vec();
-        assert_same_ipc(&events, values, target);
+        let logical = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(range_endpoint_type()) };
+        let event = ArrowOnly(PutColumn::Stored(&field, &ranges, 1));
+        let refused = rtdb_columnar::read_value(&field, &ranges, 1).unwrap_err();
+        assert_eq!(column(&[&event], &to_field("v", &logical).unwrap(), &logical, None, || Ok(())).unwrap_err().code, refused.code);
     }
 
     #[test]

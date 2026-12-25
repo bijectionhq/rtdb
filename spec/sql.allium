@@ -128,7 +128,8 @@
 -- A length, a count of members and a place in a text or an array past INTEGER are refused as an overflow.
 -- A field that a record does not have, and a field, an element or a subscript of a value that is no record or no list, is null.
 -- A period starts before it ends, so it holds an instant. PERIOD, a tstzrange that a client sends as text or in Transit, a literal of XTQL and a stored row are refused otherwise.
--- The text of a period is `[from,to)`, where an end that is not written is open and may have either bracket. The text `empty` is NULL, and any other text is refused.
+-- The bounds of a period are microseconds. An Arrow column whose ranges have bounds of another unit or another time zone than UTC is refused.
+-- The text of a period is `[from,to)`, where an end that is not written is open and may have either bracket. The text `empty`, in any case, is NULL, and any other text is refused.
 -- A read FOR VALID_TIME or FOR SYSTEM_TIME whose bounds are equal or reversed holds no instant and finds no row. A write whose valid time is empty or reversed is refused.
 -- A period STRICTLY OVERLAPS another that starts before it and ends after it.
 -- A period LAGS another where it ends later and starts no earlier, IMMEDIATELY where both start at once and STRICTLY where it starts later.

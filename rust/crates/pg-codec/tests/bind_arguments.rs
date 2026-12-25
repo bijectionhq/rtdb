@@ -169,6 +169,7 @@ fn bind_fixed_layouts_match_decoded_value_arrays_and_keep_their_charge() {
         (PgType::TsTzRange, Format::Text, b"(,)"),
         (PgType::TsTzRange, Format::Text, b"[1970-01-01T00:00:00Z,1970-01-01T00:00:00.000001Z)"),
         (PgType::TsTzRange, Format::Text, b"empty"),
+        (PgType::TsTzRange, Format::Text, b" Empty "),
     ];
     let memory = MemoryBudget::new(1 << 20);
     for &(ty, format, bytes) in cases {

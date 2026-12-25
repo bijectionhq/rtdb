@@ -24,6 +24,7 @@ Expression evaluation applies its checked day narrowing before handing completed
 It preserves integer bits and exact decimal metadata, fills nullable missing fields, and rejects fields outside the target layout.
 Adaptation preserves declared nested field order, child names, metadata and dense union type IDs.
 Set and timestamp-range extensions retain their declared child layouts while validating the extension's storage container.
+The bounds of a range are timestamps in microseconds with the time zone UTC, and a column with others is refused.
 Signed execution integers conform to a same-width unsigned declared field by retaining their buffer bits under the declared physical type.
 So a native unsigned value above the signed range reaches an Arrow client as itself, alone or in a list, where the query selects the bare column.
 Every SQL expression, comparison and sort, and every text, binary or JSON result of pgwire, reads it as the negative number with the same bits.

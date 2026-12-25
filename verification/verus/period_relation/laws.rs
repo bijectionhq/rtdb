@@ -97,6 +97,19 @@ pub proof fn a_lag_or_a_lead_is_strict_or_immediate(left: (int, int), right: (in
 {
 }
 
+/// A period immediately lags another that is a period exactly where it covers it from the same start on and goes on after it.
+/// It immediately leads one that it covers to the same end and that it starts before.
+pub proof fn an_immediate_lag_or_lead_shares_one_end(left: (int, int), right: (int, int))
+    requires
+        spans(right.0, right.1),
+    ensures
+        related(Relation::ImmediatelyLags, left, right) <==> covers(left.0, left.1, right.0, right.1)
+            && !holds(left.0, left.1, right.0 - 1) && holds(left.0, left.1, right.1),
+        related(Relation::ImmediatelyLeads, left, right) <==> covers(left.0, left.1, right.0, right.1)
+            && holds(left.0, left.1, right.0 - 1) && !holds(left.0, left.1, right.1),
+{
+}
+
 /// A period precedes another either with time between them or without.
 pub proof fn preceding_is_strict_or_immediate(left: (int, int), right: (int, int))
     ensures

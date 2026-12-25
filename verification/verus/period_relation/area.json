@@ -33,7 +33,8 @@
     "proof::production::Period::lower": "rust/crates/value/src/period_relation.rs",
     "proof::production::Period::upper": "rust/crates/value/src/period_relation.rs",
     "proof::laws::a_period_holds_the_instants_from_its_start_up_to_its_end": "verification/verus/period_relation/laws.rs",
-    "proof::laws::what_is_no_period_holds_no_instant": "verification/verus/period_relation/laws.rs"
+    "proof::laws::what_is_no_period_holds_no_instant": "verification/verus/period_relation/laws.rs",
+    "proof::laws::an_immediate_lag_or_lead_shares_one_end": "verification/verus/period_relation/laws.rs"
   },
   "controls": {
     "upper_inclusive": {
