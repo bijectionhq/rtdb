@@ -60,7 +60,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "retirement checks exact publication or a parked predecessor before fetching": "let root_published = match published_reference \\{\\s+Some\\(reference\\) => reference == &checkpoint\\.reference\\(\\),\\s+None => checkpoint_in_chain,\\s+\\};\\s+if !root_published \\{\\s+return Ok\\(None\\);[\\s\\S]*?let covered = match logkeeper_contract::admit_covered_keys\\(\\s+self\\.head_reads\\.as_ref\\(\\), self\\.segments\\.as_ref\\(\\), self\\.segment_keys\\.as_ref\\(\\), &self\\.db, drop_limit, basis\\.named\\(\\),\\s+&\\[\\],\\s+self\\.verifier\\.as_ref\\(\\),\\s+\\)\\.await"
+        "retirement checks exact publication or a parked predecessor before fetching": "root:\\s*match\\s*published_reference\\s*\\{\\s*Some\\(reference\\)\\s*=>\\s*older_keys::Root::Registered\\s*\\{\\s*of_checkpoint:\\s*reference\\s*==\\s*&checkpoint\\.reference\\(\\)\\s*\\},\\s*None\\s*=>\\s*older_keys::Root::Unregistered\\s*\\{\\s*in_chain:\\s*checkpoint_in_chain\\s*\\},\\s*\\},\\s*\\};\\s*if\\s*!older_keys::stands\\(seen\\)\\s*\\{\\s*return\\s*Ok\\(None\\);[\\s\\S]*?let\\s*covered\\s*=\\s*match\\s*logkeeper_contract::admit_covered_keys\\(\\s*self\\.head_reads\\.as_ref\\(\\),\\s*self\\.segments\\.as_ref\\(\\),\\s*self\\.segment_keys\\.as_ref\\(\\),\\s*&self\\.db,\\s*drop_limit,\\s*basis\\.named\\(\\),\\s*&\\[\\],\\s*self\\.verifier\\.as_ref\\(\\),\\s*\\)\\.await"
       }
     },
     {

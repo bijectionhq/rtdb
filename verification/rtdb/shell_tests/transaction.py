@@ -160,7 +160,7 @@ class TransactionShellTests(ShellCase):
             ("retirement checks exact publication or a parked predecessor before fetching",
              "reference == &checkpoint.reference()", "reference.through == checkpoint.through"),
             ("retirement checks exact publication or a parked predecessor before fetching",
-             "None => checkpoint_in_chain,", "None => true,"),
+             "in_chain: checkpoint_in_chain },", "in_chain: true },"),
             ("retirement checks exact publication or a parked predecessor before fetching",
              "&[], self.verifier.as_ref(),\n        ).await {", "&unheld, self.verifier.as_ref(),\n        ).await {"),
         ):
