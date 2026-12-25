@@ -1236,6 +1236,10 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("automatic-expiry", law, pause + "monotonic.now()", (pause + "wall.now()",))
         self.check_rejected_replacements(
+            "automatic-expiry", "a seed that never fits is passed, and the walk stays armed for it",
+            "self.bound_seed.armed = self.bound_seed.retry_at.is_some();", ("self.bound_seed.armed = false;",),
+        )
+        self.check_rejected_replacements(
             "automatic-expiry", "the row expiry due is armed before the group with the first expiring row takes its place in the log",
             "Box::pin(self.invite_row_expiry(row)).await;", ("let _ = row;",),
         )

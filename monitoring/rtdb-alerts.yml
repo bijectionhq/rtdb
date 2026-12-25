@@ -210,6 +210,10 @@ groups:
         expr: increase(rtdb_row_expiry_stuck_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: An expired row can not be removed, because its removal alone fits no log record or no memory. No read shows the row, but it stays stored past its lifetime, and the bound that counted it stays charged. The other expired rows are removed. The log line names the database, the table and the reason
+      - alert: RtdbBoundSeedStuck
+        expr: increase(rtdb_bound_seed_stuck_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: A new bound can not count one stored row of its table, because that row alone fits no log record or no memory. The bound does not become ready, and the other bounds go on. The log line names the database, the table, the bound and the reason
       - alert: RtdbRootPageLarge
         expr: increase(rtdb_root_page_large_total{job="rtdb"}[1h]) > 0
         annotations:

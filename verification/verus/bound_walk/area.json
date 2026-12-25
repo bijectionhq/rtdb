@@ -1,5 +1,5 @@
 {
-  "summary": "The writer's walks over the ended bounds and the unfinished seeds. A walk is over only after it read every key from the first and found no work, and one that began past the first key starts over.",
+  "summary": "The writer's walks over the ended bounds and the unfinished seeds. A walk is over only after it read every key from the first and found no work, over as many pages as the keys take, and any other one starts over.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/bound_reclaim.rs",
     "rust/crates/writer/src/pipeline/bound_seed.rs"
@@ -9,8 +9,10 @@
   ],
   "required_functions": {
     "proof::walk_step::walked": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "proof::walk_step::reads_on": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
     "proof::laws::a_walk_that_is_over_read_every_key": "verification/verus/bound_walk/laws.rs",
-    "proof::laws::a_walk_from_the_middle_starts_over": "verification/verus/bound_walk/laws.rs"
+    "proof::laws::a_walk_from_the_middle_starts_over": "verification/verus/bound_walk/laws.rs",
+    "proof::laws::a_walk_of_several_pages_ends": "verification/verus/bound_walk/laws.rs"
   },
   "controls": {
     "a_full_page_ends_the_walk": {
@@ -70,6 +72,45 @@
         {
           "file": "verification/verus/bound_walk/laws.rs",
           "function": "a_walk_from_the_middle_starts_over",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_in_the_middle_forgets_the_walk": {
+      "defect": "A page past the first key counts as the start of a walk that read nothing, although the pages before it were read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "{ start || clean }",
+          "replace": "{ start }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "function": "reads_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_never_end_a_long_walk": {
+      "defect": "A walk of more than one page starts over for ever, and the writer reads the same keys without a pause.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "ensures out <==> start || clean",
+          "replace": "ensures out <==> start"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "{ start || clean }",
+          "replace": "{ start }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "function": "a_walk_of_several_pages_ends",
           "category": "assertion failed"
         }
       ]

@@ -12,7 +12,7 @@ use rtdb_value::{coord::HOME_OWNER, error::{Anomaly, Result}};
 use super::{Role, WriterCore, expiry::{CLOCK_RETRY, expiry_keys}};
 
 mod walk_step;
-pub(super) use walk_step::{Walked, walked};
+pub(super) use walk_step::{Walked, reads_on, walked};
 
 /// Where the writer's walk over the ended generations stands. It is not durable: an opened writer walks from the start.
 #[derive(Default)]
@@ -23,6 +23,8 @@ pub(super) struct BoundReclaim {
     retry_at: Option<Tick>,
     /// The key of `sys.bound_ends` the walk continues from.
     ends: Vec<u8>,
+    /// The walk read every key before `ends` and found no end there, and no commit has ended a bound since.
+    clean: bool,
     walk: Option<Walk>,
 }
 
@@ -54,7 +56,10 @@ pub(super) fn ends_bound(tx: &ResolvedTransact) -> bool {
 }
 
 impl BoundReclaim {
-    pub(super) fn arm(&mut self) { self.armed = true; }
+    pub(super) fn arm(&mut self) {
+        self.armed = true;
+        self.clean = false;
+    }
 
     pub(super) fn restart(&mut self) { *self = Self { armed: true, ..Self::default() }; }
 }
@@ -121,11 +126,14 @@ impl WriterCore {
             let generation = bound::ended_generation(end)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::BOUND_RECLAIM, "A bound's end names no generation"))?;
             self.bound_reclaim.ends = after(end);
+            self.bound_reclaim.clean = false;
             self.bound_reclaim.walk = Some(Walk { end: end.clone(), generation, table: 0, from: Vec::new() });
             return Ok(());
         }
         let last = keys.last().filter(|_| keys.len() == SWEEP_PAGE_SIZE);
-        match walked(last.is_some(), from.is_empty()) {
+        let first = reads_on(from.is_empty(), self.bound_reclaim.clean);
+        self.bound_reclaim.clean = first;
+        match walked(last.is_some(), first) {
             Walked::On => self.bound_reclaim.ends = last.map_or_else(Vec::new, |(last, _)| after(last)),
             Walked::Again => self.bound_reclaim.ends.clear(),
             Walked::Over => self.bound_reclaim.armed = false,

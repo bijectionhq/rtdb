@@ -121,6 +121,10 @@ pub const ROOT_PAGE_LARGE_TOTAL: &str = "rtdb_root_page_large_total";
 /// and at most one a minute for each such row. No read shows the row, and it stays stored.
 pub const ROW_EXPIRY_STUCK_TOTAL: &str = "rtdb_row_expiry_stuck_total";
 
+/// Tries to count a stored row for a new bound that alone fits no log record or no memory: about one a minute for each such bound.
+/// The bound does not become ready.
+pub const BOUND_SEED_STUCK_TOTAL: &str = "rtdb_bound_seed_stuck_total";
+
 /// Roots of a database whose last commit has a time more than ten minutes past the keepers' time: one for each such root. A
 /// commit time never falls, so the count goes on with the writes until the keepers' time has caught up.
 pub const COMMIT_TIME_AHEAD_TOTAL: &str = "rtdb_commit_time_ahead_total";
@@ -130,7 +134,7 @@ pub const COMMIT_TIME_AHEAD_TOTAL: &str = "rtdb_commit_time_ahead_total";
 pub const ERASE_JOB_UNARMED_TOTAL: &str = "rtdb_erase_job_unarmed_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 36] = [
+pub const METRICS: [(&str, Code); 38] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (LOG_HISTORY_SPLIT_TOTAL, rtdb_log::errors::LOG_HISTORY_SPLIT),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
@@ -167,6 +171,8 @@ pub const METRICS: [(&str, Code); 36] = [
     (ROOT_PAGE_LARGE_TOTAL, rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE),
     (ROW_EXPIRY_STUCK_TOTAL, rtdb_log::errors::RECORD_TOO_LARGE),
     (ROW_EXPIRY_STUCK_TOTAL, rtdb_budget::errors::READ_OVER_MEMORY),
+    (BOUND_SEED_STUCK_TOTAL, rtdb_log::errors::RECORD_TOO_LARGE),
+    (BOUND_SEED_STUCK_TOTAL, rtdb_budget::errors::READ_OVER_MEMORY),
 ];
 
 /// Passive: raises an incident for each file a rewrite refuses, each page with rows outside its recorded time bounds, each run that cannot move to the cold tier, each job without a

@@ -16,8 +16,8 @@ use crate::pipeline::{Role, writer::fewer_rows};
 #[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero page does not build.")]
 const PAGE: NonZeroUsize = NonZeroUsize::new(SWEEP_PAGE_SIZE).unwrap();
 
-/// How long the sweep waits before it tries an entry again that alone fits no record or no memory.
-const STUCK_RETRY: Duration = Duration::from_secs(60);
+/// How long a walk waits before it tries work again that alone fits no record or no memory.
+pub(in crate::pipeline) const STUCK_RETRY: Duration = Duration::from_secs(60);
 
 /// Passive timer state owned by the unsharded writer.
 /// A retired arm may leave an earlier wake, which the time index resolves at that wake.
@@ -243,7 +243,7 @@ fn nominated(deadlines: &[ExpiryDeadline]) -> Result<Vec<ExpiryEntry>> {
 
 /// The refusal that the same page gets at each try: its record is too large, or what it reads needs more memory than there is.
 /// Every other refusal is an error of this try.
-fn never_fits(refused: Anomaly) -> Result<Anomaly> {
+pub(in crate::pipeline) fn never_fits(refused: Anomaly) -> Result<Anomaly> {
     let refused = rtdb_budget::memory::end_of_read(refused, true);
     let lasts = [rtdb_log::errors::RECORD_TOO_LARGE, rtdb_budget::errors::READ_OVER_MEMORY].iter().any(|code| refused.code == *code);
     if lasts { Ok(refused) } else { Err(refused) }

@@ -488,6 +488,11 @@ What to do: before somebody forks or restores this database to write there, plan
 What to do: the log line names the database, the table and the reason. In a fork or after a restore the reason can be the counts of the table's text indexes: drop those indexes there. If the reason is memory, give the node more.
 |`RtdbRowExpiryStuck`
 
+|`rtdb_bound_seed_stuck_total`
+|A new bound on a table with rows can not count one stored row, because that row alone fits no log record or no memory. Counted about once a minute for each such bound. The bound does not become ready, and a definition that declares it is refused with `IndexBuilding`. The other bounds go on, and no write is refused.
+What to do: the log line names the database, the table, the bound and the reason. If the reason is memory, give the node more. Otherwise withdraw the stage of the bound, or delete the row that is too large.
+|`RtdbBoundSeedStuck`
+
 |`rtdb_root_page_large_total`
 |A part of the root of a database is larger than 60 MiB. Counted with each root, about once a minute while the database takes writes, and also when a root is refused because of it. The log line names the database, the part, its largest section with its bytes, and what makes that section smaller.
 Each node that opens the database holds all of it in memory. The schema page and the statistics page have a hard limit besides: above 480 MiB no root is stored any more. The count goes on then. The database opens from its last root and its log, and it takes writes until its unpublished rows fill their limit. After that it refuses every write, erases included. The registers beside the pages have no such limit.

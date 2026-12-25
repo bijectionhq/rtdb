@@ -515,6 +515,7 @@ An embedded database keeps the rows of ended generations.
 A bound begins on an existing table through `PrepareIndex` (transaction.allium `SeedBound`).
 The stage begins the generation, retained as `StagedIndex.seed`, and writes one `sys.bound_seeds` row that has counted no row.
 The writer counts the stored rows in storage key order, 256 keys a page (`writer/src/pipeline/bound_seed.rs`, `Mutation::SeedBound`), and each page's commit moves the seed row past the rows it charged.
+A page that fits no record or no memory is halved. A seed whose next row alone does not fit is passed for a minute and told as an incident, so it holds up no other seed, and its bound stays unready.
 A write to a row at or below the seed's key charges the ledger in its own commit, so the ledger always equals the quantity of the rows up to that key.
 The judge applies a page only at the decision it was read at, so no row enters or leaves the page's range between the read and the charge.
 A seeded bound refuses nothing.

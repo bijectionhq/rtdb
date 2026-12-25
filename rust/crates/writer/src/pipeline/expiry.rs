@@ -5,7 +5,7 @@ mod invitation;
 mod invitation_step;
 mod owner;
 pub use invitation::ExpiryInvitation;
-pub(super) use owner::OwnerExpiry;
+pub(super) use owner::{OwnerExpiry, STUCK_RETRY, never_fits};
 
 use std::sync::Arc;
 

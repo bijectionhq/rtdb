@@ -3,7 +3,7 @@
 //! each page's commit adds its rows to the ledger and moves the seed past them. The seed row is the walk's only position, so an
 //! opened writer continues where the last page committed.
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use logkeeper_contract::effects::Tick;
 use rtdb_tx::{record_effect::Effect, request::RequestKind, transact::ResolvedTransact, typed::cells};
@@ -13,7 +13,10 @@ use rtdb_fold_persisted::persisted::{KeySeek, seek_ranges};
 use rtdb_format::event::StoredEvent;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TypedRange}};
 
-use super::{Role, WriterCore, bound_reclaim::{Walked, after, walked}, expiry::CLOCK_RETRY};
+use super::{
+    Role, WriterCore, bound_reclaim::{Walked, after, reads_on, walked}, expiry::{CLOCK_RETRY, STUCK_RETRY, never_fits},
+    writer::fewer_rows,
+};
 
 /// The least time between two pages that go ahead of fresh writes.
 pub(super) const TURN: Duration = Duration::from_millis(20);
@@ -26,6 +29,11 @@ pub(super) struct BoundSeeding {
     retry_at: Option<Tick>,
     /// The key of `sys.bound_seeds` the walk continues from.
     from: Vec<u8>,
+    /// The walk read every key before `from` and found no seed to go on with, and no commit has written one since.
+    clean: bool,
+    /// The seeds whose next row alone fits no record or no memory, each with the time from which it is tried again. The walk goes
+    /// on behind them. Entries leave only where a walk starts, so one that skipped a seed cannot end as if there were none.
+    stuck: BTreeMap<Vec<u8>, Tick>,
 }
 
 /// Whether a decided transaction writes a seed row.
@@ -35,7 +43,12 @@ pub(super) fn begins_seed(tx: &ResolvedTransact) -> bool {
 }
 
 impl BoundSeeding {
-    pub(super) fn arm(&mut self) { self.armed = true; }
+    /// A commit wrote a seed row. A new one waits for no seed that is stuck.
+    pub(super) fn arm(&mut self) {
+        self.armed = true;
+        self.clean = false;
+        self.retry_at = None;
+    }
 
     pub(super) fn restart(&mut self) { *self = Self { armed: true, ..Self::default() }; }
 }
@@ -62,39 +75,88 @@ impl WriterCore {
         if !self.bound_seed.armed { return Ok(false); }
         self.bound_seed.retry_at = None;
         let Some((key, seed)) = self.next_seed().await? else { return Ok(false) };
+        // The size of a page is known only once it is decided. What a smaller one leaves is read by the next.
+        let mut wanted = SEED_PAGE_SIZE;
+        let refused = loop {
+            let refused = match self.count_seed_page(&seed, wanted).await {
+                Ok(whole) => {
+                    if whole { self.bound_seed.from = after(&key); }
+                    return Ok(true);
+                }
+                Err(refused) => never_fits(refused)?,
+            };
+            match fewer_rows(wanted) {
+                Some(fewer) => wanted = fewer,
+                None => break refused,
+            }
+        };
+        self.pass_stuck_seed(key, &seed, &refused);
+        Ok(false)
+    }
+
+    /// Goes on behind a seed whose next row alone fits no record or no memory. Its bound stays unready, and nothing is counted twice
+    /// or left out, because the seed row stays where it is.
+    fn pass_stuck_seed(&mut self, key: Vec<u8>, seed: &SeedRow, refused: &Anomaly) {
+        let (database, table, bound) = (self.options.database, &seed.table, &seed.index);
+        self.options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::BOUND_SEED_STUCK_TOTAL, refused.code.name,
+            format!("The bound {bound} of {table} can not count the next stored row, because that row alone fits no record or no \
+                memory. The bound does not become ready. The other bounds go on, and this one is tried again: {refused}"),
+        ).with_database(database.to_string()));
+        tracing::warn!(metric = crate::incidents::BOUND_SEED_STUCK_TOTAL, %database, %table, %bound, code = %refused.code.name,
+            "A bound can not count a stored row");
+        self.bound_seed.from = after(&key);
+        self.bound_seed.stuck.insert(key, self.options.monotonic.now().saturating_add(STUCK_RETRY));
+    }
+
+    /// Reads at most `wanted` rows behind `seed` and orders their count. Answers whether they were the table's last.
+    async fn count_seed_page(&mut self, seed: &SeedRow, wanted: usize) -> Result<bool> {
         let basis = { let head = self.applied_head()?; head.cut().frontier(head.applied_version()).0 };
         let from = seed.reached.as_deref().map_or_else(Vec::new, after);
-        let found = self.ledger_keys(&seed.table, &from, &[], SEED_PAGE_SIZE).await?;
+        let found = self.ledger_keys(&seed.table, &from, &[], wanted).await?;
         // The page reaches past retired keys too, so tombstones cannot hold the walk.
-        let through = (found.len() == SEED_PAGE_SIZE).then(|| found.last().map(|(key, _)| key.clone())).flatten();
+        let through = (found.len() == wanted).then(|| found.last().map(|(key, _)| key.clone())).flatten();
         let keys = found.into_iter().filter(|(_, live)| *live).map(|(key, _)| key).collect();
         let whole = through.is_none();
         let page = BoundSeedPage {
-            table: seed.table, index: seed.index, generation: seed.generation, basis, after: seed.reached, through, keys,
+            table: seed.table.clone(), index: seed.index.clone(), generation: seed.generation, basis, after: seed.reached.clone(),
+            through, keys,
         };
         match self.order_bound_seed(page).await?.adapter {
-            Some(Evidence::Applied { .. }) => {}
+            Some(Evidence::Applied { .. }) => Ok(whole),
             // The page followed another decision than the one it was read at. It is read again after a delay.
-            other => return Err(Anomaly::from_code(crate::errors::BOUND_SEED, format!("Bound seeding at {basis} answered {other:?}"))),
+            other => Err(Anomaly::from_code(crate::errors::BOUND_SEED, format!("Bound seeding at {basis} answered {other:?}"))),
         }
-        if whole { self.bound_seed.from = after(&key); }
-        Ok(true)
     }
 
     /// The next unfinished seed from the walk's place. A walk that began past the first key starts over before it can disarm.
     async fn next_seed(&mut self) -> Result<Option<(Vec<u8>, SeedRow)>> {
         let from = self.bound_seed.from.clone();
+        if from.is_empty() {
+            let now = self.options.monotonic.now();
+            self.bound_seed.stuck.retain(|_, again| now < *again);
+        }
         let rows = self.seed_rows(&from).await?;
         let last = rows.last().filter(|_| rows.len() == SWEEP_PAGE_SIZE).map(|(key, _)| key.clone());
         for (key, seed) in rows {
-            let Some(seed) = seed.filter(|seed| !seed.whole) else { continue };
+            let Some(seed) = seed.filter(|seed| !seed.whole && !self.bound_seed.stuck.contains_key(&key)) else { continue };
             // A withdrawn stage ended its generation. Reclamation deletes the seed row.
-            if !self.ended(&key).await? { return Ok(Some((key, seed))); }
+            if !self.ended(&key).await? {
+                self.bound_seed.clean = false;
+                return Ok(Some((key, seed)));
+            }
         }
-        match walked(last.is_some(), from.is_empty()) {
+        let first = reads_on(from.is_empty(), self.bound_seed.clean);
+        self.bound_seed.clean = first;
+        match walked(last.is_some(), first) {
             Walked::On => self.bound_seed.from = last.map_or_else(Vec::new, |last| after(&last)),
             Walked::Again => self.bound_seed.from.clear(),
-            Walked::Over => self.bound_seed.armed = false,
+            // Only stuck seeds are left, if any. The next walk starts at the first key once the earliest may be tried again.
+            Walked::Over => {
+                self.bound_seed.from.clear();
+                self.bound_seed.retry_at = self.bound_seed.stuck.values().min().copied();
+                self.bound_seed.armed = self.bound_seed.retry_at.is_some();
+            }
         }
         Ok(None)
     }
