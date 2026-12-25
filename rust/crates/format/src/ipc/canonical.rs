@@ -621,7 +621,7 @@ impl Body {
     fn column(&mut self, field: &Field, data: &ArrayData, null_count: usize) -> Result<()> {
         let rows = data.len();
         let length = i64::try_from(rows).map_err(invalid)?;
-        let unmarked = ColumnShape::of(data.data_type()).nulls_without_bitmap(rows);
+        let unmarked = ColumnShape::of(data.data_type())?.nulls_without_bitmap(rows);
         let nulls = i64::try_from(unmarked.unwrap_or(null_count)).map_err(invalid)?;
         self.nodes.push(arrow_ipc::FieldNode::new(length, nulls));
         if unmarked.is_none() {

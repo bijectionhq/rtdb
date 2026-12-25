@@ -13,7 +13,8 @@
   "required_functions": {
     "proof::column_shape::ColumnShape::buffers": "rust/crates/format/src/ipc/column_shape.rs",
     "proof::column_shape::ColumnShape::nulls_without_bitmap": "rust/crates/format/src/ipc/column_shape.rs",
-    "proof::laws::a_column_without_a_stated_count_has_a_bitmap": "verification/verus/column_shape/laws.rs"
+    "proof::laws::a_column_without_a_stated_count_has_a_bitmap": "verification/verus/column_shape/laws.rs",
+    "proof::column_shape::ColumnShape::of_kind": "rust/crates/format/src/ipc/column_shape.rs"
   },
   "controls": {
     "a_union_of_an_old_message_lacks_its_bitmap": {
@@ -97,6 +98,40 @@
         {
           "file": "rust/crates/format/src/ipc/column_shape.rs",
           "function": "nulls_without_bitmap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_large_list_has_no_offsets": {
+      "defect": "The offsets of a large list are not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "find": "ColumnKind::Struct | ColumnKind::FixedSizeList(_) => Self::Children,\n            ColumnKind::List | ColumnKind::LargeList | ",
+          "replace": "ColumnKind::Struct | ColumnKind::LargeList | ColumnKind::FixedSizeList(_) => Self::Children,\n            ColumnKind::List | "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "function": "of_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sparse_union_has_offsets": {
+      "defect": "A sparse union is read as a dense one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "find": "if dense { Self::DenseUnion } else { Self::SparseUnion }",
+          "replace": "{ let _ = dense; Self::DenseUnion }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/column_shape.rs",
+          "function": "of_kind",
           "category": "postcondition not satisfied"
         }
       ]

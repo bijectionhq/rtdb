@@ -60,7 +60,7 @@ impl NullCounts<'_> {
         self.node += 1;
         let length = usize::try_from(node.length()).map_err(invalid)?;
         let physical = match data_type { DataType::Dictionary(key, _) => key.as_ref(), value => value };
-        let shape = ColumnShape::of(physical);
+        let shape = ColumnShape::of(physical)?;
         if node.null_count() == -1 {
             let count = match shape.nulls_without_bitmap(length) {
                 Some(nulls) => nulls,

@@ -90,7 +90,7 @@ impl RecordSpans {
     fn column(&mut self, sources: &[ArrayData]) -> Result<bool> {
         let data_type = sources.first().ok_or_else(|| invalid("Arrow span planning has no page"))?.data_type();
         let rows = sources.iter().try_fold(0usize, |rows, source| allocation_add(rows, source.len()))?;
-        let nulls = match ColumnShape::of(data_type).nulls_without_bitmap(rows) {
+        let nulls = match ColumnShape::of(data_type)?.nulls_without_bitmap(rows) {
             Some(nulls) => nulls,
             None => sources.iter().try_fold(0usize, |count, source| allocation_add(count, source.null_count()))?,
         };

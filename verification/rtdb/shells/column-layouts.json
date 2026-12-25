@@ -14,25 +14,6 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/ipc/column_shape.rs"
-      ],
-      "require": {
-        "each type of a column has the buffers that Arrow gives it": "DataType::Null\\s+=>\\s+Self::Null,\\s+DataType::RunEndEncoded\\(\\.\\.\\)\\s+=>\\s+Self::RunEnds,\\s+DataType::Union\\(_,\\s+UnionMode::Sparse\\)\\s+=>\\s+Self::SparseUnion,\\s+DataType::Union\\(_,\\s+UnionMode::Dense\\)\\s+=>\\s+Self::DenseUnion,\\s+DataType::Struct\\(_\\)\\s+\\|\\s+DataType::FixedSizeList\\(\\.\\.\\)\\s+=>\\s+Self::Children,\\s+DataType::List\\(_\\)\\s+\\|\\s+DataType::LargeList\\(_\\)\\s+\\|\\s+DataType::Map\\(\\.\\.\\)\\s+=>\\s+Self::Lists,\\s+DataType::Utf8\\s+\\|\\s+DataType::LargeUtf8\\s+\\|\\s+DataType::Binary\\s+\\|\\s+DataType::LargeBinary\\s+=>\\s+Self::Texts,\\s+DataType::ListView\\(_\\)\\s+\\|\\s+DataType::LargeListView\\(_\\)\\s+=>\\s+Self::ListViews,\\s+DataType::Utf8View\\s+\\|\\s+DataType::BinaryView\\s+=>\\s+Self::Views,\\s+DataType::Dictionary\\(key,\\s+_\\)\\s+=>\\s+Self::of\\(key\\),\\s+_\\s+=>\\s+Self::Values,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/format/src/batch/layout.rs"
-      ],
-      "require": {
-        "a leg of an operation union is told by its name and its type": "\\(\"delete\",\\s+DataType::Null\\)\\s+=>\\s+LegKind::Delete,\\s+\\(\"erase\",\\s+DataType::Null\\)\\s+=>\\s+LegKind::Erase,\\s+\\(\"put\",\\s+DataType::Struct\\(_\\)\\)\\s+=>\\s+LegKind::Put,\\s+\\(\"put\",\\s+_\\)\\s+=>\\s+LegKind::OtherPut,\\s+\\(\"redacted\",\\s+DataType::Null\\)\\s+=>\\s+LegKind::Redacted,\\s+_\\s+=>\\s+LegKind::Other,",
-        "a column of an event page has its declared type": "if\\s+field\\.data_type\\(\\)\\s+!=\\s+data_type\\s+\\|\\|\\s+nullable\\.is_some_and\\(\\|nullable\\|\\s+nullable\\s+!=\\s+field\\.is_nullable\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(refusal\\)\\);\\s+\\}",
-        "an event page with entity keys has commit positions": "if\\s+layout\\.entity_keys\\.is_some\\(\\)\\s+\\&\\&\\s+layout\\.commit_positions\\.is_none\\(\\)\\s+\\{\\s+return\\s+Err\\(",
-        "entity keys, commit positions, admissions, units and retry horizons say whether they may be null": "optional\\(schema, ENTITY_KEY_FIELD, &DataType::Binary, Some\\(false\\),[\\s\\S]*?optional\\(schema, COMMIT_POSITION_FIELD, &DataType::UInt32, Some\\(false\\),[\\s\\S]*?optional\\(schema, WRITE_ADMISSION_FIELD, &DataType::Binary, Some\\(true\\),[\\s\\S]*?optional\\(schema, DELETE_UNITS_FIELD, &DataType::Binary, Some\\(true\\),[\\s\\S]*?optional\\(schema, RETRY_HORIZON_FIELD, &DataType::Int64, Some\\(true\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/format/src/ipc/projection.rs"
       ],
       "require": {

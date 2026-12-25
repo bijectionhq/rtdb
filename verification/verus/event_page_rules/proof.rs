@@ -1,6 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_columnar;
 extern crate self as rtdb_value;
+#[path = "../../../rust/crates/columnar/src/column_type.rs"]
+pub mod column_type;
 #[path = "../../../rust/crates/value/src/sequence.rs"]
 pub mod sequence;
 

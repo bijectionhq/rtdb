@@ -5,6 +5,8 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_columnar::column_type::ColumnKind;
+
 use super::legs::Leg;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -20,6 +22,29 @@ pub enum LegKind {
     /// A put whose values are no document struct.
     OtherPut,
     Other,
+}
+
+/// The names of the legs of an operation union.
+#[derive(Clone, Copy)]
+pub enum LegName {
+    Delete,
+    Erase,
+    Put,
+    Redacted,
+    Other,
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl LegName {
+    fn of(name: &str) -> Self {
+        match name {
+            "delete" => Self::Delete,
+            "erase" => Self::Erase,
+            "put" => Self::Put,
+            "redacted" => Self::Redacted,
+            _ => Self::Other,
+        }
+    }
 }
 
 /// Why the legs of a union are not those of an event page.
@@ -69,6 +94,31 @@ pub open spec fn first_behind(behind: Seq<Option<usize>>, columns: int) -> int
     }
 }
 
+}
+
+/// What a leg is, by its name and the type of its values. Only a put has values, and they are document structs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Delete <==> name is Delete && kind is Null,
+    out is Erase <==> name is Erase && kind is Null,
+    out is Redacted <==> name is Redacted && kind is Null,
+    out is Put <==> name is Put && kind is Struct,
+    out is OtherPut <==> name is Put && !(kind is Struct),
+))]
+pub fn leg_kind(name: LegName, kind: ColumnKind) -> LegKind {
+    match (name, kind) {
+        (LegName::Delete, ColumnKind::Null) => LegKind::Delete,
+        (LegName::Erase, ColumnKind::Null) => LegKind::Erase,
+        (LegName::Redacted, ColumnKind::Null) => LegKind::Redacted,
+        (LegName::Put, ColumnKind::Struct) => LegKind::Put,
+        (LegName::Put, _) => LegKind::OtherPut,
+        _ => LegKind::Other,
+    }
+}
+
+/// [`leg_kind`] of Arrow's field.
+#[cfg(not(verus_keep_ghost))]
+pub fn leg_of(field: &arrow_schema::Field) -> LegKind {
+    ColumnKind::of(field.data_type()).map_or(LegKind::Other, |kind| leg_kind(LegName::of(field.name()), kind))
 }
 
 /// Whether the legs of a page's operation union have a put among them.

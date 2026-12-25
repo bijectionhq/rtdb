@@ -1,0 +1,156 @@
+{
+  "summary": "The columns of an event page are found by name and judged by type and nullability in one place. A schema passes exactly where every column that it has is the one that an event page declares, and none is missing.",
+  "caller_sources": [
+    "rust/crates/format/src/batch/layout.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::event_columns::place": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::event_columns::admits": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::event_columns::optional": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::event_columns::required": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::event_columns::one_place": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::event_columns::places": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::laws::a_page_that_passes_can_be_read": "verification/verus/event_columns/laws.rs"
+  },
+  "controls": {
+    "a_column_that_is_there_is_not_found": {
+      "defect": "A column of the name that is asked for counts as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "if heads[at].column == column { return Some(at); }",
+          "replace": "if heads[at].column == column { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_type_that_no_column_has_passes": {
+      "defect": "A column whose type is unknown passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "let Some(kind) = head.kind else { return false; };",
+          "replace": "let Some(kind) = head.kind else { return true; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entity_key_may_be_null": {
+      "defect": "Entity keys pass with nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "EventColumn::EntityKey => matches!(kind, ColumnKind::Binary) && !head.nullable,",
+          "replace": "EventColumn::EntityKey => matches!(kind, ColumnKind::Binary),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_optional_column_passes_with_any_type": {
+      "defect": "A column that a page may lack passes with a type that is not its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "        if !admits(heads[at], widths) { return Err(LayoutFault::Unfit(column)); }\n    }",
+          "replace": "        if !admits(heads[at], widths) { return Ok(found); }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "function": "optional",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_column_is_taken_for_the_first": {
+      "defect": "Where a column of every page is missing, the first one is taken for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "let Some(at) = found else { return Err(LayoutFault::Missing(column)); };",
+          "replace": "let Some(at) = found else { return Ok(0); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "function": "required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entity_keys_stand_alone": {
+      "defect": "Entity keys pass without commit positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "    if entity_keys.is_some() && commit_positions.is_none() { return Err(LayoutFault::Ungoverned); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "function": "places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_columns_are_the_first_of_a_name": {
+      "defect": "The column just before the first one of a name may have that name too.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "&& forall|before: int| 0 <= before < at ==> (",
+          "replace": "&& forall|before: int| 0 <= before < at - 1 ==> ("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "function": "one_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_page_is_read": {
+      "defect": "A page that is refused is read.",
+      "mutate": [
+        {
+          "file": "verification/verus/event_columns/laws.rs",
+          "find": "Err(_) => false,",
+          "replace": "Err(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/event_columns/laws.rs",
+          "function": "a_page_that_passes_can_be_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,335 @@
+//! Which columns make an event page, and what each of them may be.
+//!
+//! [`places`] finds each column by its name and judges it by its type and its nullability, so a page of the same schema
+//! needs only its values checked. The first column of a name counts, as Arrow counts it.
+//! `verification/verus/event_columns` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_columnar::column_type::{ColumnKind, TimeUnit};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// A column of an event page by its name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub enum EventColumn {
+    Iid,
+    SystemFrom,
+    ValidFrom,
+    ValidTo,
+    Op,
+    Recency,
+    EntityKey,
+    CommitPosition,
+    Origin,
+    EventPosition,
+    Admission,
+    Units,
+    RetryHorizon,
+    /// Columns of earlier formats, which no page has any more.
+    KeyCheck,
+    EventOrdinal,
+    Other,
+}
+
+/// What a schema says of one column.
+#[derive(Clone, Copy)]
+pub struct Head {
+    pub column: EventColumn,
+    /// `None` for a type that no column has.
+    pub kind: Option<ColumnKind>,
+    pub nullable: bool,
+}
+
+/// How many bytes an origin and a position take.
+#[derive(Clone, Copy)]
+pub struct Widths {
+    pub origin: u32,
+    pub position: u32,
+}
+
+/// The place of each column.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub struct Places {
+    pub iid: usize,
+    pub system_from: usize,
+    pub valid_from: usize,
+    pub valid_to: usize,
+    pub op: usize,
+    pub recency: Option<usize>,
+    pub entity_keys: Option<usize>,
+    pub commit_positions: Option<usize>,
+    pub origins: Option<usize>,
+    pub event_positions: Option<usize>,
+    pub admissions: Option<usize>,
+    pub units: Option<usize>,
+    pub retry_horizons: Option<usize>,
+}
+
+/// Why the columns of a schema make no event page.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum LayoutFault {
+    Retired(EventColumn),
+    Missing(EventColumn),
+    /// The column has another type or nullability than an event page gives it.
+    Unfit(EventColumn),
+    /// Entity keys without commit positions.
+    Ungoverned,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Column `at` is the first with this name, or there is none.
+pub open spec fn is_place(heads: Seq<Head>, column: EventColumn, at: Option<usize>) -> bool {
+    match at {
+        Some(at) => at < heads.len() && heads[at as int].column == column
+            && forall|before: int| 0 <= before < at ==> (#[trigger] heads[before]).column != column,
+        None => forall|any: int| 0 <= any < heads.len() ==> (#[trigger] heads[any]).column != column,
+    }
+}
+
+pub open spec fn is_there(heads: Seq<Head>, column: EventColumn) -> bool { !is_place(heads, column, None) }
+
+/// What an event page lets a column of this name be.
+pub open spec fn declared(column: EventColumn, kind: ColumnKind, nullable: bool, widths: Widths) -> bool {
+    match column {
+        EventColumn::SystemFrom | EventColumn::ValidFrom | EventColumn::ValidTo | EventColumn::Recency =>
+            kind matches ColumnKind::Timestamp { unit, .. } && unit is Microsecond,
+        EventColumn::Op => kind == (ColumnKind::Union { dense: true }),
+        EventColumn::EntityKey => kind is Binary && !nullable,
+        EventColumn::CommitPosition => kind is UInt32 && !nullable,
+        EventColumn::Origin => kind == ColumnKind::FixedSizeBinary(widths.origin),
+        EventColumn::EventPosition => kind == ColumnKind::FixedSizeBinary(widths.position),
+        EventColumn::Admission | EventColumn::Units => kind is Binary && nullable,
+        EventColumn::RetryHorizon => kind is Int64 && nullable,
+        EventColumn::Iid | EventColumn::KeyCheck | EventColumn::EventOrdinal | EventColumn::Other => true,
+    }
+}
+
+pub open spec fn fits(head: Head, widths: Widths) -> bool {
+    head.kind matches Some(kind) && declared(head.column, kind, head.nullable, widths)
+}
+
+pub open spec fn needed(column: EventColumn) -> bool {
+    column is Iid || column is SystemFrom || column is ValidFrom || column is ValidTo || column is Op
+}
+
+/// The first column of this name, where the schema has one, is what an event page lets it be.
+pub open spec fn settled(heads: Seq<Head>, widths: Widths, column: EventColumn) -> bool {
+    &&& needed(column) ==> is_there(heads, column)
+    &&& forall|at: usize| #[trigger] is_place(heads, column, Some(at)) ==> fits(heads[at as int], widths)
+}
+
+pub open spec fn makes_a_page(heads: Seq<Head>, widths: Widths) -> bool {
+    &&& !is_there(heads, EventColumn::KeyCheck) && !is_there(heads, EventColumn::EventOrdinal)
+    &&& forall|column: EventColumn| !(column is KeyCheck || column is EventOrdinal || column is Other)
+        ==> #[trigger] settled(heads, widths, column)
+    &&& is_there(heads, EventColumn::EntityKey) ==> is_there(heads, EventColumn::CommitPosition)
+}
+
+impl Places {
+    pub open spec fn at(self, column: EventColumn) -> Option<usize> {
+        match column {
+            EventColumn::Iid => Some(self.iid),
+            EventColumn::SystemFrom => Some(self.system_from),
+            EventColumn::ValidFrom => Some(self.valid_from),
+            EventColumn::ValidTo => Some(self.valid_to),
+            EventColumn::Op => Some(self.op),
+            EventColumn::Recency => self.recency,
+            EventColumn::EntityKey => self.entity_keys,
+            EventColumn::CommitPosition => self.commit_positions,
+            EventColumn::Origin => self.origins,
+            EventColumn::EventPosition => self.event_positions,
+            EventColumn::Admission => self.admissions,
+            EventColumn::Units => self.units,
+            EventColumn::RetryHorizon => self.retry_horizons,
+            EventColumn::KeyCheck | EventColumn::EventOrdinal | EventColumn::Other => None,
+        }
+    }
+}
+
+/// A name has one place.
+proof fn one_place(heads: Seq<Head>, column: EventColumn, found: Option<usize>, other: usize)
+    requires is_place(heads, column, found), is_place(heads, column, Some(other)),
+    ensures found == Some(other),
+{
+    assert(heads[other as int].column == column);
+    if let Some(at) = found { assert(heads[at as int].column == column); }
+}
+
+}
+
+/// The place of the first column with this name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures is_place(heads@, column, out)))]
+fn place(heads: &[Head], column: EventColumn) -> Option<usize> {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= heads@.len(), forall|before: int| 0 <= before < at ==> (#[trigger] heads@[before]).column != column,
+        decreases heads@.len() - at,
+    ))]
+    while at < heads.len() {
+        if heads[at].column == column { return Some(at); }
+        at += 1;
+    }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fits(head, widths)))]
+fn admits(head: Head, widths: Widths) -> bool {
+    let Some(kind) = head.kind else { return false; };
+    match head.column {
+        EventColumn::SystemFrom | EventColumn::ValidFrom | EventColumn::ValidTo | EventColumn::Recency =>
+            matches!(kind, ColumnKind::Timestamp { unit: TimeUnit::Microsecond, .. }),
+        EventColumn::Op => matches!(kind, ColumnKind::Union { dense: true }),
+        EventColumn::EntityKey => matches!(kind, ColumnKind::Binary) && !head.nullable,
+        EventColumn::CommitPosition => matches!(kind, ColumnKind::UInt32) && !head.nullable,
+        EventColumn::Origin => match kind { ColumnKind::FixedSizeBinary(width) => width == widths.origin, _ => false },
+        EventColumn::EventPosition => match kind { ColumnKind::FixedSizeBinary(width) => width == widths.position, _ => false },
+        EventColumn::Admission | EventColumn::Units => matches!(kind, ColumnKind::Binary) && head.nullable,
+        EventColumn::RetryHorizon => matches!(kind, ColumnKind::Int64) && head.nullable,
+        EventColumn::Iid | EventColumn::KeyCheck | EventColumn::EventOrdinal | EventColumn::Other => true,
+    }
+}
+
+/// The place of a column that a page may lack.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !needed(column),
+    ensures
+        out matches Ok(at) ==> is_place(heads@, column, at) && settled(heads@, widths, column),
+        out is Err ==> !settled(heads@, widths, column),
+))]
+fn optional(heads: &[Head], widths: Widths, column: EventColumn) -> Result<Option<usize>, LayoutFault> {
+    let found = place(heads, column);
+    if let Some(at) = found {
+        if !admits(heads[at], widths) { return Err(LayoutFault::Unfit(column)); }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|other: usize| #[trigger] is_place(heads@, column, Some(other)) implies fits(heads@[other as int], widths) by {
+            one_place(heads@, column, found, other);
+        }
+    }
+    Ok(found)
+}
+
+/// The place of a column that every page has.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires needed(column),
+    ensures
+        out matches Ok(at) ==> is_place(heads@, column, Some(at)) && settled(heads@, widths, column),
+        out is Err ==> !settled(heads@, widths, column),
+))]
+fn required(heads: &[Head], widths: Widths, column: EventColumn) -> Result<usize, LayoutFault> {
+    let found = place(heads, column);
+    let Some(at) = found else { return Err(LayoutFault::Missing(column)); };
+    if !admits(heads[at], widths) { return Err(LayoutFault::Unfit(column)); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(heads@[at as int].column == column);
+        assert forall|other: usize| #[trigger] is_place(heads@, column, Some(other)) implies fits(heads@[other as int], widths) by {
+            one_place(heads@, column, found, other);
+        }
+    }
+    Ok(at)
+}
+
+/// EVENT-COLUMNS-1: the place of each column of an event page. A schema is refused exactly where a column is missing, is
+/// of an earlier format, or has another type or nullability than an event page gives it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> makes_a_page(heads@, widths),
+    out matches Ok(places) ==> forall|column: EventColumn| !(column is KeyCheck || column is EventOrdinal || column is Other)
+        ==> is_place(heads@, column, #[trigger] places.at(column)),
+))]
+pub fn places(heads: &[Head], widths: Widths) -> Result<Places, LayoutFault> {
+    if place(heads, EventColumn::KeyCheck).is_some() { return Err(LayoutFault::Retired(EventColumn::KeyCheck)); }
+    if place(heads, EventColumn::EventOrdinal).is_some() { return Err(LayoutFault::Retired(EventColumn::EventOrdinal)); }
+    let op = required(heads, widths, EventColumn::Op)?;
+    let iid = required(heads, widths, EventColumn::Iid)?;
+    let system_from = required(heads, widths, EventColumn::SystemFrom)?;
+    let valid_from = required(heads, widths, EventColumn::ValidFrom)?;
+    let valid_to = required(heads, widths, EventColumn::ValidTo)?;
+    let recency = optional(heads, widths, EventColumn::Recency)?;
+    let entity_keys = optional(heads, widths, EventColumn::EntityKey)?;
+    let commit_positions = optional(heads, widths, EventColumn::CommitPosition)?;
+    let origins = optional(heads, widths, EventColumn::Origin)?;
+    let event_positions = optional(heads, widths, EventColumn::EventPosition)?;
+    let admissions = optional(heads, widths, EventColumn::Admission)?;
+    let units = optional(heads, widths, EventColumn::Units)?;
+    let retry_horizons = optional(heads, widths, EventColumn::RetryHorizon)?;
+    if entity_keys.is_some() && commit_positions.is_none() { return Err(LayoutFault::Ungoverned); }
+    let places = Places {
+        iid, system_from, valid_from, valid_to, op,
+        recency, entity_keys, commit_positions, origins, event_positions, admissions, units, retry_horizons,
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|column: EventColumn| !(column is KeyCheck || column is EventOrdinal || column is Other)
+            implies #[trigger] settled(heads@, widths, column) && is_place(heads@, column, places.at(column)) by {
+            match column {
+                EventColumn::Iid => {},
+                EventColumn::SystemFrom => {},
+                EventColumn::ValidFrom => {},
+                EventColumn::ValidTo => {},
+                EventColumn::Op => {},
+                EventColumn::Recency => {},
+                EventColumn::EntityKey => {},
+                EventColumn::CommitPosition => {},
+                EventColumn::Origin => {},
+                EventColumn::EventPosition => {},
+                EventColumn::Admission => {},
+                EventColumn::Units => {},
+                EventColumn::RetryHorizon => {},
+                _ => {},
+            }
+        }
+        assert forall|column: EventColumn| !(column is KeyCheck || column is EventOrdinal || column is Other)
+            implies is_place(heads@, column, #[trigger] places.at(column)) by {
+            assert(settled(heads@, widths, column));
+        }
+    }
+    Ok(places)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    const WIDTHS: Widths = Widths { origin: 16, position: 32 };
+
+    fn head(column: EventColumn, kind: ColumnKind, nullable: bool) -> Head { Head { column, kind: Some(kind), nullable } }
+
+    fn page() -> Vec<Head> {
+        let instant = ColumnKind::Timestamp { unit: TimeUnit::Microsecond, zoned: true };
+        vec![
+            head(EventColumn::Iid, ColumnKind::FixedSizeBinary(16), false), head(EventColumn::SystemFrom, instant, false),
+            head(EventColumn::ValidFrom, instant, false), head(EventColumn::ValidTo, instant, false),
+            head(EventColumn::Op, ColumnKind::Union { dense: true }, false),
+        ]
+    }
+
+    #[test]
+    fn an_event_page_has_its_own_columns_with_their_own_types() {
+        let mut heads = page();
+        assert_eq!(places(&heads, WIDTHS).map(|places| (places.iid, places.op, places.units)), Ok((0, 4, None)));
+        assert_eq!(places(&heads[..4], WIDTHS).map(|_| ()), Err(LayoutFault::Missing(EventColumn::Op)));
+        heads.push(head(EventColumn::EntityKey, ColumnKind::Binary, false));
+        assert_eq!(places(&heads, WIDTHS).map(|_| ()), Err(LayoutFault::Ungoverned));
+        heads.push(head(EventColumn::CommitPosition, ColumnKind::UInt32, true));
+        assert_eq!(places(&heads, WIDTHS).map(|_| ()), Err(LayoutFault::Unfit(EventColumn::CommitPosition)));
+        heads.insert(0, head(EventColumn::KeyCheck, ColumnKind::Binary, false));
+        assert_eq!(places(&heads, WIDTHS).map(|_| ()), Err(LayoutFault::Retired(EventColumn::KeyCheck)));
+    }
+
+    #[test]
+    fn a_time_in_another_unit_is_no_event_time() {
+        let mut heads = page();
+        heads[1].kind = Some(ColumnKind::Timestamp { unit: TimeUnit::Nanosecond, zoned: true });
+        assert_eq!(places(&heads, WIDTHS).map(|_| ()), Err(LayoutFault::Unfit(EventColumn::SystemFrom)));
+    }
+}

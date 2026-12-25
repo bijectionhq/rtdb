@@ -1,15 +1,18 @@
 //! Which buffers a column has of its own in an Arrow message, before those of its children.
 //!
 //! The writers, the projection of a page, the null counts and the cut of a page by columns all count a column's buffers
-//! from here. `verification/verus/column_shape` mounts this file.
+//! from here. Arrow's type is translated first
+//! ([`ColumnKind`]). `verification/verus/column_shape` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_columnar::column_type::ColumnKind;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// The types of one arrangement of buffers.
 #[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum ColumnShape {
     Null,
     RunEnds,
@@ -50,6 +53,42 @@ pub(super) open spec fn roles(shape: ColumnShape, legacy: bool) -> Seq<Role> {
     }
 }
 
+/// Whether each row states where its texts or values begin, in the Arrow columnar format.
+pub(super) open spec fn has_offsets(kind: ColumnKind) -> bool {
+    match kind {
+        ColumnKind::Binary | ColumnKind::LargeBinary | ColumnKind::Utf8 | ColumnKind::LargeUtf8 | ColumnKind::List
+            | ColumnKind::LargeList | ColumnKind::ListView | ColumnKind::LargeListView | ColumnKind::Map { .. } => true,
+        ColumnKind::Union { dense } => dense,
+        _ => false,
+    }
+}
+
+pub(super) open spec fn has_sizes(kind: ColumnKind) -> bool { kind is ListView || kind is LargeListView }
+
+pub(super) open spec fn has_views(kind: ColumnKind) -> bool { kind is BinaryView || kind is Utf8View }
+
+/// Whether the values lie in a buffer of the column, and not in its children, its views or nowhere. A dictionary has its
+/// keys there.
+pub(super) open spec fn has_data(kind: ColumnKind) -> bool {
+    match kind {
+        ColumnKind::Null | ColumnKind::BinaryView | ColumnKind::Utf8View | ColumnKind::List | ColumnKind::ListView
+            | ColumnKind::FixedSizeList(_) | ColumnKind::LargeList | ColumnKind::LargeListView | ColumnKind::Struct
+            | ColumnKind::Union { .. } | ColumnKind::Map { .. } | ColumnKind::RunEnds(_) => false,
+        _ => true,
+    }
+}
+
+/// The buffers that Arrow gives a column of this type, in a message of the fifth version.
+pub(super) open spec fn buffers_of(kind: ColumnKind) -> Seq<Role> {
+    let unmarked = kind is Null || kind is Union || kind is RunEnds;
+    let validity = if unmarked { Seq::empty() } else { seq![Role::Validity] };
+    let types = if kind is Union { validity.push(Role::Types) } else { validity };
+    let offsets = if has_offsets(kind) { types.push(Role::Offsets) } else { types };
+    let sizes = if has_sizes(kind) { offsets.push(Role::Sizes) } else { offsets };
+    let views = if has_views(kind) { sizes.push(Role::Views) } else { sizes };
+    if has_data(kind) { views.push(Role::Data) } else { views }
+}
+
 /// Whether a column of the fifth version begins with a validity bitmap.
 pub(super) open spec fn has_bitmap(shape: ColumnShape) -> bool {
     roles(shape, false).len() > 0 && roles(shape, false)[0] == Role::Validity
@@ -59,6 +98,31 @@ pub(super) open spec fn has_bitmap(shape: ColumnShape) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ColumnShape {
+    /// The shape of a column of this type. A dictionary column has the shape of its keys.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        roles(out, false) =~= buffers_of(kind), out is Null <==> kind is Null, out is Views <==> has_views(kind),
+        out is DenseUnion <==> kind == (ColumnKind::Union { dense: true }),
+    ))]
+    pub(super) fn of_kind(kind: ColumnKind) -> Self {
+        match kind {
+            ColumnKind::Null => Self::Null,
+            ColumnKind::RunEnds(_) => Self::RunEnds,
+            ColumnKind::Union { dense } => if dense { Self::DenseUnion } else { Self::SparseUnion },
+            ColumnKind::Struct | ColumnKind::FixedSizeList(_) => Self::Children,
+            ColumnKind::List | ColumnKind::LargeList | ColumnKind::Map { .. } => Self::Lists,
+            ColumnKind::Utf8 | ColumnKind::LargeUtf8 | ColumnKind::Binary | ColumnKind::LargeBinary => Self::Texts,
+            ColumnKind::ListView | ColumnKind::LargeListView => Self::ListViews,
+            ColumnKind::Utf8View | ColumnKind::BinaryView => Self::Views,
+            ColumnKind::Boolean | ColumnKind::Int8 | ColumnKind::Int16 | ColumnKind::Int32 | ColumnKind::Int64
+                | ColumnKind::UInt8 | ColumnKind::UInt16 | ColumnKind::UInt32 | ColumnKind::UInt64 | ColumnKind::Float16
+                | ColumnKind::Float32 | ColumnKind::Float64 | ColumnKind::Timestamp { .. } | ColumnKind::Date32
+                | ColumnKind::Date64 | ColumnKind::Time32(_) | ColumnKind::Time64(_) | ColumnKind::Duration(_)
+                | ColumnKind::Interval(_) | ColumnKind::FixedSizeBinary(_) | ColumnKind::Dictionary(_)
+                | ColumnKind::Decimal32(..) | ColumnKind::Decimal64(..) | ColumnKind::Decimal128(..)
+                | ColumnKind::Decimal256(..) => Self::Values,
+        }
+    }
+
     /// How many buffers the column has, where `further` stand behind its views. `None` where the count fits no `usize`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         ({
@@ -94,22 +158,9 @@ impl ColumnShape {
 
 #[cfg(not(verus_keep_ghost))]
 impl ColumnShape {
-    /// The shape of a column of this type. A dictionary column has the shape of its keys.
-    pub(super) fn of(data_type: &arrow_schema::DataType) -> Self {
-        use arrow_schema::{DataType, UnionMode};
-        match data_type {
-            DataType::Null => Self::Null,
-            DataType::RunEndEncoded(..) => Self::RunEnds,
-            DataType::Union(_, UnionMode::Sparse) => Self::SparseUnion,
-            DataType::Union(_, UnionMode::Dense) => Self::DenseUnion,
-            DataType::Struct(_) | DataType::FixedSizeList(..) => Self::Children,
-            DataType::List(_) | DataType::LargeList(_) | DataType::Map(..) => Self::Lists,
-            DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary => Self::Texts,
-            DataType::ListView(_) | DataType::LargeListView(_) => Self::ListViews,
-            DataType::Utf8View | DataType::BinaryView => Self::Views,
-            DataType::Dictionary(key, _) => Self::of(key),
-            _ => Self::Values,
-        }
+    /// The shape of a column of Arrow's type.
+    pub(super) fn of(data_type: &arrow_schema::DataType) -> rtdb_value::error::Result<Self> {
+        ColumnKind::of(data_type).map(Self::of_kind).ok_or_else(|| super::invalid(format!("No Arrow column has the type {data_type}")))
     }
 }
 
@@ -123,5 +174,6 @@ mod tests {
         assert_eq!((ColumnShape::Texts.buffers(false, 3), ColumnShape::DenseUnion.buffers(true, 0)), (Some(3), Some(3)));
         assert_eq!((ColumnShape::Null.nulls_without_bitmap(4), ColumnShape::SparseUnion.nulls_without_bitmap(4)), (Some(4), Some(0)));
         assert_eq!(ColumnShape::Values.nulls_without_bitmap(4), None);
+        assert_eq!(ColumnShape::of(&arrow_schema::DataType::Utf8View).unwrap(), ColumnShape::Views);
     }
 }

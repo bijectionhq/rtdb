@@ -12045,3 +12045,14 @@ verification/verus/told_word/laws.rs	-	verus	keep	r-w1-core	What a table of erro
 verification/verus/told_word/laws.rs	told_word	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
 verification/verus/told_word/proof.rs	-	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
 verification/verus/told_word/proof.rs	told_word	verus	keep	r-w1-core	What a table of errors may tell for good	design	active
+rust/crates/columnar/src/column_type.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
+rust/crates/format/src/batch/event_columns.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
+rust/crates/format/src/batch/layout.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
+verification/verus/event_columns/area.json	-	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
+verification/verus/event_columns/area.json	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
+verification/verus/event_columns/laws.rs	-	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
+verification/verus/event_columns/laws.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
+verification/verus/event_columns/proof.rs	-	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
+verification/verus/event_columns/proof.rs	event_columns	verus	keep	r-w1-core	the columns of an event page are found by name and judged by type in one place (EVENT-COLUMNS-1)	design	active
+rust/crates/columnar/src/column_type.rs	column_shape	verus	keep	r-w1-core	Arrow's types are translated once into ColumnKind, and the rules decide over it	design	active
+rust/crates/columnar/src/column_type.rs	event_page_rules	verus	keep	r-w1-core	Arrow's types are translated once into ColumnKind, and the rules decide over it	design	active

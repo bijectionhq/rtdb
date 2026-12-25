@@ -16,7 +16,8 @@
     "proof::page_rules::may_stand": "rust/crates/format/src/batch/page_rules.rs",
     "proof::page_rules::place_before": "rust/crates/format/src/batch/page_rules.rs",
     "proof::laws::the_legs_have_the_tags_that_are_read": "verification/verus/event_page_rules/laws.rs",
-    "proof::laws::a_column_keeps_the_order_of_a_page": "verification/verus/event_page_rules/laws.rs"
+    "proof::laws::a_column_keeps_the_order_of_a_page": "verification/verus/event_page_rules/laws.rs",
+    "proof::page_rules::leg_kind": "rust/crates/format/src/batch/page_rules.rs"
   },
   "controls": {
     "a_union_without_its_start_is_taken": {
@@ -168,6 +169,23 @@
         {
           "file": "rust/crates/format/src/batch/page_rules.rs",
           "function": "place_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_redacted_leg_with_values_passes": {
+      "defect": "A leg is a redacted one by its name alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "(LegName::Redacted, ColumnKind::Null) => LegKind::Redacted,",
+          "replace": "(LegName::Redacted, _) => LegKind::Redacted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "function": "leg_kind",
           "category": "postcondition not satisfied"
         }
       ]

@@ -8,6 +8,7 @@
 pub mod builders;
 mod cell;
 mod client_input;
+pub mod column_type;
 pub mod conform;
 mod decimal;
 pub mod documents;

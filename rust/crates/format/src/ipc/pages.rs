@@ -84,7 +84,7 @@ fn arrow_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
 /// How many IPC buffers a field of `data_type` writes, its children's included; `None` for a type this layout does not
 /// chunk by column.
 fn buffers(data_type: &DataType) -> Option<usize> {
-    let own = match ColumnShape::of(data_type) {
+    let own = match ColumnShape::of(data_type).ok()? {
         ColumnShape::Views | ColumnShape::ListViews => return None,
         shape => shape.buffers(false, 0)?,
     };

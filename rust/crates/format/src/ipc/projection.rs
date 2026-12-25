@@ -519,13 +519,10 @@ impl<'a, 'b> Layout<'a, 'b> {
         self.position.node += 1;
 
         let physical = match field.data_type() {
-            DataType::Dictionary(key, _) => {
-                self.retained.native_incompatible |= !key.is_integer();
-                key.as_ref()
-            }
+            DataType::Dictionary(key, _) => key.as_ref(),
             data_type => data_type,
         };
-        let shape = ColumnShape::of(physical);
+        let shape = ColumnShape::of(field.data_type())?;
         let overflow = || invalid("Arrow view buffer-count overflow");
         let further = match shape {
             ColumnShape::Views => {

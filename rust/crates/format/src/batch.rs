@@ -1,6 +1,8 @@
 //! Arrow event batch construction, projection, copy, spill, and compaction layouts.
 
 mod columns;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod event_columns;
 mod layout;
 mod legs;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
