@@ -44,7 +44,7 @@ impl<'a> ScanRequest<'a> {
     /// What this scan needs of the histories of `keys`, or None where it does not read one instant.
     fn settling(&self, keys: &BTreeSet<Iid>) -> Result<Option<PointSettling>> {
         let basis = self.basis.temporal_basis(self.bounds.system_time.upper())?;
-        PointSettling::new(self.bounds, self.scan.clamp_valid_time, basis, keys.iter().copied())
+        PointSettling::new(self.snapshot, self.bounds, self.scan.clamp_valid_time, basis, keys.iter().copied())
     }
 
     /// Resolves the versions of the admitted point keys, held down to the one at which each key's read stops.

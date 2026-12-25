@@ -316,6 +316,42 @@ async fn a_covered_point_seeks_past_older_rows_in_the_live_merge() {
     assert_eq!(values, [Value::I64(2), Value::I64(3)]);
 }
 
+/// Two commits can share a system time, and then only the version tells which of them the cut shows.
+#[tokio::test]
+async fn a_point_read_at_an_exact_cut_leaves_out_a_later_commit_of_the_same_time_as_the_scan_does() {
+    use rtdb_fold_persisted::read::{over_bare_snapshot, read};
+    use rtdb_value::coord::{Cut, TimedCut};
+
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
+    let table = TableRef::new("public", "docs");
+    let iid = state.value().snapshot().id_iids(&table).unwrap().of(&Value::I64(1).entity_id().unwrap());
+    let cut = |version| TimedCut { basis: Cut::new([0; 16], version), system_time: Timestamp(100) };
+    for version in [1, 2] {
+        let key = TransactionKey { tx_id: TxId(version), system_time: Timestamp(100) };
+        let mut write = TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 22)).unwrap();
+        write.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(version))]), Interval::ALL).unwrap();
+        state.apply(&write.stage().unwrap()).unwrap();
+    }
+    let head = over_bare_snapshot(state.value().snapshot()).into_head();
+    let meta = head.meta.advance(cut(1)).unwrap().advance(cut(2)).unwrap();
+    let head = head.with_meta(Arc::new(meta));
+    for (version, shown) in [(1, 1), (2, 2)] {
+        let snapshot = read(&head, None, cut(version)).unwrap().into_snapshot();
+        for point in [true, false] {
+            let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+            let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);
+            (scan.system_time, scan.valid_time) = (TemporalFilter::Default, TemporalFilter::Default);
+            if point { scan.access.restrict([iid].into()); }
+            let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
+            let mut values = Vec::new();
+            while let Some(page) = cursor.next_page().await.unwrap() {
+                values.extend(page.rows().iter().map(|row| row.values[0].clone()));
+            }
+            assert_eq!(values, [Value::I64(shown)], "version {version}, by id: {point}");
+        }
+    }
+}
+
 #[test]
 fn point_and_history_resolution_agree_on_fragment_bounds_and_disclosure() {
     let event = |system, lower, upper, op| EventHeader {

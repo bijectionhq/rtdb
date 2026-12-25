@@ -14,6 +14,7 @@ mod page_skip;
 mod projection;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod row_heads;
+mod row_stop;
 mod scan_counts;
 mod scan_tasks;
 
@@ -21,6 +22,7 @@ pub use observation::{DiscardingScanObservation, JoinFilterObservation, ScanObse
 pub use scan_counts::{JoinFilterBuild, JoinFilterHeaders, ScanCounts};
 
 pub use page_range::PageRange;
+pub use row_heads::Head;
 pub use scan_tasks::{SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
 pub use page_metadata::{PageTest, may_satisfy_not_null, summarize_headers};
 pub use projection::{gather, gather_with_funded_columns, history_column};

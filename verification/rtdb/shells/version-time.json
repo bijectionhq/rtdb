@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/query-scan/src/point_settling.rs"],
+      "require": {
+        "a point read asks the snapshot whether the cut shows a version, and not its time alone": "row_stop::counts\\(self\\.snapshot\\.admits_event_position\\(&header\\), stand\\(header\\), self\\.stop\\(header\\.iid\\)\\.map\\(stand\\)\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/model/receipt.rs"],
       "require": {
         "receipt coordinates keep the original basis and assigned time together": "pub\\(crate\\) fn timed_cut\\(&self\\) -> Cut \\{\\s*Cut \\{ basis: self\\.basis, system_time: self\\.system_time \\}\\s*\\}"

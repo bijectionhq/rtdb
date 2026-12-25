@@ -1,0 +1,67 @@
+{
+  "summary": "Which versions of a row a point read still needs. It takes files and pages in any order, so it knows some version at which it stops and leaves out what is older (counts). A version that the cut does not show counts for nothing, also where it has the system time of a version that the cut shows. So a point read and a read of the whole history stop at one version (LAW ROW-STOP-1). Read, not proved: that the snapshot says which versions the cut shows (area read_caps), that the resolver stops at the newest version that ends a read, and that the scan asks the snapshot too.",
+  "caller_sources": [
+    "rust/crates/query-scan/src/point_settling.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::row_stop::counts": "rust/crates/query-scan/src/row_stop.rs",
+    "proof::laws::a_point_read_answers_as_a_whole_read": "verification/verus/row_stop/laws.rs",
+    "proof::laws::production_keeps_what_is_needed": "verification/verus/row_stop/laws.rs"
+  },
+  "controls": {
+    "a_version_that_the_cut_hides_counts": {
+      "defect": "Only the time decides: a point read answers with a later commit that has the time of the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/row_stop.rs",
+          "find": "    if !shown { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/row_stop.rs",
+          "function": "counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_transaction_is_not_compared": {
+      "defect": "Of two versions with one system time the older one stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/row_stop.rs",
+          "find": "    if version.1.0 != stop.1.0 { return version.1.0 > stop.1.0; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/row_stop.rs",
+          "function": "counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_version_that_stops_the_read_is_left_out": {
+      "defect": "The version at which the read stops is dropped, and the row is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/row_stop.rs",
+          "find": "version.1.1 >= stop.1.1",
+          "replace": "version.1.1 > stop.1.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/row_stop.rs",
+          "function": "counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

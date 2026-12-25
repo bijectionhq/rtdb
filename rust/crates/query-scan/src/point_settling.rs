@@ -10,11 +10,11 @@
 use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, ops::ControlFlow};
 
 use rtdb_fold_core::temporal::basis::Basis;
-use rtdb_fold_persisted::persisted::{file_reaches, page_reaches};
+use rtdb_fold_persisted::{persisted::{file_reaches, page_reaches}, snapshot::Snapshot};
 use rtdb_format::trie::TemporalSummary;
 use rtdb_value::{coord::Version, error::Result, id::Iid, time::{EventHeader, TemporalBounds}, timestamp::Timestamp};
 
-use crate::point_resolver;
+use crate::{point_resolver, row_stop::{self, Stand}};
 
 /// The order in which a point read resolves the versions of one row: newest first.
 pub fn resolution_order(header: EventHeader) -> impl Ord { (Reverse(header.precedence()), header.valid_time.lower()) }
@@ -30,6 +30,7 @@ struct Row {
 
 #[derive(Clone)]
 pub struct PointSettling {
+    snapshot: Snapshot,
     bounds: TemporalBounds,
     clamp_valid_time: bool,
     basis: Option<Basis>,
@@ -46,16 +47,16 @@ pub struct SoughtPage {
 }
 
 impl PointSettling {
-    /// None where the bounds are not one valid and one system time.
-    pub fn new(bounds: TemporalBounds, clamp_valid_time: bool, basis: Option<Basis>, iids: impl IntoIterator<Item = Iid>) -> Result<Option<Self>> {
+    /// The read of `iids` in `snapshot`. None where the bounds are not one valid and one system time.
+    pub fn new(snapshot: &Snapshot, bounds: TemporalBounds, clamp_valid_time: bool, basis: Option<Basis>, iids: impl IntoIterator<Item = Iid>) -> Result<Option<Self>> {
         if point_resolver(bounds, clamp_valid_time, basis)?.is_none() { return Ok(None); }
-        Ok(Some(Self { bounds, clamp_valid_time, basis, rows: iids.into_iter().map(|iid| (iid, Row::default())).collect() }))
+        Ok(Some(Self { snapshot: snapshot.clone(), bounds, clamp_valid_time, basis, rows: iids.into_iter().map(|iid| (iid, Row::default())).collect() }))
     }
 
     /// The same read of `iids` in one file: it knows where each row stops, and none of the versions held.
     pub fn of_file(&self, iids: &BTreeSet<Iid>) -> Self {
         let rows = iids.iter().map(|iid| (*iid, Row { stop: self.stop(*iid), ..Row::default() })).collect();
-        Self { bounds: self.bounds, clamp_valid_time: self.clamp_valid_time, basis: self.basis, rows }
+        Self { snapshot: self.snapshot.clone(), bounds: self.bounds, clamp_valid_time: self.clamp_valid_time, basis: self.basis, rows }
     }
 
     fn stop(&self, iid: Iid) -> Option<EventHeader> { self.rows.get(&iid).and_then(|row| row.stop) }
@@ -85,9 +86,10 @@ impl PointSettling {
         Ok(())
     }
 
-    /// Whether the answer may depend on `header`.
+    /// Whether the answer may depend on `header`. A version above the cut of the snapshot counts for nothing, also where it
+    /// has the system time of the cut, and an erase counts from any version.
     pub fn keeps(&self, header: EventHeader) -> bool {
-        self.stop(header.iid).is_none_or(|stop| header.precedence() >= stop.precedence())
+        row_stop::counts(self.snapshot.admits_event_position(&header), stand(header), self.stop(header.iid).map(stand))
     }
 
     /// Whether a file whose last position is `last` may hold a version of `iid` that the answer depends on.
@@ -121,6 +123,11 @@ impl PointSettling {
     }
 }
 
+fn stand(header: EventHeader) -> Stand {
+    let (time, order) = header.precedence();
+    (time.0, order)
+}
+
 /// Whether two of `pages` may hold one row, so that their order matters.
 pub fn share_a_row(pages: &[SoughtPage]) -> bool {
     let mut seen = BTreeSet::new();
@@ -148,7 +155,9 @@ mod tests {
     }
 
     fn settling(bounds: TemporalBounds, rows: impl IntoIterator<Item = u8>) -> PointSettling {
-        PointSettling::new(bounds, false, None, rows.into_iter().map(|row| Iid([row; 16]))).unwrap().unwrap()
+        let snapshot = Snapshot::new(Default::default(), Default::default(),
+            std::sync::Arc::new(rtdb_fold_persisted::live::LiveIndex::new(None, Default::default())), rtdb_keys::memory::lineage_keys());
+        PointSettling::new(&snapshot, bounds, false, None, rows.into_iter().map(|row| Iid([row; 16]))).unwrap().unwrap()
     }
 
     /// The version that a read shows of the rows in `headers` that belong to `row`, and in which bounds.
