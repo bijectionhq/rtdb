@@ -15640,3 +15640,6 @@ verification/verus/page_slots/laws.rs	page_slots	verus	keep	r-w1-core	PAGE-SLOTS
 verification/verus/page_slots/proof.rs	-	verus	keep	r-w1-core	PAGE-SLOTS-1..3: a page patch removes what an erase names and nothing else	design	active
 verification/verus/page_slots/proof.rs	page_slots	verus	keep	r-w1-core	PAGE-SLOTS-1..3: a page patch removes what an erase names and nothing else	design	active
 rust/crates/reclaim/src/reach_walk.rs	reclaim_kernel_step	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D kernel step (b3217c23bf)	design	active
+rust/crates/unit-store/src/ephemeral/reserve_run.rs	witness_fence	verus	keep	r-w3-reclaim	No answer that a purge ended is recorded after it	design	active
+rust/crates/unit-store/src/ephemeral/hold_run.rs	witness_fence	verus	keep	r-w3-reclaim	No answer that a purge ended is recorded after it	design	active
+rust/crates/effects/src/plan/contract.rs	witness_fence	verus	keep	r-w3-reclaim	No answer that a purge ended is recorded after it	design	active

@@ -10425,9 +10425,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Read, not proved: the walk of `check_field`, the FlatBuffers verifier, and the validation of `arrow-data`. That pyarrow, Java and arrow-rs state exactly the nodes and buffers that the schema takes was read from the format and not tried against their bytes.
   First case to run: an upload that pyarrow wrote, with a union, a dictionary, a column without a validity buffer and an empty batch. It must be read as before.
 - **The fence of the held answers only advances (unit-store, 2026-12-25, by reading).** `ephemeral/fence_step.rs` holds the two changes of the fence and the question whether an answer may still be recorded. `change_witness_fence` and `check_fence` in `ephemeral.rs` ask it.
-  Owes the new area `witness_fence` (5 functions, 8 controls), the changed rule of the shell `answer-guard`, and the build and tests of `rtdb-unit-store`.
+  Owes the new area `witness_fence` (13 functions, 20 controls), two changed rules of the shell `answer-guard`, and the build and tests of `rtdb-unit-store`.
   Read, not proved, each with its reason:
-  - `ephemeral.rs`, `reserve`, `hold`, `confirm`: they await the provider between the reservation, the second look at the fence and the one fill. Their order is held by three rules of `answer-guard`, not by a proof. A plan with a port would prove it.
+  - `ephemeral.rs`, `reserve`, `hold`, `confirm`: they drive `reserve_run.rs` and `hold_run.rs`, whose order is proved. The port in between is read only: that each act does what its answer says, and that a first check refuses a foreign mount.
+  - What the proof takes from the provider: a replacement and a deletion of one key have one order, a tag names one marker and never comes back, and one create is sent once. The S3 client has its retries off (`rtdb-s3`, `blob_store.rs`). A network that delivers one create twice, on a store that makes its tags from the content, would break this.
   - `ephemeral.rs`, `AnswerHome`: keyed hashing and sealing, shell `answer-guard`.
   - `collection_kind.rs`, `require_removable`: a closed match over kinds that a macro declares, so Verus reads no enum there. A test goes through every kind, and the shell `deletion-sites` holds both callers.
   - `recovery_point.rs`, `SentCopies`: a set behind a lock. To forget a copy only sends it again. To remember one that was not sent is excluded by its one caller, read and not proved.

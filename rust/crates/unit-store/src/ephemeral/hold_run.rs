@@ -1,0 +1,110 @@
+//! How one answer comes to be held: by the one fill of the reader's own marker, or because the same bytes stand there.
+//!
+//! The run takes the tag of the marker with it, so there is no second fill. After a conflict, and in a later call after a fill
+//! without an answer, only a read of the same bytes makes the answer count. `verification/verus/witness_fence` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_effects::plan::{Next, Plan};
+#[cfg(verus_keep_ghost)]
+use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+
+pub(super) enum Ask<T> {
+    /// Replace the marker that has this tag by the answer.
+    Fill(T),
+    /// Read what stands under the name, and compare it with the answer.
+    Compare,
+}
+
+pub(super) enum Told<E> {
+    Filled,
+    /// The marker is gone or has another tag.
+    Changed,
+    Same,
+    /// Nothing, a marker or other bytes stand there.
+    Other,
+    /// The step failed, or nothing says what became of it.
+    Failed(E),
+}
+
+pub(super) enum Refusal<E> {
+    /// The answer is not held, and this reader can't store it any more.
+    Lost,
+    Failed(E),
+    /// An answer belongs to another request.
+    Stray,
+}
+
+pub(super) type End<E> = Result<(), Refusal<E>>;
+pub(super) type Turn<T, E> = Next<Ask<T>, HoldRun, End<E>>;
+
+pub(super) enum HoldRun {
+    Filling,
+    Comparing,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// The facts about the answer at hand. They have no definition, so whatever is proved holds for every history.
+
+/// The provider replaced this reader's marker by the answer.
+pub(super) uninterp spec fn filled() -> bool;
+/// A fresh read returned the bytes of the answer.
+pub(super) uninterp spec fn same() -> bool;
+
+pub(super) open spec fn answered<T, E>(ask: Ask<T>, told: Told<E>) -> bool {
+    match (ask, told) {
+        (_, Told::Failed(_)) => true,
+        (Ask::Fill(_), Told::Filled) => filled(),
+        (Ask::Fill(_), Told::Changed) => true,
+        (Ask::Compare, Told::Same) => same(),
+        (Ask::Compare, Told::Other) => true,
+        _ => false,
+    }
+}
+
+impl<T, E> Law<Ask<T>, Told<E>, End<E>> for HoldRun {
+    type Goal = ();
+
+    open spec fn goal(&self) {}
+
+    open spec fn awaits(&self, request: Ask<T>) -> bool { (self is Filling) == (request is Fill) }
+
+    open spec fn answers(request: Ask<T>, answer: Told<E>) -> bool { answered(request, answer) }
+
+    open spec fn meets(goal: (), end: End<E>) -> bool { end is Ok ==> filled() || same() }
+
+    open spec fn left(&self) -> (nat, nat) { (0, if self is Filling { 1 } else { 0 }) }
+}
+
+}
+
+/// `tag` is that of this reader's own marker, as long as no fill of it was sent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        leads::<Ask<T>, Told<E>, End<E>, HoldRun>(out, ()),
+        match tag {
+            Some(own) => out matches Next::Ask(Ask::Fill(sent), _) && sent == own,
+            None => out matches Next::Ask(Ask::Compare, _),
+        },
+))]
+pub(super) fn begin<T, E>(tag: Option<T>) -> Turn<T, E> {
+    match tag {
+        Some(tag) => Next::Ask(Ask::Fill(tag), HoldRun::Filling),
+        None => Next::Ask(Ask::Compare, HoldRun::Comparing),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T, E> Plan<Ask<T>, Told<E>, End<E>> for HoldRun {
+    fn step(self, answer: Told<E>) -> Turn<T, E> {
+        match (self, answer) {
+            (HoldRun::Filling, Told::Filled) | (HoldRun::Comparing, Told::Same) => Next::Done(Ok(())),
+            (HoldRun::Filling, Told::Changed) => Next::Ask(Ask::Compare, HoldRun::Comparing),
+            (HoldRun::Comparing, Told::Other) => Next::Done(Err(Refusal::Lost)),
+            (_, Told::Failed(error)) => Next::Done(Err(Refusal::Failed(error))),
+            _ => Next::Done(Err(Refusal::Stray)),
+        }
+    }
+}

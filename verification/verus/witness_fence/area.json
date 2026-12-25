@@ -1,5 +1,5 @@
 {
-  "summary": "The fence of the held answers only advances. A purge ends every reading of before, a raised floor admits nothing below it, and an answer that was refused stays refused, so a pass may delete it.",
+  "summary": "The fence of the held answers only advances, and what it refused stays refused. A read gets the right to fill its markers only by a second look at the fence, after the last of them. So no answer that a purge ended is recorded after it, whatever arrives late. An answer counts as held only where its bytes stand.",
   "flags": [
     "--edition",
     "2024",
@@ -15,7 +15,15 @@
     "proof::fence_step::WitnessFence::admits": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
     "proof::laws::a_purge_ends_every_reading_of_before": "verification/verus/witness_fence/laws.rs",
     "proof::laws::a_raised_floor_admits_nothing_below_it": "verification/verus/witness_fence/laws.rs",
-    "proof::laws::a_refused_answer_stays_refused": "verification/verus/witness_fence/laws.rs"
+    "proof::laws::a_refused_answer_stays_refused": "verification/verus/witness_fence/laws.rs",
+    "proof::reserve_run::begin": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+    "proof::reserve_run::confirm": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+    "proof::reserve_run::ReserveRun::step": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+    "proof::hold_run::begin": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
+    "proof::hold_run::HoldRun::step": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
+    "proof::laws::a_right_to_fill_has_a_second_look": "verification/verus/witness_fence/laws.rs",
+    "proof::laws::a_held_answer_stands": "verification/verus/witness_fence/laws.rs",
+    "proof::laws::no_answer_is_recorded_after_its_purge": "verification/verus/witness_fence/laws.rs"
   },
   "controls": {
     "a_lower_floor_is_written": {
@@ -166,6 +174,230 @@
           "file": "verification/verus/witness_fence/laws.rs",
           "function": "a_refused_answer_stays_refused",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_reservation_starts_with_a_marker": {
+      "defect": "A marker is stored before the fence was asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+          "find": "    Next::Ask(Ask::Look, ReserveRun { stage: Stage::Looking, wanted })",
+          "replace": "    Next::Ask(Ask::Announce(0), ReserveRun { stage: Stage::Announcing(0), wanted })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_batch_is_confirmed_with_an_answer_missing": {
+      "defect": "A batch is acknowledged although one of its answers is not held.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+          "find": "    if held != slots { return Next::Done(Err(Refusal::Ended)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+          "function": "confirm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_marker_is_not_announced": {
+      "defect": "The second look comes before the last marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+          "find": "        if next < wanted.total {",
+          "replace": "        if next + 1 < wanted.total {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_look_is_not_compared": {
+      "defect": "A reader fills its markers although a purge has begun.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+          "find": "                if !fence.admits(wanted.admitted, wanted.minimum) { return Next::Done(Err(Refusal::Ended)); }\n                return Next::Done(Ok(fence));",
+          "replace": "                return Next::Done(Ok(fence));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_look_is_enough": {
+      "defect": "The fence of before the markers gives the right to fill them.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+          "find": "Next::Done(Err(Refusal::Ended)); }\n                0\n",
+          "replace": "Next::Done(Err(Refusal::Ended)); }\n                return Next::Done(Ok(fence));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_spent_marker_is_filled": {
+      "defect": "An answer without a marker of its own counts without a read.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
+          "find": "        None => Next::Ask(Ask::Compare, HoldRun::Comparing),",
+          "replace": "        None => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_conflict_counts_as_filled": {
+      "defect": "A reader whose marker is gone counts its answer as held.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
+          "find": "(HoldRun::Filling, Told::Changed) => Next::Ask(Ask::Compare, HoldRun::Comparing),",
+          "replace": "(HoldRun::Filling, Told::Changed) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_bytes_count_as_held": {
+      "defect": "An answer counts as held although other bytes stand under its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
+          "find": "(HoldRun::Comparing, Told::Other) => Next::Done(Err(Refusal::Lost)),",
+          "replace": "(HoldRun::Comparing, Told::Other) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_right_may_rest_on_the_first_look": {
+      "defect": "Code and contract let a reader fill its markers although its generation has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/reserve_run.rs",
+          "find": "    fence.generation == wanted.admitted.generation && wanted.minimum >= fence.floor\n",
+          "replace": "    wanted.minimum >= fence.floor\n"
+        },
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "ensures out == (self.generation == admitted.generation && minimum >= self.floor)",
+          "replace": "ensures out == (minimum >= self.floor)"
+        },
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "        self.generation == admitted.generation && minimum >= self.floor\n",
+          "replace": "        minimum >= self.floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_fence/laws.rs",
+          "function": "a_right_to_fill_has_a_second_look",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/witness_fence/laws.rs",
+          "function": "a_purge_ends_every_reading_of_before",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_conflict_may_count_as_held": {
+      "defect": "Code and contract count an answer as held after a conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
+          "find": "end is Ok ==> filled() || same()",
+          "replace": "end is Ok ==> true"
+        },
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/hold_run.rs",
+          "find": "(HoldRun::Filling, Told::Changed) => Next::Ask(Ask::Compare, HoldRun::Comparing),",
+          "replace": "(HoldRun::Filling, Told::Changed) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_fence/laws.rs",
+          "function": "a_held_answer_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_does_not_look_again": {
+      "defect": "A reader gets the right to fill whatever the fence says by then.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_fence/laws.rs",
+          "find": "tag < from.next && from.generation == generation\n",
+          "replace": "tag < from.next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_fence/laws.rs",
+          "function": "no_answer_is_recorded_after_its_purge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tag_comes_back": {
+      "defect": "A marker after a deletion has the tag of the deleted one, as where one create is sent twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_fence/laws.rs",
+          "find": "&& to == (World { lying: Lying::Marker { generation, tag: from.next }, next: from.next + 1, ..from }),\n        Step::TakeOver",
+          "replace": "&& to == (World { lying: Lying::Marker { generation, tag: 0 }, next: from.next + 1, ..from }),\n        Step::TakeOver"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_fence/laws.rs",
+          "function": "no_answer_is_recorded_after_its_purge",
+          "category": "postcondition not satisfied"
         }
       ]
     }

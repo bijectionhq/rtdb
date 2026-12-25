@@ -27,7 +27,7 @@
 //! [`Custody`]: crate::unit_name::Custody
 //! [`UnitStore`]: crate::unit_store::UnitStore
 
-use std::{collections::{BTreeMap, BTreeSet}, fmt::Write as _, sync::{Arc, Weak}};
+use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, fmt::Write as _, sync::{Arc, Weak}};
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record};
 use sha2::{Digest as _, Sha256};
@@ -41,9 +41,12 @@ use rtdb_store::{ObjectRead, StoredObject};
 use crate::scoped_path::ScopedObjectPath;
 use crate::unit_name::{Custody, KeyFamily};
 use crate::unit_store::ProviderBackend;
-use rtdb_value::codec::{image, read_image};
+use rtdb_effects::plan::{drive, lent};
+use rtdb_value::{codec::{image, read_image}, error::Anomaly};
 
 mod fence_step;
+mod hold_run;
+mod reserve_run;
 mod stored;
 
 use fence_step::Changed;
@@ -191,9 +194,17 @@ impl AnswerHome {
 }
 
 /// The refusal of a read that asks for a recorded answer at a cut whose answers have ended. The same read is refused for good.
-fn passed_cut() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(AnswerReadToken::invalid().code,
+fn passed_cut() -> Anomaly {
+    Anomaly::from_code(AnswerReadToken::invalid().code,
         "No answer can be recorded at this cut any more: read at a newer cut, or without `record_answers`")
+}
+
+/// What a reader is told where its run ended without a fence.
+fn ended_read(refusal: reserve_run::Refusal<Anomaly>) -> Anomaly {
+    match refusal {
+        reserve_run::Refusal::Ended | reserve_run::Refusal::Stray => AnswerReadToken::invalid(),
+        reserve_run::Refusal::Failed(error) => error,
+    }
 }
 
 impl EphemeralCustody {
@@ -225,14 +236,6 @@ impl EphemeralCustody {
         }
     }
 
-    async fn check_fence(
-        &self, admission: &WitnessAdmission, minimum: u64,
-    ) -> rtdb_value::error::Result<WitnessFence> {
-        let fence = self.fence(admission.database).await?;
-        if !fence.admits(admission.fence, minimum) { return Err(AnswerReadToken::invalid()); }
-        Ok(fence)
-    }
-
     /// Announce every key before checking the generation, so even a purge on
     /// another mount must see or revoke every authorized conditional fill.
     pub async fn reserve(
@@ -247,23 +250,41 @@ impl EphemeralCustody {
         let floor = admission.fence.floor;
         if handles.iter().any(|handle| handle.position < floor) { return Err(passed_cut().with_answer_floor(floor)); }
         let minimum = handles.iter().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
-        self.check_fence(&admission, minimum).await?;
-        let mut slots = BTreeMap::new();
-        for handle in handles {
-            let key = home.key(handle)?;
-            let mut nonce = [0; 32];
-            let (generation, random) = nonce.split_at_mut(8);
-            generation.copy_from_slice(&admission.fence.generation.to_be_bytes());
-            self.entropy.fill_bytes(random).map_err(rtdb_effects::entropy_failed)?;
-            let reserved = match self.inner.leases.reserve(&key, nonce).await? {
-                CreateOutcome::Created(tag) => WitnessSlot::Reserved(tag),
-                CreateOutcome::Occupied => self.inner.leases.resume(&key, nonce, &self.read_ctx.current()).await?
-                    .map_or(WitnessSlot::Compare, WitnessSlot::Reserved),
-            };
-            slots.insert(handle, reserved);
-        }
-        let fence = self.check_fence(&admission, minimum).await?;
+        let wanted = reserve_run::Wanted { admitted: admission.fence, minimum, total: handles.len() };
+        let handles = &handles.into_iter().collect::<Vec<_>>();
+        let sampled = &admission;
+        let port = |(ask, mut slots): (reserve_run::Ask, BTreeMap<AnswerHandle, WitnessSlot>)| async move {
+            let told = self.reservation_act(sampled, home, handles, &mut slots, ask).await;
+            Ok::<_, Infallible>((told.unwrap_or_else(reserve_run::Told::Failed), slots))
+        };
+        let Ok((end, slots)) = drive(lent(reserve_run::begin(wanted), BTreeMap::new()), port).await;
+        let fence = end.map_err(ended_read)?;
         Ok(WitnessBatch { admission: WitnessAdmission { fence, ..admission }, slots })
+    }
+
+    /// Carries out one act of a reservation.
+    async fn reservation_act(
+        &self, admission: &WitnessAdmission, home: &AnswerHome, handles: &[AnswerHandle],
+        slots: &mut BTreeMap<AnswerHandle, WitnessSlot>, ask: reserve_run::Ask,
+    ) -> rtdb_value::error::Result<reserve_run::Told<Anomaly>> {
+        let index = match ask {
+            reserve_run::Ask::Look | reserve_run::Ask::LookAgain =>
+                return Ok(reserve_run::Told::Fence(self.fence(admission.database).await?)),
+            reserve_run::Ask::Announce(index) => index,
+        };
+        let handle = *handles.get(index).ok_or_else(AnswerReadToken::invalid)?;
+        let key = home.key(handle)?;
+        let mut nonce = [0; 32];
+        let (generation, random) = nonce.split_at_mut(8);
+        generation.copy_from_slice(&admission.fence.generation.to_be_bytes());
+        self.entropy.fill_bytes(random).map_err(rtdb_effects::entropy_failed)?;
+        let slot = match self.inner.leases.reserve(&key, nonce).await? {
+            CreateOutcome::Created(tag) => WitnessSlot::Reserved(tag),
+            CreateOutcome::Occupied => self.inner.leases.resume(&key, nonce, &self.read_ctx.current()).await?
+                .map_or(WitnessSlot::Compare, WitnessSlot::Reserved),
+        };
+        slots.insert(handle, slot);
+        Ok(reserve_run::Told::Announced)
     }
 
     /// Acknowledge the complete batch only while all of its leases are live.
@@ -271,11 +292,20 @@ impl EphemeralCustody {
         if batch.admission.database != database || !batch.admission.provider.ptr_eq(&Arc::downgrade(&self.inner)) {
             return Err(AnswerReadToken::invalid());
         }
-        if !batch.slots.values().all(|slot| matches!(slot, WitnessSlot::Held)) {
-            return Err(AnswerReadToken::invalid());
-        }
         let minimum = batch.slots.keys().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
-        self.check_fence(&batch.admission, minimum).await.map(drop)
+        let held = batch.slots.values().filter(|slot| matches!(slot, WitnessSlot::Held)).count();
+        let port = |ask: reserve_run::Ask| async move {
+            Ok::<_, Infallible>(match ask {
+                reserve_run::Ask::Look | reserve_run::Ask::LookAgain => match self.fence(database).await {
+                    Ok(fence) => reserve_run::Told::Fence(fence),
+                    Err(error) => reserve_run::Told::Failed(Anomaly::from(error)),
+                },
+                // A confirmation has nothing to announce.
+                reserve_run::Ask::Announce(_) => reserve_run::Told::Failed(AnswerReadToken::invalid()),
+            })
+        };
+        let Ok(end) = drive(reserve_run::confirm(batch.admission.fence, minimum, held, batch.slots.len()), port).await;
+        end.map(drop).map_err(ended_read)
     }
 
     pub async fn hold(
@@ -293,23 +323,32 @@ impl EphemeralCustody {
         let slot = batch.slots.get_mut(&handle).ok_or_else(AnswerReadToken::invalid)?;
         // Spend the tag before sending. Cancellation or an unknown outcome leaves
         // only exact readback, never a second conditional send from this slot.
-        if let WitnessSlot::Reserved(tag) = std::mem::replace(slot, WitnessSlot::Compare) {
-            match self.inner.leases.fill(&key, &tag, sealed.clone()).await? {
-                ReplaceOutcome::Replaced(_) => {
-                    *slot = WitnessSlot::Held;
-                    return Ok(());
-                }
-                ReplaceOutcome::Conflict => {}
-            }
-        }
-        match self.read_exact(&key, sealed.len()).await {
-            Ok(found) if found == sealed => {
-                *slot = WitnessSlot::Held;
-                Ok(())
-            }
-            Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => Err(AnswerReadToken::invalid()),
-            Err(error) => Err(error.into()),
-        }
+        let tag = match std::mem::replace(slot, WitnessSlot::Compare) {
+            WitnessSlot::Reserved(tag) => Some(tag),
+            WitnessSlot::Compare | WitnessSlot::Held => None,
+        };
+        let (name, answer) = (&key, &sealed);
+        let port = |ask: hold_run::Ask<rtdb_blob::Tag>| async move {
+            Ok::<_, Infallible>(match ask {
+                hold_run::Ask::Fill(tag) => match self.inner.leases.fill(name, &tag, answer.clone()).await {
+                    Ok(ReplaceOutcome::Replaced(_)) => hold_run::Told::Filled,
+                    Ok(ReplaceOutcome::Conflict) => hold_run::Told::Changed,
+                    Err(error) => hold_run::Told::Failed(error),
+                },
+                hold_run::Ask::Compare => match self.read_exact(name, answer.len()).await {
+                    Ok(found) if found == *answer => hold_run::Told::Same,
+                    Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => hold_run::Told::Other,
+                    Err(error) => hold_run::Told::Failed(error),
+                },
+            })
+        };
+        let Ok(end) = drive(hold_run::begin(tag), port).await;
+        end.map_err(|refusal| match refusal {
+            hold_run::Refusal::Lost | hold_run::Refusal::Stray => AnswerReadToken::invalid(),
+            hold_run::Refusal::Failed(error) => error.into(),
+        })?;
+        *slot = WitnessSlot::Held;
+        Ok(())
     }
 
     /// The lease `key`'s current size, or `Error::MissingObject` once it is lost or retired.
