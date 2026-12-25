@@ -383,6 +383,12 @@ impl Service {
             {
                 return Err(Status::permission_denied("The capability does not match the connection key"));
             }
+            // The rules can name addresses, so whoever takes the session up is judged from where it stands. The forwarder of a proved
+            // address proves it once, so the address of a later call through it is not known.
+            let peer = if session.is_forwarded() { None } else {
+                transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string())
+            };
+            self.0.auth.authenticator.admits_from(&session.caller.principal, peer.as_deref()).map_err(login::auth_error)?;
             if let Some(raw) = credentials.raw() {
                 if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.keyring.credential_mac(raw))) { return Err(login::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
             }
@@ -450,7 +456,7 @@ impl Service {
             let capacity = 1024 + placement.name().len();
             let session_id = Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string();
             let session = Arc::new(FlightClientSession::new(session_id, Arc::clone(&caller),
-                placement, self.lease_place(&caller.principal)?,
+                placement, forwarded_peer.is_some(), self.lease_place(&caller.principal)?,
                 memory.reserve(capacity).map_err(status)?));
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.transport.session_idle_timeout,
                 self.0.transport.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;

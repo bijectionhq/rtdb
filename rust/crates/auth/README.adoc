@@ -20,6 +20,12 @@ Pgwire, gRPC and Flight SQL share the rule selection and require TLS for passwor
 The user-list authenticator retains tagged Argon2id and bcrypt encodings and applies the first matching rule.
 User-list and OIDC account logins require an explicit matching rule, and configured access requires a grant for the account and database.
 An unknown remote address rejects a matching address-constrained rule before later rules are considered.
+The name that a caller types picks the method of its login, and the account that is proved decides whether it is let in.
+The first matching rule for that account must give the same method, and so must the rule for the typed name.
+The `user` of a rule for an OIDC account is the provider's `sub`, compared byte for byte, and not an e-mail address or another sign-in name.
+Where people type such a name and the `sub` is something else, write a rule for each of the two, or one rule without a `user`.
+If a login was proved and no rule lets it in, the caller hears only that the login failed, and the log names the account and the method.
+A Flight SQL session is taken up again only from an address from which the rules let its login in.
 A trust rule names an account and confers that account's configured database rights.
 Use an account with narrower configured rights to grant an address less access.
 A rule's remote address is an IP address or CIDR block, parsed at configuration load; a malformed one fails the load.

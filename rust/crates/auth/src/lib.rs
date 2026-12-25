@@ -649,21 +649,47 @@ impl Authenticator {
     }
 
     /// Who a login lets in, asked last and in one place for every method ([`login_step::lets_in`]).
-    fn let_in<T>(&self, login: Login<T>, name: fn(&T) -> &str) -> Result<T> {
-        let rules: Vec<_> = self.login_rules(login.from.as_deref()).into_iter()
-            .map(|(method, rule)| login_step::Rule { gives: method == login.by, ..rule })
-            .collect();
-        // A client is known by its id, which is no user name that a rule could be for.
-        let typed = login.asked.as_deref().filter(|_| login.by != Method::ClientCredentials);
-        if login_step::lets_in(&rules, typed.map(str::as_bytes), name(&login.who).as_bytes()) {
-            return Ok(login.who);
+    fn let_in<T>(&self, login: Login<T>, name: fn(&T) -> &str) -> Result<(T, Entry)> {
+        let Login { who, entry, from } = login;
+        if self.lets_in(&entry, name(&who), from.as_deref()) {
+            return Ok((who, entry));
         }
-        let asked = login.asked.as_deref().unwrap_or_default();
-        Err(match login.by {
+        if entry.by != Method::Trust {
+            tracing::warn!(
+                account = name(&who), method = ?entry.by,
+                "A login was proved and refused: the first login rule for this account, and that for the name that was typed, must \
+                 give this method. For an OIDC account the `user` of a rule is the `sub` of the provider",
+            );
+        }
+        let asked = entry.asked.as_deref().unwrap_or_default();
+        Err(match entry.by {
             Method::Password => password_failed(asked),
             Method::ClientCredentials => client_failed(asked),
             Method::Trust | Method::DeviceAuth => authentication_required(),
         })
+    }
+
+    fn lets_in(&self, entry: &Entry, who: &str, from: Option<&str>) -> bool {
+        let rules: Vec<_> = self.login_rules(from).into_iter()
+            .map(|(method, rule)| login_step::Rule { gives: method == entry.by, ..rule })
+            .collect();
+        // A client is known by its id, which is no user name that a rule could be for.
+        let typed = entry.asked.as_deref().filter(|_| entry.by != Method::ClientCredentials);
+        login_step::lets_in(&rules, typed.map(str::as_bytes), who.as_bytes())
+    }
+
+    /// Whether a session of `principal` may be taken up from `remote_address`: the login rules let the same login in from there.
+    /// A principal that holds its rights by its key alone, or that the embedding owns, came in by no login rule.
+    pub fn admits_from(&self, principal: &Principal, remote_address: Option<&str>) -> Result<()> {
+        let entry = match &principal.authority {
+            Authority::Configured { entry, .. } => entry.as_ref(),
+            Authority::Capability { bearer: ChainBearer::Account(account), .. } => account.entry.as_ref(),
+            Authority::Capability { bearer: ChainBearer::KeyOnly, .. } => None,
+        };
+        match (entry, principal.user_id()) {
+            (Some(entry), Some(who)) if !self.lets_in(entry, who, remote_address) => Err(authentication_required()),
+            _ => Ok(()),
+        }
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -756,7 +782,7 @@ impl Authenticator {
     pub fn authenticate_default_trust(&self) -> Result<Arc<Principal>> {
         match self.authentication {
             Authentication::InsecureLocalRoot => self.configured_with_proof(
-                AccountIdentity::root()?, AccountProof::EmbeddedOwner, None,
+                AccountIdentity::root()?, AccountProof::EmbeddedOwner, None, None,
             ),
             _ => Err(authentication_required()),
         }
@@ -766,15 +792,15 @@ impl Authenticator {
     pub fn configured(&self, account: ProvedAccount) -> Result<Arc<Principal>> { self.configured_proved(account) }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn configured_named(&self, name: UserName) -> Result<Arc<Principal>> { self.configured_trusted(name) }
+    pub fn configured_named(&self, name: UserName) -> Result<Arc<Principal>> { self.configured_trusted(name, None) }
 
     fn configured_proved(&self, account: ProvedAccount) -> Result<Arc<Principal>> {
-        self.configured_with_proof(account.identity, AccountProof::Proved, account.refresh)
+        self.configured_with_proof(account.identity, AccountProof::Proved, account.refresh, account.entry)
     }
 
-    fn configured_trusted(&self, name: UserName) -> Result<Arc<Principal>> {
+    fn configured_trusted(&self, name: UserName, entry: Option<Entry>) -> Result<Arc<Principal>> {
         let incarnation = self.local_incarnation(name.as_str());
-        self.configured_with_proof(AccountIdentity::Local { name, incarnation }, AccountProof::Named, None)
+        self.configured_with_proof(AccountIdentity::Local { name, incarnation }, AccountProof::Named, None, entry)
     }
 
     /// The incarnation the node's configuration gives the local account `name`, if it lists it.
@@ -788,7 +814,7 @@ impl Authenticator {
     }
 
     fn configured_with_proof(
-        &self, account: AccountIdentity, proof: AccountProof, refresh: Option<Arc<oidc::Credentials>>,
+        &self, account: AccountIdentity, proof: AccountProof, refresh: Option<Arc<oidc::Credentials>>, entry: Option<Entry>,
     ) -> Result<Arc<Principal>> {
         let policy = match (&self.authentication, &account) {
             (Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot, AccountIdentity::Local { name: user, .. })
@@ -799,7 +825,7 @@ impl Authenticator {
             (Authentication::OpenIdConnect(provider), account) => provider.configured_policy(account),
             _ => AccessPolicy::for_account(None),
         };
-        Principal::admit(Authority::Configured { account, policy, proof, refresh, cell: self.cell.clone() }, &self.memory)
+        Principal::admit(Authority::Configured { account, policy, proof, refresh, cell: self.cell.clone(), entry }, &self.memory)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -828,7 +854,7 @@ impl Authenticator {
         let proved_key = proof.key().ok_or_else(invalid_capability)?;
         let chain = decode_chain(raw)?;
         let roots = lookup.roots_for(chain.cell().as_str(), RootVersions::naming(chain.root(), chain.root_version())).await?;
-        if let ChainBearer::Account(ProvedAccount { identity, refresh: Some(credentials) }) = &bearer {
+        if let ChainBearer::Account(ProvedAccount { identity, refresh: Some(credentials), .. }) = &bearer {
             credentials.revalidate(identity.subject()).await?;
         }
         let admitted = roots.admit(&chain, proved_key, now)?;
@@ -854,7 +880,7 @@ impl Authenticator {
         let bearer = match login_step::admitted(outcome.shown(), chain.is_some(), proof.is_keyed(), roots.is_some()) {
             Admitted::Configured => return self.admit_configured(outcome),
             Admitted::ChainOfAccount => match outcome {
-                MethodOutcome::Proved(login) => ChainBearer::Account(self.let_in(login, ProvedAccount::subject)?),
+                MethodOutcome::Proved(login) => ChainBearer::Account(self.let_account_in(login)?),
                 MethodOutcome::Named(_) | MethodOutcome::NoRule => return Err(authentication_required()),
             },
             Admitted::ChainOfKey => ChainBearer::KeyOnly,
@@ -868,10 +894,18 @@ impl Authenticator {
 
     pub fn admit_configured(&self, outcome: MethodOutcome) -> Result<Arc<Principal>> {
         match outcome {
-            MethodOutcome::Proved(login) => self.configured_proved(self.let_in(login, ProvedAccount::subject)?),
-            MethodOutcome::Named(login) => self.configured_trusted(self.let_in(login, UserName::as_str)?),
+            MethodOutcome::Proved(login) => self.configured_proved(self.let_account_in(login)?),
+            MethodOutcome::Named(login) => {
+                let (name, entry) = self.let_in(login, UserName::as_str)?;
+                self.configured_trusted(name, Some(entry))
+            }
             MethodOutcome::NoRule => Err(authentication_required()),
         }
+    }
+
+    fn let_account_in(&self, login: Login<ProvedAccount>) -> Result<ProvedAccount> {
+        let (account, entry) = self.let_in(login, ProvedAccount::subject)?;
+        Ok(ProvedAccount { entry: Some(entry), ..account })
     }
 
     fn build_capability_principal(
@@ -892,7 +926,7 @@ impl Authenticator {
                 let expected = Sha256::digest(configured.expose().as_bytes());
                 let supplied = Sha256::digest(password.as_bytes());
                 if bool::from(expected.as_slice().ct_eq(supplied.as_slice())) && user == ROOT_USERNAME {
-                    Ok(ProvedAccount { identity: AccountIdentity::root()?, refresh: None })
+                    Ok(ProvedAccount { identity: AccountIdentity::root()?, refresh: None, entry: None })
                 } else {
                     Err(password_failed(user))
                 }
@@ -906,7 +940,7 @@ impl Authenticator {
                     && verified
                 {
                     let identity = AccountIdentity::Local { name: UserName::new(user)?, incarnation: Some(account.incarnation) };
-                    return Ok(ProvedAccount { identity, refresh: None });
+                    return Ok(ProvedAccount { identity, refresh: None, entry: None });
                 }
                 Err(password_failed(user))
             }
@@ -1061,6 +1095,19 @@ pub enum Identity {
 pub struct ProvedAccount {
     identity: AccountIdentity,
     refresh: Option<Arc<oidc::Credentials>>,
+    /// The login that the rules let in, or none before they did.
+    entry: Option<Entry>,
+}
+
+/// By which method a login was made and the name it was asked for: what the login rules are read for.
+#[derive(Clone, Debug)]
+struct Entry {
+    by: Method,
+    asked: Option<String>,
+}
+
+impl Entry {
+    fn memory_bytes(&self) -> usize { self.asked.as_ref().map_or(0, String::capacity) }
 }
 
 impl std::fmt::Debug for ProvedAccount {
@@ -1079,14 +1126,13 @@ impl ProvedAccount {
 #[derive(Clone, Debug)]
 pub struct Login<T> {
     who: T,
-    by: Method,
-    asked: Option<String>,
+    entry: Entry,
     from: Option<String>,
 }
 
 impl<T> Login<T> {
     fn new(who: T, by: Method, asked: Option<&str>, from: Option<&str>) -> Self {
-        Self { who, by, asked: asked.map(str::to_owned), from: from.map(str::to_owned) }
+        Self { who, entry: Entry { by, asked: asked.map(str::to_owned) }, from: from.map(str::to_owned) }
     }
 
     pub fn who(&self) -> &T { &self.who }
@@ -1122,6 +1168,7 @@ enum Authority {
         proof: AccountProof,
         refresh: Option<Arc<oidc::Credentials>>,
         cell: Option<Arc<CellPolicy>>,
+        entry: Option<Entry>,
     },
     Capability {
         bearer: ChainBearer,
@@ -1201,12 +1248,13 @@ impl Principal {
 
     fn admit(authority: Authority, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let heap = match &authority {
-            Authority::Configured { account, policy, .. } => {
-                account.memory_bytes().saturating_add(policy.memory_bytes())
+            Authority::Configured { account, policy, entry, .. } => {
+                account.memory_bytes().saturating_add(policy.memory_bytes()).saturating_add(entry.as_ref().map_or(0, Entry::memory_bytes))
             }
             Authority::Capability { bearer, capability } => {
                 let bearer_bytes = match bearer {
-                    ChainBearer::Account(account) => account.identity.memory_bytes(),
+                    ChainBearer::Account(account) =>
+                        account.identity.memory_bytes().saturating_add(account.entry.as_ref().map_or(0, Entry::memory_bytes)),
                     ChainBearer::KeyOnly => 0,
                 };
                 let coverage_bytes = match capability.coverage() {
@@ -1319,8 +1367,8 @@ impl Principal {
 
     pub fn proved_account(&self) -> Option<ProvedAccount> {
         match &self.authority {
-            Authority::Configured { account, proof: AccountProof::Proved, refresh, .. } =>
-                Some(ProvedAccount { identity: account.clone(), refresh: refresh.clone() }),
+            Authority::Configured { account, proof: AccountProof::Proved, refresh, entry, .. } =>
+                Some(ProvedAccount { identity: account.clone(), refresh: refresh.clone(), entry: entry.clone() }),
             Authority::Capability { bearer: ChainBearer::Account(account), .. } => Some(account.clone()),
             Authority::Configured { proof: AccountProof::Named | AccountProof::EmbeddedOwner, .. }
             | Authority::Capability { bearer: ChainBearer::KeyOnly, .. } => None,
@@ -1498,7 +1546,7 @@ impl Principal {
             }
             Authority::Capability { bearer, capability } => {
                 capability.check(WallTime::from_micros(now.0))?;
-                if let ChainBearer::Account(ProvedAccount { identity, refresh: Some(credentials) }) = bearer {
+                if let ChainBearer::Account(ProvedAccount { identity, refresh: Some(credentials), .. }) = bearer {
                     credentials.revalidate(identity.subject()).await?;
                     capability.check(WallTime::from_micros(now.0))?;
                 }
@@ -1691,6 +1739,7 @@ mod tests {
         let account = || ProvedAccount {
             identity: AccountIdentity::Local { name: UserName::new("alice").unwrap(), incarnation: Some(AccountIncarnation::new([1; 16]).unwrap()) },
             refresh: None,
+            entry: None,
         };
         let alice = auth.configured(account()).unwrap();
         alice.authorize_scoped("orders", Right::Write).unwrap();
@@ -2243,6 +2292,7 @@ mod tests {
         let account = ProvedAccount {
             identity: AccountIdentity::Local { name: UserName::new("alice").unwrap(), incarnation: Some(AccountIncarnation::new([1; 16]).unwrap()) },
             refresh: None,
+            entry: None,
         };
         let with_account = authenticator
             .admit_capability_chain(

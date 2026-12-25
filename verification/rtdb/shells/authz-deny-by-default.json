@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/flight-sql/src/service.rs"
+      ],
+      "require": {
+        "a Flight session is taken up only from where the login rules let its login in": "let peer = if session\\.is_forwarded\\(\\) \\{ None \\} else \\{[\\s\\S]+?self\\.0\\.auth\\.authenticator\\.admits_from\\(&session\\.caller\\.principal, peer\\.as_deref\\(\\)\\)\\.map_err\\(login::auth_error\\)\\?;[\\s\\S]+?if let Some\\(raw\\) = credentials\\.raw\\(\\) \\{"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/ffi/src/auth.rs"
       ],
       "require": {
@@ -17,7 +25,7 @@
       ],
       "require": {
         "the embedding's fixed owner cannot produce a proved account": "(?s)pub fn authenticate_default_trust\\(.*?Authentication::InsecureLocalRoot => self\\.configured_with_proof\\(\\s*AccountIdentity::root\\(\\)\\?, AccountProof::EmbeddedOwner, None,.*?pub fn proved_account\\(.*?AccountProof::Named \\| AccountProof::EmbeddedOwner, \\.\\. \\}.*?=> None",
-        "whoever is let in passes the login rules under the name that was proved, by every method": "let rules: Vec<_> = self\\.login_rules\\(login\\.from\\.as_deref\\(\\)\\)\\.into_iter\\(\\)[\\s\\S]+?\\.map\\(\\|\\(method, rule\\)\\| login_step::Rule \\{ gives: method == login\\.by, \\.\\.rule \\}\\)[\\s\\S]+?if login_step::lets_in\\(&rules, typed\\.map\\(str::as_bytes\\), name\\(&login\\.who\\)\\.as_bytes\\(\\)\\) \\{[\\s\\S]+?ChainBearer::Account\\(self\\.let_in\\(login, ProvedAccount::subject\\)\\?\\),[\\s\\S]+?self\\.configured_proved\\(self\\.let_in\\(login, ProvedAccount::subject\\)\\?\\),[\\s\\S]+?self\\.configured_trusted\\(self\\.let_in\\(login, UserName::as_str\\)\\?\\),"
+        "whoever is let in passes the login rules under the name that was proved, by every method": "if self\\.lets_in\\(&entry, name\\(&who\\), from\\.as_deref\\(\\)\\) \\{[\\s\\S]+?let rules: Vec<_> = self\\.login_rules\\(from\\)\\.into_iter\\(\\)[\\s\\S]+?\\.map\\(\\|\\(method, rule\\)\\| login_step::Rule \\{ gives: method == entry\\.by, \\.\\.rule \\}\\)[\\s\\S]+?login_step::lets_in\\(&rules, typed\\.map\\(str::as_bytes\\), who\\.as_bytes\\(\\)\\)[\\s\\S]+?ChainBearer::Account\\(self\\.let_account_in\\(login\\)\\?\\),[\\s\\S]+?self\\.configured_proved\\(self\\.let_account_in\\(login\\)\\?\\),[\\s\\S]+?let \\(name, entry\\) = self\\.let_in\\(login, UserName::as_str\\)\\?;[\\s\\S]+?let \\(account, entry\\) = self\\.let_in\\(login, ProvedAccount::subject\\)\\?;"
       }
     },
     {

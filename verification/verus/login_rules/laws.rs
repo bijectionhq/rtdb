@@ -6,15 +6,16 @@ use crate::login_step::{Admitted, Place, Rule, Shown, admitted, covers_write, de
 
 verus! {
 
-/// Without a rule for the name that was proved nobody is let in, whatever name was typed and whatever rule that one has.
+/// Without a rule for the name that was proved, or with rules for it at other addresses alone, nobody is let in, whatever name was
+/// typed and whatever rule that one has. So a session is not taken up from where its login would be refused.
 pub fn no_rule_lets_nobody_in(rules: &[Rule], typed: Option<&[u8]>, who: &[u8])
-    requires forall|i: int| 0 <= i < rules@.len() ==> !is_for(#[trigger] rules@[i], Some(who)),
+    requires forall|i: int| 0 <= i < rules@.len() ==> passes(#[trigger] rules@[i], Some(who)),
 {
     let out = lets_in(rules, typed, who);
     assert(!gives(rules@, Some(who))) by {
         assert forall|at: int| !decides(rules@, Some(who), at) by {
             if decides(rules@, Some(who), at) {
-                assert(is_for(rules@[at], Some(who)));
+                assert(passes(rules@[at], Some(who)));
             }
         }
     }

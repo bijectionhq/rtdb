@@ -5,8 +5,8 @@
         "rust/crates/auth/src/lib.rs"
       ],
       "require": {
-        "configured account admission consumes the proved account": "fn configured_proved\\(&self, account: ProvedAccount\\) \\-> Result<Arc<Principal>> \\{\\s*self\\.configured_with_proof\\(account\\.identity, AccountProof::Proved, account\\.refresh\\)",
-        "configured Named admission preserves the proof class": "fn configured_trusted\\(&self, name: UserName\\)[\\s\\S]+?let incarnation = self\\.local_incarnation\\(name\\.as_str\\(\\)\\);[\\s\\S]+?self\\.configured_with_proof\\(AccountIdentity::Local \\{ name, incarnation \\}, AccountProof::Named, None\\)"
+        "configured account admission consumes the proved account": "fn configured_proved\\(&self, account: ProvedAccount\\) \\-> Result<Arc<Principal>> \\{\\s*self\\.configured_with_proof\\(account\\.identity, AccountProof::Proved, account\\.refresh, account\\.entry\\)",
+        "configured Named admission preserves the proof class": "fn configured_trusted\\(&self, name: UserName, entry: Option<Entry>\\)[\\s\\S]+?let incarnation = self\\.local_incarnation\\(name\\.as_str\\(\\)\\);[\\s\\S]+?self\\.configured_with_proof\\(AccountIdentity::Local \\{ name, incarnation \\}, AccountProof::Named, None, entry\\)"
       },
       "forbid": {
         "raw configured proof constructor remains retired": "pub fn configured\\(\\s*account: AccountIdentity,\\s*policy: AccessPolicy"

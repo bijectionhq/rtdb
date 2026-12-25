@@ -110,6 +110,7 @@ pub(crate) struct FlightClientSession {
     pub id: String,
     pub caller: Arc<Caller<Principal>>,
     placement: SessionPlacement<Database>,
+    forwarded: bool,
     state: Mutex<FlightSessionState>,
     _place: LeasePlace,
     _reservation: Arc<MemoryReservation>,
@@ -120,6 +121,7 @@ impl FlightClientSession {
         id: String,
         caller: Arc<Caller<Principal>>,
         placement: SessionPlacement<Database>,
+        forwarded: bool,
         place: LeasePlace,
         reservation: Arc<MemoryReservation>,
     ) -> Self {
@@ -127,6 +129,7 @@ impl FlightClientSession {
             id,
             caller,
             placement,
+            forwarded,
             state: Mutex::new(FlightSessionState::Open(None)),
             _place: place,
             _reservation: reservation,
@@ -153,6 +156,9 @@ impl FlightClientSession {
     pub fn closed(&self) -> bool {
         matches!(*self.state(), FlightSessionState::Closed)
     }
+
+    /// Whether the address of the login came by the proof of a forwarder.
+    pub fn is_forwarded(&self) -> bool { self.forwarded }
 
     pub fn placed_database(&self) -> &str {
         self.placement.name()

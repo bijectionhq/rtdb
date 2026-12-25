@@ -485,7 +485,7 @@ impl Provider {
         let refresh = Arc::new(Credentials {
             provider: Arc::clone(self), grant, proof: Mutex::new(Proof { token, failed: None }), failures: AtomicU64::new(0),
         });
-        Ok(ProvedAccount { identity, refresh: Some(refresh) })
+        Ok(ProvedAccount { identity, refresh: Some(refresh), entry: None })
     }
 
     pub(crate) fn configured_policy(&self, account: &AccountIdentity) -> AccessPolicy {

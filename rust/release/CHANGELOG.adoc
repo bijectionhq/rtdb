@@ -135,7 +135,12 @@ The library exports `rtdb_abi_v6` and no longer `rtdb_abi_v5`, so a binding for 
 `session_open` names no address, so such a rule refuses it too. Use `database_authenticate` and `session_open_as` there.
 
 The name that a caller types only picks the method of its login. The login rules must give that method to the account that is proved as well.
-A device login or a password login under another name of the provider is refused where they do not: add a rule for the account itself.
+A device login or a password login under another name of the provider is refused where they do not.
+For an OIDC account the `user` of a rule is the provider's `sub`, compared byte for byte, and not the e-mail address that a person types.
+Where a rule has a `user` and people type another name than their `sub`, write a rule for the `sub` and one for the typed name.
+The caller hears only that the login failed. The log says that the login was proved, and names the `sub` and the method for which no rule was found.
+
+If a login rule names an address, a Flight SQL session is refused at an address from which that rule does not let its login in, also with the right bearer token or cookie.
 
 === What needs the whole database is refused to a capability that hides rows
 

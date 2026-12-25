@@ -65,7 +65,7 @@ The transport peer address comes from the accepted socket.
 Each authenticated session retains a principal and an HMAC of the complete original authorization header, using a fresh service-lifetime secret.
 A repeated Basic or Client header must match that MAC.
 A cookie and bearer token supplied together must name the same session.
-Every presented session revalidates its principal before work begins.
+Every presented session revalidates its principal before work begins, and it is refused at an address from which the login rules do not let its login in.
 A capability chain in `x-rtdb-capability-chain` opens its own session on a direct connection: it is admitted against the key that connection's TLS handshake proved, under the listener's trust roots, and any Basic or Client credentials beside it only decide whether the principal carries an account.
 A chain beside a session cookie, a bearer token or a forwarded peer proof is refused, a listener without trust roots refuses every chain, and a chain session's later calls must arrive on a connection that proves the same key.
 A capability is authorized against the database its session's name resolves to.

@@ -168,4 +168,9 @@ async fn trust_names_only_when_a_rule_matches() {
     assert!(matches!(auth.trust_outcome(Some("reader"), Some("127.0.0.1")).unwrap(),
         MethodOutcome::Named(name) if name.who().as_str() == "reader"));
     assert!(matches!(auth.trust_outcome(None, Some("127.0.0.1")).unwrap(), MethodOutcome::NoRule));
+    let reader = auth.admit_configured(auth.trust_outcome(Some("reader"), Some("127.0.0.1")).unwrap()).unwrap();
+    assert!(auth.admits_from(&reader, Some("127.0.0.1")).is_ok());
+    for elsewhere in [Some("127.0.0.2"), None] {
+        assert!(auth.admits_from(&reader, elsewhere).is_err(), "a session is taken up only from where its login is let in");
+    }
 }

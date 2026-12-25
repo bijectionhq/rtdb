@@ -163,7 +163,9 @@ class TrustShellTests(ShellCase):
     def test_authz_deny_by_default_mutants(self):
         for law, original, mutants in (
             ("whoever is let in passes the login rules under the name that was proved, by every method",
-             "self.configured_proved(self.let_in(login, ProvedAccount::subject)?),", ("self.configured_proved(login.who),",)),
+             "self.configured_proved(self.let_account_in(login)?),", ("self.configured_proved(login.who),",)),
+            ("a Flight session is taken up only from where the login rules let its login in",
+             "self.0.auth.authenticator.admits_from(&session.caller.principal, peer.as_deref()).map_err(login::auth_error)?;", ("",)),
             ("omitted login rules match no user-list or OIDC account",
              "values.unwrap_or_default().into_iter().map(|value|",
              ("values.unwrap_or_else(|| vec![implicit_trust()]).into_iter().map(|value|",)),
@@ -758,8 +760,8 @@ class TrustShellTests(ShellCase):
             ("configured account admission consumes the proved account",
              "fn configured_proved(&self, account: ProvedAccount)", "fn configured_proved(&self, account: AccountIdentity)"),
             ("configured Named admission preserves the proof class",
-             "AccountIdentity::Local { name, incarnation }, AccountProof::Named, None",
-             "AccountIdentity::Local { name, incarnation }, AccountProof::Proved, None"),
+             "AccountIdentity::Local { name, incarnation }, AccountProof::Named, None, entry",
+             "AccountIdentity::Local { name, incarnation }, AccountProof::Proved, None, entry"),
             ("the configured host fixture uses the verifier",
              'auth.verify_password(user, "fixture-password").await.unwrap()', 'auth.authenticate_trusted(user).unwrap()'),
         ):
@@ -888,10 +890,10 @@ class TrustShellTests(ShellCase):
     def test_oidc_proof_is_preserved_in_login_and_chain_mutants(self):
         for law, original, mutant in (
             ("the verified account passes its credential proof into configured admission",
-             "self.configured_with_proof(account.identity, AccountProof::Proved, account.refresh)",
-             "self.configured_with_proof(account.identity, AccountProof::Proved, None)"),
+             "self.configured_with_proof(account.identity, AccountProof::Proved, account.refresh, account.entry)",
+             "self.configured_with_proof(account.identity, AccountProof::Proved, None, account.entry)"),
             ("a proved principal carries its provider proof through extraction",
-             "Some(ProvedAccount { identity: account.clone(), refresh: refresh.clone() })",
+             "Some(ProvedAccount { identity: account.clone(), refresh: refresh.clone(), entry: entry.clone() })",
              "Some(ProvedAccount { identity: account.clone(), refresh: None })"),
             ("account capability renewal requires both credential proof and current roots",
              "                    credentials.revalidate(identity.subject()).await?;\n"
