@@ -21,10 +21,10 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/ipc/event_projection.rs"
+        "rust/crates/format/src/batch/layout.rs"
       ],
       "require": {
-        "internal event projection carries the admission column": "EVENT_ORIGIN_FIELD \\| EVENT_POSITION_FIELD \\| RETRY_HORIZON_FIELD\\s*\\|\\s*WRITE_ADMISSION_FIELD => \\{\\s*fields\\.push\\(Arc::clone\\(field\\)\\);\\s*selections\\.push\\(Keep\\);"
+        "internal event projection carries the admission column": "WRITE_ADMISSION_FIELD\\s+=>\\s+EventColumn::Admission,"
       }
     },
     {

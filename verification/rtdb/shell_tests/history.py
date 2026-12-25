@@ -303,7 +303,7 @@ class HistoryShellTests(ShellCase):
             ("decoding forbids bytes on a redacted event",
              "!page_rules::may_keep_admission(op_leg(view.header(row)?.op), admission.len())", "admission.is_empty()"),
             ("internal event projection carries the admission column",
-             "| EVENT_POSITION_FIELD | RETRY_HORIZON_FIELD | WRITE_ADMISSION_FIELD =>", "| EVENT_POSITION_FIELD | RETRY_HORIZON_FIELD  =>"),
+             "WRITE_ADMISSION_FIELD => EventColumn::Admission,", "WRITE_ADMISSION_FIELD => EventColumn::Other,"),
             ("the event returned for an erased assertion contains no admission bytes",
              "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event })",
              "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::DELETE, ..event })"),
