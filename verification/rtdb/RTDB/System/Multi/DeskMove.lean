@@ -183,7 +183,8 @@ theorem refuse_goes_on (judge : Judge) (heard : Heard) {s : State} (told : tells
     knows (follow judge (.carrying .refusing) heard) s = true := by
   cases judge <;> cases heard <;> first | rfl | exact told
 
-/-- The source refuses over an End, over its own mark, and over a quarantine that it marks. It refuses nothing else. -/
+/-- Over a head that selects no move the source refuses over an End, over its own mark, and over a quarantine that it marks, and
+nothing else. A fenced head is `a_failed_move_is_served_again`. -/
 theorem refuse_is_the_step {s : State} (kept : sound s = true) (free : s.head = .free) (admitted : s.route = .admitted) :
     (step s .refuse).refused = true ↔ s.refused = true ∨ s.standing ≠ .clear ∨ s.retired = true :=
   of_decide_eq_true (of_sound (fun s => decide (s.head = .free → s.route = .admitted →
@@ -381,6 +382,18 @@ theorem an_aborted_move_leaves_the_database_where_it_was {steps : List Act} (abo
   exact List.foldlRecOn (motive := fun s => givenBack s = true) later step now fun s held act _ =>
     of_decide_eq_true (List.all_eq_true.mp (of_everyState stays s) act (by cases act <;> simp [acts])) held
 
+/-- **A failed move is served again by its source.** Whatever the desk heard of the adoption, it may ask the source to refuse the
+move. If the head is still fenced it is then free in the source, the source writes unless the database is quarantined, and the
+desk's abort is the last step. If the adoption landed the refusal fails, and the desk goes on with the move. -/
+theorem a_failed_move_is_served_again {judge : Judge} {s : State} (desk : Desk judge (.carrying .refusing) s)
+    (fenced : s.head = .fenced) :
+    (writes .source (step s .refuse) = true ↔ s.standing = .clear) ∧
+      Desk judge (.routing .aborting) (step s .refuse) ∧ (step (step s .refuse) .abort).route = .returned := by
+  have kept := (desk_sound desk).1
+  have back := a_fenced_head_is_taken_back kept fenced
+  refine ⟨?_, .gives_back (.hears .done (.other .refuse desk) back.2.2.2.1), back.2.2.2.2.2.2.2⟩
+  simp [writes, holder, back.1, back.2.1, back.2.2.1]
+
 /-- **The first record wins.** Once the adoption is recorded, the source refuses the move no more and an abort does nothing.
 Once the source refused it, no fence, adoption or record of it does anything. So a desk that aborts after an adoption does no
 harm: it finds the move recorded, and a refusal and an adoption are never both answered. -/
@@ -433,6 +446,7 @@ theorem an_early_mark_is_no_step :
 #print axioms one_pool_writes_at_every_stop
 #print axioms an_aborted_move_leaves_the_database_where_it_was
 #print axioms the_first_record_wins
+#print axioms a_failed_move_is_served_again
 #print axioms an_aborted_order_is_lost
 #print axioms an_unasked_abort_strands_the_head
 

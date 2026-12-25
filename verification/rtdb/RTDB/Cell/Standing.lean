@@ -662,7 +662,13 @@ structure Held where
 
 inductive HeldEvent where
   | of (event : Event)
-  | retireMove (id : Nat)
+  /-- `fenced` is the move whose fence the head selects. -/
+  | retireMove (id : Nat) (fenced : Option Nat)
+
+/-- `lawful_step::retires`. -/
+def retires (quarantined : Bool) (named : Nat) : Option Nat → Bool
+  | some held => decide (held = named) && !quarantined
+  | none => quarantined
 
 /-- `Standing::step` with the field. `retired_move: *retired_move` stands in every arm but the one of `RetireMove`. -/
 def stepHeld (held : Held) : HeldEvent → Except Refusal Held
@@ -670,11 +676,11 @@ def stepHeld (held : Held) : HeldEvent → Except Refusal Held
     match step held.standing event with
     | .ok next => .ok ⟨next, held.retiredMove⟩
     | .refused refusal => .error refusal
-  | .retireMove id =>
+  | .retireMove id fenced =>
     match held.standing with
     | .ended decision => .error (.ended decision)
-    | .live _ none => .error (.live .invalidState)
-    | .live service (some mark) => .ok ⟨.live service (some mark), some id⟩
+    | .live service mark =>
+      if retires mark.isSome id fenced = true then .ok ⟨.live service mark, some id⟩ else .error (.live .invalidState)
 
 /-- **A refusal outlives its quarantine.** No event but another refusal changes the mark, the clearance included. -/
 theorem every_other_event_keeps_the_refusal {held next : Held} {event : Event}
@@ -689,19 +695,25 @@ theorem a_clearance_keeps_the_refusal (service : Service) (mark : Quarantine) (i
     stepHeld ⟨.live service (some mark), some id⟩ (.of .clearQuarantine) = .ok ⟨.live service none, some id⟩ := by
   simp [stepHeld, step, liveStep, Outcome.lift]
 
-/-- A move is retired only under a quarantine, and nothing else changes with it. -/
-theorem a_move_is_retired_only_under_a_quarantine {held next : Held} {id : Nat}
-    (accepted : stepHeld held (.retireMove id) = .ok next) :
-    (∃ service mark, held.standing = .live service (some mark)) ∧ next = ⟨held.standing, some id⟩ := by
+/-- A move is retired only under a quarantine or over its own fence, and nothing else changes with it. -/
+theorem a_move_is_retired_only_under_a_quarantine_or_its_own_fence {held next : Held} {id : Nat} {fenced : Option Nat}
+    (accepted : stepHeld held (.retireMove id fenced) = .ok next) :
+    (∃ service mark, held.standing = .live service mark ∧ retires mark.isSome id fenced = true) ∧
+      next = ⟨held.standing, some id⟩ := by
   obtain ⟨standing, retired⟩ := held
   cases standing with
   | ended decision => simp [stepHeld] at accepted
-  | live service quarantine =>
-    cases quarantine with
-    | none => simp [stepHeld] at accepted
-    | some mark =>
-      simp only [stepHeld, Except.ok.injEq] at accepted
-      exact ⟨⟨service, mark, rfl⟩, accepted.symm⟩
+  | live service mark =>
+    by_cases allowed : retires mark.isSome id fenced = true
+    · simp only [stepHeld, allowed, if_true, Except.ok.injEq] at accepted
+      exact ⟨⟨service, mark, rfl, allowed⟩, accepted.symm⟩
+    · simp [stepHeld, allowed] at accepted
+
+/-- The fence of another move is no reason to retire this one. -/
+theorem another_moves_fence_retires_nothing (service : Service) (mark : Option Quarantine) (retired : Option Nat)
+    {id other : Nat} (differ : other ≠ id) :
+    stepHeld ⟨.live service mark, retired⟩ (.retireMove id (some other)) = .error (.live .invalidState) := by
+  simp [stepHeld, retires, differ]
 
 /-! ## Controls
 

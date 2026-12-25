@@ -255,9 +255,13 @@ def moveRefusalOf : Succession.MoveRefusal -> MoveRefusal
   | .retire => .Retire
   | .stands => .Stands
 
-theorem link_move_refusal (ended retired quarantined : Bool) :
-    move_refusal ended retired quarantined = moveRefusalOf (Succession.moveRefusal ended retired quarantined) := by
-  cases ended <;> cases retired <;> cases quarantined <;> simp [move_refusal, Succession.moveRefusal, moveRefusalOf]
+theorem link_move_refusal (ended retired quarantined : Bool) (selected : Option Succession.MoveStep) :
+    move_refusal ended retired quarantined (selected.map moveStepOf) =
+      moveRefusalOf (Succession.moveRefusal ended retired quarantined selected) := by
+  cases selected with
+  | none =>
+    cases ended <;> cases retired <;> cases quarantined <;> simp [move_refusal, Succession.moveRefusal, moveRefusalOf]
+  | some step => cases step <;> simp [move_refusal, Succession.moveRefusal, moveRefusalOf, moveStepOf]
 
 #print axioms link_admits
 #print axioms link_serves

@@ -1,5 +1,5 @@
 {
-  "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, an applied adoption is never answered as lost, and a move is refused only over an End or its own mark, never over a quarantine alone; no seal but a resolution passes a quarantined head, serving or parked; a write that judged no mark changes no public tenure; a seal keeps the recorded epoch only for a roll of the serving writer; a head names a seat only in its pool, on its segment and at the epoch the seat holds, and only that evidence serves, seats or parks.",
+  "summary": "Seat ownership: a sealed epoch opens a tenure only above the retired floor and at a resume's selection; a writer is installed only at that epoch, at the seal's own revision, while the head names it; a scoped roll keeps its epoch; controlled parks and pre-warmed cutovers act only on the tenure they were decided for; an absence never covers a lease live at read start or another predecessor; a seat seals over another node's writer only with evidence for that writer at the version it replaces; a serving head parks before it ends; a pool move is adopted only by the seal after its cut, an applied adoption is never answered as lost, and a move is refused only over an End or its own mark, never over a quarantine alone; a fenced head is taken back only by the write that marks the move, and an adopted one never; no seal but a resolution passes a quarantined head, serving or parked; a write that judged no mark changes no public tenure; a seal keeps the recorded epoch only for a roll of the serving writer; a head names a seat only in its pool, on its segment and at the epoch the seat holds, and only that evidence serves, seats or parks.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -74,6 +74,8 @@
     "proof::succession::move_refusal": "rust/crates/cell/src/lifecycle/succession.rs",
     "proof::laws::a_quarantine_alone_never_refuses_a_move": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_retired_move_stays_refused": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::an_adopted_head_is_never_taken_back": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_fenced_head_is_taken_back_only_by_its_mark": "verification/verus/seat_ownership/laws.rs",
     "proof::ownership::held_back": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::unsealed": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::ownership::sealed_epoch": "rust/crates/log/src/scoped_head/ownership.rs",
@@ -1175,6 +1177,67 @@
           "file": "rust/crates/log/src/scoped_head/ownership.rs",
           "function": "wakes",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_adopted_head_is_retired": {
+      "defect": "A source refuses a move whose destination took the head, and the route goes back to a pool that holds nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "            MoveStep::Adopted => MoveRefusal::Stands,\n",
+          "replace": "            MoveStep::Adopted => MoveRefusal::Retire,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "move_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_lets_a_source_take_an_adopted_head": {
+      "defect": "The contract and the decision let a source refuse a move that its destination adopted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "            MoveStep::Adopted => MoveRefusal::Stands,\n",
+          "replace": "            MoveStep::Adopted => MoveRefusal::Retire,\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "Some(step) => match step { MoveStep::Fenced => MoveRefusal::Retire, MoveStep::Adopted => MoveRefusal::Stands },",
+          "replace": "Some(step) => match step { MoveStep::Fenced => MoveRefusal::Retire, MoveStep::Adopted => MoveRefusal::Retire },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "an_adopted_head_is_never_taken_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_fence_is_refused_without_a_mark": {
+      "defect": "The contract and the decision call a fenced move refused with no mark on the head, so its destination can still adopt it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "            MoveStep::Fenced => MoveRefusal::Retire,\n",
+          "replace": "            MoveStep::Fenced => MoveRefusal::Refused,\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "Some(step) => match step { MoveStep::Fenced => MoveRefusal::Retire, MoveStep::Adopted => MoveRefusal::Stands },",
+          "replace": "Some(step) => match step { MoveStep::Fenced => MoveRefusal::Refused, MoveStep::Adopted => MoveRefusal::Stands },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_fenced_head_is_taken_back_only_by_its_mark",
+          "category": "assertion failed"
         }
       ]
     }

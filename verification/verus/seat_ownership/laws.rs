@@ -289,15 +289,27 @@ pub fn an_adopted_move_is_never_fenced_again(destination: bool, version: u64, la
 
 // An operator can clear a quarantine. So a quarantine alone never lets a desk release the route: the head names the move first.
 pub fn a_quarantine_alone_never_refuses_a_move(quarantined: bool) {
-    let read = move_refusal(false, false, quarantined);
+    let read = move_refusal(false, false, quarantined, None);
     assert(!(read is Refused));
     assert(quarantined ==> read is Retire);
 }
 
 // A refused move stays refused once the quarantine is cleared, and every desk reads the same.
 pub fn a_retired_move_stays_refused(ended: bool, quarantined: bool) {
-    let read = move_refusal(ended, true, quarantined);
+    let read = move_refusal(ended, true, quarantined, None);
     assert(read is Refused);
+}
+
+// A destination that took the head keeps it. Whatever else the head says, its source never takes it back.
+pub fn an_adopted_head_is_never_taken_back(ended: bool, retired: bool, quarantined: bool) {
+    let read = move_refusal(ended, retired, quarantined, Some(MoveStep::Adopted));
+    assert(read is Stands);
+}
+
+// A fenced head serves nobody. Its source can take it back, and only by a write that marks the move on the head.
+pub fn a_fenced_head_is_taken_back_only_by_its_mark(ended: bool, retired: bool, quarantined: bool) {
+    let read = move_refusal(ended, retired, quarantined, Some(MoveStep::Fenced));
+    assert(read is Retire);
 }
 
 // The source is told that a move did not land only if this node's own seal was not applied.

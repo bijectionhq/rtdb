@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 
-use crate::lawful_step::{Act, Place, Stand, annex_keeps, may_follow};
+use crate::lawful_step::{Act, Place, Stand, annex_keeps, may_follow, retires};
 
 verus! {
 
@@ -60,6 +60,17 @@ pub fn a_published_birth_stays_published(from: Stand, act: Act, to: Stand, one: 
         out.1 && !from.unbound ==> !to.unbound,
 {
     (may_follow(from, act, to), annex_keeps(from, to, one))
+}
+
+/// A move is refused for good over the fence of that very move, or under a quarantine. The fence of another move is no reason,
+/// and neither is a healthy head without one.
+fn a_move_is_retired_over_its_own_fence_alone(named: u128, other: u128, quarantined: bool)
+    requires other != named,
+{
+    let over_another = retires(quarantined, named, Some(other));
+    assert(!over_another);
+    let healthy = retires(false, named, None);
+    assert(!healthy);
 }
 
 }

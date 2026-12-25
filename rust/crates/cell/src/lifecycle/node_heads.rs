@@ -295,6 +295,7 @@ impl HeadAuthority for NodeHeads {
             SealOp::PrepareMove { to_pool, authority } => {
                 Ok(self.seats.prepare_pool_move(db, &to_pool, authority, Arc::clone(&self.pools)).await?)
             }
+            SealOp::RefuseMove { to_pool, authority } => Ok(self.heads.refuse_move(db, &to_pool, &authority).await?),
             SealOp::Adopt { expected_version, from_pool, authority } => {
                 Ok(self.seats.adopt(db, expected_version, &from_pool, &authority, Arc::clone(&self.pools)).await?)
             }

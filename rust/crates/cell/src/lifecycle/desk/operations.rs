@@ -181,6 +181,17 @@ impl LifecycleDesk {
         &self, name: Option<DatabaseName>, source: Pool, destination: Pool, database: Db,
         generation: RouteGeneration, receipt: &ReceiptKey, now_millis: i64, fingerprint: [u8; 32], budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
+        self.settle_judged_move(
+            Judge::Excluded, name, source, destination, database, generation, receipt, now_millis, fingerprint, budget,
+        ).await
+    }
+
+    /// [`Self::settle_pool_move`], and `judge` says when a move that failed is put to its source.
+    #[allow(clippy::too_many_arguments)]
+    async fn settle_judged_move(
+        &self, judge: Judge, name: Option<DatabaseName>, source: Pool, destination: Pool, database: Db,
+        generation: RouteGeneration, receipt: &ReceiptKey, now_millis: i64, fingerprint: [u8; 32], budget: &DispatchBudget,
+    ) -> Result<LifecycleOutcome> {
         let relocation = Relocation::Lifecycle(receipt.clone());
         let order = &relocation;
         let pool = &source;
@@ -195,7 +206,7 @@ impl LifecycleDesk {
                 ).await? {
                     MoveReservation::Selected(selected) => {
                         let authority = MoveAuthority::Route(selected);
-                        match self.carry_move(pool, name_ref.clone(), database, to, &authority, Judge::Excluded, budget).await {
+                        match self.carry_move(pool, name_ref.clone(), database, to, &authority, judge, budget).await {
                             Ok(outcome) => Ok(outcome),
                             Err(error) => {
                                 let key = self.records.receipt_key(pool, receipt)?;
@@ -217,7 +228,7 @@ impl LifecycleDesk {
             Ok(outcome) => outcome,
             Err(error) if error.code == rtdb_cell_records::errors::RECEIPT_EXPIRED => {
                 match self.resume_expired_pool_move(
-                    pool, name_ref, to, database, generation, receipt, order, now_millis, fingerprint, budget,
+                    judge, pool, name_ref, to, database, generation, receipt, order, now_millis, fingerprint, budget,
                 ).await {
                     Ok(Some(outcome)) => outcome,
                     Ok(None) => return Err(error),
@@ -240,6 +251,9 @@ impl LifecycleDesk {
     /// Finishes a lifecycle move that no client came back for. It acts under the order, principal and request that the
     /// receipt records, so it authorizes nothing new, and it takes the steps that a retry of that client takes. Every step
     /// either repeats without effect or is decided by one compare-and-set, so a client may retry at the same time.
+    ///
+    /// Nobody serves a database that its source fenced. So where this attempt fails too, the source takes the database back
+    /// unless the destination adopted it, and the client hears of a refused Move.
     pub async fn resume_recorded_move(
         &self, found: &rtdb_cell_records::records::UnfinishedMove, now_millis: i64, budget: &DispatchBudget,
     ) -> Result<()> {
@@ -262,8 +276,8 @@ impl LifecycleDesk {
             };
             let fingerprint = request.fingerprint()?;
             if fingerprint == receipt.request_fingerprint {
-                return self.settle_pool_move(
-                    name, source.pool.clone(), found.to.clone(), source.database, source.generation, order,
+                return self.settle_judged_move(
+                    Judge::Always, name, source.pool.clone(), found.to.clone(), source.database, source.generation, order,
                     now_millis, fingerprint, budget,
                 ).await.map(drop);
             }
@@ -271,8 +285,9 @@ impl LifecycleDesk {
         Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "The Move's receipt records another request"))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn resume_expired_pool_move(
-        &self, source: &Pool, name: &Option<DatabaseName>, destination: &Pool, database: Db,
+        &self, judge: Judge, source: &Pool, name: &Option<DatabaseName>, destination: &Pool, database: Db,
         generation: RouteGeneration, receipt: &ReceiptKey, relocation: &Relocation,
         now_millis: i64, fingerprint: [u8; 32], budget: &DispatchBudget,
     ) -> Result<Option<LifecycleOutcome>> {
@@ -288,7 +303,7 @@ impl LifecycleDesk {
                     &self.cell, source, destination, database, generation, relocation, MoveAdmission::Resume,
                 ).await? else { return Ok(None) };
                 let authority = MoveAuthority::Route(selected);
-                let end = self.carry_move(source, name.clone(), database, destination, &authority, Judge::Excluded, budget).await?;
+                let end = self.carry_move(source, name.clone(), database, destination, &authority, judge, budget).await?;
                 self.complete_receipt(source, receipt, now_millis, fingerprint, end).await?
             }
         };

@@ -953,6 +953,10 @@ A failed move releases its admission only after the source refuses it.
 An ended source refuses at once.
 A quarantined source first writes the move's keeper id into its standing (`retired_move`), because an operator can clear the quarantine and another desk may still carry the move.
 Every fence reads the standing, then the route, then replaces the head at the version it read, so it finds the mark or loses to it.
+Nobody serves a database while its move is fenced. So the source also refuses over a fence that the destination has not adopted: one write takes the fence off and marks the move, and it replaces the version that the adoption would replace.
+An adopted head is never taken back. The desk that asked hears of a refusal only after that write.
+The balancer asks for this after any failed adoption, and so does the recovery of a move that its control process left. A client's own call asks only after a failure that excludes the move.
+A balance move that was given back waits before it is ordered again, from one minute up to an hour. From the third time in a row on each one is an incident with the database and both pools. A move that stays unfinished for an hour is an incident too.
 So no head selects a move that the route released, and a released route names the pool that holds the head (`RTDB.System.Multi.MoveStates`).
 A pool cannot close under a moving head: the route names an admitted move's destination until the move is published or its source refuses it, and a pool closes only once no route names it.
 A selected move keeps its receipt through completion even when the public receipt cutoff has passed.

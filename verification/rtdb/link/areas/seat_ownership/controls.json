@@ -100,8 +100,15 @@
   {
     "name": "quarantine_alone_refuses",
     "file": "rust/crates/cell/src/lifecycle/succession.rs",
-    "find": "    ensures out == if ended || retired { MoveRefusal::Refused } else if quarantined { MoveRefusal::Retire }",
-    "replace": "    ensures out == if ended || retired { MoveRefusal::Refused } else if quarantined { MoveRefusal::Refused }",
+    "find": "        None => if ended || retired { MoveRefusal::Refused } else if quarantined { MoveRefusal::Retire }",
+    "replace": "        None => if ended || retired { MoveRefusal::Refused } else if quarantined { MoveRefusal::Refused }",
+    "theorem": "link_move_refusal"
+  },
+  {
+    "name": "an_adopted_head_is_taken_back",
+    "file": "rust/crates/cell/src/lifecycle/succession.rs",
+    "find": "Some(step) => match step { MoveStep::Fenced => MoveRefusal::Retire, MoveStep::Adopted => MoveRefusal::Stands },",
+    "replace": "Some(step) => match step { MoveStep::Fenced => MoveRefusal::Retire, MoveStep::Adopted => MoveRefusal::Retire },",
     "theorem": "link_move_refusal"
   },
   {

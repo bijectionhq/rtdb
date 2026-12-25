@@ -371,18 +371,30 @@ pub fn move_step(source: bool, destination: bool, version: u64, last_seal: u64, 
 pub enum MoveRefusal {
     /// No fence of this move can take the head any more, so the desk may record the refusal and release the route.
     Refused,
-    /// The same once this move's id stands on the head as retired.
+    /// The same once this move's id stands on the head as retired. Over a fence that write also takes the fence off.
     Retire,
-    /// The move can still be made, by this desk or another.
+    /// The move can still be made, by this desk or another, or the destination made it.
     Stands,
 }
 
-/// An operator can clear a quarantine, so a quarantined head refuses a move only after the head itself names it `retired`.
+/// `selected` is the step of this move that the head selects. An operator can clear a quarantine, so a quarantined head
+/// refuses a move only after the head itself names it `retired`. A fenced head serves nobody, and its source takes it back by
+/// the same mark. The adoption and that write replace the same head version, so one of them wins. An adopted head is never
+/// taken back.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if ended || retired { MoveRefusal::Refused } else if quarantined { MoveRefusal::Retire } else { MoveRefusal::Stands },
+    ensures out == match selected {
+        Some(step) => match step { MoveStep::Fenced => MoveRefusal::Retire, MoveStep::Adopted => MoveRefusal::Stands },
+        None => if ended || retired { MoveRefusal::Refused } else if quarantined { MoveRefusal::Retire } else { MoveRefusal::Stands },
+    },
 ))]
 // lean-link: seat_ownership = RTDB.System.Multi.Succession.moveRefusal
-pub fn move_refusal(ended: bool, retired: bool, quarantined: bool) -> MoveRefusal {
+pub fn move_refusal(ended: bool, retired: bool, quarantined: bool, selected: Option<MoveStep>) -> MoveRefusal {
+    if let Some(step) = selected {
+        return match step {
+            MoveStep::Fenced => MoveRefusal::Retire,
+            MoveStep::Adopted => MoveRefusal::Stands,
+        };
+    }
     if ended || retired {
         MoveRefusal::Refused
     } else if quarantined {
@@ -538,13 +550,15 @@ mod tests {
 
     #[test]
     fn a_quarantine_alone_never_refuses_a_move() {
-        assert_eq!(move_refusal(false, false, true), MoveRefusal::Retire);
-        assert_eq!(move_refusal(false, false, false), MoveRefusal::Stands);
+        assert_eq!(move_refusal(false, false, true, None), MoveRefusal::Retire);
+        assert_eq!(move_refusal(false, false, false, None), MoveRefusal::Stands);
         for (ended, retired) in [(true, false), (false, true), (true, true)] {
             for quarantined in [false, true] {
-                assert_eq!(move_refusal(ended, retired, quarantined), MoveRefusal::Refused);
+                assert_eq!(move_refusal(ended, retired, quarantined, None), MoveRefusal::Refused);
             }
         }
+        assert_eq!(move_refusal(false, false, false, Some(MoveStep::Fenced)), MoveRefusal::Retire);
+        assert_eq!(move_refusal(false, false, true, Some(MoveStep::Adopted)), MoveRefusal::Stands);
     }
 
     #[test]

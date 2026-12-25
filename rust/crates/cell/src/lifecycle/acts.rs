@@ -107,7 +107,7 @@ impl SealOp {
             Self::End { .. } | Self::Drop { .. } | Self::DropUnderRestore { .. } | Self::DeclareLost { .. } => true,
             Self::RecordQuarantine { .. } | Self::BeginResume { .. } | Self::FinishResume { .. } | Self::WithdrawResume { .. }
             | Self::CommitStanding { .. } | Self::Seat { .. } | Self::Park { .. } | Self::Suspend { .. } | Self::Restore { .. } | Self::PrepareMove { .. }
-            | Self::Adopt { .. } => false,
+            | Self::RefuseMove { .. } | Self::Adopt { .. } => false,
         }
     }
 }
@@ -156,6 +156,9 @@ pub enum SealOp {
     },
     /// Park the source and verify the owner streams are ready for a destination pull.
     PrepareMove { to_pool: Pool, authority: MoveAuthority },
+    /// Refuse the admitted move for good on the source's head, and take its fence off if the destination has not adopted it.
+    /// It fails while the move can still be made.
+    RefuseMove { to_pool: Pool, authority: MoveAuthority },
     /// Pull the parked head from the expected source placement and version.
     Adopt { expected_version: u64, from_pool: Pool, authority: MoveAuthority },
     /// Declare the `Hot` database lost at `end_position` over the operator's `evidence`, with no

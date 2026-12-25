@@ -2,6 +2,8 @@
 
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 mod attach_turns;
+#[allow(clippy::arithmetic_side_effects, reason = "Verus proves that nothing here overflows.")]
+mod balance_rest;
 mod pressure;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,11 +21,14 @@ use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, 
 use rtdb_cell_records::records::move_claim::{LeftMove, left_move};
 
 use attach_turns::{AttachTurns, PoolNews, StartScan};
+pub(super) use balance_rest::GivenBack;
 use pressure::{JournalWindow, PoolPressure};
 
 const MOVE_RECOVERY_INTERVAL: Duration = Duration::from_secs(5);
 /// How long a stopped attach may fail before an operator hears of it, and again after each such time.
 const ATTACH_UNFINISHED_AFTER_MILLIS: i64 = 60 * 60 * 1000;
+/// How long a Move that its source fenced may stay unfinished before an operator hears of it, and again after each such time.
+const MOVE_UNFINISHED_AFTER_MILLIS: i64 = 60 * 60 * 1000;
 /// How long the balance of a class may fail before an operator hears of it, and again after each such time.
 const BALANCE_FAILS_FOR: Duration = Duration::from_secs(60 * 60);
 /// The lifecycle Moves that one control process finishes at a time, and the attaches of one pool.
@@ -105,6 +110,8 @@ struct MoveRecovery<'a> {
     recovery: tokio::time::Interval,
     after: Option<String>,
     waiting: Waiting<UnfinishedMove>,
+    /// When each stopped Move first failed, or was last reported to an operator.
+    failing: BTreeMap<Db, i64>,
 }
 
 impl Job for MoveRecovery<'_> {
@@ -125,19 +132,39 @@ impl Job for MoveRecovery<'_> {
         let found = page.unfinished.into_iter().map(|found| (found.source.database, found));
         let stopped = self.waiting.observe(found, page.next.is_none());
         self.after = page.next;
-        stream::iter(stopped).for_each_concurrent(RECOVERED_MOVES, |(_, found)| async move {
+        let mut finished = stream::iter(stopped).map(|(_, found)| async move {
             let budget = &DispatchBudget::standard(plane.dialer.monotonic());
             let now = rtdb_cell_records::timing::wall_millis(plane.wall.as_ref());
             let ended = match &found.order {
                 Relocation::Balance(order) => plane.end_left_balance(&found, *order, budget).await,
                 _ => plane.desk.resume_recorded_move(&found, now, budget).await.map(|()| true),
             };
-            match ended {
-                Ok(true) => tracing::info!(database = %found.source.database, "Finished a Move that its control process left"),
-                Ok(false) => {}
-                Err(error) => tracing::warn!(database = %found.source.database, code = %error.code, "Could not finish a Move yet"),
+            (found, ended)
+        }).buffer_unordered(RECOVERED_MOVES);
+        while let Some((found, ended)) = finished.next().await {
+            let db = found.source.database;
+            let error = match ended {
+                Ok(finished) => {
+                    if finished { tracing::info!(database = %db, "Ended a Move that its control process left"); }
+                    self.failing.remove(&db);
+                    continue;
+                }
+                Err(error) => error,
+            };
+            tracing::warn!(database = %db, code = %error.code, "Could not finish a Move yet");
+            let now = rtdb_cell_records::timing::wall_millis(plane.wall.as_ref());
+            let since = self.failing.entry(db).or_insert(now);
+            if now.saturating_sub(*since) >= MOVE_UNFINISHED_AFTER_MILLIS {
+                *since = now;
+                tracing::error!(target: "rtdb::incident", database = %db, pool = found.source.pool.as_str(),
+                    destination = found.to.as_str(), code = error.code.name,
+                    "A Move is unfinished for an hour more. Once its source fenced the database, nobody serves it. The source takes \
+                     it back only while the destination has not adopted it, so both pools need a live node");
             }
-        }).await;
+        }
+        drop(finished);
+        let open = &self.waiting;
+        self.failing.retain(|db, _| open.before.contains_key(db) || open.now.contains_key(db));
     }
 }
 
@@ -217,6 +244,7 @@ impl ControlPlane {
     async fn recover_moves(&self) {
         let recovery = MoveRecovery {
             plane: self, recovery: ticks(MOVE_RECOVERY_INTERVAL), after: None, waiting: Waiting::default(),
+            failing: BTreeMap::new(),
         };
         run_job(recovery, std::future::pending()).await;
     }
@@ -462,6 +490,7 @@ impl ControlPlane {
         {
             return Ok(None);
         }
+        if self.waits_after_return(route.database, &to) { return Ok(None); }
         let name = self.routed_name(route.database, binding.birth.name).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         if !matches!(self.membership().placement_capacity(&to, now), PlacementCapacity::Available(_)) {
@@ -507,6 +536,29 @@ impl ControlPlane {
         Ok(true)
     }
 
+    /// Whether the last move of `db` to `to` was given back so recently that it is not ordered again yet.
+    fn waits_after_return(&self, db: Db, to: &Pool) -> bool {
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        !balance_rest::may_order(self.given_back.lock().get(&(db, to.clone())).copied(), now)
+    }
+
+    /// The source refused `work` and keeps the database.
+    fn note_given_back(&self, work: &BalanceMove) {
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let next = {
+            let mut all = self.given_back.lock();
+            all.retain(|_, held| balance_rest::counts(*held, now));
+            let next = balance_rest::again(all.get(&(work.db, work.to.clone())).copied(), now);
+            all.insert((work.db, work.to.clone()), next);
+            next
+        };
+        if next.times >= balance_rest::TOLD_AFTER {
+            tracing::error!(target: "rtdb::incident", database = %work.db, pool = work.from.as_str(), destination = work.to.as_str(),
+                times = next.times, "The balancer could not move a database to another pool, several times in a row. Its source keeps \
+                 it. The destination adopts no database, or the database is quarantined or ended");
+        }
+    }
+
     async fn execute_balance_move(&self, work: &BalanceMove) -> Result<bool> {
         let budget = &DispatchBudget::standard(self.dialer.monotonic());
         let records = self.desk.records();
@@ -527,8 +579,12 @@ impl ControlPlane {
         };
         let authority = MoveAuthority::Route(source);
         match self.desk.carry_move(&work.from, work.name.clone(), work.db, &work.to, &authority, Judge::Always, budget).await? {
-            LifecycleOutcome::PoolMoved { .. } => Ok(true),
+            LifecycleOutcome::PoolMoved { .. } => {
+                self.given_back.lock().remove(&(work.db, work.to.clone()));
+                Ok(true)
+            }
             LifecycleOutcome::Refused { .. } => {
+                self.note_given_back(work);
                 let name = work.name.clone();
                 self.desk.settle_route(Settled::Refused, &work.from, name, work.db, &work.to, &owner, budget).await?;
                 Ok(false)

@@ -254,7 +254,7 @@ impl HeadAuthority for FakeHeads {
                 let (version, lsn, writer_epoch, _) = entry;
                 return Ok(SealOutcome::Sealed { version: *version, lsn: *lsn, writer_epoch: *writer_epoch });
             }
-            SealOp::Adopt { .. } => {
+            SealOp::Adopt { .. } | SealOp::RefuseMove { .. } => {
                 entry.0 += 1;
             }
             SealOp::DeclareLost { order, end_position, .. } => {

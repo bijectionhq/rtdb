@@ -1,5 +1,5 @@
 {
-  "summary": "Which standing of a database may follow which. A suspended, resuming or quarantined database becomes active only when its Resume completes, a Restore ends the suspension or a clearance ends the quarantine (STANDING-STEP-1, STANDING-STEP-3), nothing follows an end (STANDING-STEP-2), a published birth stays published (STANDING-STEP-4), and an edit of the head annex begins and ends no suspension.",
+  "summary": "Which standing of a database may follow which. A suspended, resuming or quarantined database becomes active only when its Resume completes, a Restore ends the suspension or a clearance ends the quarantine (STANDING-STEP-1, STANDING-STEP-3), nothing follows an end (STANDING-STEP-2), a published birth stays published (STANDING-STEP-4), and an edit of the head annex begins and ends no suspension. A move is refused for good only under a quarantine or over its own fence.",
   "caller_sources": [
     "rust/crates/cell-records/src/standing/mod.rs"
   ],
@@ -9,11 +9,13 @@
   "required_functions": {
     "proof::lawful_step::same": "rust/crates/cell-records/src/standing/lawful_step.rs",
     "proof::lawful_step::may_follow": "rust/crates/cell-records/src/standing/lawful_step.rs",
+    "proof::lawful_step::retires": "rust/crates/cell-records/src/standing/lawful_step.rs",
     "proof::lawful_step::annex_keeps": "rust/crates/cell-records/src/standing/lawful_step.rs",
     "proof::laws::only_three_acts_free_a_database": "verification/verus/standing_step/laws.rs",
     "proof::laws::an_end_is_final": "verification/verus/standing_step/laws.rs",
     "proof::laws::a_clearance_ends_no_suspension": "verification/verus/standing_step/laws.rs",
-    "proof::laws::a_published_birth_stays_published": "verification/verus/standing_step/laws.rs"
+    "proof::laws::a_published_birth_stays_published": "verification/verus/standing_step/laws.rs",
+    "proof::laws::a_move_is_retired_over_its_own_fence_alone": "verification/verus/standing_step/laws.rs"
   },
   "controls": {
     "an_ended_database_goes_on": {
@@ -222,6 +224,62 @@
           "file": "verification/verus/standing_step/laws.rs",
           "function": "a_published_birth_stays_published",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_is_retired_over_another_fence": {
+      "defect": "A desk refuses its move over the fence of another one, and that one loses its fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "find": "        Some(held) => held == named && !quarantined,\n        None => quarantined,",
+          "replace": "        Some(_) => !quarantined,\n        None => quarantined,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "function": "retires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_move_is_retired_without_a_reason": {
+      "defect": "A desk refuses a move that can still be made: the head is neither quarantined nor fenced.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "find": "        Some(held) => held == named && !quarantined,\n        None => quarantined,",
+          "replace": "        Some(held) => held == named && !quarantined,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "function": "retires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_which_fence": {
+      "defect": "The contract and the judgement let any fence retire the move.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "find": "        Some(held) => held == named && !quarantined,\n        None => quarantined,",
+          "replace": "        Some(_) => !quarantined,\n        None => quarantined,"
+        },
+        {
+          "file": "rust/crates/cell-records/src/standing/lawful_step.rs",
+          "find": "Some(held) => held == named && !quarantined, None => quarantined }",
+          "replace": "Some(held) => !quarantined, None => quarantined }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/standing_step/laws.rs",
+          "function": "a_move_is_retired_over_its_own_fence_alone",
+          "category": "assertion failed"
         }
       ]
     }

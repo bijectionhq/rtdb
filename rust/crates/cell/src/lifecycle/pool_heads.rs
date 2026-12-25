@@ -40,10 +40,10 @@ use super::incident::excludes_dispute;
 use super::ledger_loss::LedgerReads;
 use super::desk::DropScope;
 use super::end_run::{self, Settlement};
-use super::move_fence::MoveFence;
+use super::move_fence::{MoveFence, move_id};
 use super::node_heads::waits_for_counters;
 use super::place_run::{self, At};
-use super::succession::{EndRoute, MoveStep, end_route};
+use super::succession::{EndRoute, MoveRefusal, MoveStep, end_route, move_refusal};
 use crate::PoolLogs;
 use crate::decide::QuietWindow;
 use rtdb_cell_records::records::{ControlRecords, ForkDiscard, QuarantineEvidenceRecord, WriterAdmission};
@@ -1313,6 +1313,58 @@ impl PoolHeads {
         self.commit_standing(db, observed.head.version.0, &next).await
     }
 
+    /// Refuses the move of `db` to `to` for good on its source's head ([`move_refusal`]), or fails while the move can still be
+    /// made or was made. A quarantine alone is no reason, since an operator can clear it: the head then names the move as
+    /// retired, so a fence that another desk still sends for it finds a newer head, or finds the mark. A fenced head gets the
+    /// mark and loses the fence in one write, which replaces the version that an adoption would replace.
+    ///
+    /// The head is read before the route is checked and written at the version read. So a late refusal cannot overwrite the
+    /// mark of a later move: that move's admission released this one, and the check fails.
+    pub(super) async fn refuse_move(
+        &self, db: Db, to: &Pool, authority: &rtdb_cell_records::records::MoveAuthority,
+    ) -> Result<SealOutcome> {
+        use rtdb_cell_records::records::{MoveAuthority, MoveGuard, MovePhase};
+        use rtdb_cell_records::standing::{StandingEvent, StandingRefusal};
+
+        let log = self.log(db);
+        let id = move_id(db, authority)?;
+        let observed = log.observe_head().await.map_err(log_error)?;
+        rtdb_log::checked_head(&log, &observed.head.value)?;
+        let selecting = MoveFence::open(&log, &observed).await?;
+        let (version, sealed, standing, selected) = match &selecting {
+            // An attach ends a prepared fork in its own way, and no route is given back for it.
+            Some(_) if matches!(authority, MoveAuthority::PreparedFork(_)) => return Err(rtdb_log::moving(id)),
+            Some((fence, step)) => {
+                fence.require_order(&self.pool, to, authority)?;
+                let sealed = SealOutcome::Sealed {
+                    version: observed.head.version.0, lsn: observed.head.value.recorded().0, writer_epoch: observed.writer_epoch.0,
+                };
+                (observed.head.version.0, sealed, fence.standing.clone(), Some((*step, fence.id()?)))
+            }
+            None => {
+                let committed = self.read(db).await?.ok_or_else(no_head)?;
+                (committed.version(), committed.sealed(), committed.standing, None)
+            }
+        };
+        MoveGuard::new(&self.records, &self.cell, db, &self.pool, to, authority, MovePhase::Adopt).check().await?;
+        let step = selected.map(|(step, _)| step);
+        match move_refusal(standing.is_ended(), standing.retired_move(id), standing.is_quarantined(), step) {
+            MoveRefusal::Refused => Ok(sealed),
+            MoveRefusal::Retire => {
+                let fenced = selected.map(|(_, fenced)| fenced);
+                let next = standing.step(StandingEvent::RetireMove { id, fenced }).map_err(StandingRefusal::into_anomaly)?;
+                if fenced.is_none() { return self.commit_standing(db, version, &next).await; }
+                let freed = log.finish_move(&observed, id, next.encode()?).await.map_err(rtdb_log::write_error)?;
+                Ok(SealOutcome::Sealed {
+                    version: freed.version.0, lsn: freed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
+                })
+            }
+            MoveRefusal::Stands => Err(Anomaly::from_code(
+                rtdb_cell_records::errors::MOVE_CONFLICT, format!("The move of {db} can still be made, or its destination made it"),
+            )),
+        }
+    }
+
     pub(super) async fn prepared_move_version(
         &self, db: Db, from: &Pool, authority: &rtdb_cell_records::records::MoveAuthority,
     ) -> Result<u64> {
@@ -1672,6 +1724,54 @@ mod tests {
                 assert!(matches!(destination_db.adopt_move_at(&fenced, id).await,
                     Err(WriteError::Definite(Refusal::HeadMoved { .. }))));
             }
+        }
+    }
+
+    /// The source takes a fenced head back in one write, and the adoption that comes after it is refused. Over a head that the
+    /// destination adopted first, the refusal fails and changes nothing. Unrun.
+    #[tokio::test]
+    async fn the_adoption_and_the_way_back_exclude_each_other() {
+        use rtdb_cell_records::records::{
+            MoveAdmission, MoveAuthority, MoveReservation, NamedRecord, Relocation, RouteClaim, RouteGeneration,
+        };
+
+        let TwoPools { cell, source, destination, source_log, destination_log, pools, records } = two_pools();
+        let heads = PoolHeads::new(cell.clone(), source.clone(), source_log.clone(), pools, records.clone());
+        for (database, adopted_first) in [(15, false), (16, true)] {
+            let db = Db(uuid::Uuid::from_u128(database));
+            let (from, to) = (source_log.database(db.0), destination_log.database(db.0));
+            from.create(Bytes::new()).await.unwrap();
+            let before = from.observe_head().await.unwrap();
+            let name = format!("orders-{database}");
+            records.create_named(&cell, db, &NamedRecord::new(&name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+            records.bind_name(&cell, &source, &name, db, RouteClaim::Claim).await.unwrap();
+            let order = Relocation::Balance(uuid::Uuid::from_u128(42));
+            let MoveReservation::Selected(admission) = records.reserve_route_move(
+                &cell, &source, &destination, db, RouteGeneration::FIRST, &order, MoveAdmission::Order { name: None },
+            ).await.unwrap() else { panic!("expected an admitted route move") };
+            let (id, authority) = (admission.destination(), MoveAuthority::Route(admission));
+            let fence = MoveFence {
+                database: db, source: source.clone(), destination: destination.clone(), original_digest: None,
+                authority: authority.clone(), predecessor_head_version: before.head.version.0,
+                cut: ParkedCut { head_version: before.head.version.0 + 1, head_position: 0, time_micros: None, frame_digest: None },
+                standing: Standing::default(),
+            };
+            from.fence_parked_for_move(&before, id, fence.encode().unwrap()).await.unwrap();
+            let fenced = from.observe_head().await.unwrap();
+            if adopted_first {
+                to.adopt_move_at(&fenced, id).await.unwrap();
+                let adopted = to.observe_head().await.unwrap();
+                assert!(heads.refuse_move(db, &destination, &authority).await.is_err());
+                assert_eq!(to.observe_head().await.unwrap().head, adopted.head);
+                continue;
+            }
+            heads.refuse_move(db, &destination, &authority).await.unwrap();
+            let back = heads.read(db).await.unwrap().unwrap();
+            assert_eq!((back.version(), &back.head.pool), (fenced.head.version.0 + 1, &fenced.head.pool));
+            assert!(back.standing.retired_move(id) && !back.standing.is_quarantined());
+            assert!(matches!(to.adopt_move_at(&fenced, id).await, Err(WriteError::Definite(Refusal::HeadMoved { .. }))));
+            heads.refuse_move(db, &destination, &authority).await.unwrap();
+            assert_eq!(heads.read(db).await.unwrap().unwrap().version(), back.version(), "a repeat writes nothing");
         }
     }
 

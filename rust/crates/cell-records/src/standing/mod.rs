@@ -496,8 +496,9 @@ pub enum StandingEvent {
     VerifyQuarantine { verified_through: u64 },
     /// Operator-admitted clearance of quarantine.
     ClearQuarantine,
-    /// Refuse the pool move `id` for good. Only a quarantined database refuses one: elsewhere the move can still be made.
-    RetireMove { id: Uuid },
+    /// Refuse the pool move `id` for good (`lawful_step::retires`): under a quarantine, or over the fence of that
+    /// very move, which `fenced` names. Elsewhere the move can still be made.
+    RetireMove { id: Uuid, fenced: Option<Uuid> },
     /// Seal a terminal decision (`End{Terminal}` / `Dropped` / `Moved` / `Lost`).
     End(TerminalDecision),
 }
@@ -517,7 +518,8 @@ impl StandingEvent {
             Self::WithdrawResume { .. } => Act::WithdrawResume,
             Self::VerifyQuarantine { .. } => Act::VerifyQuarantine,
             Self::ClearQuarantine => Act::ClearQuarantine,
-            Self::RetireMove { .. } => Act::RetireMove,
+            Self::RetireMove { fenced: None, .. } => Act::RetireMove,
+            Self::RetireMove { fenced: Some(_), .. } => Act::TakeBack,
             Self::End(_) => Act::End,
         }
     }
@@ -905,9 +907,9 @@ impl Standing {
                 retired_move: *retired_move, unbound: *unbound,
             }),
 
-            StandingEvent::RetireMove { id } => {
-                if quarantine.is_none() {
-                    return Err(StandingRefusal::InvalidState { expected: "quarantined" });
+            StandingEvent::RetireMove { id, fenced } => {
+                if !lawful_step::retires(quarantine.is_some(), id.as_u128(), fenced.map(|fenced| fenced.as_u128())) {
+                    return Err(StandingRefusal::InvalidState { expected: "quarantined, or fenced for this move" });
                 }
                 Ok(Self::Live { service: service.clone(), quarantine: *quarantine, retired_move: Some(id), unbound: *unbound })
             }
@@ -1345,12 +1347,12 @@ mod tests {
     fn a_retired_move_outlives_the_quarantine_it_was_refused_under() {
         let retired = Uuid::from_u128(7);
         assert_eq!(
-            Standing::default().step(StandingEvent::RetireMove { id: retired }),
-            Err(StandingRefusal::InvalidState { expected: "quarantined" }),
+            Standing::default().step(StandingEvent::RetireMove { id: retired, fenced: None }),
+            Err(StandingRefusal::InvalidState { expected: "quarantined, or fenced for this move" }),
         );
         let marked = Standing::default()
             .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap()
-            .step(StandingEvent::RetireMove { id: retired }).unwrap();
+            .step(StandingEvent::RetireMove { id: retired, fenced: None }).unwrap();
         assert!(marked.is_quarantined() && marked.retired_move(retired) && !marked.retired_move(Uuid::from_u128(8)));
         let mut standing = marked;
         for event in [
@@ -1371,6 +1373,19 @@ mod tests {
 
     /// Unrun.
     #[test]
+    fn a_fence_is_taken_back_only_for_its_own_move() {
+        let (own, other) = (Uuid::from_u128(7), Uuid::from_u128(8));
+        let retire = |fenced| StandingEvent::RetireMove { id: own, fenced };
+        let back = Standing::default().step(retire(Some(own))).unwrap();
+        assert!(back.retired_move(own) && !back.is_quarantined());
+        assert_eq!(back, Standing::Live { service: Service::default(), quarantine: None, retired_move: Some(own), unbound: false });
+        let refused = Err(StandingRefusal::InvalidState { expected: "quarantined, or fenced for this move" });
+        assert_eq!(Standing::default().step(retire(Some(other))), refused);
+        assert_eq!(Standing::default().step(retire(None)), refused);
+    }
+
+    /// Unrun.
+    #[test]
     fn every_event_keeps_the_mark_of_an_unpublished_birth_and_only_its_publication_clears_it() {
         let born = Standing::at_birth();
         assert!(born.is_unbound() && !Standing::default().is_unbound());
@@ -1379,7 +1394,7 @@ mod tests {
         let mut standing = born;
         for event in [
             StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None }),
-            StandingEvent::RetireMove { id: Uuid::from_u128(7) },
+            StandingEvent::RetireMove { id: Uuid::from_u128(7), fenced: None },
             StandingEvent::ClearQuarantine,
             StandingEvent::BeginSuspend { identity: id(), cut: cut(10, 5) },
             StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5), fence_sealed: Some(kept(5)) },

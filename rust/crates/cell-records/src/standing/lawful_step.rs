@@ -51,7 +51,10 @@ pub enum Act {
     WithdrawResume,
     VerifyQuarantine,
     ClearQuarantine,
+    /// A move is refused under a quarantine.
     RetireMove,
+    /// A move is refused over its own fence, and the database is served again.
+    TakeBack,
     Restore,
     End,
 }
@@ -73,6 +76,19 @@ const fn same(a: Place, b: Place) -> bool {
         (Place::Serving, Place::Serving) | (Place::Suspending, Place::Suspending) | (Place::Suspended, Place::Suspended)
             | (Place::Resuming, Place::Resuming) | (Place::Ended, Place::Ended)
     )
+}
+
+/// Whether the move `named` may be refused for good on the head that carries this standing. `fenced` is the move whose fence
+/// the head selects, before its destination adopted it. Elsewhere only a quarantined database refuses a move, since without
+/// a fence the move can still be made.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match fenced { Some(held) => held == named && !quarantined, None => quarantined },
+))]
+pub const fn retires(quarantined: bool, named: u128, fenced: Option<u128>) -> bool {
+    match fenced {
+        Some(held) => held == named && !quarantined,
+        None => quarantined,
+    }
 }
 
 /// Whether `act` may turn `from` into `to`.
@@ -100,6 +116,7 @@ pub fn may_follow(from: Stand, act: Act, to: Stand) -> bool {
         Act::ClearQuarantine => !to.quarantined,
         Act::BeginResume | Act::CompleteResume => !from.quarantined && !to.quarantined,
         Act::VerifyQuarantine | Act::RetireMove => from.quarantined && to.quarantined,
+        Act::TakeBack => !from.quarantined && !to.quarantined,
         _ => from.quarantined == to.quarantined,
     };
     marked && match act {

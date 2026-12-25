@@ -333,6 +333,8 @@ pub struct ControlPlane {
     /// Serializes Control's background reclamation loop and incoming `ReclaimReceiptBirths` RPCs
     /// so one Control replica never self-fences its own durable sweep tenure.
     reclamation_turn: tokio::sync::Mutex<()>,
+    /// The balance moves that their sources took back, by database and destination. A restarted process begins without them.
+    given_back: parking_lot::Mutex<std::collections::BTreeMap<(Db, Pool), balancer::GivenBack>>,
 }
 
 impl ControlPlane {
@@ -619,6 +621,7 @@ impl ControlPlane {
             instance,
             configured_clock_policy: clock_policy_floor,
             reclamation_turn: tokio::sync::Mutex::new(()),
+            given_back: parking_lot::Mutex::default(),
         }), appender_driver))
     }
 
@@ -674,6 +677,7 @@ impl ControlPlane {
             instance,
             configured_clock_policy: clock_policy_floor,
             reclamation_turn: tokio::sync::Mutex::new(()),
+            given_back: parking_lot::Mutex::default(),
         }), appender_driver))
     }
 

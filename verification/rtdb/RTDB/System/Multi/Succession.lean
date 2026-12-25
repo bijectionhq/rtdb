@@ -91,9 +91,13 @@ inductive MoveRefusal where
   deriving DecidableEq
 
 /-- `move_refusal`: what a desk may do with an admitted move whose source act failed. `MoveStates` composes it with the
-route and the head. -/
-def moveRefusal (ended retired quarantined : Bool) : MoveRefusal :=
-  if ended || retired then .refused else if quarantined then .retire else .stands
+route and the head. `selected` is the step of this move that the head selects: a fenced head is taken back by the mark, and an
+adopted one never. -/
+def moveRefusal (ended retired quarantined : Bool) (selected : Option MoveStep) : MoveRefusal :=
+  match selected with
+  | some .fenced => .retire
+  | some .adopted => .stands
+  | none => if ended || retired then .refused else if quarantined then .retire else .stands
 
 /-! ## The plan of a declared loss
 

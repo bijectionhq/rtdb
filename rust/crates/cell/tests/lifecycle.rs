@@ -250,7 +250,7 @@ async fn a_refused_move_is_never_made_after_its_quarantine_is_cleared() {
     assert_eq!(head(&next.x.log, next.db).await.pool, pool_id(&next.b).unwrap());
 }
 
-/// The other orders of the same race: the clearance or the fence comes before the refusal. The move then stands, and the desk
+/// The other orders of the same race: the clearance or the adoption comes before the refusal. The move then stands, and the desk
 /// must not release its route.
 #[tokio::test]
 async fn a_move_that_can_still_be_made_is_not_refused() {
@@ -259,12 +259,33 @@ async fn a_move_that_can_still_be_made_is_not_refused() {
     cleared.clear().await;
     assert!(cleared.refuse().await.is_err());
     cleared.fence().await.unwrap();
-    assert!(cleared.refuse().await.is_err());
     let closes = || async { cleared.registers.control_records().retire_route_pool(cleared.x.acts.cell(), &cleared.b).await };
     assert_eq!(closes().await.unwrap_err().code, rtdb_cell_records::errors::POOL_NOT_EMPTY);
     cleared.adopt().await.unwrap();
     assert!(cleared.refuse().await.is_err());
     assert_eq!(closes().await.unwrap_err().code, rtdb_cell_records::errors::POOL_NOT_EMPTY, "the head is in this pool");
+}
+
+/// The destination never answers. The source takes the fenced head back and writes again, a late fence and a late adoption find
+/// the refusal, and a new move is free. Unrun.
+#[tokio::test]
+async fn a_fenced_source_takes_its_database_back() {
+    let m = AdmittedMove::new().await;
+    m.fence().await.unwrap();
+    assert!(!matches!(m.x.wake(m.db).await, Ok(Outcome::Writing { .. })), "nobody serves a fenced database");
+    let refused = m.refuse().await.unwrap();
+    assert!(matches!(&refused, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_records::errors::MOVE_CONFLICT.name));
+    assert_eq!(m.fence().await.unwrap_err().code, rtdb_cell_records::errors::MOVE_CONFLICT);
+    assert!(m.adopt().await.is_err());
+    assert_eq!(m.refuse().await.unwrap(), refused, "a retry hears the same");
+    m.abort().await;
+    assert_eq!(m.x.wake(m.db).await.unwrap(), Outcome::Writing { db: m.db });
+
+    let (_, authority) = admit_move(&m.registers, m.x.acts.cell(), &m.a, &m.b, m.db, 2).await;
+    let next = AdmittedMove { authority, ..m };
+    next.fence().await.unwrap();
+    next.adopt().await.unwrap();
+    assert!(next.refuse().await.is_err(), "the destination has it");
 }
 
 /// Where the control process of a [`StoppedMove`] stops.
@@ -316,6 +337,7 @@ struct StoppedMove {
     b: Pool,
     db: Db,
     desk: LifecycleDesk,
+    dispatch: Arc<StoppingDispatch>,
     caller: CallerScope,
     key: ReceiptKey,
     request: LifecycleRequest,
@@ -353,7 +375,7 @@ impl StoppedMove {
         assert_eq!((&found.source.pool, &found.to), (&a, &b));
         assert_eq!(found.order, rtdb_cell_records::records::Relocation::Lifecycle(key.clone()));
         let found = found.clone();
-        Self { registers, x, y, a, b, db, desk, caller, key, request, found }
+        Self { registers, x, y, a, b, db, desk, dispatch, caller, key, request, found }
     }
 
     async fn resume(&self, now_millis: i64) -> Result<()> {
@@ -389,6 +411,27 @@ async fn a_move_whose_control_process_stopped_is_finished_without_its_client() {
         m.assert_moved().await;
         assert!(matches!(m.retry().await.unwrap(), LifecycleOutcome::PoolMoved { to_pool, .. } if to_pool == m.b), "{stop:?}");
     }
+}
+
+/// No node of the destination can adopt. The recovery gives the database back to its source, and the client hears that its Move
+/// is refused. Where the adoption landed and only its answer is lost, the recovery finishes the move. Unrun.
+#[tokio::test]
+async fn a_stopped_move_that_nobody_adopts_is_given_back() {
+    let m = StoppedMove::new(Stop::BeforeAdoption).await;
+    *m.dispatch.stop.lock() = Stop::BeforeAdoption;
+    m.resume(2).await.unwrap();
+    let records = m.registers.control_records();
+    assert!(records.recover_moves_page(m.x.acts.cell(), None).await.unwrap().unfinished.is_empty());
+    assert_eq!(records.read_named_route(m.x.acts.cell(), "n").await.unwrap().unwrap().value.pool, m.a);
+    assert!(matches!(m.retry().await.unwrap(), LifecycleOutcome::Refused { .. }));
+    assert_eq!(m.x.wake(m.db).await.unwrap(), Outcome::Writing { db: m.db });
+
+    let landed = StoppedMove::new(Stop::BeforeReceipt).await;
+    *landed.dispatch.stop.lock() = Stop::BeforeReceipt;
+    assert!(landed.resume(2).await.is_err(), "an unanswered adoption is not told as refused");
+    *landed.dispatch.stop.lock() = Stop::Never;
+    landed.resume(3).await.unwrap();
+    landed.assert_moved().await;
 }
 
 /// The recovery and the client's retry run at the same time, each some turns behind the other. Both finish the one move, and

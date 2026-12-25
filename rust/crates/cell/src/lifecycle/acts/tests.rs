@@ -380,6 +380,10 @@ impl HeadAuthority for Trace {
             SealOp::PrepareMove { .. } => {
                 self.events.lock().push(format!("prepare-move:v{}", state.0));
             }
+            SealOp::RefuseMove { .. } => {
+                state.0 += 1;
+                self.events.lock().push(format!("refuse-move:v{}", state.0));
+            }
             SealOp::Adopt { from_pool, .. } => {
                 state.0 += 1;
                 state.2 = self.carried.lock().clone();

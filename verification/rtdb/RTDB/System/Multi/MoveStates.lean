@@ -16,7 +16,8 @@ Production correspondence (shell rules `route-journal`, by reading except for th
   once it armed what the head owes, so a published move needs no arming.
 - `publish`, `mark`, `release`: `settle_route` with `publish_route_move`, `MarkMoved` and `release_route_move`.
 - `refuse`, `abort`: `LifecycleActs::refuse_move`, which decides by `moveRefusal` (link area `seat_ownership`), and
-  `abort_admitted_move`. Every head that selects a move refuses the read that a refusal starts with.
+  `abort_admitted_move`. A refusal over a fenced head is one write of `PoolHeads::refuse_move`: it takes the fence off, marks
+  the move on the head and replaces the version that an adoption would replace. Over an adopted head it fails.
 - `quarantine`: `judge_incident` takes the fence off a source and leaves an adopted head to its move.
 - `finish`: an End by a drop, a seal or a declared loss. No End replaces a head that selects a move.
 - `write`: any other write of the head. `later`: a later move, whose own refusal replaces the mark of this one.
@@ -27,7 +28,7 @@ set_option autoImplicit false
 
 namespace RTDB.System.Multi.MoveStates
 
-open RTDB.System.Multi.Succession (moveRefusal)
+open RTDB.System.Multi.Succession (MoveStep moveRefusal)
 
 /-- What the head selects of this move. -/
 inductive Selected where
@@ -67,6 +68,12 @@ inductive Act where
   | quarantine | clear | finish | write | later
   deriving DecidableEq
 
+/-- The step of this move that the head selects, as `MoveFence::open` reads it. -/
+def Selected.moveStep : Selected → Option MoveStep
+  | .free => none
+  | .fenced => some .fenced
+  | .adopted => some .adopted
+
 def step (s : State) : Act → State
   | .check =>
     if s.head = .free ∧ s.standing = .clear ∧ s.retired = false ∧ s.route = .admitted then { s with pending := true } else s
@@ -78,10 +85,10 @@ def step (s : State) : Act → State
     if s.route = .published ∧ s.head ≠ .fenced then { s with head := .free, pending := false, marked := true } else s
   | .release => if s.marked = true ∧ s.route = .published then { s with route := .completed } else s
   | .refuse =>
-    if s.head = .free ∧ s.route = .admitted then
-      match moveRefusal (decide (s.standing = .ended)) s.retired (decide (s.standing = .quarantined)) with
+    if s.route = .admitted then
+      match moveRefusal (decide (s.standing = .ended)) s.retired (decide (s.standing = .quarantined)) s.head.moveStep with
       | .refused => { s with refused := true }
-      | .retire => { s with retired := true, pending := false, refused := true }
+      | .retire => { s with head := .free, retired := true, pending := false, refused := true }
       | .stands => s
     else s
   | .abort => if s.refused = true ∧ s.route = .admitted then { s with route := .returned } else s
@@ -222,6 +229,54 @@ theorem an_adopted_move_waits_for_a_retry {s : State} (held : s.head = .adopted)
     have more := ih one.1 fun hlater among => alone hlater (by simp [among])
     exact ⟨more.1, more.2.trans one.2⟩
 
+/-! ## The way back from a fence
+
+A fenced head serves nobody. Three things make the way back safe. The adoption and the refusal replace the same version of the
+head, so only one of them lands. The write that takes the fence off also marks the move, so no late fence takes the head
+again. The route goes back only after that write (`abort` needs `refused`). -/
+
+/-- **A fenced head can always be taken back.** One refusal frees the head in its source with the standing that it had, no
+later check, fence or adoption of the move does anything, and the route can go back. -/
+theorem a_fenced_head_is_taken_back {s : State} (kept : sound s = true) (fenced : s.head = .fenced) :
+    (step s .refuse).head = .free ∧ (step s .refuse).moved = false ∧ (step s .refuse).standing = s.standing ∧
+      (step s .refuse).refused = true ∧ step (step s .refuse) .check = step s .refuse ∧
+      step (step s .refuse) .fence = step s .refuse ∧ step (step s .refuse) .adopt = step s .refuse ∧
+      (step (step s .refuse) .abort).route = .returned := by
+  have all : (everyState fun s => decide (sound s = true → s.head = .fenced →
+      (step s .refuse).head = .free ∧ (step s .refuse).moved = false ∧ (step s .refuse).standing = s.standing ∧
+        (step s .refuse).refused = true ∧ step (step s .refuse) .check = step s .refuse ∧
+        step (step s .refuse) .fence = step s .refuse ∧ step (step s .refuse) .adopt = step s .refuse ∧
+        (step (step s .refuse) .abort).route = .returned)) = true := by decide +kernel
+  exact of_decide_eq_true (of_everyState all s) kept fenced
+
+/-- **An adopted head is never taken back.** A refusal that comes after the adoption changes nothing. -/
+theorem a_refusal_after_the_adoption_changes_nothing (s : State) (adopted : s.head = .adopted) : step s .refuse = s := by
+  by_cases admitted : s.route = .admitted <;> simp [step, admitted, adopted, Selected.moveStep, moveRefusal]
+
+/-- **Control.** A way back that takes the fence off and leaves no mark. -/
+def stepUnmarkedBack (s : State) : Act → State
+  | .refuse => if s.head = .fenced ∧ s.route = .admitted then { s with head := .free, refused := true } else step s .refuse
+  | act => step s act
+
+/-- Another desk fences the head again before the first one drops the route. Then the head stays fenced for a move that the
+route does not know. -/
+theorem an_unmarked_way_back_strands_the_head :
+    ([Act.check, .fence, .refuse, .check, .fence, .abort].foldl stepUnmarkedBack start).head = .fenced ∧
+      ([Act.check, .fence, .refuse, .check, .fence, .abort].foldl stepUnmarkedBack start).route = .returned ∧
+      place [.check, .fence, .refuse, .check, .fence, .abort] = (.free, .returned) := by
+  decide +kernel
+
+/-- **Control.** A way back that also takes an adopted head. -/
+def stepBackFromAdopted (s : State) : Act → State
+  | .refuse => if s.head = .adopted then { s with head := .free, retired := true, refused := true } else step s .refuse
+  | act => step s act
+
+/-- The route goes back to the source, and the head is in the destination. -/
+theorem a_way_back_from_an_adopted_head_splits_the_move :
+    ([Act.check, .fence, .adopt, .refuse, .abort].foldl stepBackFromAdopted start).moved = true ∧
+      ([Act.check, .fence, .adopt, .refuse, .abort].foldl stepBackFromAdopted start).route = .returned := by
+  decide +kernel
+
 /-! ## The refusal that a clearance undid -/
 
 /-- **Control (A).** A refusal that rests on the quarantine alone and leaves no mark on the head. -/
@@ -249,5 +304,9 @@ theorem an_unmarked_refusal_strands_the_head :
 #print axioms one_retry_ends_a_stopped_move
 #print axioms an_adopted_move_waits_for_a_retry
 #print axioms an_unmarked_refusal_strands_the_head
+#print axioms a_fenced_head_is_taken_back
+#print axioms a_refusal_after_the_adoption_changes_nothing
+#print axioms an_unmarked_way_back_strands_the_head
+#print axioms a_way_back_from_an_adopted_head_splits_the_move
 
 end RTDB.System.Multi.MoveStates
