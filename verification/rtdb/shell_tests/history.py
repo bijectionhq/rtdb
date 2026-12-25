@@ -1227,6 +1227,15 @@ class HistoryShellTests(ShellCase):
             ("enumerate_places(roots).await?",),
         )
         self.check_rejected_replacements(
+            "automatic-expiry", "the sweep waits after a failure by the monotonic clock",
+            "Some(self.options.monotonic.now().saturating_add(wait))", ("Some(self.options.wall.now().saturating_add(wait))",),
+        )
+        for law, pause in (
+            ("the seeding of a bound waits after a failure by the monotonic clock", "self.bound_seed.retry_at = Some(self.options."),
+            ("the reclamation of a bound waits after a failure by the monotonic clock", "self.bound_reclaim.retry_at = Some(self.options."),
+        ):
+            self.check_rejected_replacements("automatic-expiry", law, pause + "monotonic.now()", (pause + "wall.now()",))
+        self.check_rejected_replacements(
             "automatic-expiry", "the row expiry due is armed before the group with the first expiring row takes its place in the log",
             "Box::pin(self.invite_row_expiry(row)).await;", ("let _ = row;",),
         )

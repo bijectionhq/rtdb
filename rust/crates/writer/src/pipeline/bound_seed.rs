@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use logkeeper_contract::effects::Tick;
 use rtdb_tx::{record_effect::Effect, request::RequestKind, transact::ResolvedTransact, typed::cells};
 use rtdb_typed::{bound::{self, SeedRow}, model::Defined, submit::{BoundSeedPage, Evidence, SEED_PAGE_SIZE, SWEEP_PAGE_SIZE}};
 use rtdb_catalog::Admission;
@@ -12,7 +13,7 @@ use rtdb_fold_persisted::persisted::{KeySeek, seek_ranges};
 use rtdb_format::event::StoredEvent;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TypedRange}};
 
-use super::{Role, WriterCore, bound_reclaim::after, expiry::CLOCK_RETRY_MICROS};
+use super::{Role, WriterCore, bound_reclaim::after, expiry::CLOCK_RETRY};
 
 /// The least time between two pages that go ahead of fresh writes.
 pub(super) const TURN: Duration = Duration::from_millis(20);
@@ -21,7 +22,8 @@ pub(super) const TURN: Duration = Duration::from_millis(20);
 pub(super) struct BoundSeeding {
     /// A seed may be unfinished. Only a walk of every row of `sys.bound_seeds` that finds none clears it.
     armed: bool,
-    retry_at: Option<i64>,
+    /// A failed page is tried again then. The wall clock can fall back, and would make this wait longer.
+    retry_at: Option<Tick>,
     /// The key of `sys.bound_seeds` the walk continues from.
     from: Vec<u8>,
 }
@@ -43,12 +45,11 @@ impl WriterCore {
         if !self.bound_seed.armed || !matches!(self.role(), Role::Writer(_)) || self.require_admitted(RequestKind::Write).is_err() {
             return None;
         }
-        let wait = self.bound_seed.retry_at.map_or(0, |at| at.saturating_sub(self.options.wall.now().as_micros()).max(0));
-        Some(Duration::from_micros(wait as u64))
+        Some(self.bound_seed.retry_at.map_or(Duration::ZERO, |at| at.saturating_duration_since(self.options.monotonic.now())))
     }
 
     pub(in crate::pipeline) fn defer_bound_seed(&mut self) {
-        self.bound_seed.retry_at = Some(self.options.wall.now().as_micros().saturating_add(CLOCK_RETRY_MICROS));
+        self.bound_seed.retry_at = Some(self.options.monotonic.now().saturating_add(CLOCK_RETRY));
     }
 
     /// Counts the next page of one unfinished seed. Answers whether it appended.

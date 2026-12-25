@@ -4,18 +4,20 @@
 
 use std::{sync::Arc, time::Duration};
 
+use logkeeper_contract::effects::Tick;
 use rtdb_tx::{record_effect::Effect, request::RequestKind, transact::ResolvedTransact};
 use rtdb_typed::{bound::{self, BOUND_PLACE, GENERATION_PREFIX}, model::TableName, submit::{Evidence, LedgerRow, SWEEP_PAGE_SIZE}};
 use rtdb_value::{coord::HOME_OWNER, error::{Anomaly, Result}};
 
-use super::{Role, WriterCore, expiry::{CLOCK_RETRY_MICROS, expiry_keys}};
+use super::{Role, WriterCore, expiry::{CLOCK_RETRY, expiry_keys}};
 
 /// Where the writer's walk over the ended generations stands. It is not durable: an opened writer walks from the start.
 #[derive(Default)]
 pub(super) struct BoundReclaim {
     /// An end row may exist. Only a walk of every key of `sys.bound_ends` that finds none clears it.
     armed: bool,
-    retry_at: Option<i64>,
+    /// A failed page is tried again then. The wall clock can fall back, and would make this wait longer.
+    retry_at: Option<Tick>,
     /// The key of `sys.bound_ends` the walk continues from.
     ends: Vec<u8>,
     walk: Option<Walk>,
@@ -61,12 +63,11 @@ impl WriterCore {
         if !self.bound_reclaim.armed || !matches!(self.role(), Role::Writer(_)) || self.require_admitted(RequestKind::Write).is_err() {
             return None;
         }
-        let wait = self.bound_reclaim.retry_at.map_or(0, |at| at.saturating_sub(self.options.wall.now().as_micros()).max(0));
-        Some(Duration::from_micros(wait as u64))
+        Some(self.bound_reclaim.retry_at.map_or(Duration::ZERO, |at| at.saturating_duration_since(self.options.monotonic.now())))
     }
 
     pub(in crate::pipeline) fn defer_bound_reclaim(&mut self) {
-        self.bound_reclaim.retry_at = Some(self.options.wall.now().as_micros().saturating_add(CLOCK_RETRY_MICROS));
+        self.bound_reclaim.retry_at = Some(self.options.monotonic.now().saturating_add(CLOCK_RETRY));
     }
 
     /// Reads one page of keys and deletes the ledger rows among them. Answers whether it appended. The walk advances only once the

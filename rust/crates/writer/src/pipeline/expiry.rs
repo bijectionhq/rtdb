@@ -25,7 +25,7 @@ impl WriterCore {
 }
 
 /// Delay before retrying a failed seek/append or checking a keeper clock behind the local wall clock.
-pub const CLOCK_RETRY_MICROS: i64 = 1_000_000;
+pub(super) const CLOCK_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub fn expiry_indexes(head: &HeadState) -> impl Iterator<Item = &TableRef> {
     let snapshot = head.snapshot();

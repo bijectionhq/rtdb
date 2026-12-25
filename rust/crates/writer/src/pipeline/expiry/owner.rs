@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 
-use logkeeper_contract::{Refusal as LogRefusal, WriteError};
+use logkeeper_contract::{Refusal as LogRefusal, WriteError, effects::Tick};
 use rtdb_fold_persisted::HeadState;
 use rtdb_row_deadlines::{ExpiryDeadline, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;
@@ -10,21 +10,22 @@ use rtdb_typed::{model::TableName, seek, submit::{Evidence, ExpiryEntry, Refusal
 use rtdb_tx::request::RequestKind;
 use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}};
 
-use super::{CLOCK_RETRY_MICROS, WriterCore, expiry_indexes, expiry_keys, sweep_error};
+use super::{CLOCK_RETRY, WriterCore, expiry_indexes, expiry_keys, sweep_error};
 use crate::pipeline::{Role, writer::fewer_rows};
 
 #[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero page does not build.")]
 const PAGE: NonZeroUsize = NonZeroUsize::new(SWEEP_PAGE_SIZE).unwrap();
 
 /// How long the sweep waits before it tries an entry again that alone fits no record or no memory.
-const STUCK_RETRY_MICROS: i64 = 60_000_000;
+const STUCK_RETRY: Duration = Duration::from_secs(60);
 
 /// Passive timer state owned by the unsharded writer.
 /// A retired arm may leave an earlier wake, which the time index resolves at that wake.
 #[derive(Clone, Default)]
 pub(in crate::pipeline) struct OwnerExpiry {
     next: Option<i64>,
-    retry_at: Option<i64>,
+    /// The sweep waits until then after a failure. The wall clock can fall back, and would make this wait longer.
+    retry_at: Option<Tick>,
     /// The last due entry that alone fits no record or no memory. The sweep goes on behind it, and starts over once nothing due is left there.
     stuck: Option<ExpiryDeadline>,
     invitation: super::ExpiryInvitation,
@@ -62,14 +63,15 @@ impl WriterCore {
             return None;
         }
         let at = self.row_expiry_due()?;
-        let at = self.row_expiry.retry_at.map_or(at, |retry| at.max(retry));
-        Some(Duration::from_micros(at.saturating_sub(self.options.wall.now().as_micros()).max(0) as u64))
+        let due = Duration::from_micros(at.saturating_sub(self.options.wall.now().as_micros()).max(0) as u64);
+        let retry = self.row_expiry.retry_at.map_or(Duration::ZERO, |at| at.saturating_duration_since(self.options.monotonic.now()));
+        Some(due.max(retry))
     }
 
-    pub(in crate::pipeline) fn defer_row_expiry(&mut self) { self.defer_row_expiry_by(CLOCK_RETRY_MICROS); }
+    pub(in crate::pipeline) fn defer_row_expiry(&mut self) { self.defer_row_expiry_by(CLOCK_RETRY); }
 
-    fn defer_row_expiry_by(&mut self, micros: i64) {
-        self.row_expiry.retry_at = Some(self.options.wall.now().as_micros().saturating_add(micros));
+    fn defer_row_expiry_by(&mut self, wait: Duration) {
+        self.row_expiry.retry_at = Some(self.options.monotonic.now().saturating_add(wait));
     }
 
     /// Goes on behind an entry that alone fits no record, after a pause, because its neighbours can be as large. Its row stays
@@ -166,7 +168,7 @@ impl WriterCore {
             index.automatic_expiry_page(roots, through, PAGE, self.row_expiry.stuck.as_ref()).await?
         };
         if deadlines.is_empty() && self.row_expiry.stuck.take().is_some() {
-            self.defer_row_expiry_by(STUCK_RETRY_MICROS);
+            self.defer_row_expiry_by(STUCK_RETRY);
             return Ok(false);
         }
         let wrote = if deadlines.is_empty() {

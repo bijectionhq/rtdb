@@ -3815,6 +3815,25 @@ async fn a_keeper_whose_clock_runs_ahead_never_brings_an_after_t_action_forward(
 }
 
 #[tokio::test]
+async fn a_wall_clock_that_falls_back_makes_no_pause_longer() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000_000);
+    writer.bound_seed.restart();
+    writer.bound_reclaim.restart();
+    writer.row_expiry.arm(500);
+    writer.defer_bound_seed();
+    writer.defer_bound_reclaim();
+    writer.defer_row_expiry();
+    writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(1_000);
+    for delay in [writer.bound_seed_delay(), writer.bound_reclaim_delay(), writer.row_expiry_delay()] {
+        assert!(delay.unwrap() <= Duration::from_secs(1));
+    }
+}
+
+#[tokio::test]
 async fn witness_straddling_not_before_returns_window_pending_without_receipt_and_commits_once_lo_reaches_bound() {
     let cell = Cell::new();
     let log = Mem::new();
