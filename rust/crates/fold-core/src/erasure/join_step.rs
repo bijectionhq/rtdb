@@ -49,6 +49,11 @@ pub open spec fn joined<K, V, F: Fn(V, V) -> bool>(after: Map<K, V>, ours: Map<K
 /// One of the first `upto` entries of a walk has this key.
 pub(super) open spec fn met<K, V>(all: Seq<(&K, &V)>, upto: int, key: K) -> bool { exists|i: int| 0 <= i < upto && *(#[trigger] all[i]).0 == key }
 
+/// The list has this entry.
+pub(super) open spec fn among<K, V>(list: Seq<(&K, &V)>, key: K, value: V) -> bool {
+    exists|i: int| 0 <= i < list.len() && *(#[trigger] list[i]).0 == key && *list[i].1 == value
+}
+
 /// A walk of a map meets each of its entries.
 pub(super) open spec fn walks<K, V>(all: Seq<(&K, &V)>, map: Map<K, V>) -> bool {
     &&& forall|k: int| 0 <= k < all.len() ==> map.contains_key(*(#[trigger] all[k]).0) && map[*all[k].0] == *all[k].1
@@ -253,6 +258,73 @@ pub(super) fn lacks<K: Ord, V, W>(held: &BTreeMap<K, W>, asked: &BTreeMap<K, V>)
     false
 }
 
+/// Every entry of `asked` whose key `held` lacks, ascending, and no other entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    sound(held) && sound(asked) ==> {
+        &&& forall|key: K| #[trigger] asked@.contains_key(key) && !held@.contains_key(key) ==> among(out@, key, asked@[key])
+        &&& forall|i: int| 0 <= i < out@.len() ==> {
+            &&& asked@.contains_key(*(#[trigger] out@[i]).0) && !held@.contains_key(*out@[i].0)
+            &&& asked@[*out@[i].0] == *out@[i].1
+        }
+    },
+))]
+pub(super) fn all_lacking<'a, K: Ord, V, W>(held: &BTreeMap<K, W>, asked: &'a BTreeMap<K, V>) -> Vec<(&'a K, &'a V)> {
+    let entries = asked.iter();
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost all = entries.remaining();
+        let ghost kept = sound(held) && sound(asked);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { if kept { pairs_walk(all, asked@); } }
+    let mut lacking: Vec<(&'a K, &'a V)> = Vec::new();
+    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+        invariant
+            iter.seq() == all,
+            kept ==> {
+                &&& walks(all, asked@)
+                &&& forall|k: int| 0 <= k < iter.index@ && !held@.contains_key(*(#[trigger] all[k]).0)
+                    ==> among(lacking@, *all[k].0, *all[k].1)
+                &&& forall|i: int| 0 <= i < lacking@.len() ==> {
+                    &&& asked@.contains_key(*(#[trigger] lacking@[i]).0) && !held@.contains_key(*lacking@[i].0)
+                    &&& asked@[*lacking@[i].0] == *lacking@[i].1
+                }
+            },
+    ))]
+    for (key, value) in entries {
+        let known = match held.get(key) { Some(_) => true, None => false };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost was = lacking@; }
+        if !known { lacking.push((key, value)); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if kept {
+                let next = iter.index@ as int;
+                assert(*all[next].0 == *key && *all[next].1 == *value);
+                if !known { assert(lacking@[was.len() as int] == (key, value)); }
+                assert forall|k: int| 0 <= k < next + 1 && !held@.contains_key(*(#[trigger] all[k]).0)
+                    implies among(lacking@, *all[k].0, *all[k].1) by {
+                    if k < next {
+                        let i = choose|i: int| 0 <= i < was.len() && *(#[trigger] was[i]).0 == *all[k].0 && *was[i].1 == *all[k].1;
+                        assert(lacking@[i] == was[i]);
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if kept {
+            assert forall|key: K| #[trigger] asked@.contains_key(key) && !held@.contains_key(key)
+                implies among(lacking@, key, asked@[key]) by {
+                let k = choose|k: int| 0 <= k < all.len() && *(#[trigger] all[k]).0 == key;
+                assert(asked@.contains_key(*all[k].0));
+            }
+        }
+    }
+    lacking
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -264,5 +336,13 @@ mod tests {
         assert_eq!(both(further), BTreeMap::from([(1, 10), (2, 21), (3, 30)]));
         assert_eq!(both(|coming, held| coming < held), BTreeMap::from([(1, 10), (2, 20), (3, 30)]));
         assert!(lacks(&mine, &theirs) && !lacks(&both(further), &theirs));
+    }
+
+    #[test]
+    fn each_lacking_entry_is_listed_in_order() {
+        let asked: BTreeMap<_, _> = [(1, 'a'), (2, 'b'), (3, 'c')].into();
+        let held: BTreeMap<_, _> = [(2, ()), (4, ())].into();
+        assert_eq!(all_lacking(&held, &asked), [(&1, &'a'), (&3, &'c')]);
+        assert!(all_lacking(&asked, &asked).is_empty());
     }
 }

@@ -571,7 +571,7 @@ class TransactionShellTests(ShellCase):
     def test_unsharded_admission_uses_the_committed_family_mask_without_resolution(self):
         for shell, law, original, mutants in (
             ("erased-units", "a family erase is owed until the reading database's own ledger resolves it, and an ancestor's resolution is not its own (R5c)",
-             "self.family.iter().filter(|(erase, _)| !self.resolved.contains_key(*erase))", ("self.family.iter()",)),
+             "all_lacking(&self.resolved, &self.family).into_iter()\n            .map(", ("self.family.iter()\n            .map(",)),
             ("erased-units", "fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)",
              "        self.settle_confirmed_read().await?;\n        Ok(read)",
              ("        Ok(read)",)),

@@ -23,7 +23,9 @@
     "proof::laws::no_mask_is_lost": "verification/verus/mask_join/laws.rs",
     "proof::laws::a_closed_unit_keeps_its_earliest_deadline": "verification/verus/mask_join/laws.rs",
     "proof::laws::what_was_retired_stays_retired": "verification/verus/mask_join/laws.rs",
-    "proof::laws::a_joined_ledger_is_not_missed": "verification/verus/mask_join/laws.rs"
+    "proof::laws::a_joined_ledger_is_not_missed": "verification/verus/mask_join/laws.rs",
+    "proof::join_step::all_lacking": "rust/crates/fold-core/src/erasure/join_step.rs",
+    "proof::laws::the_list_and_the_question_agree": "verification/verus/mask_join/laws.rs"
   },
   "controls": {
     "the_later_deadline_wins": {
@@ -260,6 +262,57 @@
         {
           "file": "verification/verus/mask_join/laws.rs",
           "function": "a_joined_ledger_is_not_missed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_owed_erase_is_not_listed": {
+      "defect": "The first erase that a member owes is left out of the list of those that it resolves.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "if !known { lacking.push((key, value)); }",
+          "replace": "if !known && lacking.len() > 0 { lacking.push((key, value)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "all_lacking",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_resolved_erase_is_listed": {
+      "defect": "An erase that is resolved is listed as owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "find": "if !known { lacking.push((key, value)); }",
+          "replace": "lacking.push((key, value));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/join_step.rs",
+          "function": "all_lacking",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_law_lists_the_other_way": {
+      "defect": "The law lists the resolutions that no erase asked for.",
+      "mutate": [
+        {
+          "file": "verification/verus/mask_join/laws.rs",
+          "find": "let listed = all_lacking(resolved, family);",
+          "replace": "let listed = all_lacking(family, resolved);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/mask_join/laws.rs",
+          "function": "the_list_and_the_question_agree",
           "category": "assertion failed"
         }
       ]

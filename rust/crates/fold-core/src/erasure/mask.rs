@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_bounds::{ClosedDependencies, row_bound}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, earlier, further, join, lacks, later, note, sooner, wider}, mark_step::EraseMark, mask_step::{Slot, reaches}, missed_step::{Unrecorded, earliest_in, earliest_of, mark_span, missed_spans, span_deadline}};
+use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_bounds::{ClosedDependencies, row_bound}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, all_lacking, earlier, further, join, lacks, later, note, sooner, wider}, mark_step::EraseMark, mask_step::{Slot, reaches}, missed_step::{Unrecorded, earliest_in, earliest_of, mark_span, missed_spans, span_deadline}};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -620,9 +620,7 @@ impl LineageErasures {
     /// Whether a lineage closure can stand in for the local anchor's closure.
     /// An inherited mask still awaiting its member resolution cannot close the member's anchor.
     pub fn closes_on_member(&self, unit: &[u8; 32]) -> bool {
-        self.closed.contains_key(unit) && !self.family.iter().any(|(key, units)| {
-            !self.resolved.contains_key(key) && units.contains(unit)
-        })
+        self.closed.contains_key(unit) && !all_lacking(&self.resolved, &self.family).into_iter().any(|(_, units)| units.contains(unit))
     }
 
     /// The writer's private read of versions for an exact family resolution.
@@ -750,7 +748,7 @@ impl LineageErasures {
     /// resolved yet, oldest issuer position first within each issuer: each still owes the versions of its own history
     /// carrying one of its units their masking and purge. One of its own is among them while its rows are owed.
     pub fn unresolved(&self) -> Vec<FamilyErase> {
-        self.family.iter().filter(|(erase, _)| !self.resolved.contains_key(*erase))
+        all_lacking(&self.resolved, &self.family).into_iter()
             .map(|(&(issuer, position), units)| FamilyErase { issuer, position, units: units.0.iter().copied().collect() })
             .collect()
     }

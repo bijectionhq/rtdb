@@ -32,7 +32,7 @@
       ],
       "require": {
         "a root cut before the resolution leaves the pending units open and applies every other mask": "pub\\s+fn\\s+before_resolution\\(&self,\\s*posts_units:\\s*impl\\s+Fn\\(&TableRef\\)\\s*->\\s*bool\\)\\s*->\\s*Self\\s*\\{\\s*self\\.for_family_resolution_reads\\(posts_units\\)\\.lasting\\(\\)\\.into_owned\\(\\)\\s*\\}",
-        "E.9 a pending lineage mask does not substitute for the member's closure": "pub\\s+fn\\s+closes_on_member\\(\\&self,\\s+unit:\\s+\\&\\[u8;\\s+32\\]\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.closed\\.contains_key\\(unit\\)\\s+\\&\\&\\s+!self\\.family\\.iter\\(\\)\\.any\\(\\|\\(key,\\s*units\\)\\|\\s*\\{\\s*!self\\.resolved\\.contains_key\\(key\\)\\s*&&\\s*units\\.contains\\(unit\\)\\s*\\}\\)\\s*\\}"
+        "E.9 a pending lineage mask does not substitute for the member's closure": "pub\\s+fn\\s+closes_on_member\\(\\&self,\\s+unit:\\s+\\&\\[u8;\\s+32\\]\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.closed\\.contains_key\\(unit\\)\\s+\\&\\&\\s+!all_lacking\\(&self\\.resolved, &self\\.family\\)\\.into_iter\\(\\)\\.any\\(\\|\\(_, units\\)\\| units\\.contains\\(unit\\)\\)\\s*\\}"
       }
     }
   ]

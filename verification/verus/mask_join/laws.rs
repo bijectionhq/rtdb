@@ -1,7 +1,7 @@
 //! What the masks of a chain of ledgers hold, once they are joined.
 
 use crate::byte_order_keys::arrays_are_ordered;
-use crate::join_step::{at, further, join, joined, lacks, sooner, sound, wider};
+use crate::join_step::{all_lacking, among, at, further, join, joined, lacks, sooner, sound, wider};
 use crate::mark_step::EraseMark;
 use crate::timestamp::Timestamp;
 use std::collections::BTreeMap;
@@ -90,6 +90,24 @@ fn a_joined_ledger_is_not_missed(held: &mut BTreeMap<[u8; 32], Timestamp>, other
         }
     }
     assert(!missed);
+}
+
+/// MASK-JOIN-5: masks that owe nothing list nothing, and masks that list nothing owe nothing. So the question whether an erase
+/// is unresolved and the list of the unresolved ones never differ.
+fn the_list_and_the_question_agree(resolved: &BTreeMap<[u8; 16], u64>, family: &BTreeMap<[u8; 16], u64>)
+    requires btree_map_inv(resolved), btree_map_inv(family),
+{
+    proof { arrays_are_ordered::<16>(); }
+    let owes = lacks(resolved, family);
+    let listed = all_lacking(resolved, family);
+    proof {
+        if owes {
+            let erase = choose|erase: [u8; 16]| #[trigger] family@.contains_key(erase) && !resolved@.contains_key(erase);
+            assert(among(listed@, erase, family@[erase]));
+        }
+        if listed@.len() > 0 { assert(family@.contains_key(*listed@[0].0)); }
+    }
+    assert(owes == (listed@.len() > 0));
 }
 
 }
