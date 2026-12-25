@@ -13003,3 +13003,13 @@ verification/verus/stamp_run/proof.rs	stamp_run	verus	keep	r-w1-core	In which or
 rust/crates/writer/src/pipeline/restore/stamp_run.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
 rust/crates/effects/src/plan/contract.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
 rust/crates/writer/src/pipeline/restore.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
+verification/verus/drain_run/area.json	-	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
+verification/verus/drain_run/area.json	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
+verification/verus/drain_run/laws.rs	-	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
+verification/verus/drain_run/laws.rs	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
+verification/verus/drain_run/proof.rs	-	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
+verification/verus/drain_run/proof.rs	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
+rust/crates/effects/src/plan/contract.rs	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
+rust/crates/writer/src/pipeline/flush/drain_run.rs	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
+rust/crates/writer/src/pipeline/flush/root_basis.rs	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
+rust/crates/writer/src/pipeline/flush.rs	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active

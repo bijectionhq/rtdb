@@ -20,7 +20,7 @@ use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
 use self::derived_step::{PlanningRoot, keeps_judgement};
 use self::root_basis::{
-    Again, NewestImage, ParkCheck, ParkedHead, Policy, SealedTip, answers_for, certifies_cut, completes_now, holds_object, park_check, repeats,
+    Again, NewestImage, ParkedHead, Policy, SealedTip, answers_for, certifies_cut, completes_now, holds_object, repeats,
     stays_in_force, still_stands,
 };
 use self::root_place::Placed;
@@ -61,6 +61,7 @@ mod commit_step;
 mod cut_root;
 mod derived_run;
 mod derived_step;
+mod drain_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod drop_scope;
 mod idle_root;
@@ -1805,12 +1806,7 @@ impl FlushWriter<'_> {
     /// left in force as its `writer_history_floor`, then drops the segments it covers and collects: the half of a floor
     /// raise that lets the history below the floor go (spec/history.allium `RaiseFloor`).
     async fn publish_raised_floor(&mut self, writer_epoch: AppendAuthority) -> Result<Lsn> {
-        while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
-        let published = self.publish_current_root(writer_epoch).await?;
-        self.database.flush_read().arm_collect().await;
-        self.drop_covered_segments(writer_epoch).await?;
-        self.database.flush_read().collect_or_warn().await;
-        Ok(published)
+        self.run_drain(writer_epoch, drain_run::Why::Floor).await.map(|(at, _)| at)
     }
 
     pub(super) async fn publish_current_root(&mut self, writer_epoch: AppendAuthority) -> Result<Lsn> {
@@ -1989,34 +1985,67 @@ impl FlushWriter<'_> {
     }
 
     async fn park_as(&mut self, writer_epoch: AppendAuthority) -> Result<Parked> {
-        while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
-        if self.database.require_prefix()?.root_publishes.is_none() {
-            self.publish_current_root(writer_epoch).await?;
-        } else {
-            self.publish_catalog(writer_epoch).await?;
-        }
+        let (publish_at, root) = self.run_drain(writer_epoch, drain_run::Why::Park).await?;
+        let (frontier, through, root) = root.ok_or_else(misplaced_drain_step)?;
+        let (_, due) = self.database.erasure().due_report(false, Disposition::Parked).await?;
+        Ok(Parked { frontier, through, root, publish_at, due })
+    }
+
+    /// Carries out the steps of [`drain_run`]. Answers where the root was published, and for a park its frontier, the record that
+    /// it covers and its object.
+    async fn run_drain(&mut self, writer_epoch: AppendAuthority, why: drain_run::Why) -> Result<(Lsn, Option<(Version, Lsn, ObjectRef)>)> {
+        use drain_run::{Ask, Refusal, Told};
+        let Ok((end, _)) = drive(lent(drain_run::begin(why), self), |(ask, writer)| async move {
+            let told = match ask {
+                Ask::Flush => writer.flush_as(writer_epoch, Trigger::Park).await.map(|at| Told::Flushed(at.is_some())),
+                Ask::Look => writer.database.require_prefix().map(|state| Told::Rooted(state.root_publishes.is_some())),
+                Ask::Found => writer.publish_current_root(writer_epoch).await.map(|_| Told::Done),
+                Ask::Catch => writer.publish_catalog(writer_epoch).await.map(|_| Told::Done),
+                Ask::Judge => writer.parked_head().map(Told::Judged),
+                Ask::Publish => writer.publish_current_root(writer_epoch).await.map(|at| Told::Published(at.0)),
+                Ask::Confirm { at } => writer.confirm_root(at),
+                Ask::Arm { .. } => {
+                    writer.database.flush_read().arm_collect().await;
+                    Ok(Told::Done)
+                }
+                Ask::Drop { .. } => writer.drop_covered_segments(writer_epoch).await.map(|()| Told::Done),
+                Ask::Collect { .. } => {
+                    writer.database.flush_read().collect_or_warn().await;
+                    Ok(Told::Done)
+                }
+            };
+            Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), writer))
+        }).await;
+        let refused = |why: &'static str| Anomaly::from_code(crate::errors::PARKING, why);
+        end.map(|(at, root)| (Lsn(at), root)).map_err(|refusal| match refusal {
+            Refusal::Failed(error) => error,
+            Refusal::Unflushed => refused("Batches remain unflushed at the parked head"),
+            Refusal::NoRoot => refused("The database has no published root to park on"),
+            Refusal::Moved => refused("The catalog moved past its newest root"),
+            Refusal::Unapplied => Anomaly::from_code(crate::errors::PARKED_ROOT_UNAPPLIED, "The parked root did not apply"),
+            Refusal::Withheld => withheld_from_park(),
+            Refusal::Stray => misplaced_drain_step(),
+        })
+    }
+
+    fn parked_head(&self) -> Result<ParkedHead> {
         let state = self.database.require_prefix()?;
         let head = state.transactions.head();
-        let refused = |why: &'static str| Err(Anomaly::from_code(crate::errors::PARKING, why));
-        match park_check(ParkedHead {
+        Ok(ParkedHead {
             rows_wait: !head.live().last_writes().is_empty(), times_wait: !head.live().batch_times().is_empty(), cutting: state.cut.is_some(),
             root: state.root_publishes.as_ref().map(|(_, newest)| NewestImage {
                 complete: head.catalog().image_complete(newest.root_publish.frontier), current: state.names_newest_root(),
             }),
-        }) {
-            ParkCheck::Stands => {}
-            ParkCheck::Unflushed => return refused("Batches remain unflushed at the parked head"),
-            ParkCheck::NoRoot => return refused("The database has no published root to park on"),
-            ParkCheck::Moved => return refused("The catalog moved past its newest root"),
-        }
-        let at = self.publish_current_root(writer_epoch).await?;
-        let (_, newest) = self.database.require_prefix()?.root_publishes.as_ref().filter(|(_, newest)| newest.at == at)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::PARKED_ROOT_UNAPPLIED, "The parked root did not apply"))?;
-        let (frontier, through, root) = (newest.root_publish.frontier, Lsn(newest.root_publish.through.0), newest.root);
-        self.require_covered_root()?;
-        self.drop_covered_segments(writer_epoch).await?;
-        let (_, due) = self.database.erasure().due_report(false, Disposition::Parked).await?;
-        Ok(Parked { frontier, through, root, publish_at: at, due })
+        })
+    }
+
+    fn confirm_root(&self, at: u64) -> Result<drain_run::Told<(Version, Lsn, ObjectRef), Anomaly>> {
+        let newest = self.database.require_prefix()?.root_publishes.as_ref().map(|(_, newest)| newest);
+        Ok(drain_run::Told::Confirmed {
+            root: newest.filter(|newest| newest.at.0 == at)
+                .map(|newest| (newest.root_publish.frontier, Lsn(newest.root_publish.through.0), newest.root)),
+            withheld: self.database.withheld_root().is_some(),
+        })
     }
 
     /// Before a park cuts the root its Cold head publishes: where erase jobs are still owed, publishes a root whose
@@ -2031,8 +2060,7 @@ impl FlushWriter<'_> {
 
     fn require_covered_root(&self) -> Result<()> {
         if self.database.withheld_root().is_none() { return Ok(()); }
-        Err(Anomaly::from_code(crate::errors::PARKING,
-            "The erase jobs of the newest root neither ran nor could be armed; park again once they do"))
+        Err(withheld_from_park())
     }
 
     /// Publishes the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
@@ -2308,6 +2336,14 @@ impl DownwardWalk {
 fn misplaced_step() -> rtdb_log::segment_log::DropCoveredError {
     rtdb_log::segment_log::DropCoveredError::Evidence(
         Anomaly::from_code(crate::errors::FLUSH, "A step of the segment drops names a segment that nobody read"))
+}
+
+fn misplaced_drain_step() -> Anomaly {
+    Anomaly::from_code(crate::errors::FLUSH, "A step of writing the head down answered another one")
+}
+
+fn withheld_from_park() -> Anomaly {
+    Anomaly::from_code(crate::errors::PARKING, "The erase jobs of the newest root neither ran nor could be armed; park again once they do")
 }
 
 /// A step of a derived publication was asked before the one that it stands on.

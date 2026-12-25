@@ -1,0 +1,179 @@
+{
+  "summary": "The order in which a writer writes its whole head down, for a park or after its history floor rose. No log segment goes before a root through the head is published. A park judges the head after its last flush and names that root, and no erase job of it is left without an owner. After a raised floor the collection is due first.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs"
+  ],
+  "required_functions": {
+    "proof::drain_run::begin": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+    "proof::drain_run::DrainRun::step": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+    "proof::drain_run::a_segment_goes_only_below_a_published_root": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+    "proof::root_basis::park_check": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::laws::a_park_loses_no_row": "verification/verus/drain_run/laws.rs",
+    "proof::laws::a_raised_floor_leaves_its_collection_due": "verification/verus/drain_run/laws.rs"
+  },
+  "controls": {
+    "a_run_begins_with_the_root": {
+      "defect": "A run waits for the root of a head that it never flushed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "spare: FLUSHES, stage: Stage::Flushing }) }",
+          "replace": "spare: FLUSHES, stage: Stage::Publishing }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_park_skips_the_judgement": {
+      "defect": "A park publishes its root after any judgement, also with rows in no file.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "ParkCheck::Unflushed => Next::Done(Err(Refusal::Unflushed)),",
+          "replace": "ParkCheck::Unflushed => Next::Ask(Ask::Publish, DrainRun { why, spare, stage: Stage::Publishing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_park_drops_the_log_of_a_withheld_root": {
+      "defect": "A park lets its log go although an erase job of its root has no owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "root: Some(_), withheld: true }) => Next::Done(Err(Refusal::Withheld)),",
+          "replace": "root: Some(_), withheld: true }) if false => Next::Done(Err(Refusal::Withheld)),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "root: Some(root), withheld: false }) =>",
+          "replace": "root: Some(root), .. }) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_floor_drops_before_it_arms": {
+      "defect": "After a raised floor segments go before a collection is due.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "Why::Floor => Next::Ask(Ask::Arm { at }, DrainRun { why, spare, stage: Stage::Arming { at } }),",
+          "replace": "Why::Floor => Next::Ask(Ask::Drop { at }, DrainRun { why, spare, stage: Stage::Dropping { at, root: None } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "flushes_without_end": {
+      "defect": "A head that is never empty is flushed for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "spare: spare - 1, stage: Stage::Flushing",
+          "replace": "spare, stage: Stage::Flushing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_and_order_drop_unpublished": {
+      "defect": "The plan's own law lets a segment go while no root is known to be published.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "place == at && settled(self.why, at, root),",
+          "replace": "place == at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "function": "a_segment_goes_only_below_a_published_root",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_of_a_park_forgets_the_judgement": {
+      "defect": "The law asks for no judged head before the segments of a park go.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "Why::Park => may_park() && !unowned(at) &&",
+          "replace": "Why::Park => !unowned(at) &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drain_run/laws.rs",
+          "function": "a_park_loses_no_row",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "function": "a_segment_goes_only_below_a_published_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_of_a_floor_forgets_the_collection": {
+      "defect": "The law asks for no due collection after a raised floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "Why::Floor => armed(at),",
+          "replace": "Why::Floor => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drain_run/laws.rs",
+          "function": "a_raised_floor_leaves_its_collection_due",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "function": "a_segment_goes_only_below_a_published_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
