@@ -4599,6 +4599,7 @@
         "rust/crates/typed/src/query/tuple_expr/alike.rs",
         "rust/crates/typed/src/query/tuple_expr/value_order.rs",
         "rust/crates/typed/src/read/walk_ranges.rs",
+        "rust/crates/typed/src/read/window_rows.rs",
         "rust/crates/typed/src/reservation/book.rs",
         "rust/crates/typed/src/seek/posting.rs",
         "rust/crates/typed/src/seek/reach.rs",

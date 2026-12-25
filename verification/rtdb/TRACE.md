@@ -1717,6 +1717,7 @@ The table says what is registered. A run record says what passed.
 | [`widening`](../verus/widening/area.json) | 1 | 2 | `rust/crates/value/src/widening.rs` |
 | [`window_events`](../verus/window_events/area.json) | 1 | 2 | `rust/crates/database/src/feeds/window_events.rs` |
 | [`window_opening`](../verus/window_opening/area.json) | 4 | 2 | `rust/crates/tx/src/time_window/opening.rs` |
+| [`window_rows`](../verus/window_rows/area.json) | 5 | 4 | `rust/crates/typed/src/read/window_rows.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/typed/src/key_walk.rs`, `rust/crates/value/src/algebra/cut.rs`, `rust/crates/value/src/lex.rs`, `rust/crates/value/src/lex_native.rs`, `rust/crates/value/src/byte_order_keys.rs`, `rust/crates/value/src/index_key/bound.rs` |
 | [`window_target`](../verus/window_target/area.json) | 7 | 9 | `rust/crates/query-operators/src/window_target.rs` |
 | [`witness_floor`](../verus/witness_floor/area.json) | 19 | 24 | `rust/crates/log/src/signed_time/witness_step.rs` |
 | [`witness_line`](../verus/witness_line/area.json) | 7 | 6 | `rust/crates/tx/src/transact/adapter_resolve/witness_line.rs` |

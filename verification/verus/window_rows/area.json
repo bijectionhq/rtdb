@@ -1,0 +1,88 @@
+{
+  "summary": "The rows of one window of a page. The batch that a page shows stands in the order of its walk and holds no slice twice, or the page is refused. A window takes the staged rows of the reader up to its end and leaves the others to the next one, so each joins one window.",
+  "caller_sources": [
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed/src/read/primary.rs",
+    "rust/crates/database/src/feeds/adapter_read.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::window_rows::in_walk": "rust/crates/typed/src/read/window_rows.rs",
+    "proof::window_rows::split_staged": "rust/crates/typed/src/read/window_rows.rs",
+    "proof::window_rows::before_the_next": "rust/crates/typed/src/read/window_rows.rs",
+    "proof::window_rows::a_batch_tells_a_slice_once": "rust/crates/typed/src/read/window_rows.rs",
+    "proof::window_rows::a_window_cuts_once": "rust/crates/typed/src/read/window_rows.rs"
+  },
+  "controls": {
+    "a_slice_may_stand_twice": {
+      "defect": "A batch that holds one slice of a row twice is shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/window_rows.rs",
+          "find": "(after, Some(start))), Ordering::Less);",
+          "replace": "(after, Some(start))), Ordering::Less | Ordering::Equal);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/window_rows.rs",
+          "function": "in_walk",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_last_pair_is_not_compared": {
+      "defect": "The last row of a batch is shown wherever it stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/window_rows.rs",
+          "find": "while next < rows.len() {",
+          "replace": "while next + 1 < rows.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/window_rows.rs",
+          "function": "in_walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_past_the_frontier_is_told_early": {
+      "defect": "A staged row at the key that did not fit joins the window before it, and is shown again in the next.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/window_rows.rs",
+          "find": "&& (whole || !matches!",
+          "replace": "&& (true || !matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/window_rows.rs",
+          "function": "split_staged",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "a_descending_window_takes_the_rows_it_did_not_reach": {
+      "defect": "A descending page shows the staged rows below its window and leaves those within it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/window_rows.rs",
+          "find": "if reverse { (high, low) } else { (low, high) }",
+          "replace": "if !reverse { (high, low) } else { (low, high) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/window_rows.rs",
+          "function": "split_staged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -99,6 +99,8 @@ mod row_page;
 pub mod series;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod walk_ranges;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod window_rows;
 mod work;
 
 use aggregate_stop::next_start;

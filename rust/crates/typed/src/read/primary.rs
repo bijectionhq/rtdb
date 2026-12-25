@@ -34,6 +34,7 @@ use super::{
     page_room::{WalkCount, history_cost},
     page_takes, primary_cmp,
     walk_ranges::{owed_ranges, page_cut, walks_in_order},
+    window_rows::{in_walk, split_staged},
 };
 pub use super::walk_ranges::RowRange;
 
@@ -367,6 +368,11 @@ impl<'a> PrimaryColumnarPlan<'a> {
             && self.predicate.admits_place(place)
     }
 
+    /// Refuses a window whose slices are not in the order of the page, or that holds one twice.
+    pub fn check_order<'s>(&self, slices: impl Iterator<Item = (&'s [u8], i64)>) -> Result<()> {
+        in_walk(self.reverse, &slices.collect::<Vec<_>>()).then_some(()).ok_or_else(disordered)
+    }
+
     pub fn compare_slices(&self, a: (&[u8], i64), b: (&[u8], i64)) -> std::cmp::Ordering {
         primary_cmp(self.reverse, a.0, a.1, (b.0, Some(b.1)))
     }
@@ -560,6 +566,10 @@ impl RowWindow {
             .then_some(())
             .ok_or_else(|| unbounded("The row history exceeds the primary page's slice allowance"))
     }
+}
+
+fn disordered() -> Anomaly {
+    Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A window of rows is not in the order of its page")
 }
 
 pub(super) fn unbounded(message: &'static str) -> Anomaly {
@@ -764,10 +774,10 @@ pub(super) async fn answer<S: SectionSource>(
         // Liveness and clearance only filter that sequence. Keep the entire
         // frontier key in either direction, including a replacement slice.
         let (settled, unsettled) = if let Some((end, _)) = &too_large {
-            split_additions(additions, reverse, |key| key != end.as_slice() && key_walk::settled(reverse, end, key))
+            split_staged(additions, reverse, end, false, |row| row.key())
         } else if more_keys {
             let end = frontier.as_deref().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?;
-            split_additions(additions, reverse, |key| key_walk::settled(reverse, end, key))
+            split_staged(additions, reverse, end, true, |row| row.key())
         } else {
             (additions, Default::default())
         };
@@ -797,6 +807,8 @@ pub(super) async fn answer<S: SectionSource>(
             candidates.sort_unstable_by(|(left, _, (a, _)), (right, _, (b, _))| {
                 primary_cmp(reverse, left, a.valid.from, (right, Some(b.valid.from)))
             });
+            let batch: Vec<_> = candidates.iter().map(|(key, _, (row, _))| (key.as_slice(), row.valid.from)).collect();
+            if !in_walk(reverse, &batch) { return Err(disordered()); }
         }
         for (key, version, (row, origin)) in candidates {
             if id_order.is_none() { expiry = [expiry, expires(&row)].into_iter().flatten().min(); }
@@ -862,18 +874,6 @@ pub(super) async fn answer<S: SectionSource>(
     let progress = PrimaryProgress::end_of_window(more_keys, last)?;
     let (answer, erasure) = progress.project(page, erasure);
     Ok((answer, expiry, erasure))
-}
-
-/// The staged rows that a window settles, and those after it. Both keep the ascending order of `additions`.
-fn split_additions<'a, 'r>(
-    additions: &'a [&'r Row], reverse: bool, settled: impl Fn(&[u8]) -> bool,
-) -> (&'a [&'r Row], &'a [&'r Row]) {
-    if reverse {
-        let (after, before) = additions.split_at(additions.partition_point(|row| !settled(&row.key())));
-        (before, after)
-    } else {
-        additions.split_at(additions.partition_point(|row| settled(&row.key())))
-    }
 }
 
 enum PrimaryProgress {

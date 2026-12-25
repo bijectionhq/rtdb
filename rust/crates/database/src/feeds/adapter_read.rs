@@ -2788,6 +2788,7 @@ async fn columnar_window(
 
     slices.retain(|slice| plan.admits_slice(&slice.key, &slice.put.place, &slice.valid));
     slices.sort_by(|a, b| plan.compare_slices((&a.key, a.valid.from), (&b.key, b.valid.from)));
+    plan.check_order(slices.iter().map(|slice| (slice.key.as_slice(), slice.valid.from)))?;
     Ok(slices)
 }
 

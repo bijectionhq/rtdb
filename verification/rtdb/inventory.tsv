@@ -13157,3 +13157,18 @@ verification/verus/set_aside/laws.rs	set_aside	verus	keep	r-w1-core	SET-ASIDE-1.
 verification/verus/set_aside/proof.rs	-	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active
 verification/verus/set_aside/proof.rs	set_aside	verus	keep	r-w1-core	SET-ASIDE-1..4: a damaged head is set aside by name and stops only the rebuild of a lineage that may have its ledger there	design	active
 rust/crates/value/src/valid_coverage.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal step refinement (887069accc)	design	active
+rust/crates/typed/src/read/window_rows.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+rust/crates/typed/src/primary_order.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+rust/crates/typed/src/key_walk.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+rust/crates/value/src/algebra/cut.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+rust/crates/value/src/lex.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+rust/crates/value/src/lex_native.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+rust/crates/value/src/byte_order_keys.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+rust/crates/value/src/index_key/bound.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+rust/crates/typed/src/read.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+rust/crates/typed/src/read/primary.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+rust/crates/database/src/feeds/adapter_read.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+verification/verus/window_rows/area.json	-	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+verification/verus/window_rows/area.json	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+verification/verus/window_rows/proof.rs	-	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
+verification/verus/window_rows/proof.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
