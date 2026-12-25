@@ -13,7 +13,7 @@ use rtdb_domain::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ChangeCursor, LostHistory, WriterChangeCursor, lane_birth::passed_at_birth};
+use super::{ChangeCursor, LostHistory, WriterChangeCursor, lane_birth::passed_at_birth, lane_split::{self, Split}};
 
 const DOMAIN_END: u64 = 1 << 32;
 const GRID_WIDTH: u64 = DOMAIN_END / 256;
@@ -164,9 +164,8 @@ impl<C: Copy + Ord> LaneProgress<C> {
             .filter(|revisions| revisions.layout == layout)
             .and_then(|revisions| revisions.overrides.get(&start).copied())
             .unwrap_or(layout.generation);
-        let first = self.frontiers.partition_point(|(window, _)| window.end() <= u64::from(start));
-        let frontiers = self.frontiers.iter().skip(first)
-            .map_while(|&(window, cursor)| intersection(window, range).map(|inside| (inside, cursor)))
+        let frontiers = self.frontiers.iter()
+            .filter_map(|&(window, cursor)| { let [_, inside, _] = split(window, range); inside.map(|inside| (inside, cursor)) })
             .collect();
         let retired = self.retired.iter().copied().filter(|&(_, hash)| range.contains(hash)).collect();
         Some(Lane {
@@ -249,18 +248,9 @@ impl<C: LaneCursor> LaneProgress<C> {
     pub fn passed(&self, lane: &Lane<C>, through: C) -> Self {
         let mut frontiers = Vec::new();
         for &(window, after) in &self.frontiers {
-            let Some(inside) = intersection(window, lane.range) else {
-                push_run(&mut frontiers, window, after);
-                continue;
-            };
-            if let Some(left) = KeyHashRange::new(window.start(), u64::from(inside.start())) {
-                push_run(&mut frontiers, left, after);
-            }
-            push_run(&mut frontiers, inside, after.max(through));
-            if inside.end() < window.end() {
-                #[allow(clippy::expect_used, reason = "The branch holds only when the suffix is nonempty, and a lost suffix would leave a gap in the progress.")]
-                let right = KeyHashRange::new(inside.end() as u32, window.end()).expect("a suffix is nonempty");
-                push_run(&mut frontiers, right, after);
+            let [below, inside, above] = split(window, lane.range);
+            for (part, after) in [(below, after), (inside, after.max(through)), (above, after)] {
+                if let Some(part) = part { push_run(&mut frontiers, part, after); }
             }
         }
         let mut passed = Self { frontiers, revisions: self.revisions.clone(), retired: Vec::new() };
@@ -314,8 +304,11 @@ impl<C: LaneCursor> LaneProgress<C> {
     }
 }
 
-fn intersection(a: KeyHashRange, b: KeyHashRange) -> Option<KeyHashRange> {
-    KeyHashRange::new(a.start().max(b.start()), a.end().min(b.end()))
+/// The parts of `window` below, inside and above `lane` ([`lane_split::split`]).
+#[allow(clippy::expect_used, reason = "A part that is there is nonempty and lies in the window, and a lost one would leave a gap in the progress.")]
+fn split(window: KeyHashRange, lane: KeyHashRange) -> [Option<KeyHashRange>; 3] {
+    let Split { below, inside, above } = lane_split::split((window.start(), window.end()), (lane.start(), lane.end()));
+    [below, inside, above].map(|part| part.map(|(start, end)| KeyHashRange::new(start, end).expect("a part of a window is nonempty")))
 }
 
 #[allow(clippy::expect_used, reason = "`advance` pushes the runs in domain order, so the joined run is nonempty.")]

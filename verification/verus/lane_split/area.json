@@ -1,0 +1,87 @@
+{
+  "summary": "Where the bounds of a lane cut a window of the hash domain: the parts below, inside and above it hold each hash of the window once. Read, not proved: that the windows of a progress cover the domain in order, which its check of a stored record compares.",
+  "caller_sources": [
+    "rust/crates/typed/src/changes/lanes.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::lane_split::split": "rust/crates/typed/src/changes/lane_split.rs",
+    "proof::laws::each_hash_is_in_one_part": "verification/verus/lane_split/laws.rs"
+  },
+  "controls": {
+    "a_window_below_the_lane_is_cut_at_the_lane": {
+      "defect": "A window that ends before the lane is made longer, up to it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_split.rs",
+          "find": "if end < from { end } else { from }",
+          "replace": "from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_split.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_hash_behind_the_lane_is_lost": {
+      "defect": "A window that reaches one hash past the lane loses it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_split.rs",
+          "find": "let above = if to < end {",
+          "replace": "let above = if to < end && end - to > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_split.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_above_the_lane_starts_at_its_end": {
+      "defect": "A window that starts above the lane is made longer, down to its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_split.rs",
+          "find": "if to > start as u64 { to as u32 } else { start }",
+          "replace": "to as u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_split.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_hash_of_the_lane_is_outside": {
+      "defect": "A lane that starts inside a window takes the hash before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_split.rs",
+          "find": "if start < lane.0 { lane.0 } else { start }",
+          "replace": "if start < lane.0 { lane.0 - 1 } else { start }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/lane_split.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

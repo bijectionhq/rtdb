@@ -4365,6 +4365,7 @@
         "rtdb_typed::changes::feed_page::last_of_each": "rust/crates/typed/src/changes/feed_page.rs",
         "rtdb_typed::changes::feed_page::standing": "rust/crates/typed/src/changes/feed_page.rs",
         "rtdb_typed::changes::lane_birth::passed_at_birth": "rust/crates/typed/src/changes/lane_birth.rs",
+        "rtdb_typed::changes::lane_split::split": "rust/crates/typed/src/changes/lane_split.rs",
         "rtdb_typed::changes::past_restore::IntervalErases::whole": "rust/crates/typed/src/changes/past_restore.rs",
         "rtdb_typed::changes::past_restore::PastRestore::at": "rust/crates/typed/src/changes/past_restore.rs",
         "rtdb_typed::changes::past_restore::PastRestore::cap": "rust/crates/typed/src/changes/past_restore.rs",
