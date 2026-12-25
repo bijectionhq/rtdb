@@ -35,7 +35,7 @@ use rtdb_value::counter::{follows, next_u64};
 use rtdb_value::coord::{DatabaseId, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 
-use super::acts::{DropEvidence, SealOutcome, Unsealed};
+use super::{OwnWrite, own_write, acts::{DropEvidence, SealOutcome, Unsealed}};
 use super::incident::excludes_dispute;
 use super::ledger_loss::LedgerReads;
 use super::desk::DropScope;
@@ -526,7 +526,9 @@ pub(in crate::lifecycle) async fn seal_end(
         let told = end_act(seal, act, &mut sends).await.unwrap_or_else(end_run::Told::Failed);
         Ok::<_, Infallible>((told, sends))
     };
-    let Ok((end, _)) = drive(lent(end_run::begin::<_, Refusal, WriteError, Anomaly>(SEAL_ATTEMPTS - 1), SealSends::default()), port).await;
+    let sealing = drive(lent(end_run::begin::<_, Refusal, WriteError, Anomaly>(SEAL_ATTEMPTS - 1), SealSends::default()), port);
+    let Ok((end, _)) = own_write(sealing, |ended| matches!(ended,
+        Ok((Err(end_run::Unfinished::Refused(_) | end_run::Unfinished::Passed(_)), _)))).await;
     match end {
         Ok(head) => Ok(Ok(head)),
         Err(end_run::Unfinished::Refused(refusal)) => Ok(Err(refusal)),
@@ -1097,7 +1099,7 @@ impl PoolHeads {
         committed.standing.require_annex_preserves_suspension(next)?;
         let log = self.log(db);
         let control = next.encode()?;
-        match log.compare_control_annex(committed.head.clone(), control).await {
+        match log.compare_control_annex(committed.head.clone(), control).ours().await {
             Ok(head) => Ok(SealOutcome::Sealed {
                 version: head.version.0,
                 lsn: head.value.recorded().0,
@@ -1193,10 +1195,10 @@ impl PoolHeads {
         let observed = Self::resume_predecessor(&log, db, expected_version, &write).await.map_err(Unsealed::NotWritten)?;
         let next = next.encode().map_err(Unsealed::NotWritten)?;
         let changed = match write {
-            ResumeWrite::Select => log.begin_resume(&observed, next).await,
-            ResumeWrite::Complete => log.complete_resume(&observed, next).await,
+            ResumeWrite::Select => log.begin_resume(&observed, next).ours().await,
+            ResumeWrite::Complete => log.complete_resume(&observed, next).ours().await,
             // It releases the selected Resume under the compare of this head and writes `next`, which holds no quarantine here.
-            ResumeWrite::Withdraw => log.quarantine_resume(&observed, next).await,
+            ResumeWrite::Withdraw => log.quarantine_resume(&observed, next).ours().await,
         }.map_err(Unsealed::of)?;
         Ok(SealOutcome::Sealed {
             version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
@@ -1360,7 +1362,7 @@ impl PoolHeads {
                 let fenced = selected.map(|(_, fenced)| fenced);
                 let next = standing.step(StandingEvent::RetireMove { id, fenced }).map_err(StandingRefusal::into_anomaly)?;
                 if fenced.is_none() { return self.commit_standing(db, version, &next).await; }
-                let freed = log.finish_move(&observed, id, next.encode()?).await.map_err(rtdb_log::write_error)?;
+                let freed = log.finish_move(&observed, id, next.encode()?).ours().await.map_err(rtdb_log::write_error)?;
                 Ok(SealOutcome::Sealed {
                     version: freed.version.0, lsn: freed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
                 })
@@ -1429,7 +1431,9 @@ impl PoolHeads {
         let log = self.log(child);
         let retirement =
             RetireUnborn { child: log.db.clone(), feed_key, reservation: order.reservation, decision: order.decision };
-        match log.heads.retire_unborn(retirement.clone()).await.map_err(rtdb_log::write_error)? {
+        let retired = own_write(log.heads.retire_unborn(retirement.clone()), |answer| matches!(answer,
+            Err(WriteError::Definite(_)) | Ok(RetireUnbornOutcome::Occupied(_)))).await;
+        match retired.map_err(rtdb_log::write_error)? {
             RetireUnbornOutcome::RetiredUnborn(receipt) if receipt == retirement.receipt() => {
                 Ok(RetireOutcome::Unborn(receipt.bytes()))
             }

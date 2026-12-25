@@ -11,7 +11,7 @@ use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_value::counter::next_u64;
 use rtdb_value::error::{BusyKind, Kind, Retry};
 
-use crate::lifecycle::pool_heads::only_ends;
+use crate::lifecycle::{OwnWrite, pool_heads::only_ends};
 
 /// How often a Park seals the root it cut when the head has no version left for another writer.
 const LAST_SEAL_ATTEMPTS: u32 = 5;
@@ -126,7 +126,7 @@ impl Seats {
         };
         let (cut, fence_sealed) = self.suspension_cut(db, before, parked, None).await?;
         let standing = standing.suspend_at(identity, cut, fence_sealed)?;
-        let head = log.suspend_parked(before, standing.encode()?).await.map_err(write_error)?;
+        let head = log.suspend_parked(before, standing.encode()?).ours().await.map_err(write_error)?;
         self.arm_suspended_pass(db).await;
         Ok(head)
     }
@@ -369,6 +369,8 @@ impl Seats {
                 }
             }
         }.await?;
+        // Every other park only prepares what its act does next.
+        if matches!(purpose, ParkPurpose::Suspend { .. } | ParkPurpose::Move { .. }) { crate::lifecycle::may_stand(); }
         let sealed = serving.writer().seal_parked_under(parked.clone(), standing).await;
         Ok((sealed?, settled))
     }

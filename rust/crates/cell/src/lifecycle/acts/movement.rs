@@ -23,7 +23,7 @@ impl LifecycleActs {
             Ok(SealOutcome::Sealed { lsn, .. }) => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("pool move")),
             Err(refused) => {
-                if matches!(authority, MoveAuthority::PreparedFork(_)) && self.end_unplaceable_fork_locked(db, &tenancy).await? {
+                if matches!(authority, MoveAuthority::PreparedFork(_)) && crate::lifecycle::aside(self.end_unplaceable_fork_locked(db, &tenancy)).await? {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED,
                         format!("The prepared fork {db} was quarantined before it reached its pool, and it ended; fork again")));
                 }
@@ -87,6 +87,7 @@ impl LifecycleActs {
         );
         guard.check().await?;
         crate::lifecycle::begun();
+        crate::lifecycle::may_stand();
         if let Some(name) = name {
             self.records.mark_name_moved(name.as_str(), &guard).await?;
         }

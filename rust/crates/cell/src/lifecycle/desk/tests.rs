@@ -86,7 +86,7 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
     records.begin_receipt(&source, &owner, &ReceiptRecord {
         request_fingerprint: [0; 32],
         planned: Some(child),
-        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
+        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
         outcome: Some(LifecycleOutcome::Forked {
             child, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: source.clone(), birth_bytes: birth_bytes.clone(),
         }),
@@ -198,7 +198,7 @@ async fn prepared_fork(source_does: ForkSourceDoes) -> (LifecycleDesk, ControlRe
     records.begin_receipt(&source, &owner, &ReceiptRecord {
         request_fingerprint: [0; 32],
         planned: Some(child),
-        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
+        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
         outcome: Some(LifecycleOutcome::Forked { child, parent, writer_epoch: 1, pool: source.clone(), birth_bytes: Vec::new() }),
         issued_at_millis: owner.issued_at_millis,
     }).await.unwrap().unwrap();
@@ -281,13 +281,37 @@ async fn an_order_that_is_done_is_never_told_as_not_applied() {
     let refused = desk.with_receipt(&pool, &key, 1_000, [7; 32], ReceiptHome::Pool, ReceiptClaim::Ordinary(None), |_, _| async {
         records.delete_unfinished_receipt(&pool, &key, [7; 32]).await?;
         records.begin_receipt(&pool, &key, &ReceiptRecord {
-            request_fingerprint: [8; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
+            request_fingerprint: [8; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
             outcome: None, issued_at_millis: key.issued_at_millis,
         }).await?.unwrap();
         Ok(LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_records::records::RoutePosition(1) })
     }).await.unwrap_err();
     assert_eq!((refused.code.clone(), refused.effect(), refused.is_without_effect()),
         (rtdb_cell_records::errors::RETRY_CONFLICT, OutcomeEffect::MayHaveApplied, false));
+}
+
+/// (Unrun.) Two sends of one order run at once. The first is refused for certain, but the second may do it.
+#[tokio::test]
+async fn an_attempt_speaks_for_its_key_only_while_it_is_alone() {
+    use super::admission::ReceiptClaim;
+
+    let pool = Pool::new("p1");
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000,
+        Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let busy = || Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "refused before any write"));
+    for (name, beside) in [("alone", false), ("beside", true)] {
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "caller".into(), key: name.into() };
+        let refused = desk.with_receipt(&pool, &key, 1_000, [7; 32], ReceiptHome::Pool, ReceiptClaim::Ordinary(None), |_, _| async {
+            if beside {
+                let second = desk.with_receipt(&pool, &key, 1_000, [7; 32], ReceiptHome::Pool, ReceiptClaim::Ordinary(None),
+                    |_, _| async { busy() }).await.unwrap_err();
+                assert!(!second.is_without_effect());
+            }
+            busy()
+        }).await.unwrap_err();
+        assert_eq!(refused.is_without_effect(), !beside, "{name}");
+    }
 }
 
 #[tokio::test]
@@ -335,7 +359,7 @@ async fn an_attach_of_a_fork_that_is_not_prepared_waits_for_its_expiry_and_not_f
     let reservation = ReceiptKey { key: "late".into(), ..order.clone() };
     records.begin_receipt(&source, &reservation, &ReceiptRecord {
         request_fingerprint: [0; 32], planned: Some(child), fork_expires_at: Some(9_000), drop_plan: None, loss_plan: None,
-        brought_by: None, outcome: None, issued_at_millis: reservation.issued_at_millis,
+        brought_by: None, ordered_again: false, outcome: None, issued_at_millis: reservation.issued_at_millis,
     }).await.unwrap().unwrap();
     let order = ReceiptKey { key: "attach-late".into(), ..order };
     let ask = async || desk.admit(&caller, &order, 1_001, under("late", attach("fork"))).await.unwrap_err();
@@ -1137,7 +1161,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
         if start == Start::Selected {
             records.begin_receipt(&source, &key, &ReceiptRecord {
                 request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-                fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
+                fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
                 outcome: None, issued_at_millis: key.issued_at_millis,
             }).await.unwrap().unwrap();
             let reservation = records.reserve_route_move(
@@ -1212,7 +1236,7 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
     };
     records.begin_receipt(&source, &retry, &ReceiptRecord {
         request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
+        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
         outcome: None, issued_at_millis: retry.issued_at_millis,
     }).await.unwrap().unwrap();
     let winning_intent = Relocation::Balance(Uuid::from_u128(13));

@@ -544,7 +544,8 @@ impl LifecycleActs {
                     audience_seed: Some(seed),
                     ..NamedRecord::new(successor_name.as_str(), terms.statement)
                 };
-                let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, evidence: evidence.clone(), window, custody_edep }, named, IdClaim::Again).await?;
+                // A successor whose loss is refused is given up. Its birth declares nothing lost.
+                let born = crate::lifecycle::aside(self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, evidence: evidence.clone(), window, custody_edep }, named, IdClaim::Again)).await?;
                 Told::Born(LossBorn { after, born })
             }
             // A declared loss introduces no predecessor dues. Its previous report remains
@@ -578,7 +579,7 @@ impl LifecycleActs {
                 Told::Stands(found_lost(db, version, &standing))
             }
             Act::GiveUp => {
-                let _ = self.end_unbound(successor).await;
+                let _ = crate::lifecycle::aside(self.end_unbound(successor)).await;
                 Told::GivenUp
             }
         })

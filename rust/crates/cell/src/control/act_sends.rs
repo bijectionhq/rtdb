@@ -36,7 +36,7 @@ impl ActSends {
             // The next node can run the policy that this one does not, and it gets the same act.
             Ok(Answer::Refused(refusal)) if super::of_one_node(&refusal) =>
                 Outcome::undecided(Fate::Unknown { recourse: Recourse::SameKey }, refusal),
-            Ok(Answer::Refused(refusal)) => Outcome::undecided(refusal.fate(), refusal),
+            Ok(Answer::Refused(refusal)) => Outcome::undecided(fate_of_act(&refusal), refusal),
             Ok(_) => {
                 let other = Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered a lifecycle act with something else");
                 Outcome::undecided(other.fate(), other)
@@ -75,6 +75,17 @@ impl ActSends {
     }
 }
 
+/// What a node's refusal of an act lets control do. A node marks the act as one that may stand as soon as it sent a write of
+/// it. Another node that gets the same act finishes what stands, so the reason alone says whether to ask again, and the doubt
+/// stays with the call.
+fn fate_of_act(refusal: &Anomaly) -> Fate {
+    match (refusal.prior_use_unknown(), refusal.kind.fate_under(false)) {
+        (false, fate) | (true, fate @ Fate::Unknown { .. }) => fate,
+        (true, Fate::Transient) => Fate::Unknown { recourse: Recourse::SameKey },
+        (true, Fate::Refused) => Fate::Unknown { recourse: Recourse::Resolve },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_cell_records::errors::{ACCESS_DENIED, ACT_OUTCOME, NO_NODE, POOL_NOT_EMPTY};
@@ -100,6 +111,21 @@ mod tests {
         assert!(matches!(sends.answered(refused(ACT_OUTCOME)), Next::Ask));
         assert!(matches!(sends.answered(refused(closing())), Next::Ask));
         assert_eq!(sends.exhausted().effect(), OutcomeEffect::MayHaveApplied);
+    }
+
+    /// (Unrun.) The seal landed there and a later step met a busy store. The next node answers the act as done.
+    #[test]
+    fn an_act_that_may_stand_is_asked_of_the_next_node_and_never_told_as_undone() {
+        let marked = |code: Code| Ok(Answer::Refused(Anomaly::from_code(code, "later step").with_prior_use_unknown()));
+        for passing in [closing(), ACT_OUTCOME] {
+            let mut sends = ActSends::new();
+            assert!(matches!(sends.answered(marked(passing)), Next::Ask));
+            let Next::End(ended) = sends.answered(refused(ACCESS_DENIED)) else { panic!("a definite refusal ends the call") };
+            assert!(ended.prior_use_unknown());
+        }
+        let mut sends = ActSends::new();
+        let Next::End(ended) = sends.answered(marked(POOL_NOT_EMPTY)) else { panic!("the reason does not pass by itself") };
+        assert!(ended.prior_use_unknown());
     }
 
     #[test]

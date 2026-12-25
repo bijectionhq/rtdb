@@ -59,7 +59,7 @@ use replace_step::{KeyTime, NameState, NewerPark, before_end, key_time, may_foll
 mod roster_step;
 mod sweep_step;
 pub(crate) mod witness_step;
-use receipt_write_step::{HeldReceipt, finishing, reserving};
+use receipt_write_step::{HeldReceipt, finishing, repeating, reserving};
 pub use authority_cut::AuthorityEpoch;
 mod claim_run;
 mod create_row_run;
@@ -1856,6 +1856,12 @@ impl ControlRecords {
         self.write_receipt(pool, key, fingerprint, reserving, |receipt| receipt.fork_expires_at = Some(expires_at)).await
     }
 
+    /// Marks that another attempt under `key` begins. The attempt that created the receipt reads the mark before it says that
+    /// nothing was recorded. A receipt that is gone takes no mark, and its creator then finds it gone.
+    pub async fn order_again(&self, pool: &Pool, key: &ReceiptKey, fingerprint: [u8; 32]) -> Result<UpdateOutcome<ReceiptRecord>> {
+        self.write_receipt(pool, key, fingerprint, repeating, |receipt| receipt.ordered_again = true).await
+    }
+
     /// Changes the receipt that stands under `key` where `step` lets the order of `fingerprint` write it. It creates none.
     async fn write_receipt(
         &self, pool: &Pool, key: &ReceiptKey, fingerprint: [u8; 32], step: impl Fn(Option<HeldReceipt>) -> Ruling<(), Anomaly>,
@@ -1865,7 +1871,7 @@ impl ControlRecords {
         self.receipts().exchange(&reg_key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
             let ruling = step(held.map(|receipt| HeldReceipt {
                 same_request: receipt.request_fingerprint == fingerprint, finished: receipt.outcome.is_some(),
-                reserved: receipt.fork_expires_at.is_some(),
+                reserved: receipt.fork_expires_at.is_some(), ordered_again: receipt.ordered_again,
             }));
             match (ruling, held) {
                 (Ruling::Write(()), Some(receipt)) => {

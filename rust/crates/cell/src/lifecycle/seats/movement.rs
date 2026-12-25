@@ -6,6 +6,7 @@ use super::adopt_run::{self, Act, Told, Unfinished};
 use super::leave_run::{self, Place, Stance, Why};
 use super::retire_run;
 use super::*;
+use crate::lifecycle::OwnWrite;
 use rtdb_effects::plan::drive;
 use rtdb_cell_due::due_runner::row_deadlines::OwedAtMove;
 use rtdb_cell_due::selected_move::{AdoptedHead, SelectedMove};
@@ -136,9 +137,12 @@ impl Seats {
             }
             // `HeadMoved` is read for: an earlier adoption of this Move (a retried request) sends an interchangeable
             // envelope, the same predecessor and selected control.
-            Act::Adopt { .. } => match log.adopt_move_at(old, fence.id()?).await {
+            Act::Adopt { .. } => match log.adopt_move_at(old, fence.id()?).ours().await {
                 Ok(_) => Ok(Told::Sent { committed: true }),
-                Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::HeadMoved { .. })) => Ok(Told::Sent { committed: false }),
+                Err(WriteError::Unknown(_) | WriteError::Definite(Refusal::HeadMoved { .. })) => {
+                    crate::lifecycle::may_stand();
+                    Ok(Told::Sent { committed: false })
+                }
                 Err(error) => Err(write_error(error)),
             },
             Act::Look { cut, .. } => {
@@ -375,7 +379,7 @@ impl Seats {
                     },
                     standing, original_digest: None,
                 };
-                let cut = log.fence_parked_for_move(&observed, fence.id()?, fence.encode()?).await.map_err(write_error)?;
+                let cut = log.fence_parked_for_move(&observed, fence.id()?, fence.encode()?).ours().await.map_err(write_error)?;
                 Told::Fenced(cut_of(&cut, observed.writer_epoch.0))
             }
         })
@@ -437,7 +441,7 @@ impl Seats {
                 Told::Cleared(ReleasedHead { standing: standing.encode()?, adopted, id })
             }
             Act::Release(ReleasedHead { adopted, id, standing }) => {
-                match destination.finish_move(&adopted, id, standing).await {
+                match destination.finish_move(&adopted, id, standing).ours().await {
                     Ok(_) => Told::Released,
                     Err(refused @ WriteError::Definite(_)) => Told::NotDone(write_error(refused)),
                     Err(unknown @ WriteError::Unknown(_)) => return Err(write_error(unknown)),

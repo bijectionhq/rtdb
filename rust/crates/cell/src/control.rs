@@ -778,7 +778,8 @@ impl ControlPlane {
             loop {
                 match self.desk.genesis_database(database).await {
                     Ok(()) => return Ok(()),
-                    Err(error) if error.retry() != Retry::Never || of_one_node(&error) => {
+                    // The reason says whether another try can help. That an earlier write may stand does not.
+                    Err(error) if error.kind.retry() != Retry::Never || of_one_node(&error) => {
                         tracing::debug!(code = %error.code, name = %database.name, pool = %database.pool,
                             "Waiting to commission a genesis database");
                         tokio::time::sleep(error.retry_after().unwrap_or(Duration::from_secs(2)).min(ACT_TIMEOUT)).await;

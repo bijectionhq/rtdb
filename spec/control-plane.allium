@@ -6,6 +6,9 @@
 -- A dispatch budget carries the issuing monotonic clock and an absolute cutoff across lookup, retry, fencing and peer exchange.
 -- Control offers an act to one node of the pool after another. Once one of them may have applied it, every later error of the call says so, a definite refusal by another node included.
 -- An answer that may have applied and gives no way to repeat it ends the call.
+-- A node says that an act may have applied as soon as one of the writes that carry out the act can stand, whatever kind of error ended it. A write counts from the moment it is sent. Only a definite refusal of that write takes it back.
+-- What the act does for the order of another caller, and what it only prepares, does not count.
+-- If the reason of such an answer passes by itself, the next node gets the same act and finishes what stands. The call still says that the act may have applied until a node answers it as done.
 -- An exact member read shortens that budget to its settlement interval and samples lease time separately at issue.
 -- Completion at the cutoff is unknown, even when a result becomes ready on the same turn.
 -- A simulation observing an attached writer samples its applied physical position only under a serving host and the checked active segment of the same held seat and scope.
@@ -2409,7 +2412,9 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- CreateInstallation has no chain. The certificate proves the pool, and the name of the account is the word of the node. The operator proves its own certificate to Control.
     -- After a Control process that did not answer, another one's refusal of the caller is told as Unavailable, because the first can have acted.
     -- The refusal of a lifecycle order speaks of every attempt under its key. It is NOT_APPLIED only if RTDB knows that no attempt was ever recorded, or if the recorded decision is that the order did nothing.
-    -- No attempt was recorded if this attempt wrote the first receipt of the key, was refused for certain, finds that receipt without an outcome, and no other pool can hold one.
+    -- No attempt was recorded if this attempt wrote the first receipt of the key, was refused for certain, finds that receipt without an outcome and without another attempt, and no other pool can hold one.
+    -- Two sends under one key can run at once. The later one marks the receipt before it acts, and the first one reads the receipt after its refusal.
+    -- Open: a send that finds the receipt only after that reading can still do the order. NOT_APPLIED speaks of what ran until then, so a caller must not have another send of the key under way when it relies on it.
     -- Control also knows it for a birth that was never reserved.
     -- An order that is done is never told as NOT_APPLIED, also where its receipt cannot be written or belongs to another request by then (LifecycleDesk::complete_receipt).
     -- A move that has its reservation is MAY_HAVE_APPLIED on every failure, because Control settles it without its client.

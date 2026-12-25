@@ -255,6 +255,10 @@ pub struct ReceiptRecord {
     /// capability can be found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brought_by: Option<rtdb_store::register::NodeId>,
+    /// Whether an attempt found this receipt and went on with the order. The attempt that created the receipt then knows only
+    /// of itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ordered_again: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<LifecycleOutcome>,
     pub issued_at_millis: i64,

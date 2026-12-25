@@ -202,6 +202,9 @@ Every other refusal carries `EFFECT_MAY_HAVE_APPLIED`.
 An earlier release said `EFFECT_NOT_APPLIED` to a caller whose chain expired after its Drop or its Restore had been done.
 It also said so where the first `Attach` of a fork failed after its claim was recorded, and where a step after the seal of a Drop or a Suspend failed.
 Control finishes such an attach without its caller, so the fork can be published after that answer. Both are told with `EFFECT_MAY_HAVE_APPLIED`.
+A node now takes the effect from the writes that it sent for the order, and no longer from the kind of the last error.
+So a `Resume` that selected its successor and then found no writer, a history window that was recorded before its park failed, and a `Restore` whose writer answered with an error are told with `EFFECT_MAY_HAVE_APPLIED` too.
+If two sends of one order run at once, the refusal of the first one says `EFFECT_MAY_HAVE_APPLIED`, because the second one can still do the order. The receipt has the new field `ordered_again` for this.
 The reasons and the status codes stay the same.
 `appended_nothing` is now also set on an order that was refused before this exchange ordered anything.
 A client that waits for a definite answer repeats the same request under the same key, with a chain that admits it, until it is answered or the key expires.

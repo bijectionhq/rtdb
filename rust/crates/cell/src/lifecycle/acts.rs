@@ -736,9 +736,9 @@ impl LifecycleActs {
             let digest = evidence.digest();
             let key = self.records.quarantine_evidence_key(&self.cell, db, &digest)?;
             let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;
-            self.heads.apply_seal(db, SealOp::RecordQuarantine {
+            crate::lifecycle::aside(self.heads.apply_seal(db, SealOp::RecordQuarantine {
                 mark: Quarantine { evidence_digest: digest, verified_through: None },
-            }).await?;
+            })).await?;
         }
         // Forgotten before anything else is waited for, so an incident that is recorded is not recorded again.
         tenancy.settle_incident();

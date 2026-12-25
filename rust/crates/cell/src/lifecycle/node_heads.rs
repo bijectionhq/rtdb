@@ -420,6 +420,7 @@ impl HeadAuthority for NodeHeads {
     async fn loss_holds(&self, db: Db) -> Result<Option<LossHolds>> { self.losses().loss_holds(db.0).await }
 
     async fn decide_loss_holds(&self, named: LossNamed, decision: LossHoldDecision) -> Result<LossHoldsAnswer> {
+        crate::lifecycle::may_stand();
         Ok(match self.losses().decide_loss_holds(named, decision, self.wall.now().as_micros()).await? {
             None => LossHoldsAnswer::NotOpen,
             Some(Ok(holds)) => LossHoldsAnswer::Holds(holds),

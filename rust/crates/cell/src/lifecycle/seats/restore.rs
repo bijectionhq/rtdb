@@ -117,6 +117,8 @@ impl SettlePort<'_> {
             kept_database: kept.map(|k| k.0.into_bytes()),
         };
         let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
+        // The writer does not say whether its record landed. Only the word that the restore was given up settles that.
+        crate::lifecycle::may_stand();
         let (head, restored) = reader.restore_cold_cut(&self.log, target, HeadVersion(version), scope_change, custody_edep, Some(standing)).await?;
         self.sealed = Some((head, predecessor));
         Ok(restored.is_some())

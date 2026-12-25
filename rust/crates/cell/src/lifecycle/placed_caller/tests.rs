@@ -177,7 +177,7 @@ async fn a_chain_attaches_only_the_callers_own_fork_of_a_database_it_covers_and_
     hears_of_no_child().await;
     records.begin_receipt(&fixture.pool, &order, &ReceiptRecord {
         request_fingerprint: [1; 32], planned: Some(child), fork_expires_at: None, drop_plan: None, loss_plan: None,
-        brought_by: None, outcome: None, issued_at_millis: order.issued_at_millis,
+        brought_by: None, ordered_again: false, outcome: None, issued_at_millis: order.issued_at_millis,
     }).await.unwrap().unwrap();
     for proof in [&own, &wide] {
         fixture.judge(attach, &order, &audience, proof).await.unwrap();

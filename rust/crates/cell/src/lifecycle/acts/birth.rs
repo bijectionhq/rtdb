@@ -293,6 +293,7 @@ impl LifecycleActs {
         use bind_run::{Act, Found, Told};
         Ok(match act {
             Act::Bind => {
+                if !matches!(way, Publication::Standing(_)) { crate::lifecycle::may_stand(); }
                 match way {
                     Publication::Name(name) | Publication::Attach(Some(name)) =>
                         self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?,
@@ -540,7 +541,10 @@ impl LifecycleActs {
     pub(super) async fn refused_fork(&self, child: Db, origin: ForkSource, refused: Anomaly) -> Anomaly {
         let parent = origin.parent;
         match self.spend_refused_fork(child, origin).await {
-            Ok(true) => fork_id_spent(child),
+            Ok(true) => {
+                crate::lifecycle::nothing_stands();
+                fork_id_spent(child)
+            }
             Err(taken) if taken.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) => taken,
             Ok(false) => refused,
             Err(error) => {
@@ -802,7 +806,9 @@ impl LifecycleActs {
             }
             Act::Claim => {
                 let claim = ForkDisposition::Discarding { order, target: target.clone() };
-                match self.records.put_fork_disposition(&self.pool, child, None, &claim).await? {
+                let claiming = self.records.put_fork_disposition(&self.pool, child, None, &claim);
+                // A claim that stands gives the fork to this discard, and nothing takes it back.
+                match crate::lifecycle::own_write(claiming, |answer| matches!(answer, Ok(CasOutcome::Conflict))).await? {
                     CasOutcome::Applied(tag) => Told::Claimed(Tagged { value: claim, tag }),
                     CasOutcome::Conflict => Told::Moved,
                 }

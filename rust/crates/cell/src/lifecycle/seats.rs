@@ -75,7 +75,7 @@ mod staging_tests;
 mod wake;
 pub use wake::KeptLook;
 use super::acts::{Handed, RestoreFrontier, SealOutcome, VerifiedDiscardBirth, WriterSeat};
-use super::move_fence::MoveFence;
+use super::{move_fence::MoveFence, own_write};
 use super::succession::{Landing, MoveStep};
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use crate::seat::{Seat, SeatKind};
@@ -210,6 +210,11 @@ pub enum Rolled {
 
 fn head_moved(db: Db, detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved: {detail}"))
+}
+
+/// What the writer answered to an edit, which it says itself. A refusal behind an append is open by its type.
+fn writer_wrote_nothing<T>(answer: &Result<T>) -> bool {
+    answer.as_ref().is_err_and(|refused| refused.effect() == rtdb_value::error::OutcomeEffect::NotApplied)
 }
 
 fn not_held(db: Db) -> Anomaly {
@@ -481,14 +486,14 @@ impl Seats {
     /// Appends pass B's `Record::HistoryWindow` on the writer this node holds, answering its position.
     pub async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64> {
         let serving = self.writer_for(db)?;
-        serving.writer().set_history_window(window).await?;
+        own_write(serving.writer().set_history_window(window), writer_wrote_nothing).await?;
         let applied = serving.writer().applied_frontier().await.map_err(Anomaly::with_prior_use_unknown)?;
         Ok(applied.cut.basis.position())
     }
 
     /// Edits the census register on the writer this node holds.
     pub async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()> {
-        self.writer_for(db)?.writer().edit_census_register(declaration).await
+        own_write(self.writer_for(db)?.writer().edit_census_register(declaration), writer_wrote_nothing).await
     }
 
     /// Evidence that `observed` is the head of this node's held seat tenure at `writer_epoch` (accepting any segment owned

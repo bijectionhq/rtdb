@@ -1,4 +1,5 @@
-//! What may still be written into a lifecycle receipt that stands: its fork deadline once, and its outcome once.
+//! What may still be written into a lifecycle receipt that stands: its fork deadline once, the mark that it was
+//! ordered again once, and its outcome once.
 //! Verus area `receipt_write`.
 
 #![allow(unexpected_cfgs)]
@@ -12,6 +13,7 @@ pub(super) struct HeldReceipt {
     pub(super) same_request: bool,
     pub(super) finished: bool,
     pub(super) reserved: bool,
+    pub(super) ordered_again: bool,
 }
 
 /// Records the outcome on the unfinished receipt of the same request. Every other receipt stays, and its reader learns
@@ -34,7 +36,20 @@ pub(super) fn finishing<R>(held: Option<HeldReceipt>) -> Ruling<(), R> {
 ))]
 pub(super) fn reserving<R>(held: Option<HeldReceipt>) -> Ruling<(), R> {
     match held {
-        Some(HeldReceipt { same_request: true, finished: false, reserved: false }) => Ruling::Write(()),
+        Some(HeldReceipt { same_request: true, finished: false, reserved: false, .. }) => Ruling::Write(()),
+        None | Some(_) => Ruling::Keep,
+    }
+}
+
+/// Marks the unfinished receipt of the same request before another attempt under its key acts, so that the attempt that
+/// created the receipt does not speak for this one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Write <==> (held matches Some(receipt) && receipt.same_request && !receipt.finished && !receipt.ordered_again),
+    !(out is Refuse),
+))]
+pub(super) fn repeating<R>(held: Option<HeldReceipt>) -> Ruling<(), R> {
+    match held {
+        Some(HeldReceipt { same_request: true, finished: false, ordered_again: false, .. }) => Ruling::Write(()),
         None | Some(_) => Ruling::Keep,
     }
 }

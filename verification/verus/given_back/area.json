@@ -1,5 +1,5 @@
 {
-  "summary": "What a caller that leaves in the middle can leave behind is given back. An act stops with its caller only before it has begun (goes_on). A held writer counts as left only if nothing serves it and nobody but the judge uses it (is_left). A slot of the key cache is counted from its creation to its drop, and its entry goes with the last one unless it holds a lease (entered, left, is_kept).",
+  "summary": "What a caller that leaves in the middle can leave behind is given back. An act stops with its caller only before it has begun (goes_on). A held writer counts as left only if nothing serves it and nobody but the judge uses it (is_left). A slot of the key cache is counted from its creation to its drop, and its entry goes with the last one unless it holds a lease (entered, left, is_kept). A failed act is told as open exactly if one of the writes that it sent for its order can stand (sent, unwritten, left_open).",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/started.rs",
     "rust/crates/cell/src/residency.rs",
@@ -10,11 +10,16 @@
   ],
   "required_functions": {
     "proof::started_step::goes_on": "rust/crates/cell/src/lifecycle/started_step.rs",
+    "proof::started_step::sent": "rust/crates/cell/src/lifecycle/started_step.rs",
+    "proof::started_step::unwritten": "rust/crates/cell/src/lifecycle/started_step.rs",
+    "proof::started_step::left_open": "rust/crates/cell/src/lifecycle/started_step.rs",
     "proof::left_step::is_left": "rust/crates/cell/src/residency/left_step.rs",
     "proof::slot_users::entered": "rust/crates/keys/src/keyrings/slot_users.rs",
     "proof::slot_users::left": "rust/crates/keys/src/keyrings/slot_users.rs",
     "proof::slot_users::is_kept": "rust/crates/keys/src/keyrings/slot_users.rs",
     "proof::laws::a_caller_stops_only_what_has_not_begun": "verification/verus/given_back/laws.rs",
+    "proof::laws::a_refused_write_takes_only_its_own_doubt_away": "verification/verus/given_back/laws.rs",
+    "proof::laws::a_sent_write_leaves_the_act_open": "verification/verus/given_back/laws.rs",
     "proof::laws::a_writer_that_somebody_uses_is_not_left": "verification/verus/given_back/laws.rs",
     "proof::laws::a_slot_that_leaves_is_not_counted": "verification/verus/given_back/laws.rs"
   },
@@ -117,6 +122,57 @@
         {
           "file": "rust/crates/keys/src/keyrings/slot_users.rs",
           "function": "is_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sent_write_is_not_counted": {
+      "defect": "A seal whose answer was lost is told as an order that did nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "{ standing + 1 }",
+          "replace": "{ standing }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "function": "sent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_write_takes_the_doubt_of_an_earlier_one": {
+      "defect": "A later write that wrote nothing makes the seal before it forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "{ standing - 1 }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "function": "unwritten",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_writes_are_needed_to_leave_an_act_open": {
+      "defect": "A Drop whose one seal landed is told as not applied when its report fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "find": "{ standing > 0 }",
+          "replace": "{ standing > 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/started_step.rs",
+          "function": "left_open",
           "category": "postcondition not satisfied"
         }
       ]

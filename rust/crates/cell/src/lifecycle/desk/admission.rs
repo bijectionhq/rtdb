@@ -705,6 +705,7 @@ impl LifecycleDesk {
                 ReceiptClaim::Placed(_, node) => Some(node.clone()),
                 ReceiptClaim::Ordinary(_) | ReceiptClaim::Move(_) | ReceiptClaim::Loss(_) | ReceiptClaim::Drop(_) => None,
             },
+            ordered_again: false,
             outcome: None,
             issued_at_millis: receipt_key.issued_at_millis,
         };
@@ -753,20 +754,28 @@ impl LifecycleDesk {
             ReceiptAdmissionStep::Dispatch => {}
         }
         let key = self.records.receipt_key(pool, receipt_key)?;
+        // Two attempts under one key can run at once. The first one must not say that nothing was done while this one does it.
+        if !created_fresh {
+            match self.records.order_again(pool, receipt_key, fingerprint).await? {
+                UpdateOutcome::Applied(_) | UpdateOutcome::Unchanged(_) => {}
+                UpdateOutcome::Contended =>
+                    return Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The receipt of the order kept changing; retry").into()),
+            }
+        }
         // A concurrent retry may win completion, in which case return the recorded outcome.
         let selected = existing.as_ref().map_or(initial.planned, |record| record.planned);
         let error = match work(created_fresh, selected).await {
             Ok(outcome) => return Ok(self.complete_receipt(pool, receipt_key, now_millis, fingerprint, outcome).await?),
             Err(error) => error,
         };
-        let unfinished = match self.records.receipts().read(&key).await {
+        let (unfinished, alone) = match self.records.receipts().read(&key).await {
             Ok(Some(record)) if record.value.request_fingerprint == fingerprint => match record.value.outcome {
                 // Another attempt under the key finished the order.
                 Some(outcome) => return Ok(outcome),
-                None => true,
+                None => (true, !record.value.ordered_again),
             },
             // A receipt that is gone, belongs to another request or could not be read does not say that nothing took effect.
-            Ok(_) | Err(_) => false,
+            Ok(_) | Err(_) => (false, false),
         };
         let error = if !created_fresh && ([rtdb_log::errors::MOVING, rtdb_log::errors::RESUMING].contains(&error.code)
             || error.moved_to().is_some())
@@ -775,9 +784,11 @@ impl LifecycleDesk {
         } else {
             error
         };
+        // An act marks its error as soon as one of its writes can stand, so a kind that says "not applied" speaks of an act that
+        // sent none ([`crate::lifecycle::own_write`]).
         let for_certain = error.effect() == OutcomeEffect::NotApplied;
         let only_here = self.keeps_every_receipt(home).await;
-        Err(if nothing_recorded(created_fresh, for_certain, unfinished, only_here) {
+        Err(if nothing_recorded(created_fresh, for_certain, unfinished, alone, only_here) {
             OrderRefused::unrecorded(error)
         } else {
             error.into()

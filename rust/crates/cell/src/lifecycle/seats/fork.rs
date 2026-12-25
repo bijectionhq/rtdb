@@ -30,6 +30,7 @@ use rtdb_writer::{WriterHandle, runtime::{ForkImageRequest, ForkRequest, Runtime
 
 use super::fork_admission::{ForkShape, ParentAnswer, ParentHead, fork_shape, parent_answer};
 use super::*;
+use crate::lifecycle::OwnWrite;
 use crate::decide::{self, Place};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
 use crate::lifecycle::acts::{Born, PreparedFork};
@@ -418,7 +419,7 @@ impl Seats {
         self.arm_filtered_birth_erasures(&registered, &folded).await?;
         let roots = self.birth_deadline_roots(&registered, &folded, Succession::from(fork.purpose)).await?;
         let image = registered.image();
-        let occupied = match log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), super::birth::unpublished(&log, roots)?, feed_key).await {
+        let occupied = match log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), super::birth::unpublished(&log, roots)?, feed_key).ours().await {
             Ok(_) => false,
             Err(WriteError::Definite(Refusal::Exists)) => true,
             Err(error) => return Err(write_error(error)),
@@ -432,6 +433,7 @@ impl Seats {
         {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
         }
+        if occupied { crate::lifecycle::may_stand(); }
         Ok(observed)
     }
 

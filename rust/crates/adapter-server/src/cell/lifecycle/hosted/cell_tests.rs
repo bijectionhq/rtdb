@@ -1050,7 +1050,7 @@ async fn a_caller_discards_the_fork_that_it_ordered() {
     };
     let forked = records.receipt_key(&Pool::new("pool-1"), &retry_key.receipt_key("alice")).unwrap();
     let receipt = ReceiptRecord {
-        request_fingerprint: [9; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
+        request_fingerprint: [9; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
         outcome: Some(LifecycleOutcome::Refused { code: "fork".into(), message: "The answer of the fork".into() }),
         issued_at_millis: 1,
     };

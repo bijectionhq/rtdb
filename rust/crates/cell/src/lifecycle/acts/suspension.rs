@@ -50,7 +50,9 @@ impl LifecycleActs {
             }
             let next_version = next_u64(version, || rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
             if let Some(next_standing) = current.relied_on_by(identity.began_by.freeze(), next_version)? {
-                self.heads.apply_seal(db, SealOp::CommitStanding { expected_version: version, next_standing }).await?;
+                // It binds the suspension that stands and does not make this one.
+                crate::lifecycle::aside(
+                    self.heads.apply_seal(db, SealOp::CommitStanding { expected_version: version, next_standing })).await?;
             }
             return Err(held.refusal(fence, &self.pool, &self.cell));
         }
@@ -206,12 +208,14 @@ impl LifecycleActs {
     /// Ends what another caller left pending on the head of `db`, a restore or a Resume, before an act reads the head under
     /// the turn. Either would refuse the act until somebody ends it, and its own caller may never come back.
     pub(super) async fn settle_left(&self, db: Db, tenancy: &Tenancy) -> Result<()> {
-        self.heads.settle_standing_restore(db).await?;
-        match self.finish_left_resume(db, tenancy).await {
-            // Another node finished it first.
-            Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(()),
-            finished => finished,
-        }
+        crate::lifecycle::aside(async {
+            self.heads.settle_standing_restore(db).await?;
+            match self.finish_left_resume(db, tenancy).await {
+                // Another node finished it first.
+                Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => Ok(()),
+                finished => finished,
+            }
+        }).await
     }
 
     /// [`Self::settle_left`] for a Suspend and a Drop, after which nobody writes. A Resume that cannot be finished is

@@ -36,7 +36,7 @@ pub mod region_recovery;
 pub mod seats;
 mod started;
 mod started_step;
-pub(crate) use started::begun;
+pub(crate) use started::{OwnWrite, aside, begun, may_stand, nothing_stands, own_write};
 pub mod succession;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod tenure;

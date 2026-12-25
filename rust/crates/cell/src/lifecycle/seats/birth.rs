@@ -6,6 +6,7 @@ use rtdb_effects::plan::drive;
 use rtdb_history::succession::Succession;
 
 use super::*;
+use crate::lifecycle::OwnWrite;
 
 /// One attempt of [`Seats::birth`].
 #[derive(Clone, Copy)]
@@ -166,7 +167,7 @@ impl Seats {
                         BirthPlan::LossSuccessor { lost, .. } => self.unflushed_loss_deadlines(lost.db(), db, &root).await?,
                         _ => rtdb_log::deadline::RowDeadlineRoots::default(),
                     };
-                    Ok(log.create_with_deadlines(root, unpublished(&log, deadlines)?).await)
+                    Ok(log.create_with_deadlines(root, unpublished(&log, deadlines)?).ours().await)
                 }
                 basis => {
                     // A database created empty has no basis to be a fork of.
@@ -178,7 +179,7 @@ impl Seats {
                         .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;
                     let deadlines = self.birth_deadline_roots(&registered, &folded, succession).await?;
                     let image = registered.image();
-                    Ok(log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), unpublished(&log, deadlines)?).await)
+                    Ok(log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), unpublished(&log, deadlines)?).ours().await)
                 }
             }
         }.await;
@@ -190,6 +191,7 @@ impl Seats {
                 if admission == BirthAdmission::Fresh || matches!(existing.head.value, Head::End { .. }) {
                     Err(decide::claim_refused(&db.to_string(), db, &existing.head.value))
                 } else {
+                    crate::lifecycle::may_stand();
                     Ok(existing)
                 }
             }

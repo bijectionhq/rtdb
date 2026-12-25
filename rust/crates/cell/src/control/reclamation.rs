@@ -710,7 +710,7 @@ mod tests {
             planned: Some(db),
             fork_expires_at: None,
             drop_plan: None,
-            loss_plan: None, brought_by: None,
+            loss_plan: None, brought_by: None, ordered_again: false,
             outcome: Some(LifecycleOutcome::Created {
                 database: db,
                 writer_epoch: 1,
@@ -1431,7 +1431,7 @@ mod tests {
             let reservation = placed_order(&harness, key);
             records.begin_receipt(&full, &reservation, &ReceiptRecord {
                 request_fingerprint: [0; 32], planned: Some(child),
-                fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
+                fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
                 outcome: Some(LifecycleOutcome::Forked { child, parent, writer_epoch: 1, pool: full.clone(), birth_bytes }),
                 issued_at_millis: reservation.issued_at_millis,
             }).await.unwrap().unwrap();
@@ -1514,7 +1514,7 @@ mod tests {
         let reservation = placed_order(&harness, "fork");
         records.begin_receipt(&a, &reservation, &ReceiptRecord {
             request_fingerprint: [1; 32], planned: Some(child), fork_expires_at: None, drop_plan: None, loss_plan: None,
-            brought_by: None, outcome: None, issued_at_millis: reservation.issued_at_millis,
+            brought_by: None, ordered_again: false, outcome: None, issued_at_millis: reservation.issued_at_millis,
         }).await.unwrap().unwrap();
         let audience = TenantSelectors::provision(holder(&harness.cell), None).unwrap();
         let attach = async |child: Db, cover: PoolCeiling, relay: &Pool| {

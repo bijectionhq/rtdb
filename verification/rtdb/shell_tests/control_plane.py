@@ -1182,8 +1182,8 @@ class ControlPlaneShellTests(ShellCase):
              "let writer_epoch = self.database.prepare_park().await?;",
              ("let writer_epoch = self.database.authority()?;",)),
             ("the destination pulls only the checked parked version from its admitted source",
-             "log.adopt_move_at(old, fence.id()?).await",
-             ("from_log.adopt_move_at(old, fence.id()?).await",)),
+             "log.adopt_move_at(old, fence.id()?).ours().await",
+             ("from_log.adopt_move_at(old, fence.id()?).ours().await",)),
             ("publication and cleanup follow successful adoption",
              "CarryTold::Adopted(end_position),\n                    Ok(_) => CarryTold::Odd,",
              ("CarryTold::Adopted(end_position),\n                    Ok(_) => CarryTold::Adopted(0),",)),
@@ -4008,6 +4008,36 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_failed_act_is_told_by_the_writes_that_it_sent(self):
+        shell = "lifecycle-receipts"
+        for law, original, replacement in (
+            ("what a failed act tells comes from the writes that it sent",
+             "let act = async { told(unless_left(act, left).await) };", "let act = unless_left(act, left);"),
+            ("an act with a write that can stand is told as open",
+             "if left_open(STANDING.with(Cell::get)) { ended.map_err(Anomaly::with_prior_use_unknown) } else { ended }", "ended"),
+            ("a write of the order counts before it is sent",
+             "    may_stand();\n    let answer = write.await;", "    let answer = write.await;\n    may_stand();"),
+            ("only a definite refusal takes a write to Logkeeper back",
+             "matches!(answer, Err(WriteError::Definite(_)))", "answer.is_err()"),
+            ("an End counts as sent until every send of it is refused",
+             "Ok((Err(end_run::Unfinished::Refused(_) | end_run::Unfinished::Passed(_)), _))", "Ok((Err(_), _))"),
+            ("the park of a Suspend and of a Move counts as a write of the order",
+             "if matches!(purpose, ParkPurpose::Suspend { .. } | ParkPurpose::Move { .. }) { crate::lifecycle::may_stand(); }",
+             "if matches!(purpose, ParkPurpose::Move { .. }) { crate::lifecycle::may_stand(); }"),
+            ("a restore that the writer was asked for may stand",
+             "        crate::lifecycle::may_stand();\n        let (head, restored)", "        let (head, restored)"),
+            ("a second attempt marks the receipt before it acts",
+             "self.records.order_again(pool, receipt_key, fingerprint).await?", "self.records.receipts().read(&key).await?"),
+            ("the first attempt looks for a second one after its refusal",
+             "None => (true, !record.value.ordered_again),", "None => (true, true),"),
+            ("an order that is found done is never told as undone",
+             "        crate::lifecycle::may_stand();\n        let db = tenancy.db();", "        let db = tenancy.db();"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "no shipped line sends a write of an order to Logkeeper without counting it",
+            "log.suspend_parked(before, standing.encode()?).ours().await", ("log.suspend_parked(before, standing.encode()?).await",))
+
     def test_lifecycle_receipts_replay_their_recorded_outcome_under_the_pool_watermark(self):
         shell = "lifecycle-receipts"
         for law, original, replacement in (
@@ -5076,8 +5106,8 @@ class ControlPlaneShellTests(ShellCase):
             ("the shared head keeps the cut when its recorded position holds",
              "=> return Ok(*cut),", "=> {}"),
             ("pool adoption passes its checked source head for cut evidence",
-             "log.adopt_move_at(old, fence.id()?).await",
-             "from_log.adopt_move_at(old, fence.id()?).await"),
+             "log.adopt_move_at(old, fence.id()?).ours().await",
+             "from_log.adopt_move_at(old, fence.id()?).ours().await"),
             ("a moved cut retains its time and digest from the checked source observation",
              "let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version)?;",
              "let encoded = encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version)?;"),

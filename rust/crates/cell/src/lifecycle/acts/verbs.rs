@@ -149,6 +149,8 @@ impl LifecycleActs {
         exact: &DueSet,
         records: Vec<PostSealRecord>,
     ) -> Result<()> {
+        // The order is done already.
+        crate::lifecycle::may_stand();
         let db = tenancy.db();
         self.release_sealed_tenancy(tenancy).await;
 

@@ -319,7 +319,7 @@ mod tests {
         let receipt = crate::standing::ReceiptKey { issued_at_millis: 10, principal: "p".into(), key: "equal".into() };
         let database = rtdb_store::register::Db(Uuid::new_v4());
         old.begin_receipt(&pool, &receipt, &crate::records::ReceiptRecord {
-            request_fingerprint: [1; 32], planned: Some(database), fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
+            request_fingerprint: [1; 32], planned: Some(database), fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
             outcome: Some(crate::records::LifecycleOutcome::Created {
                 database, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new(),
             }),

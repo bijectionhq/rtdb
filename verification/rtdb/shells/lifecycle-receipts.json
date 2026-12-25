@@ -46,6 +46,8 @@
         "a dispatched outcome is recorded on the key's receipt": "match work\\(created_fresh, selected\\)\\.await \\{\\s*Ok\\(outcome\\) => return Ok\\(self\\.complete_receipt\\(pool, receipt_key, now_millis, fingerprint, outcome\\)\\.await\\?\\),[\\s\\S]*?let\\s+finish\\s*=\\s*self\\s*\\.records\\s*\\.finish_receipt\\(pool,\\s*receipt_key,\\s*fingerprint,\\s*outcome\\.clone\\(\\)\\)\\s*\\.await\\?;[\\s\\S]*?let\\s+recorded_view\\s*=\\s*recorded\\.as_ref\\(\\)\\.map\\(\\|record\\|\\s*ExistingReceipt\\s*\\{\\s*fingerprint_matches:\\s*record\\.request_fingerprint\\s*==\\s*fingerprint,\\s*outcome:\\s*record\\.outcome\\.clone\\(\\),\\s*\\}\\);\\s*match\\s+finish_receipt_step\\(outcome,\\s*applied,\\s*recorded_view\\.as_ref\\(\\)\\)\\s*\\{\\s*FinishReceiptStep::Recorded\\(recorded\\)\\s*\\|\\s*FinishReceiptStep::ReplayWinner\\(recorded\\)\\s*=>\\s*\\{\\s*Ok\\(recorded\\)\\s*\\}",
         "a receipt the refused admission created is cleaned up after the confirming read": "ReceiptAdmissionStep::Expired\\s*=>\\s*\\{\\s*if\\s+created_fresh\\s*&&\\s*!matches!\\(claim, ReceiptClaim::Move\\(_\\)\\)\\s*\\{\\s*let\\s+_\\s*=\\s*self\\.records\\.delete_unfinished_receipt\\(pool,\\s*receipt_key,\\s*fingerprint\\)\\.await;\\s*\\}\\s*return\\s+Err\\(rtdb_cell_records::errors::receipt_expired\\(\\)\\.into\\(\\)\\);\\s*\\}\\s*ReceiptAdmissionStep::FutureSkew\\s*=>\\s*\\{\\s*if\\s+created_fresh\\s*&&\\s*!matches!\\(claim, ReceiptClaim::Move\\(_\\)\\)\\s*\\{\\s*let\\s+_\\s*=\\s*self\\.records\\.delete_unfinished_receipt\\(pool,\\s*receipt_key,\\s*fingerprint\\)\\.await;\\s*\\}\\s*return\\s+Err\\(",
         "a lost finish answers from the receipt it reads back, and an unreadable one re-checks the watermark": "UpdateOutcome::Unchanged\\(existing\\)\\s*=>\\s*\\(false,\\s*existing\\.map\\(\\|t\\|\\s*t\\.value\\)\\),\\s*UpdateOutcome::Contended\\s*=>\\s*\\{\\s*let\\s+latest\\s*=\\s*self\\s*\\.records\\s*\\.receipts\\(\\)\\s*\\.read\\(&self\\.records\\.receipt_key\\(pool,\\s*receipt_key\\)\\?\\)\\s*\\.await\\?\\s*\\.map\\(\\|t\\|\\s*t\\.value\\);\\s*\\(false,\\s*latest\\)\\s*\\}[\\s\\S]*?FinishReceiptStep::Unavailable\\s*=>\\s*\\{\\s*let\\s+latest_watermark\\s*=\\s*self\\s*\\.records\\s*\\.receipt_watermarks\\(\\)\\s*\\.read\\(&self\\.records\\.receipt_watermark_key\\(pool\\)\\?\\)\\s*\\.await\\?\\s*\\.map_or\\(i64::MIN,\\s*\\|t\\|\\s*t\\.value\\);\\s*check_receipt_admission\\(receipt_key,\\s*now_millis,\\s*self\\.max_future_skew_millis,\\s*latest_watermark\\)\\?;",
+        "a second attempt marks the receipt before it acts": "if !created_fresh \\{\\s*match self\\.records\\.order_again\\(pool, receipt_key, fingerprint\\)\\.await\\? \\{\\s*UpdateOutcome::Applied\\(_\\) \\| UpdateOutcome::Unchanged\\(_\\) => \\{\\}\\s*UpdateOutcome::Contended =>\\s*return Err\\([\\s\\S]*?\\}\\s*\\}[\\s\\S]*?match work\\(created_fresh, selected\\)\\.await \\{",
+        "the first attempt looks for a second one after its refusal": "match work\\(created_fresh, selected\\)\\.await \\{[\\s\\S]*?self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await \\{[\\s\\S]*?None => \\(true, !record\\.value\\.ordered_again\\),[\\s\\S]*?Ok\\(_\\) \\| Err\\(_\\) => \\(false, false\\),[\\s\\S]*?nothing_recorded\\(created_fresh, for_certain, unfinished, alone, only_here\\)",
         "the lifecycle request and pool retirement dispatch only through the receipt wrapper": "let request_ref = &request;\\s*let claim = match brought_by \\{\\s*Some\\(node\\) => ReceiptClaim::Placed\\(planned, node\\),\\s*None => ReceiptClaim::Ordinary\\(planned\\),\\s*\\};\\s*let refused = match self\\.with_receipt\\(pool_ref, receipt_key, now_millis, fingerprint, home, claim, move \\|created_fresh, _\\| async move \\{[\\s\\S]*?let claimed = self\\.dispatch\\(pool_ref, act, budget\\)\\.await;[\\s\\S]*?\\(_, claimed\\) => claimed,\\s*\\}\\s*\\}\\)\\.await[\\s\\S]*?let pool_ref = &pool;\\s*self\\.with_receipt\\(pool_ref, receipt_key, now_millis, fingerprint, ReceiptHome::Pool, ReceiptClaim::Ordinary\\(None\\), move \\|_, _\\| async move \\{\\s*self\\.dispatch\\(pool_ref, LifecycleAct::RetirePool \\{ pool: pool_ref\\.clone\\(\\), mode \\}, budget\\)\\.await"
       }
     },
@@ -306,7 +308,7 @@
         "rust/crates/cell/src/lifecycle/acts/suspension.rs"
       ],
       "require": {
-        "a rebuild that finds a suspension marks it before it learns the fence": "if let Some\\(next_standing\\) = current\\.relied_on_by\\(identity\\.began_by\\.freeze\\(\\), next_version\\)\\? \\{\\s*self\\.heads\\.apply_seal\\(db, SealOp::CommitStanding \\{ expected_version: version, next_standing \\}\\)\\.await\\?;\\s*\\}\\s*return Err\\(held\\.refusal\\(fence, &self\\.pool, &self\\.cell\\)\\);"
+        "a rebuild that finds a suspension marks it before it learns the fence": "if let Some\\(next_standing\\) = current\\.relied_on_by\\(identity\\.began_by\\.freeze\\(\\), next_version\\)\\? \\{\\s*(?://[^\\n]*\\s*)*crate::lifecycle::aside\\(\\s*self\\.heads\\.apply_seal\\(db, SealOp::CommitStanding \\{ expected_version: version, next_standing \\}\\)\\)\\.await\\?;\\s*\\}\\s*return Err\\(held\\.refusal\\(fence, &self\\.pool, &self\\.cell\\)\\);"
       }
     },
     {
@@ -333,6 +335,64 @@
       ],
       "require": {
         "a restore that was given up has a final answer of its own": "\"rtdb/restore-given-up\", Kind::Conflict\\(ConflictKind::RestoreGivenUp\\)"
+      }
+    },
+    {
+      "note": "Certainty comes from the writes that an act sent and never from the error that came last.",
+      "paths": [
+        "rust/crates/cell/src/lifecycle/started.rs"
+      ],
+      "require": {
+        "what a failed act tells comes from the writes that it sent": "let act = async \\{ told\\(unless_left\\(act, left\\)\\.await\\) \\};\\s*BEGUN\\.scope\\(Cell::new\\(false\\), STANDING\\.scope\\(Cell::new\\(0\\), act\\)\\)\\.await",
+        "an act with a write that can stand is told as open": "if left_open\\(STANDING\\.with\\(Cell::get\\)\\) \\{ ended\\.map_err\\(Anomaly::with_prior_use_unknown\\) \\} else \\{ ended \\}",
+        "a write of the order counts before it is sent": "async fn own_write<T>\\([^{]*\\{\\s*may_stand\\(\\);\\s*let answer = write\\.await;\\s*if unwrote\\(&answer\\) \\{",
+        "only a definite refusal takes a write to Logkeeper back": "own_write\\(self, \\|answer\\| matches!\\(answer, Err\\(WriteError::Definite\\(_\\)\\)\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "an End counts as sent until every send of it is refused": "let Ok\\(\\(end, _\\)\\) = own_write\\(sealing, \\|ended\\| matches!\\(ended,\\s*Ok\\(\\(Err\\(end_run::Unfinished::Refused\\(_\\) \\| end_run::Unfinished::Passed\\(_\\)\\), _\\)\\)\\)\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/parking.rs"
+      ],
+      "require": {
+        "the park of a Suspend and of a Move counts as a write of the order": "if matches!\\(purpose, ParkPurpose::Suspend \\{ \\.\\. \\} \\| ParkPurpose::Move \\{ \\.\\. \\}\\) \\{ crate::lifecycle::may_stand\\(\\); \\}\\s*let sealed = serving\\.writer\\(\\)\\.seal_parked_under\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/restore.rs"
+      ],
+      "require": {
+        "a restore that the writer was asked for may stand": "crate::lifecycle::may_stand\\(\\);\\s*let \\(head, restored\\) = reader\\.restore_cold_cut\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+      ],
+      "require": {
+        "an order that is found done is never told as undone": "async fn finish_standing_seal_locked\\([^{]*\\{\\s*(?://[^\\n]*\\s*)*crate::lifecycle::may_stand\\(\\);"
+      }
+    },
+    {
+      "note": "A line in a test module may send such a write as it is.",
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs",
+        "rust/crates/cell/src/lifecycle/seats/birth.rs",
+        "rust/crates/cell/src/lifecycle/seats/fork.rs",
+        "rust/crates/cell/src/lifecycle/seats/movement.rs",
+        "rust/crates/cell/src/lifecycle/seats/parking.rs",
+        "rust/crates/cell/src/lifecycle/seats/quarantine.rs"
+      ],
+      "forbid": {
+        "no shipped line sends a write of an order to Logkeeper without counting it": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub\\([^)\\n]*\\) )?mod )[\\s\\S])*?\\blog\\.(?:begin_resume|complete_resume|quarantine_resume|compare_control_annex|finish_move|fence_parked_for_move|suspend_parked|recover_hot_at|adopt_move_at|adopt_fork_with_feed_key|adopt_fork_with_deadlines|create_with_deadlines)\\((?:(?!\\.ours\\(\\))[^;{])*?\\)\\.await"
       }
     }
   ]

@@ -192,8 +192,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-          "find": "    first && for_certain && unfinished && only_here\n}\n\n/// What the receipt of a fork key",
-          "replace": "    for_certain && unfinished && only_here\n}\n\n/// What the receipt of a fork key"
+          "find": "    first && for_certain && unfinished && alone && only_here\n}\n\n/// What the receipt of a fork key",
+          "replace": "    for_certain && unfinished && alone && only_here\n}\n\n/// What the receipt of a fork key"
         }
       ],
       "expect": [
@@ -209,8 +209,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
-          "find": "    first && for_certain && unfinished && only_here\n}\n\n/// What the receipt of a fork key",
-          "replace": "    first && for_certain && unfinished\n}\n\n/// What the receipt of a fork key"
+          "find": "    first && for_certain && unfinished && alone && only_here\n}\n\n/// What the receipt of a fork key",
+          "replace": "    first && for_certain && unfinished && alone\n}\n\n/// What the receipt of a fork key"
         }
       ],
       "expect": [
@@ -285,6 +285,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
           "function": "unseen_order_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attempt_beside_this_one_is_forgotten": {
+      "defect": "The first of two attempts that run at once says that nothing was done, while the second does it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "find": "    first && for_certain && unfinished && alone && only_here\n}\n\n/// What the receipt of a fork key",
+          "replace": "    first && for_certain && unfinished && only_here\n}\n\n/// What the receipt of a fork key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
+          "function": "nothing_recorded",
           "category": "postcondition not satisfied"
         }
       ]

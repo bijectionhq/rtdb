@@ -74,7 +74,8 @@ impl OrderPort<'_> {
                 Told::Final(self.order.statement.refused_for_good(self.order.keep_as.is_some(), refusal))
             }
             Ask::GiveUp => {
-                acts.give_up_refused(db, retry_digest).await;
+                // The fork that keeps the state before the restore can be born already.
+                if acts.give_up_refused(db, retry_digest).await && self.order.keep_as.is_none() { crate::lifecycle::nothing_stands(); }
                 Told::Done
             }
         })
@@ -194,11 +195,13 @@ impl LifecycleActs {
         })
     }
 
-    /// A word that cannot be stored leaves the order open, as before, and the next repeat tries again.
-    async fn give_up_refused(&self, db: Db, retry_digest: [u8; 32]) {
-        if let Err(error) = self.heads.give_up_refused_restore(db, retry_digest).await {
+    /// Whether the word is stored that the restore was given up. One that cannot be stored leaves the order open, and the next
+    /// repeat tries again.
+    async fn give_up_refused(&self, db: Db, retry_digest: [u8; 32]) -> bool {
+        self.heads.give_up_refused_restore(db, retry_digest).await.unwrap_or_else(|error| {
             tracing::warn!(%db, code = %error.code, "Could not record that a refused restore is over");
-        }
+            false
+        })
     }
 
     /// Ends a restore that hides the head of `db`, for a caller that does not hold the database's turn. It takes the turn

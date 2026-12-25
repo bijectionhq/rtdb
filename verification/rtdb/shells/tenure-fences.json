@@ -244,7 +244,7 @@
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
-        "a fence birth enrolls before the cold head is published (R84 F5)": "enroll_birth\\(DatabaseId::from_uuid\\(db\\.0\\), folded\\.fence_floors\\(\\)\\)\\.await\\?;\\s*let deadlines = self\\.birth_deadline_roots\\(&registered, &folded, succession\\)\\.await\\?;[\\s\\S]*?log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), unpublished\\(&log, deadlines\\)\\?\\)\\.await"
+        "a fence birth enrolls before the cold head is published (R84 F5)": "enroll_birth\\(DatabaseId::from_uuid\\(db\\.0\\), folded\\.fence_floors\\(\\)\\)\\.await\\?;\\s*let deadlines = self\\.birth_deadline_roots\\(&registered, &folded, succession\\)\\.await\\?;[\\s\\S]*?log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), unpublished\\(&log, deadlines\\)\\?\\)\\.ours\\(\\)\\.await"
       }
     },
     {

@@ -11,16 +11,17 @@ use vstd::prelude::*;
 verus! {
 
 // A refusal that says so excludes every way in which an attempt under the key can have acted: an earlier attempt, which left
-// a receipt before this one's; this attempt, whose refusal is not certain; one whose outcome was recorded meanwhile; and one
-// that went to another pool.
+// a receipt before this one's; this attempt, whose refusal is not certain; one whose outcome was recorded meanwhile; one that
+// went on under this receipt at the same time; and one that went to another pool.
 pub fn an_unrecorded_order_never_acted(
-    first: bool, for_certain: bool, unfinished: bool, only_here: bool,
-    Ghost(earlier): Ghost<bool>, Ghost(this_one): Ghost<bool>, Ghost(recorded): Ghost<bool>, Ghost(elsewhere): Ghost<bool>,
+    first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool,
+    Ghost(earlier): Ghost<bool>, Ghost(this_one): Ghost<bool>, Ghost(recorded): Ghost<bool>,
+    Ghost(beside): Ghost<bool>, Ghost(elsewhere): Ghost<bool>,
 )
-    requires earlier ==> !first, this_one ==> !for_certain, recorded ==> !unfinished, elsewhere ==> !only_here,
+    requires earlier ==> !first, this_one ==> !for_certain, recorded ==> !unfinished, beside ==> !alone, elsewhere ==> !only_here,
 {
-    let out = nothing_recorded(first, for_certain, unfinished, only_here);
-    assert(out ==> !earlier && !this_one && !recorded && !elsewhere);
+    let out = nothing_recorded(first, for_certain, unfinished, alone, only_here);
+    assert(out ==> !earlier && !this_one && !recorded && !beside && !elsewhere);
 }
 
 // Admission: expiry, then skew, then the receipt the admission began on.

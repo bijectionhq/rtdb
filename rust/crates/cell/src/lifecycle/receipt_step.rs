@@ -67,9 +67,9 @@ pub open spec fn outsider_learns(held: bool, issued_at: i64, watermark: i64, ste
 }
 
 /// Whether a refused order has left nothing behind under its key: this attempt wrote the first receipt of the key, it was
-/// refused `for_certain`, that receipt is still `unfinished`, and no other pool can hold one.
-pub open spec fn left_nothing(first: bool, for_certain: bool, unfinished: bool, only_here: bool) -> bool {
-    first && for_certain && unfinished && only_here
+/// refused `for_certain`, that receipt is still `unfinished`, this attempt is `alone` under it, and no other pool can hold one.
+pub open spec fn left_nothing(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {
+    first && for_certain && unfinished && alone && only_here
 }
 
 /// Whether no fork stands under a key, where nothing else tells of one. An order that began and has no outcome counts as under
@@ -205,12 +205,13 @@ pub fn outsider_step(held: bool, issued_at_millis: i64, watermark_millis: i64) -
 
 /// Whether nothing that was ever ordered under the key of a refused order took effect. `first`: this attempt wrote the first
 /// receipt of the key. `for_certain`: its refusal leaves nothing open. `unfinished`: the receipt still has no outcome.
-/// `only_here`: no other pool can hold a receipt of the key.
+/// `alone`: no other attempt had gone on under that receipt when it was read after the refusal. `only_here`: no other pool can
+/// hold a receipt of the key.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == left_nothing(first, for_certain, unfinished, only_here),
+    ensures out == left_nothing(first, for_certain, unfinished, alone, only_here),
 ))]
-pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, only_here: bool) -> bool {
-    first && for_certain && unfinished && only_here
+pub fn nothing_recorded(first: bool, for_certain: bool, unfinished: bool, alone: bool, only_here: bool) -> bool {
+    first && for_certain && unfinished && alone && only_here
 }
 
 /// What the receipt of a fork key says of the fork.
@@ -354,10 +355,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_first_certain_refusal_with_an_open_receipt_and_no_other_pool_left_nothing() {
-        for case in 0..16_u8 {
-            let [first, for_certain, unfinished, only_here] = [1, 2, 4, 8].map(|bit| case & bit != 0);
-            assert_eq!(nothing_recorded(first, for_certain, unfinished, only_here), case == 15, "{case}");
+    fn only_a_first_certain_refusal_with_an_open_receipt_no_other_attempt_and_no_other_pool_left_nothing() {
+        for case in 0..32_u8 {
+            let [first, for_certain, unfinished, alone, only_here] = [1, 2, 4, 8, 16].map(|bit| case & bit != 0);
+            assert_eq!(nothing_recorded(first, for_certain, unfinished, alone, only_here), case == 31, "{case}");
         }
     }
 
