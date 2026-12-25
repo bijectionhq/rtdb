@@ -236,33 +236,49 @@ impl<'a> OrderKey<'a> {
     /// other pair as [`Self::compared`] says. Over byte buffers it is a total order whose ties are exactly those of
     /// [`Self::sql_eq`] (`lex::order`, `lex::transitive`).
     pub fn sql_cmp(&self, other: &OrderKey<'a>) -> std::result::Result<Ordering, Refused> {
-        match (self.byte_buffer(), other.byte_buffer()) {
-            (Some(left), Some(right)) => Ok(crate::lex_native::compare(left, right)),
-            _ => self.compared(other),
-        }
+        self.predicate(other, &|left: &OrderKey<'a>, right: &OrderKey<'a>| {
+            left.byte_buffer().zip(right.byte_buffer()).map(|(left, right)| crate::lex_native::compare(left, right))
+        })
+    }
+
+    /// The order of a predicate whose `=` is [`Self::sql_eq`], with `bytes` deciding two byte buffers of any kinds, or
+    /// leaving them to the walk. It reads the members of lists and structs as `=` does, so a pair that `=` holds for is
+    /// neither less nor greater. `=` compares two sets or two maps by their places, and so does this.
+    fn predicate(
+        &self, other: &OrderKey<'a>, bytes: &impl Fn(&OrderKey<'a>, &OrderKey<'a>) -> Option<Ordering>,
+    ) -> std::result::Result<Ordering, Refused> {
+        self.walk(other, &|left: &OrderKey<'a>, right: &OrderKey<'a>| {
+            if let Some(refused) = compared::refused(left, right) { return Err(refused); }
+            Ok(match (left, right) {
+                (Self::Set(_), Self::Set(_)) | (Self::Map(_), Self::Map(_)) => Some(left.compared(right)?),
+                _ => bytes(left, right),
+            })
+        })
     }
 
     /// Which of two values is the greater, or why that has no answer. Every pair of intervals that the walk reads must
     /// have two lengths of one unit (`compared::refused`), at any depth of a list, a set, a map or a struct.
     fn compared(&self, other: &OrderKey<'a>) -> std::result::Result<Ordering, Refused> {
-        self.walk(other, &|left: &OrderKey<'a>, right: &OrderKey<'a>| compared::refused(left, right).map_or(Ok(()), Err))
+        self.walk(other, &|left: &OrderKey<'a>, right: &OrderKey<'a>| compared::refused(left, right).map_or(Ok(None), Err))
     }
 
     /// The place of a key beside another in the one sequence that every sort follows. It answers no comparison of values:
     /// an interval with months has a place and no length. So it is private here, and [`Direction`] and [`OrderBound`]
     /// are its only readers outside.
     fn place(&self, other: &OrderKey<'a>) -> Ordering {
-        let Ok(order) = self.walk(other, &|_: &OrderKey<'a>, _: &OrderKey<'a>| Ok::<(), Infallible>(()));
+        let Ok(order) = self.walk(other, &|_: &OrderKey<'a>, _: &OrderKey<'a>| Ok::<_, Infallible>(None));
         order
     }
 
     /// The one walk behind [`Self::place`] and [`Self::compared`], so a comparison that is not refused gives the place.
-    /// `admits` is asked about each pair before the pair is read.
+    /// `first` is asked about each pair before the pair is read: it refuses the pair, or orders it, or leaves it to the walk.
     #[allow(clippy::unreachable, reason = "`settled` answers every pair that has no arm here.")]
     fn walk<E>(
-        &self, other: &OrderKey<'a>, admits: &impl Fn(&OrderKey<'a>, &OrderKey<'a>) -> std::result::Result<(), E>,
+        &self, other: &OrderKey<'a>, first: &impl Fn(&OrderKey<'a>, &OrderKey<'a>) -> std::result::Result<Option<Ordering>, E>,
     ) -> std::result::Result<Ordering, E> {
-        admits(self, other)?;
+        if let Some(order) = first(self, other)? {
+            return Ok(order);
+        }
         if let Some(order) = settled(self, other) {
             return Ok(order.into());
         }
@@ -279,14 +295,14 @@ impl<'a> OrderKey<'a> {
             (Self::Float(a), Self::Decimal { unscaled, scale }) => compare_decimal_float(unscaled, *scale, *a).reverse(),
             (Self::Uri(a), Self::Uri(b)) => uri_form(a).cmp(&uri_form(b)),
             (Self::List(a), Self::List(b)) | (Self::Set(a), Self::Set(b)) =>
-                first_difference(a, b, |a, b| a.walk(b, admits))?,
+                first_difference(a, b, |a, b| a.walk(b, first))?,
             (Self::Map(a), Self::Map(b)) => first_difference(a, b, |(key, value), (other_key, other)| {
-                let order = key.walk(other_key, admits)?;
-                if order.is_eq() { value.walk(other, admits) } else { Ok(order) }
+                let order = key.walk(other_key, first)?;
+                if order.is_eq() { value.walk(other, first) } else { Ok(order) }
             })?,
             (Self::Struct(a), Self::Struct(b)) => first_difference(a, b, |(name, value), (other_name, other)| {
                 let order = name.cmp(other_name);
-                if order.is_eq() { value.walk(other, admits) } else { Ok(order) }
+                if order.is_eq() { value.walk(other, first) } else { Ok(order) }
             })?,
             _ => unreachable!("`settled` answers every other pair"),
         })
@@ -674,12 +690,15 @@ mod arrow_support {
         check_interval_comparability(left, right)?;
         let left = OrderKey::from_value(left, zone)?;
         let right = OrderKey::from_value(right, zone)?;
-        if left.family_rank() != right.family_rank() {
-            if let (Some(left), Some(right)) = (left.byte_buffer(), right.byte_buffer()) {
-                return Ok(left.iter().map(|&byte| byte as i8).cmp(right.iter().map(|&byte| byte as i8)));
-            }
+        // A pair with an absent operand is no predicate's: it is placed as every sort places it.
+        if left.is_null() || right.is_null() {
+            return Ok(Direction::ASC_NULLS_LAST.compare_key(&left, &right));
         }
-        Ok(Direction::ASC_NULLS_LAST.compare_present(&left, &right)?)
+        Ok(left.predicate(&right, &|left: &OrderKey<'_>, right: &OrderKey<'_>| {
+            let (one, other) = left.byte_buffer().zip(right.byte_buffer())?;
+            (left.family_rank() != right.family_rank())
+                .then(|| one.iter().map(|&byte| byte as i8).cmp(other.iter().map(|&byte| byte as i8)))
+        })?)
     }
 
     /// Compares the present operands of SQL's `<`, `<=`, `>`, `>=` or BETWEEN ([`OrderKey::sql_cmp`]).
@@ -1368,6 +1387,31 @@ mod tests {
                     assert!(left.place(right).is_le() && right.place(left).is_ge(), "{left:?} {right:?}");
                     assert_eq!(left == right, left.time_place() == right.time_place(), "{left:?} {right:?}");
                     assert_eq!(left.sql_eq(right), Some(left == right), "{left:?} {right:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_predicate_over_lists_and_structs_ties_exactly_the_pairs_that_are_equal() {
+        let leaves = [Value::Utf8("a".into()), Value::Binary(b"a".to_vec()), Value::Keyword(String::from("a").into()), Value::Binary(vec![0xff]),
+            Value::Utf8("b".into()), Value::I64(1), Value::F64(1.0)];
+        let wrap: [fn(Value) -> Value; 5] = [
+            |leaf| leaf, |leaf| Value::list(vec![Value::I64(1), leaf]), |leaf| Value::Set(vec![leaf]),
+            |leaf| Value::Struct(crate::ordered::StructFields::from([("a".to_owned(), leaf)])),
+            |leaf| Value::list(vec![Value::Set(vec![Value::list(vec![leaf])])]),
+        ];
+        for wrap in wrap {
+            for left in &leaves {
+                for right in &leaves {
+                    let (left, right) = (wrap(left.clone()), wrap(right.clone()));
+                    let equal = OrderKey::from_value(&left, ZoneId::utc()).unwrap()
+                        .sql_eq(&OrderKey::from_value(&right, ZoneId::utc()).unwrap()) == Some(true);
+                    for order in [PredicateOrder::Shared, PredicateOrder::Sql] {
+                        let compared = order.compare(&left, &right, ZoneId::utc()).unwrap();
+                        assert_eq!(compared.is_eq(), equal, "{left:?} and {right:?}");
+                        assert_eq!(compared, order.compare(&right, &left, ZoneId::utc()).unwrap().reverse(), "{left:?} and {right:?}");
+                    }
                 }
             }
         }
