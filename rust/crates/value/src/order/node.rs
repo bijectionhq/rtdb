@@ -1,18 +1,18 @@
 //! A key of the order as a tree, and what two of its heads decide.
 //!
 //! Every reader of two keys walks them by [`crate::tree`] and asks one of the three steps here about each pair of heads:
-//! [`decide`] for an order, [`equal`] for SQL's `=` and [`one_kind`] for the kinds of a group. The numbers that are not
+//! [`decide`] for an order, [`equal`] for SQL's `=` and [`kinds`] for the kinds of a group. The numbers that are not
 //! both integers and the URIs come from the caller.
 
 #![allow(unexpected_cfgs)]
 
-use super::{key::{OrderKey, text_of}, settled::{bytes, settled}};
+use super::{key::{OrderKey, text_of}, matching::Kinds, settled::{bytes, settled}};
 use crate::{tree::Node, truth::{self, NullEquality, Order, Relation}};
 #[cfg(verus_keep_ghost)]
-use super::{key::{buffer_of, is_date, is_number, rank_of}, settled::{bytes_order, settled_order}};
+use super::{key::{buffer_of, is_date, is_number, rank_of}, matching::{Ways, a_group_is_an_equivalence, carried, grouped, meets_back, meets_itself, meets_on, mutual, stand}, settled::{bytes_order, settled_order}};
 #[cfg(verus_keep_ghost)]
 use crate::{
-    lex, scalar_order::reverse_order, tree::{Among, Rule, Shape, Tree, TruthRule, chains, exchanges, lawful},
+    lex, scalar_order::reverse_order, tree::{Among, Rule, Shape, Tree, TruthRule, a_value_ties_with_itself, an_exchange_reverses, chains, every, exchanges, lawful, order, the_order_is_transitive},
     truth::{absent_rule, comparison},
 };
 use std::borrow::Cow;
@@ -124,22 +124,21 @@ pub open spec fn head_equality<'a>(nulls: NullEquality, place: Rest<'a>, left: K
     }
 }
 
-pub open spec fn head_kind<'a>(
-    matches: spec_fn(OrderKey<'a>, OrderKey<'a>) -> bool, left: KeyHead<'a>, right: KeyHead<'a>,
-) -> Option<Option<bool>> {
+/// What two heads of keys that tie say of their kinds: an instant is of another kind than a date or a local time.
+pub open spec fn head_kinds<'a>(left: KeyHead<'a>, right: KeyHead<'a>) -> Kinds {
     match (left, right) {
         (KeyHead::Key(a), KeyHead::Key(b)) =>
             if is_date(a) && is_date(b) {
-                Some(Some((a is Instant) == (b is Instant)))
+                Kinds::Are((a is Instant) == (b is Instant))
             } else if (a is List && b is List) || (a is Struct && b is Struct) {
-                None
+                Kinds::InOrder
             } else if (a is Set && b is Set) || (a is Map && b is Map) {
-                Some(Some(matches(a, b)))
+                Kinds::InAnyOrder
             } else {
-                Some(Some(true))
+                Kinds::Are(true)
             },
-        (KeyHead::Pair, KeyHead::Pair) => None,
-        _ => Some(Some(true)),
+        (KeyHead::Pair, KeyHead::Pair) => Kinds::InOrder,
+        _ => Kinds::Are(true),
     }
 }
 
@@ -162,16 +161,21 @@ proof fn three_byte_strings(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
 /// the zone that placed the local times.
 pub open spec fn rests(key: OrderKey<'_>) -> bool { is_number(key) || is_date(key) || key is Uri }
 
+/// The numbers, the dates and the URIs among some heads stand each in an order of their own. Every law about keys needs
+/// this and nothing else of `rest`.
+pub open spec fn families_stand<'a>(rest: Rest<'a>, among: Among<KeyHead<'a>>) -> bool {
+    &&& forall|a: OrderKey<'a>, b: OrderKey<'a>|
+        among(KeyHead::Key(a)) && among(KeyHead::Key(b)) && rests(a) && rank_of(a) == rank_of(b)
+            ==> #[trigger] exchanges(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b))
+    &&& forall|a: OrderKey<'a>, b: OrderKey<'a>, c: OrderKey<'a>|
+        among(KeyHead::Key(a)) && among(KeyHead::Key(b)) && among(KeyHead::Key(c))
+            && rests(a) && rank_of(a) == rank_of(b) && rank_of(b) == rank_of(c)
+            ==> #[trigger] chains(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b), KeyHead::Key(c))
+}
+
 // LAW: the heads of keys stand in one total order where numbers, dates and URIs do, each family among its own.
 pub proof fn heads_stand_in_one_order<'a>(rest: Rest<'a>, among: Among<KeyHead<'a>>)
-    requires
-        forall|a: OrderKey<'a>, b: OrderKey<'a>|
-            among(KeyHead::Key(a)) && among(KeyHead::Key(b)) && rests(a) && rank_of(a) == rank_of(b)
-                ==> #[trigger] exchanges(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b)),
-        forall|a: OrderKey<'a>, b: OrderKey<'a>, c: OrderKey<'a>|
-            among(KeyHead::Key(a)) && among(KeyHead::Key(b)) && among(KeyHead::Key(c))
-                && rests(a) && rank_of(a) == rank_of(b) && rank_of(b) == rank_of(c)
-                ==> #[trigger] chains(place_rule(rest), KeyHead::Key(a), KeyHead::Key(b), KeyHead::Key(c)),
+    requires families_stand(rest, among),
     ensures lawful(place_rule(rest), among),
 {
     let rule = place_rule(rest);
@@ -194,6 +198,127 @@ pub proof fn heads_stand_in_one_order<'a>(rest: Rest<'a>, among: Among<KeyHead<'
             _ => {}
         }
     }
+}
+
+/// How the members of two sets of keys are put together: by their places and their kinds.
+pub open spec fn key_ways<'a>(rest: Rest<'a>, among: Among<KeyHead<'a>>) -> Ways<KeyHead<'a>> {
+    Ways { ties: place_rule(rest), kinds: |left: KeyHead<'a>, right: KeyHead<'a>| head_kinds(left, right), among }
+}
+
+// LAW: keys that tie and are of one kind stand in an equivalence, which the matching of two sets needs.
+pub proof fn the_ways_of_keys_stand<'a>(rest: Rest<'a>, among: Among<KeyHead<'a>>)
+    requires families_stand(rest, among),
+    ensures stand(key_ways(rest, among)),
+{
+    let ways = key_ways(rest, among);
+    heads_stand_in_one_order(rest, among);
+    assert forall|a: KeyHead<'a>, b: KeyHead<'a>| among(a) && among(b) implies #[trigger] mutual(ways, a, b) by {}
+    assert forall|a: KeyHead<'a>, b: KeyHead<'a>, c: KeyHead<'a>| among(a) && among(b) && among(c)
+        implies #[trigger] carried(ways, a, b, c) by {}
+}
+
+/// The place of a key beside another (`OrderKey::place`).
+pub open spec fn key_place<'a>(rest: Rest<'a>) -> Rest<'a> {
+    |a: OrderKey<'a>, b: OrderKey<'a>| order(place_rule(rest), key_tree(a), key_tree(b))
+}
+
+pub open spec fn group_rule<'a>(rest: Rest<'a>) -> TruthRule<KeyHead<'a>> {
+    |left: KeyHead<'a>, right: KeyHead<'a>| head_equality(NullEquality::Grouped, key_place(rest), left, right)
+}
+
+/// A head whose key has all its members in `among`. SQL's `=` reads a set and a map whole.
+pub open spec fn whole<'a>(among: Among<KeyHead<'a>>) -> Among<KeyHead<'a>> {
+    |head: KeyHead<'a>| match head {
+        KeyHead::Key(key) => every(among, key_tree(key)),
+        _ => among(head),
+    }
+}
+
+proof fn a_key_is_whole<'a>(among: Among<KeyHead<'a>>, key: OrderKey<'a>)
+    requires every(among, key_tree(key)),
+    ensures every(whole(among), key_tree(key)),
+    decreases key,
+{
+    let tree = key_tree(key);
+    assert forall|i: int| 0 <= i < tree.members.len() implies every(whole(among), #[trigger] tree.members[i]) by {
+        let member = tree.members[i];
+        assert(every(among, member));
+        match key {
+            OrderKey::List(items) => { a_key_is_whole(among, items[i]); }
+            OrderKey::Set(items) => { a_key_is_whole(among, items[i]); }
+            OrderKey::Map(entries) => {
+                assert(every(among, member.members[0]) && every(among, member.members[1]));
+                a_key_is_whole(among, entries[i].0);
+                a_key_is_whole(among, entries[i].1);
+                assert(every(whole(among), member.members[0]) && every(whole(among), member.members[1]));
+            }
+            OrderKey::Struct(fields) => {
+                assert(every(among, member.members[0]) && every(among, member.members[1]));
+                a_key_is_whole(among, fields[i].1);
+                assert(every(whole(among), member.members[0]) && every(whole(among), member.members[1]));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Two keys tie, or not, by their families first.
+proof fn keys_that_tie_are_of_one_family<'a>(rest: Rest<'a>, a: OrderKey<'a>, b: OrderKey<'a>)
+    requires key_place(rest)(a, b) == Order::Equal,
+    ensures rank_of(a) == rank_of(b),
+{
+    if rank_of(a) != rank_of(b) {
+        assert(settled_order(a, b) is Some && settled_order(a, b) != Some(Order::Equal));
+        assert(place_rule(rest)(KeyHead::Key(a), KeyHead::Key(b)) == settled_order(a, b));
+    }
+}
+
+// LAW: GROUP BY puts keys together by an equivalence (`OrderKey::same_sql_group`): equality with NULL beside NULL, among
+// values of one kind.
+pub proof fn keys_group_by_an_equivalence<'a>(
+    rest: Rest<'a>, among: Among<KeyHead<'a>>, a: OrderKey<'a>, b: OrderKey<'a>, c: OrderKey<'a>,
+)
+    requires
+        families_stand(rest, among),
+        every(among, key_tree(a)), every(among, key_tree(b)), every(among, key_tree(c)),
+    ensures ({
+        let one = |x: OrderKey<'a>, y: OrderKey<'a>| grouped(group_rule(rest), key_ways(rest, among), key_tree(x), key_tree(y));
+        &&& one(a, a)
+        &&& one(a, b) ==> one(b, a)
+        &&& one(a, b) && one(b, c) ==> one(a, c)
+    }),
+{
+    let (equals, ways, whole) = (group_rule(rest), key_ways(rest, among), whole(among));
+    let (rule, place) = (place_rule(rest), key_place(rest));
+    the_ways_of_keys_stand(rest, among);
+    assert forall|x: KeyHead<'a>| whole(x) implies #[trigger] meets_itself(equals, x) by {
+        if let KeyHead::Key(k) = x { a_value_ties_with_itself(rule, among, key_tree(k)); }
+    }
+    assert forall|x: KeyHead<'a>, y: KeyHead<'a>| whole(x) && whole(y) implies #[trigger] meets_back(equals, ways, x, y) by {
+        if let (KeyHead::Key(k), KeyHead::Key(l)) = (x, y) {
+            an_exchange_reverses(rule, among, key_tree(k), key_tree(l));
+            if place(k, l) == Order::Equal { keys_that_tie_are_of_one_family(rest, k, l); }
+        }
+    }
+    assert forall|x: KeyHead<'a>, y: KeyHead<'a>, z: KeyHead<'a>| whole(x) && whole(y) && whole(z)
+        implies #[trigger] meets_on(equals, ways, x, y, z) by {
+        if let (KeyHead::Key(k), KeyHead::Key(l), KeyHead::Key(m)) = (x, y, z) {
+            let (one, two, three) = (key_tree(k), key_tree(l), key_tree(m));
+            an_exchange_reverses(rule, among, one, two);
+            an_exchange_reverses(rule, among, two, three);
+            an_exchange_reverses(rule, among, one, three);
+            if place(k, l) == Order::Equal { keys_that_tie_are_of_one_family(rest, k, l); }
+            if place(l, m) == Order::Equal { keys_that_tie_are_of_one_family(rest, l, m); }
+            if place(k, l) == Order::Equal && place(l, m) == Order::Equal {
+                the_order_is_transitive(rule, among, one, two, three);
+                the_order_is_transitive(rule, among, three, two, one);
+            }
+        }
+    }
+    a_key_is_whole(among, a);
+    a_key_is_whole(among, b);
+    a_key_is_whole(among, c);
+    a_group_is_an_equivalence(equals, ways, whole, key_tree(a), key_tree(b), key_tree(c));
 }
 
 } // verus!
@@ -301,27 +426,19 @@ fn same_bytes(left: &[u8], right: &[u8]) -> bool {
     matches!(bytes(left, right), Order::Equal)
 }
 
-/// What two nodes of equal keys decide of their kinds: an instant is of another kind than a date or a local time.
-/// `matched` answers for two sets and two maps, whose equal members may stand in another order.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(matches): Ghost<spec_fn(OrderKey<'a>, OrderKey<'a>) -> bool>
-    requires
-        forall|a: &OrderKey<'a>, b: &OrderKey<'a>| #[trigger] call_requires(matched, (a, b)),
-        forall|a: &OrderKey<'a>, b: &OrderKey<'a>, said: bool| #[trigger] call_ensures(matched, (a, b), said)
-            ==> said == matches(*a, *b),
-    ensures out == head_kind(matches, left.tree().head, right.tree().head),
-))]
-pub(super) fn one_kind<'k, 'a, M>(left: &KeyNode<'k, 'a>, right: &KeyNode<'k, 'a>, matched: M) -> Option<Option<bool>>
-where M: Fn(&OrderKey<'a>, &OrderKey<'a>) -> bool {
+/// What two nodes of equal keys say of their kinds: an instant is of another kind than a date or a local time. The equal
+/// members of two sets and two maps may stand in another order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == head_kinds(left.tree().head, right.tree().head)))]
+pub(super) fn kinds(left: &KeyNode<'_, '_>, right: &KeyNode<'_, '_>) -> Kinds {
     match (left, right) {
         (KeyNode::Key(a), KeyNode::Key(b)) => match (a, b) {
             (OrderKey::Day(_) | OrderKey::Local(_), OrderKey::Instant(_))
-            | (OrderKey::Instant(_), OrderKey::Day(_) | OrderKey::Local(_)) => Some(Some(false)),
-            (OrderKey::List(_), OrderKey::List(_)) | (OrderKey::Struct(_), OrderKey::Struct(_)) => None,
-            (OrderKey::Set(_), OrderKey::Set(_)) | (OrderKey::Map(_), OrderKey::Map(_)) => Some(Some(matched(a, b))),
-            _ => Some(Some(true)),
+            | (OrderKey::Instant(_), OrderKey::Day(_) | OrderKey::Local(_)) => Kinds::Are(false),
+            (OrderKey::List(_), OrderKey::List(_)) | (OrderKey::Struct(_), OrderKey::Struct(_)) => Kinds::InOrder,
+            (OrderKey::Set(_), OrderKey::Set(_)) | (OrderKey::Map(_), OrderKey::Map(_)) => Kinds::InAnyOrder,
+            _ => Kinds::Are(true),
         },
-        (KeyNode::Entry(_) | KeyNode::Field(_), KeyNode::Entry(_) | KeyNode::Field(_)) => None,
-        _ => Some(Some(true)),
+        (KeyNode::Entry(_) | KeyNode::Field(_), KeyNode::Entry(_) | KeyNode::Field(_)) => Kinds::InOrder,
+        _ => Kinds::Are(true),
     }
 }

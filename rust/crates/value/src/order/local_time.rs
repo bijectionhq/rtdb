@@ -65,6 +65,11 @@ impl LocalTime {
 
     pub closed spec fn skipped(self) -> Option<Instant> { self.skipped_at }
 
+    pub(super) proof fn shows_its_parts(self)
+        ensures self.shown() == self.reading, self.resolved() == self.instant, self.skipped() == self.skipped_at,
+    {
+    }
+
     /// The order of this time beside an instant. A skipped reading comes before its transition and after all that is
     /// before the transition, and ties with nothing.
     pub open spec fn beside(self, instant: Instant) -> Order {

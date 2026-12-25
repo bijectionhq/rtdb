@@ -11,8 +11,9 @@
 use super::{key::{OrderKey, text_of}, local_time::TimePlace};
 #[cfg(verus_keep_ghost)]
 use super::{
-    key::{buffer_of, is_number, place_of}, local_time::{day_order, instant_order},
-    node::{KeyHead, Rest, has_members, head_equality}, settled::settled_order,
+    key::{buffer_of, is_number, place_of},
+    node::{KeyHead, Rest, has_members, head_equality}, placed::{Zone, placed_by},
+    settled::settled_order,
 };
 #[cfg(verus_keep_ghost)]
 use crate::truth::{NullEquality, Order};
@@ -100,23 +101,11 @@ pub open spec fn follows_settled<'a>(place: Rest<'a>) -> bool {
     forall|a: OrderKey<'a>, b: OrderKey<'a>| settled_order(a, b) is Some ==> #[trigger] place(a, b) == settled_order(a, b)->0
 }
 
-/// Two dates or local times that show one reading stand at one place, as one session zone puts them (Lean
-/// `RTDB.Query.KeyHash.Time.same_iff_place`).
-pub open spec fn one_zone(a: OrderKey<'_>, b: OrderKey<'_>) -> bool {
-    match (a, b) {
-        (OrderKey::Local(x), OrderKey::Local(y)) =>
-            instant_order(x.shown(), y.shown()) == Order::Equal ==> x.placed_at() == y.placed_at(),
-        (OrderKey::Day(day), OrderKey::Local(local)) | (OrderKey::Local(local), OrderKey::Day(day)) =>
-            day_order(day, local.shown()) == Order::Equal ==> Some(local.placed_at()) == place_of(OrderKey::Day(day)),
-        _ => true,
-    }
-}
-
-// LAW: keys that `=` or a group puts together have one word, except that equal numbers and equal URIs may differ in how
-// they are written.
-pub proof fn equal_heads_have_one_word<'a>(nulls: NullEquality, place: Rest<'a>, a: OrderKey<'a>, b: OrderKey<'a>)
+// LAW: keys that one zone placed and that `=` or a group puts together have one word, except that equal numbers and equal
+// URIs may differ in how they are written.
+pub proof fn equal_heads_have_one_word<'a>(nulls: NullEquality, place: Rest<'a>, zone: Zone, a: OrderKey<'a>, b: OrderKey<'a>)
     requires
-        follows_settled(place), one_zone(a, b), !has_members(a), !has_members(b),
+        follows_settled(place), placed_by(zone, a), placed_by(zone, b), !has_members(a), !has_members(b),
         head_equality(nulls, place, KeyHead::Key(a), KeyHead::Key(b)) == Some(Some(true)),
     ensures
         read_of(a) == read_of(b) || (a is Uri && b is Uri),

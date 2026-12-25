@@ -67,7 +67,8 @@ impl KeyHash {
     pub fn scalar(self, key: ScalarKey<'_>) -> u32 { self.key(&key.order_key()) }
 
     /// The hash of a key without members. It reads the key's [`Word`] and nothing else, and equal keys have one word
-    /// (verified `order::key_word::equal_heads_have_one_word`). A number and a URI can be written in more ways than one: a
+    /// (verified `order::key_word::equal_heads_have_one_word`), because the one zone of this hash places every date and time
+    /// of a table (`OrderKey::from_day`, `OrderKey::from_timestamp`). A number and a URI can be written in more ways than one: a
     /// number is read by its [`NumberWord`], with one zero and one NaN, and a URI by its normal form.
     fn key(self, key: &OrderKey<'_>) -> u32 {
         match key.word() {

@@ -715,16 +715,11 @@
         "rtdb_value::order::local_time::TimePlace::of_day": "rust/crates/value/src/order/local_time.rs",
         "rtdb_value::order::local_time::day_instant": "rust/crates/value/src/order/local_time.rs",
         "rtdb_value::order::local_time::instants": "rust/crates/value/src/order/local_time.rs",
-        "rtdb_value::order::matching::a_class_names_its_members": "rust/crates/value/src/order/matching.rs",
-        "rtdb_value::order::matching::counted_once_more": "rust/crates/value/src/order/matching.rs",
-        "rtdb_value::order::matching::last_same": "rust/crates/value/src/order/matching.rs",
-        "rtdb_value::order::matching::pair_off": "rust/crates/value/src/order/matching.rs",
         "rtdb_value::order::node::KeyNode::count": "rust/crates/value/src/order/node.rs",
         "rtdb_value::order::node::KeyNode::member": "rust/crates/value/src/order/node.rs",
         "rtdb_value::order::node::decide": "rust/crates/value/src/order/node.rs",
         "rtdb_value::order::node::equal": "rust/crates/value/src/order/node.rs",
         "rtdb_value::order::node::heads_stand_in_one_order": "rust/crates/value/src/order/node.rs",
-        "rtdb_value::order::node::one_kind": "rust/crates/value/src/order/node.rs",
         "rtdb_value::order::node::same_bytes": "rust/crates/value/src/order/node.rs",
         "rtdb_value::order::settled::bytes": "rust/crates/value/src/order/settled.rs",
         "rtdb_value::order::settled::settled": "rust/crates/value/src/order/settled.rs",
@@ -1060,7 +1055,37 @@
         "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::offsets::chosen": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::in_force": "rust/crates/value/src/zone/offsets.rs",
-        "rtdb_value::zone::offsets::skips": "rust/crates/value/src/zone/offsets.rs"
+        "rtdb_value::zone::offsets::skips": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::order::matching::a_matching_is_one_kind": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::members_that_tie": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::a_value_is_with_itself": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::together_is_mutual": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::sets_are_mutual": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::together_carries": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::sets_carry": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::all_hold": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::members_are_grouped": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::a_group_is_an_equivalence": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::a_class_names_its_members": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::rearranged": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::a_matching_keeps_the_classes": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::counted_once_more": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::one_more_is_taken": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::of_one_kind": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::last_together": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::matching::paired": "rust/crates/value/src/order/matching.rs",
+        "rtdb_value::order::node::three_byte_strings": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::node::the_ways_of_keys_stand": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::node::a_key_is_whole": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::node::keys_that_tie_are_of_one_family": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::node::keys_group_by_an_equivalence": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::node::kinds": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::zeros::members_make_the_shape": "rust/crates/value/src/order/zeros.rs",
+        "rtdb_value::order::zeros::keys_that_tie_have_one_shape": "rust/crates/value/src/order/zeros.rs",
+        "rtdb_value::order::placed::local": "rust/crates/value/src/order/placed.rs",
+        "rtdb_value::order::placed::timestamp": "rust/crates/value/src/order/placed.rs",
+        "rtdb_value::order::placed::midnight": "rust/crates/value/src/order/placed.rs",
+        "rtdb_value::order::placed::utc_day": "rust/crates/value/src/order/placed.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1951,12 +1976,6 @@
           "find": "_ => Some(truth::compared(Relation::Eq, Some(place(a, b)))),",
           "replace": "_ => Some(truth::compared(Relation::Eq, Some(place(b, a)))),"
         },
-        "an_instant_is_of_the_kind_of_a_date": {
-          "function": "rtdb_value::order::node::one_kind",
-          "file": "rust/crates/value/src/order/node.rs",
-          "find": "(OrderKey::Instant(_), OrderKey::Day(_) | OrderKey::Local(_)) => Some(Some(false)),",
-          "replace": "(OrderKey::Instant(_), OrderKey::Day(_) | OrderKey::Local(_)) => Some(Some(true)),"
-        },
         "all_names_are_the_same": {
           "function": "rtdb_value::order::node::same_bytes",
           "file": "rust/crates/value/src/order/node.rs",
@@ -2071,41 +2090,11 @@
           "find": "Word::Two(*days as i64, *millis as i64)",
           "replace": "Word::Two(*days as i64, 0)"
         },
-        "a_reading_is_not_tied_to_its_zone": {
-          "function": "rtdb_value::order::key_word::equal_heads_have_one_word",
-          "file": "rust/crates/value/src/order/key_word.rs",
-          "find": "follows_settled(place), one_zone(a, b), !has",
-          "replace": "follows_settled(place), !has"
-        },
         "a_row_that_does_not_climb_is_passed_over": {
           "function": "rtdb_value::rows::climbs",
           "file": "rust/crates/value/src/rows.rs",
           "find": "        if !said { return false; }\n",
           "replace": "        if !said { return true; }\n"
-        },
-        "a_member_is_taken_twice": {
-          "function": "rtdb_value::order::matching::pair_off",
-          "file": "rust/crates/value/src/order/matching.rs",
-          "find": "        rest.remove(free - 1);\n",
-          "replace": "        rest.remove(0);\n"
-        },
-        "a_set_pairs_off_with_a_longer_one": {
-          "function": "rtdb_value::order::matching::pair_off",
-          "file": "rust/crates/value/src/order/matching.rs",
-          "find": "if many != right.len() { return false; }",
-          "replace": "if many != right.len() { return true; }"
-        },
-        "the_first_free_member_is_taken": {
-          "function": "rtdb_value::order::matching::last_same",
-          "file": "rust/crates/value/src/order/matching.rs",
-          "find": "if same(member, &members[rest[free - 1]]) { return free; }",
-          "replace": "if !same(member, &members[rest[free - 1]]) { return free; }"
-        },
-        "a_class_need_not_be_symmetric": {
-          "function": "rtdb_value::order::matching::a_class_names_its_members",
-          "file": "rust/crates/value/src/order/matching.rs",
-          "find": "    requires equivalence(same),\n    ensures same(a, b) == (class",
-          "replace": "    requires forall|x: T| #[trigger] same(x, x),\n    ensures same(a, b) == (class"
         },
         "the_zeros_of_the_right_side_are_not_read": {
           "function": "rtdb_value::order::zeros::by_zeros",
@@ -2142,6 +2131,102 @@
           "file": "rust/crates/value/src/value/pairs.rs",
           "find": "{ 2 * pairs } else",
           "replace": "{ pairs } else"
+        },
+        "a_set_pairs_off_with_a_longer_one": {
+          "function": "rtdb_value::order::matching::paired",
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "    let many = left.count();\n    if many != right.count() { return false; }\n    // The places",
+          "replace": "    let many = left.count();\n    if many != right.count() { return true; }\n    // The places"
+        },
+        "a_tie_alone_takes_a_member": {
+          "function": "rtdb_value::order::matching::last_together",
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "            if said { return free; }",
+          "replace": "            return free;"
+        },
+        "a_list_is_of_the_kind_of_a_shorter_one": {
+          "function": "rtdb_value::order::matching::of_one_kind",
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "    if many != right.count() { return false; }\n    let mut at = 0;",
+          "replace": "    if many != right.count() { return true; }\n    let mut at = 0;"
+        },
+        "kinds_need_not_be_mutual": {
+          "function": "rtdb_value::order::matching::together_is_mutual",
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "        &&& (ways.kinds)(a, b) == (ways.kinds)(b, a)\n        &&& (ways.kinds)(a, b) is InOrder ==>",
+          "replace": "        &&& (ways.kinds)(a, b) is InOrder ==>"
+        },
+        "kinds_need_not_carry": {
+          "function": "rtdb_value::order::matching::together_carries",
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "(ways.kinds)(a, b) == (ways.kinds)(b, c) && (ways.kinds)(a, b) == (ways.kinds)(a, c)\n}\n\n/// The heads tie",
+          "replace": "(ways.kinds)(a, b) == (ways.kinds)(b, c)\n}\n\n/// The heads tie"
+        },
+        "a_group_need_not_be_of_equal_heads": {
+          "function": "rtdb_value::order::matching::a_group_is_an_equivalence",
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "&&& equals(a, b) == equals(b, c) && equals(a, b) == equals(a, c)\n",
+          "replace": "&&& equals(a, b) == equals(b, c)\n"
+        },
+        "an_instant_is_of_the_kind_of_a_date": {
+          "function": "rtdb_value::order::node::kinds",
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "(OrderKey::Instant(_), OrderKey::Day(_) | OrderKey::Local(_)) => Kinds::Are(false),",
+          "replace": "(OrderKey::Instant(_), OrderKey::Day(_) | OrderKey::Local(_)) => Kinds::Are(true),"
+        },
+        "a_set_is_read_in_its_order": {
+          "function": "rtdb_value::order::node::kinds",
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "(OrderKey::Map(_), OrderKey::Map(_)) => Kinds::InAnyOrder,",
+          "replace": "(OrderKey::Map(_), OrderKey::Map(_)) => Kinds::InOrder,"
+        },
+        "zeros_need_not_have_the_shape_of_the_key": {
+          "function": "rtdb_value::order::zeros::keys_that_tie_have_one_shape",
+          "file": "rust/crates/value/src/order/zeros.rs",
+          "find": "== Order::Equal, shaped(a, left), shaped(b, right),",
+          "replace": "== Order::Equal, shaped(a, left),"
+        },
+        "a_reading_is_not_tied_to_its_zone": {
+          "function": "rtdb_value::order::key_word::equal_heads_have_one_word",
+          "file": "rust/crates/value/src/order/key_word.rs",
+          "find": "placed_by(zone, a), placed_by(zone, b),",
+          "replace": "placed_by(zone, a),"
+        },
+        "a_local_time_is_its_own_instant": {
+          "function": "rtdb_value::order::placed::local",
+          "file": "rust/crates/value/src/order/placed.rs",
+          "find": "LocalTime { reading, instant, skipped_at }",
+          "replace": "LocalTime { reading, instant: reading, skipped_at }"
+        },
+        "a_skipped_midnight_forgets_it": {
+          "function": "rtdb_value::order::placed::midnight",
+          "file": "rust/crates/value/src/order/placed.rs",
+          "find": "instant: first, skipped_at: local.skipped_at }",
+          "replace": "instant: first, skipped_at: None }"
+        },
+        "a_local_timestamp_is_an_instant": {
+          "function": "rtdb_value::order::placed::timestamp",
+          "file": "rust/crates/value/src/order/placed.rs",
+          "find": "    if zoned { return",
+          "replace": "    if !zoned { return"
+        },
+        "a_day_is_the_next_one": {
+          "function": "rtdb_value::order::placed::utc_day",
+          "file": "rust/crates/value/src/order/placed.rs",
+          "find": "    OrderKey::Day(day)\n}",
+          "replace": "    OrderKey::Day(if day < i64::MAX { day + 1 } else { day })\n}"
+        },
+        "a_group_holds_what_its_first_member_does_not": {
+          "function": "rtdb_value::order::node::keys_group_by_an_equivalence",
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "        &&& one(a, b) && one(b, c) ==> one(a, c)\n",
+          "replace": "        &&& one(a, b) ==> one(a, c)\n"
+        },
+        "sets_that_pair_off_are_refused": {
+          "function": "rtdb_value::order::matching::paired",
+          "file": "rust/crates/value/src/order/matching.rs",
+          "find": "    true\n}\n\n#[cfg(all(test",
+          "replace": "    false\n}\n\n#[cfg(all(test"
         }
       }
     },

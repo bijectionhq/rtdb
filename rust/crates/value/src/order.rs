@@ -36,6 +36,8 @@ mod matching;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settled;
 #[cfg_attr(not(feature = "arrow"), allow(dead_code, reason = "Only a value shows its zeros."))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -127,16 +129,13 @@ impl<'a> DecimalCoeff<'a> {
     }
 }
 
-impl LocalTime {
-    fn placed(local: CivilDateTime, zone: ZoneId) -> Result<Self> {
-        let second = local.epoch_second();
-        let (offset, skipped_at) = zone.locate(second)?;
-        Ok(Self {
-            reading: Instant::new(second, local.nano())?,
-            instant: Instant::new(second.saturating_sub(i64::from(offset.seconds())), local.nano())?,
-            skipped_at: skipped_at.map(|transition| Instant::new(transition, 0)).transpose()?,
-        })
-    }
+/// Where `zone` resolves a reading of its clocks, and the transition that skipped it.
+fn found(reading: Instant, zone: ZoneId) -> Result<placed::Found> {
+    let (offset, skipped_at) = zone.locate(reading.seconds())?;
+    Ok((
+        Instant::new(reading.seconds().saturating_sub(i64::from(offset.seconds())), reading.nanos())?,
+        skipped_at.map(|transition| Instant::new(transition, 0)).transpose()?,
+    ))
 }
 
 /// An owned [`OrderKey`] that can outlive the batch or value it was constructed from.
@@ -329,15 +328,14 @@ impl<'a> OrderKey<'a> {
 
     /// Whether two equal keys hold zoned timestamps at the same positions.
     fn same_kind(&self, other: &OrderKey<'a>) -> bool {
-        let same = |left: &OrderKey<'a>, right: &OrderKey<'a>| left == right && left.same_kind(right);
-        tree::agree(&KeyNode::Key(self), &KeyNode::Key(other), |left, right| {
-            node::one_kind(left, right, |left, right| match (left, right) {
-                (Self::Set(a), Self::Set(b)) => matching::pair_off(a, b, same),
-                (Self::Map(a), Self::Map(b)) => matching::pair_off(a, b, |a, b| same(&a.0, &b.0) && same(&a.1, &b.1)),
-                _ => true,
-            })
-        }) == Some(true)
+        matching::of_one_kind(&KeyNode::Key(self), &KeyNode::Key(other), nodes_tie, node::kinds)
     }
+}
+
+/// Whether two nodes stand at one place in the sequence of [`OrderKey::place`].
+fn nodes_tie<'k, 'a>(left: &KeyNode<'k, 'a>, right: &KeyNode<'k, 'a>) -> bool {
+    let Ok(order) = tree::walk(left, right, |left, right| node::decide(left, right, |_, _| Ok::<_, Infallible>(None), unsettled));
+    matches!(order, truth::Order::Equal)
 }
 
 impl PartialEq for OrderKey<'_> {
@@ -542,12 +540,10 @@ impl<'a> OrderKey<'a> {
     /// first instant of the day.
     pub fn from_day(epoch_day: i64, zone: ZoneId) -> Result<Self> {
         if zone.fixed_offset() == Some(crate::zone::FixedOffset::UTC) {
-            return Ok(Self::Day(epoch_day));
+            return Ok(placed::utc_day(epoch_day));
         }
-        let date = CivilDate::from_epoch_day(epoch_day)?;
-        let mut midnight = LocalTime::placed(CivilDateTime::midnight(date), zone)?;
-        midnight.instant = midnight.skipped_at.unwrap_or(midnight.instant);
-        Ok(Self::Local(midnight))
+        let midnight = CivilDateTime::midnight(CivilDate::from_epoch_day(epoch_day)?);
+        placed::midnight(Instant::new(midnight.epoch_second(), midnight.nano())?, |reading| found(reading, zone))
     }
 
     /// Converts a timestamp tick count into an [`OrderKey::Instant`] if it is `zoned`, and otherwise into an
@@ -557,11 +553,9 @@ impl<'a> OrderKey<'a> {
         let secs = value.div_euclid(per_sec);
         let rem = value.rem_euclid(per_sec);
         let nanos = (rem * (1_000_000_000 / per_sec)) as u32;
-        Ok(if zoned {
-            Self::Instant(Instant::new(secs, nanos)?)
-        } else {
-            Self::Local(LocalTime::placed(CivilDateTime::from_epoch_second(secs, nanos)?, zone)?)
-        })
+        // Only a local time must lie in the calendar.
+        if !zoned { CivilDateTime::from_epoch_second(secs, nanos)?; }
+        placed::timestamp(Instant::new(secs, nanos)?, zoned, |reading| found(reading, zone))
     }
 
     /// Converts a time-of-day tick count into [`OrderKey::TimeNanos`].
