@@ -8,7 +8,7 @@
 //! object moves through them, so an object that moves during the review is seen in at least one.
 
 use rtdb_erase_ledger::settled::{self, NoOlderUploads, ReadRoots};
-use rtdb_keys::lineage::ErasedPlaces;
+use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
 use rtdb_log::{DatabaseLog, Witnessed, deadline::{CopyBasis, EndedCopies}};
 use sha2::{Digest, Sha256};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache, database_id, page_directory, root_ref}, durable_roots::{self, staged_selection::StagedSelection}, history::DbHead};
@@ -40,7 +40,8 @@ pub enum ImagesHeld {
     Unregistered,
     /// The member's disposal finished and a lease on one of its keys is not yet past by keeper time.
     KeyLease,
-    /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline.
+    /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline, or the live
+    /// index names a row that the erase left no version of.
     Deadlines,
     /// A reaction wake from the erase or before it names the place of a row the erase ended, and is not consumed. Its
     /// handler consumes it, or an operator withdraws `enrollment`.
@@ -256,15 +257,20 @@ impl Collector {
         Ok(Some(entries))
     }
 
-    /// The places of the rows `entries` name ([`Self::naming_entries`]), under the keys of `member`'s lineage.
+    /// The rows `entries` name ([`Self::naming_entries`]) and their places, under the keys of `member`'s lineage.
     async fn erased_places(&self, member: Uuid, entries: Option<&[(Uuid, u64)]>) -> Result<ErasedPlaces> {
         let keys = self.storage.lineage_keys(member).await?;
         let Some(entries) = entries else { return Ok(ErasedPlaces::unrecorded(keys)) };
-        let mut places = BTreeSet::new();
+        let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
+        let (mut places, mut rows) = (BTreeSet::new(), BTreeSet::new());
         for &(database, at) in entries {
-            places.extend(erase_ledger::places(self.storage.store().as_ref(), self.storage.domain_name(), database, at).await?);
+            places.extend(erase_ledger::places(store, domain, database, at).await?);
+            let (_, subjects) = erase_ledger::subjects(store, domain, database, at).await?;
+            for table in subjects.table_refs() {
+                rows.extend(subjects.reach(&table).into_iter().flat_map(BTreeMap::into_keys).map(|iid| (table.clone(), iid)));
+            }
         }
-        Ok(ErasedPlaces::of(keys, places))
+        Ok(ErasedPlaces::of(keys.clone(), places).with_rows(ErasedRows::of(keys, rows)))
     }
 
     /// Whether the erase at `position` of `issuer` lies in the history `member` was born from, by its newest root.
@@ -315,8 +321,8 @@ impl Collector {
         }
         match self.images_through(member, issuer, position, now, &entry.units).await? {
             Ok(KeptImages { through, oldest, reflected_at, inventory, read: _ }) => {
-                // Every kept root reflects the erase, so the committed deadlines name no erased row, and what they left
-                // behind can go. The record below covers both, so it waits for both.
+                // Every kept root reflects the erase, so what the committed deadlines left behind can go. The erase took its rows
+                // out of the live index, and this review asks the index all the same. The record below waits for all of it.
                 let records = CollectionRecords::new(self.storage.store().as_ref());
                 let disposed = records.disposal_settled(member).await?;
                 let kept = oldest.filter(|_| disposed.is_none()).map(|oldest| rtdb_log::deadline::KeptHistory {
@@ -343,6 +349,12 @@ impl Collector {
                 };
                 match copies {
                     EndedCopies::Cleared => {}
+                    EndedCopies::Named { rows } => {
+                        let entries = kept.as_ref().and_then(|(.., entries)| entries.as_deref());
+                        if self.names_ended_row(member, reflected_at, entries, &rows).await? {
+                            return Ok(Standing::owed(ImagesHeld::Deadlines, due, now));
+                        }
+                    }
                     EndedCopies::Stored => return Ok(Standing::owed(ImagesHeld::Deadlines, due, now)),
                     EndedCopies::Wake { enrollment } => {
                         return Ok(Standing::owed(ImagesHeld::Wake { enrollment }, due, now));

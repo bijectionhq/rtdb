@@ -1,0 +1,143 @@
+{
+  "summary": "Whether the review of an erase may pass over the rows that the live deadline index names. A row that the erase reached may stay named only while a version of it is left, in force now or later. Otherwise the erase stays owed.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/census_names.rs",
+    "rust/crates/erasure/src/passes/erasure/images.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::named_rows::is_standing": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::named_rows::may_be_named": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::named_rows::holds_erase": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::laws::a_passed_review_names_no_ended_row": "verification/verus/named_rows/laws.rs",
+    "proof::laws::a_named_row_without_a_version_holds": "verification/verus/named_rows/laws.rs",
+    "proof::laws::a_row_written_again_holds_nothing": "verification/verus/named_rows/laws.rs"
+  },
+  "controls": {
+    "the_review_passes_over_named_rows": {
+      "defect": "The review passes whatever the index names.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "        if !may_be_named(&rows[i]) {",
+          "replace": "        if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "function": "holds_erase",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_erased_version_owns_the_key": {
+      "defect": "A version that an erase covers counts as left.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "        Reached::Versions => of.shown,",
+          "replace": "        Reached::Versions => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "function": "is_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_from_before_the_erase_owns_the_key": {
+      "defect": "A version from before an erase of the whole row counts as left.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "        Reached::Through(erase) => of.shown && of.version > erase,",
+          "replace": "        Reached::Through(_) => of.shown,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "function": "is_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_without_versions_may_be_named": {
+      "defect": "A row of which the root has no version does not hold the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "        i += 1;\n    }\n    false\n",
+          "replace": "        i += 1;\n    }\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "function": "may_be_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_of_a_row_that_the_erase_did_not_reach": {
+      "defect": "The law is told of a row that the erase did not reach.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "find": "    requires at < rows@.len(), rows@[at as int].reached,\n{\n    if",
+          "replace": "    requires at < rows@.len(),\n{\n    if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "function": "a_passed_review_names_no_ended_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_of_a_row_with_versions": {
+      "defect": "The law is told of a row with versions.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "find": ", rows@[at as int].versions@.len() == 0,\n",
+          "replace": ",\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "function": "a_named_row_without_a_version_holds",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "law_of_a_version_from_before_the_erase": {
+      "defect": "The law is told of a version from before the erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "find": "        rows@[0].versions@[again as int].version > erase,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_rows/laws.rs",
+          "function": "a_row_written_again_holds_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

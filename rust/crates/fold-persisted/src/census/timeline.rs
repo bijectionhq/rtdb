@@ -110,10 +110,13 @@ impl RowTimeline {
         Ok(())
     }
 
-    /// Whether a version that `covered` names contributes now or at a later valid time.
-    pub(super) fn holds(&self, covered: impl Fn(Contribution) -> bool) -> bool {
-        self.current.iter().chain(self.changes.values().flatten()).any(|&version| covered(version))
+    /// Every version that contributes now or at a later valid time. One can come more than once.
+    pub(super) fn versions(&self) -> impl Iterator<Item = Contribution> + '_ {
+        self.current.iter().chain(self.changes.values().flatten()).copied()
     }
+
+    /// Whether a version that `covered` names contributes now or at a later valid time.
+    pub(super) fn holds(&self, covered: impl Fn(Contribution) -> bool) -> bool { self.versions().any(covered) }
 
     /// Whether both contribute the same versions from now on, whenever each was last advanced.
     pub(super) fn same_versions(&self, other: &Self) -> bool {

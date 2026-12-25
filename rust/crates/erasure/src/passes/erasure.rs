@@ -30,6 +30,8 @@ pub(crate) mod joins;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod line_step;
 mod member_due;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod named_rows;
 mod pass_state;
 pub(crate) mod patch;
 pub(crate) mod plan;

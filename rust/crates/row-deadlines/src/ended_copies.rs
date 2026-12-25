@@ -31,7 +31,8 @@ use rtdb_value::{coord::Version, error::Result, id::TableRef};
 use uuid::Uuid;
 
 use super::{
-    NAMED_SLOT_FORMAT, ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits, removable_key,
+    EXPIRY_DEADLINE_FORMAT, ExpiryDeadline, NAMED_SLOT_FORMAT, ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits, automatic_prefix,
+    removable_key, table_prefix,
     reaction_cuts::{cut_key, encode_cut, inline_cut, stored_cut},
     stored::{CONCURRENT, LISTED_BYTES, LIST_PAGE, Named, ROUND, Stored},
 };
@@ -155,6 +156,25 @@ impl RowDeadlineIndex<'_> {
             if found { return Ok(true); }
         }
         Ok(false)
+    }
+
+    /// The rows with an expiry in `roots` that `erased` names. Where nothing tells which rows were erased, one row with an
+    /// expiry answers for them all.
+    pub async fn expiries_of(&self, roots: RowDeadlineRoots, erased: Option<&ErasedRows>) -> Result<BTreeSet<RowAddress>> {
+        let mut found = BTreeSet::new();
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(found) };
+        let prefixes: Vec<_> = match erased {
+            Some(erased) => erased.tables().map(|table| automatic_prefix(table_prefix(table))).collect(),
+            None => vec![KeyNamespace::AutomaticByRow.key()],
+        };
+        for prefix in prefixes {
+            rtdb_cow_tree::visit_prefix(&self.pages, &root, prefix, self.memory, |row| {
+                let deadline: ExpiryDeadline = decode_value(EXPIRY_DEADLINE_FORMAT, &row.value)?;
+                if erased.is_none_or(|erased| erased.names(&deadline.row.table, &deadline.row.row_key)) { found.insert(deadline.row); }
+                Ok(erased.is_some() || found.is_empty())
+            }).await?;
+        }
+        Ok(found)
     }
 
     async fn wake_in(&self, root: &RootRef, erased: Version, places: &ErasedPlaces) -> Result<Option<Uuid>> {
@@ -376,6 +396,28 @@ mod tests {
         index.delete_unreached(stored, live, None).await.unwrap();
         assert_eq!(index.slots(staged, &row(b"b")).await.unwrap(), armed(2));
         assert_eq!(index.slots(staged, &row(b"a")).await.unwrap(), armed(1));
+    }
+
+    #[tokio::test]
+    async fn the_live_expiries_of_an_erased_row_are_found_until_they_are_given_up() {
+        let objects = DeadlineStore::in_memory();
+        let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
+        let keys = rtdb_keys::memory::lineage_keys();
+        let erased = |key: &[u8]| {
+            let table = row(key).table;
+            let iid = keys.table(&table).of(&rtdb_value::id::EntityId::Binary(key.to_vec()));
+            ErasedRows::of(keys.clone(), [(table, iid)])
+        };
+        let end = |key: &[u8]| ExpiryDeadline::row(row(key), 5_000);
+        let live = index.stage_automatic_expiry(RowDeadlineRoots::default(), &Default::default(), BTreeMap::from([
+            (end(b"a"), true), (end(b"b"), true),
+        ])).await.unwrap();
+        assert_eq!(index.expiries_of(live, Some(&erased(b"a"))).await.unwrap(), BTreeSet::from([row(b"a")]));
+        assert!(index.expiries_of(live, Some(&erased(b"c"))).await.unwrap().is_empty());
+        assert_eq!(index.expiries_of(live, None).await.unwrap().len(), 1, "nothing says which rows were erased");
+        let given_up = index.stage_automatic_expiry(live, &Default::default(), BTreeMap::from([(end(b"a"), false)])).await.unwrap();
+        assert!(index.expiries_of(given_up, Some(&erased(b"a"))).await.unwrap().is_empty());
     }
 
     /// A wake on an erased row's place holds the review until it is consumed, in the head and in the checkpoint a restore

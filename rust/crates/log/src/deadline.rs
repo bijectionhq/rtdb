@@ -24,7 +24,7 @@ pub struct KeptHistory {
 }
 
 /// What is left of the copies a database's ended row deadlines made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[must_use = "a copy that is left keeps its erase owed"]
 pub enum EndedCopies {
     Cleared,
@@ -32,6 +32,10 @@ pub enum EndedCopies {
     Stored,
     /// A reaction wake names an erased row's place. Its handler consumes it, or an operator withdraws `enrollment`.
     Wake { enrollment: uuid::Uuid },
+    /// The copies are gone, and the live expiry index still names these rows that the erase reached. A row that has a version
+    /// left may stay named. Any other holds the erase. Where nothing tells which rows the erase reached, it is one row of the
+    /// index.
+    Named { rows: std::collections::BTreeSet<rtdb_history::row_deadline::RowAddress> },
 }
 
 /// What a review of a database's ended row deadlines left.

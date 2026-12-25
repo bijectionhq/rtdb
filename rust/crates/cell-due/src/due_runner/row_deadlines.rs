@@ -479,9 +479,9 @@ async fn clear_copies(
         from = left.next;
         // One armed, claimed or recorded since the listing is judged again. Each round deletes a bounded number of pages.
         if !clear_unnamed(registers, &unnamed, &unfired).await? || from.is_some() { head = moved; continue; }
-        if ended { return Ok(EndedCopies::Cleared); }
         let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
-        return Ok(waits_for_wake(&index, db, [roots, retained], kept, places).await?.unwrap_or(EndedCopies::Cleared));
+        if !ended && let Some(held) = waits_for_wake(&index, db, [roots, retained], kept, places).await? { return Ok(held); }
+        return named_or_cleared(&index, [roots, retained], places).await;
     }
     Ok(EndedCopies::Stored)
 }
@@ -497,6 +497,13 @@ async fn waits_for_wake(
         return Ok(Some(EndedCopies::Wake { enrollment }));
     }
     Ok(None)
+}
+
+/// What is left once every copy that `roots` do not name is gone: the rows of the erase that their expiries name, if any.
+async fn named_or_cleared(index: &RowDeadlineIndex<'_>, roots: [RowDeadlineRoots; 2], places: &ErasedPlaces) -> Result<EndedCopies> {
+    let mut rows = std::collections::BTreeSet::new();
+    for roots in roots { rows.extend(index.expiries_of(roots, places.rows()).await?); }
+    Ok(if rows.is_empty() { EndedCopies::Cleared } else { EndedCopies::Named { rows } })
 }
 
 /// Clears the timers and fired entries a moved head does not name, and answers whether all of them are gone.

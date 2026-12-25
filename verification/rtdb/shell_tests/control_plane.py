@@ -1936,8 +1936,9 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "only a version after the erase and under no mask gives a counted key to live data",
-            "(ended == Ended::Versions || counted.1 > self.reflected_at) && self.shown(table, iid, counted)",
-            ("(ended == Ended::Versions || counted.1 > self.reflected_at)", "self.shown(table, iid, counted)"),
+            "Ended::Whole => Reached::Through(self.reflected_at),\n        };\n        RootVersion { version: at.1, shown: self.shown(table, iid, at), reached }",
+            ("Ended::Whole => Reached::Versions,\n        };\n        RootVersion { version: at.1, shown: self.shown(table, iid, at), reached }",
+             "Ended::Whole => Reached::Through(self.reflected_at),\n        };\n        RootVersion { version: at.1, shown: true, reached }"),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a counted row is live only in the present table and under no mask",
@@ -2009,7 +2010,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a wake on an erased place keeps the review owed",
-            "return Ok(waits_for_wake(&index, db, [roots, retained], kept, places).await?.unwrap_or(EndedCopies::Cleared));",
+            "if !ended && let Some(held) = waits_for_wake(&index, db, [roots, retained], kept, places).await? { return Ok(held); }",
             ("return Ok(EndedCopies::Cleared);",),
         )
         self.check_rejected_replacements(

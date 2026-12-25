@@ -12,16 +12,23 @@ pub struct ErasedPlaces {
     keys: LineageKeys,
     /// `None` where nothing records which rows the erase ended, so it can have ended one at any place.
     recorded: Option<BTreeMap<TableRef, BTreeSet<Iid>>>,
+    /// The rows themselves, `None` where nobody told which they are.
+    rows: Option<ErasedRows>,
 }
 
 impl ErasedPlaces {
     pub fn of(keys: LineageKeys, places: impl IntoIterator<Item = (TableRef, Iid)>) -> Self {
         let mut recorded = BTreeMap::<_, BTreeSet<_>>::new();
         for (table, place) in places { recorded.entry(table).or_default().insert(place); }
-        Self { keys, recorded: Some(recorded) }
+        Self { keys, recorded: Some(recorded), rows: None }
     }
 
-    pub fn unrecorded(keys: LineageKeys) -> Self { Self { keys, recorded: None } }
+    pub fn unrecorded(keys: LineageKeys) -> Self { Self { keys, recorded: None, rows: None } }
+
+    pub fn with_rows(self, rows: ErasedRows) -> Self { Self { rows: Some(rows), ..self } }
+
+    /// The rows that the erase reached. `None` says that it can have reached any row.
+    pub fn rows(&self) -> Option<&ErasedRows> { self.rows.as_ref() }
 
     /// Whether the erase can have ended a row of `table` at `place`.
     pub fn names(&self, table: &TableRef, place: &[u8]) -> bool {
@@ -31,7 +38,7 @@ impl ErasedPlaces {
     }
 }
 
-/// The rows of which one erase named single versions, each by its iid.
+/// Rows that an erase reached, each by its iid.
 #[derive(Clone)]
 pub struct ErasedRows {
     keys: LineageKeys,
@@ -49,7 +56,7 @@ impl ErasedRows {
 
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.rows.keys() }
 
-    /// Whether the erase named a version of the row of `table` with the storage key `key`, at any place.
+    /// Whether the erase reached the row of `table` with the storage key `key`, at any place.
     pub fn names(&self, table: &TableRef, key: &[u8]) -> bool {
         self.rows.get(table).is_some_and(|rows| {
             let names = self.keys.row_at_any_place(table, key);
