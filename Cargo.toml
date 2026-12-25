@@ -168,7 +168,7 @@ sha2 = "0.10"
 subtle = "2.6.1"
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "signal"] }
+tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 aws-config = { version = "=1.15.0", default-features = false, features = ["rt-tokio", "sso"] }
 aws-sdk-s3 = { version = "=1.166.0", default-features = false, features = ["http-1x", "rt-tokio"] }

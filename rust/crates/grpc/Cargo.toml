@@ -22,7 +22,7 @@ futures.workspace = true
 tokio-stream = "=0.1.19"
 http.workspace = true
 http-body = "=1.1.0"
-hyper-util = { version = "=0.1.18", features = ["tokio"] }
+hyper-util = { version = "=0.1.22", features = ["tokio"] }
 prost.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-auth.workspace = true

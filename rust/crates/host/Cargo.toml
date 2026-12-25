@@ -105,9 +105,9 @@ regex.workspace = true
 uuid.workspace = true
 bytes.workspace = true
 http.workspace = true
-http-body-util = { version = "=0.1.3", optional = true }
+http-body-util = { version = "=0.1.5", optional = true }
 hyper = { version = "=1.12.0", features = ["http1", "http2", "server"], optional = true }
-hyper-util = { version = "=0.1.18", features = ["tokio"], optional = true }
+hyper-util = { version = "=0.1.22", features = ["tokio"], optional = true }
 tonic = { version = "=0.14.5", optional = true }
 tokio.workspace = true
 tokio-util.workspace = true

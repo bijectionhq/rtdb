@@ -24,11 +24,11 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        expected_sha="965f60a03e32e776c6042c862ade5db09aa97f04ea1c67d51d18fadb7863223d"
+        expected_sha="e4ea7c8ed2d31e4f9df8161580c721e7769dbd4554fe6dd91dd066c19be852ec"
         archive="${RUNNER_TEMP}/sccache-aarch64-apple-darwin.tar.gz"
         dest="${RUNNER_TEMP}/patched-sccache"
         if aws --region eu-north-1 s3 cp \
-          "s3://bijection-sccache-227022023689-eu-north-1/tools/sccache-0.18.0-ws4/sccache-aarch64-apple-darwin.tar.gz" \
+          "s3://bijection-sccache-227022023689-eu-north-1/tools/sccache-0.18.0-ws5/sccache-aarch64-apple-darwin.tar.gz" \
           "$archive" --only-show-errors; then
           actual_sha="$(shasum -a 256 "$archive" | awk '{print $1}')"
           if [[ "$actual_sha" == "$expected_sha" ]]; then
