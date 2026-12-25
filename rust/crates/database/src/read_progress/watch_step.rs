@@ -47,6 +47,17 @@ pub trait Placed<K, H> {}
 #[cfg(not(verus_keep_ghost))]
 impl<K, H, A> Placed<K, H> for A {}
 
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[verifier::external]
+mod believed {
+    vstd::prelude::verus! {
+        #[verifier::external]
+        impl<K, H, A> super::Placed<K, H> for A {
+            uninterp spec fn address_of(&self, _name: K) -> H;
+        }
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

@@ -22,6 +22,7 @@ use rtdb_value::{
 use crate::morsel::MorselConfig;
 use crate::sort::{bound_cutoff, sort_scratch_bytes, sort_size_error, stable_sort, top_k::TopKHeap};
 
+use super::batches_step::{self, OffsetBatchStep, RunAdvanceStep};
 use super::{
     BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, RunFile, RunReader, SortPlan, SortWork,
     invalid, orders_consistently,
@@ -115,150 +116,199 @@ impl BatchSort {
         self
     }
 
-    async fn sort(&mut self, mut input: BoxBatchCursor) -> Result<Sorted> {
-        let context = self.plan.work.as_ref();
-        let mut block = Block::new(context.memory())?;
-        let mut runs = Runs::new(context.memory())?;
-        let mut key_types = KeyTypes::declared(&self.plan)?;
-        let mut logical_runs = 0;
-        let mut logical_run_rows = 0;
-        let mut total_rows = 0usize;
-        let limit = usize::try_from(self.plan.limit).unwrap_or(usize::MAX);
-        let retained_rows = (limit != 0 && limit <= context.options().top_k_rows)
-            .then(|| limit.saturating_mul(2).max(context.options().batch_rows));
-        let mut top_k = if self.semantic_page_rows.is_none()
-            && retained_rows.is_some()
-            && orders_consistently(&key_types.values)
-        {
-            TopKHeap::try_new(limit, &key_types.values, &self.plan, &self.key_columns)?
-        } else {
-            None
-        };
+    fn take_offset_usize(&mut self) -> usize {
+        match usize::try_from(std::mem::take(&mut self.offset)) {
+            Ok(v) => v,
+            Err(_) => usize::MAX,
+        }
+    }
 
-        while let Some(batch) = input.next_batch().await? {
-            context.check_cancelled()?;
-            if batch.len == 0 {
-                continue;
-            }
-            let batch = if let Some(heap) = &mut top_k {
-                match heap.push_batch(batch, &self.plan, self.morsel_config)? {
-                    None => {
-                        if heap.len() >= limit
-                            && let Some(bound) = input.remaining()
-                            && heap.cutoff_precedes(&self.plan, self.shape, &bound)?
-                        {
-                            key_types.validate()?;
-                            let heap = top_k.take().ok_or_else(|| crate::broken("The Top-K heap is gone"))?;
-                            let offset = usize::try_from(std::mem::take(&mut self.offset)).unwrap_or(usize::MAX);
-                            return Ok(Sorted::Memory(heap.finish(offset, &self.plan)?));
-                        }
-                        rtdb_effects::consume_budget().await;
-                        continue;
-                    }
-                    Some(fallback_batch) => {
-                        let heap = top_k.take().ok_or_else(|| crate::broken("The Top-K heap is gone"))?;
-                        if let Some(surviving) = heap.into_fallback_batch(&self.plan)? {
-                            let row_bytes = sort_input_bytes(&surviving, &self.key_columns, context)?;
-                            block.append(
-                                surviving,
-                                row_bytes,
-                                &self.key_columns,
-                                self.shape,
-                                &mut key_types,
-                                &self.plan,
-                            )?;
-                        }
-                        fallback_batch
-                    }
-                }
-            } else {
-                batch
-            };
-            if self.semantic_page_rows.is_some() {
-                total_rows = total_rows.checked_add(batch.len).ok_or_else(sort_size_error)?;
-                logical_run_rows += batch.len;
-                if logical_run_rows > BLOCK_ROWS {
-                    logical_runs += 1;
-                    logical_run_rows = 0;
-                }
-            }
-            let row_bytes = sort_input_bytes(&batch, &self.key_columns, context)?;
-            let rows = block.positions.len().saturating_add(batch.len);
-            if !self.in_memory
-                && !block.positions.is_empty()
-                && (block.working_set().saturating_add(row_bytes).saturating_add(ordering_bytes(rows))
-                    > context.options().memory_bytes
-                    || (retained_rows.is_none() || !orders_consistently(&key_types.values))
-                        && rows > BLOCK_ROWS)
-            {
-                key_types.validate()?;
-                let full = std::mem::replace(&mut block, Block::new(context.memory())?);
-                runs.push(
-                    Self::spill(
-                        &self.plan,
-                        &self.projection,
-                        full.order(&self.plan, &self.key_columns, self.shape)?,
-                    )
-                    .await?,
-                )?;
-            }
-            block.append(
-                batch,
-                row_bytes,
-                &self.key_columns,
-                self.shape,
-                &mut key_types,
-                &self.plan,
-            )?;
-            let remaining = (runs.files.is_empty()
-                && self.semantic_page_rows.is_none()
-                && retained_rows.is_some()
-                && block.positions.len() >= limit)
-                .then(|| input.remaining())
-                .flatten();
-            if let Some(retained_rows) = retained_rows
-                && (remaining.is_some() || block.positions.len() >= retained_rows)
-                && orders_consistently(&key_types.values)
-            {
-                key_types.validate()?;
-                let full = std::mem::replace(&mut block, Block::new(context.memory())?);
-                let mut candidates = full.order(&self.plan, &self.key_columns, self.shape)?;
-                if let Some(bound) = remaining
-                    && candidates.prefix_precedes(&self.plan, &self.key_columns, self.shape, limit, &bound)?
-                {
-                    return Ok(Sorted::Memory(candidates));
-                }
-                while let Some(rows) = candidates.next(&self.plan, &self.projection, limit)? {
-                    let row_bytes = sort_input_bytes(&rows, &self.key_columns, context)?;
-                    block.append(
-                        rows,
-                        row_bytes,
-                        &self.key_columns,
-                        self.shape,
-                        &mut key_types,
-                        &self.plan,
-                    )?;
-                }
-            }
-            rtdb_effects::consume_budget().await;
+    fn plan_limit_usize(&self) -> usize {
+        match usize::try_from(self.plan.limit) {
+            Ok(v) => v,
+            Err(_) => usize::MAX,
         }
-        drop(input);
-        if let Some(heap) = top_k.take() {
-            if heap.len() > 0 {
-                key_types.validate()?;
+    }
+
+    fn push_top_k_batch(
+        &mut self,
+        top_k: &mut Option<TopKHeap>,
+        batch: ColumnBatch,
+        limit: usize,
+        input: &dyn BatchCursor,
+        block: &mut Block,
+        key_types: &mut KeyTypes,
+    ) -> Result<TopKStep> {
+        let Some(heap) = top_k.as_mut() else { return Ok(TopKStep::Pass(batch)); };
+        match heap.push_batch(batch, &self.plan, self.morsel_config)? {
+            None => self.finish_top_k_if_precedes(top_k, limit, input, key_types),
+            Some(fallback_batch) => {
+                self.drain_top_k_fallback(top_k, block, key_types)?;
+                Ok(TopKStep::Pass(fallback_batch))
             }
-            let offset = usize::try_from(std::mem::take(&mut self.offset)).unwrap_or(usize::MAX);
-            return Ok(Sorted::Memory(heap.finish(offset, &self.plan)?));
         }
-        if let Some(page_rows) = &mut self.semantic_page_rows {
-            logical_runs += usize::from(logical_run_rows != 0);
-            *page_rows = if logical_runs > 1 { BLOCK_ROWS + 1 } else { total_rows };
+    }
+
+    fn finish_top_k_if_precedes(
+        &mut self,
+        top_k: &mut Option<TopKHeap>,
+        limit: usize,
+        input: &dyn BatchCursor,
+        key_types: &KeyTypes,
+    ) -> Result<TopKStep> {
+        let Some(heap) = top_k.as_ref() else { return Ok(TopKStep::Consumed); };
+        if heap.len() >= limit
+            && let Some(bound) = input.remaining()
+            && heap.cutoff_precedes(&self.plan, self.shape, &bound)?
+        {
+            key_types.validate()?;
+            let heap = top_k.take().ok_or_else(|| crate::broken("The Top-K heap is gone"))?;
+            let offset = self.take_offset_usize();
+            return Ok(TopKStep::Finished(Sorted::Memory(heap.finish(offset, &self.plan)?)));
         }
+        Ok(TopKStep::Consumed)
+    }
+
+    fn drain_top_k_fallback(
+        &self,
+        top_k: &mut Option<TopKHeap>,
+        block: &mut Block,
+        key_types: &mut KeyTypes,
+    ) -> Result<()> {
+        let heap = top_k.take().ok_or_else(|| crate::broken("The Top-K heap is gone"))?;
+        if let Some(surviving) = heap.into_fallback_batch(&self.plan)? {
+            let row_bytes = sort_input_bytes(&surviving, &self.key_columns, self.plan.work.as_ref())?;
+            block.append(surviving, row_bytes, &self.key_columns, self.shape, key_types, &self.plan)?;
+        }
+        Ok(())
+    }
+
+    fn track_semantic_batch(
+        &self,
+        batch_len: usize,
+        total_rows: &mut usize,
+        logical_runs: &mut usize,
+        logical_run_rows: &mut usize,
+    ) -> Result<()> {
+        if self.semantic_page_rows.is_none() { return Ok(()); }
+        *total_rows = total_rows.checked_add(batch_len).ok_or_else(sort_size_error)?;
+        *logical_run_rows += batch_len;
+        if *logical_run_rows > BLOCK_ROWS {
+            *logical_runs += 1;
+            *logical_run_rows = 0;
+        }
+        Ok(())
+    }
+
+    async fn spill_block_if_needed(
+        &self,
+        block: &mut Block,
+        runs: &mut Runs,
+        row_bytes: usize,
+        batch_len: usize,
+        retained_rows: Option<usize>,
+        key_types: &KeyTypes,
+    ) -> Result<()> {
+        let context = self.plan.work.as_ref();
+        let next_rows = block.positions.len().saturating_add(batch_len);
+        let projected = block.working_set().saturating_add(row_bytes).saturating_add(ordering_bytes(next_rows));
+        let spill = batches_step::should_spill_block(
+            self.in_memory,
+            !block.positions.is_empty(),
+            projected,
+            context.options().memory_bytes,
+            retained_rows.is_some(),
+            orders_consistently(&key_types.values),
+            next_rows,
+            BLOCK_ROWS,
+        );
+        if spill {
+            key_types.validate()?;
+            let full = std::mem::replace(block, Block::new(context.memory())?);
+            let ordered = full.order(&self.plan, &self.key_columns, self.shape)?;
+            runs.push(Self::spill(&self.plan, &self.projection, ordered).await?)?;
+        }
+        Ok(())
+    }
+
+    fn remaining_bound_for_block(
+        &self,
+        block: &Block,
+        runs: &Runs,
+        input: &dyn BatchCursor,
+        limit: usize,
+        retained_rows: Option<usize>,
+    ) -> Option<OrderBound> {
+        let ready = runs.files.is_empty()
+            && self.semantic_page_rows.is_none()
+            && retained_rows.is_some()
+            && block.positions.len() >= limit;
+        if ready { input.remaining() } else { None }
+    }
+
+    fn maybe_order_retained(
+        &self,
+        block: &mut Block,
+        has_remaining: bool,
+        retained_rows: Option<usize>,
+        key_types: &KeyTypes,
+    ) -> Result<Option<MemoryRun>> {
+        let retain_cap = match retained_rows { Some(r) => r, None => 0 };
+        if !batches_step::should_prune_retained_block(
+            retained_rows.is_some(),
+            retain_cap,
+            has_remaining,
+            block.positions.len(),
+            orders_consistently(&key_types.values),
+        ) {
+            return Ok(None);
+        }
+        key_types.validate()?;
+        let full = std::mem::replace(block, Block::new(self.plan.work.memory())?);
+        Ok(Some(full.order(&self.plan, &self.key_columns, self.shape)?))
+    }
+
+    async fn append_sort_batch(
+        &mut self,
+        batch: ColumnBatch,
+        block: &mut Block,
+        runs: &mut Runs,
+        retained_rows: Option<usize>,
+        key_types: &mut KeyTypes,
+        semantic: &mut (usize, usize, usize),
+    ) -> Result<()> {
+        self.track_semantic_batch(batch.len, &mut semantic.0, &mut semantic.1, &mut semantic.2)?;
+        let row_bytes = sort_input_bytes(&batch, &self.key_columns, self.plan.work.as_ref())?;
+        self.spill_block_if_needed(block, runs, row_bytes, batch.len, retained_rows, key_types).await?;
+        block.append(batch, row_bytes, &self.key_columns, self.shape, key_types, &self.plan)
+    }
+
+    fn reappend_pruned_candidates(
+        &self,
+        block: &mut Block,
+        candidates: &mut MemoryRun,
+        limit: usize,
+        key_types: &mut KeyTypes,
+    ) -> Result<()> {
+        let context = self.plan.work.as_ref();
+        while let Some(rows) = candidates.next(&self.plan, &self.projection, limit)? {
+            let row_bytes = sort_input_bytes(&rows, &self.key_columns, context)?;
+            block.append(rows, row_bytes, &self.key_columns, self.shape, key_types, &self.plan)?;
+        }
+        Ok(())
+    }
+
+    async fn finish_sort_runs(&mut self, block: Block, mut runs: Runs, key_types: &KeyTypes) -> Result<Sorted> {
         if !block.positions.is_empty() || !runs.files.is_empty() {
             key_types.validate()?;
         }
-        let spill_tail =
-            !self.in_memory && !block.positions.is_empty() && block.working_set().saturating_add(ordering_bytes(block.positions.len())) > context.options().memory_bytes;
+        let tail_bytes = block.working_set().saturating_add(ordering_bytes(block.positions.len()));
+        let spill_tail = batches_step::should_spill_tail(
+            self.in_memory,
+            !block.positions.is_empty(),
+            tail_bytes,
+            self.plan.work.options().memory_bytes,
+        );
         let tail = block.order(&self.plan, &self.key_columns, self.shape)?;
         if runs.files.is_empty() && !spill_tail {
             return Ok(Sorted::Memory(tail));
@@ -268,38 +318,123 @@ impl BatchSort {
         }
         self.spilled = true;
         self.observation.set_flag(crate::trace::OperatorFlag::SortColumnarSpill, true);
+        self.merge_all_runs(runs).await
+    }
+
+    async fn merge_all_runs(&self, mut runs: Runs) -> Result<Sorted> {
         while runs.files.len() > 1 {
-            let Runs { files, reservation: _inputs } = runs;
-            let mut files = files.into_iter();
-            let mut merged = Runs::new(context.memory())?;
-            while files.len() > 0 {
-                context.check_cancelled()?;
-                let count = files.len().min(MERGE_FAN_IN);
-                if count == 1 && let Some(file) = files.next() {
-                    merged.push(file)?;
-                } else {
-                    let inputs = files.as_slice().get(..count).ok_or_else(|| crate::broken("A merge has no input runs"))?;
-                    let file = Self::merge(
-                        &self.plan,
-                        &self.projection,
-                        &self.key_columns,
-                        inputs,
-                    )
-                    .await?;
-                    for _ in 0..count {
-                        drop(files.next());
-                    }
-                    merged.push(file)?;
-                }
-                rtdb_effects::yield_now().await;
-            }
-            runs = merged;
+            runs = self.merge_run_pass(runs).await?;
         }
-        let file = runs
-            .files
-            .pop()
-            .ok_or_else(|| invalid(crate::errors::SORT_STATE, "Sort spill has no output run"))?;
+        let file = runs.files.pop().ok_or_else(|| invalid(crate::errors::SORT_STATE, "Sort spill has no output run"))?;
         Ok(Sorted::Spill(file.reader().await?))
+    }
+
+    async fn merge_run_pass(&self, runs: Runs) -> Result<Runs> {
+        let context = self.plan.work.as_ref();
+        let Runs { files, reservation: _inputs } = runs;
+        let mut files = files.into_iter();
+        let mut merged = Runs::new(context.memory())?;
+        while files.len() > 0 {
+            context.check_cancelled()?;
+            let count = files.len().min(MERGE_FAN_IN);
+            if count == 1 && let Some(file) = files.next() {
+                merged.push(file)?;
+            } else {
+                let inputs = files.as_slice().get(..count).ok_or_else(|| crate::broken("A merge has no input runs"))?;
+                let file = Self::merge(&self.plan, &self.projection, &self.key_columns, inputs).await?;
+                for _ in 0..count { drop(files.next()); }
+                merged.push(file)?;
+            }
+            rtdb_effects::yield_now().await;
+        }
+        Ok(merged)
+    }
+
+    fn init_top_k(&self, limit: usize, retained_rows: Option<usize>, key_types: &KeyTypes) -> Result<Option<TopKHeap>> {
+        let eligible = batches_step::top_k_heap_eligible(
+            self.semantic_page_rows.is_none(),
+            retained_rows.is_some(),
+            orders_consistently(&key_types.values),
+        );
+        if eligible {
+            TopKHeap::try_new(limit, &key_types.values, &self.plan, &self.key_columns)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn finish_top_k_end(&mut self, top_k: TopKHeap, key_types: &KeyTypes) -> Result<Sorted> {
+        if top_k.len() > 0 { key_types.validate()?; }
+        let offset = self.take_offset_usize();
+        Ok(Sorted::Memory(top_k.finish(offset, &self.plan)?))
+    }
+
+    async fn finalize_sort(
+        &mut self,
+        top_k: Option<TopKHeap>,
+        block: Block,
+        runs: Runs,
+        key_types: &KeyTypes,
+        semantic: (usize, usize, usize),
+    ) -> Result<Sorted> {
+        if let Some(heap) = top_k { return self.finish_top_k_end(heap, key_types); }
+        if let Some(page_rows) = &mut self.semantic_page_rows {
+            *page_rows = batches_step::semantic_page_row_count(semantic.1, semantic.2, semantic.0, BLOCK_ROWS);
+        }
+        self.finish_sort_runs(block, runs, key_types).await
+    }
+
+    async fn sort_batch_step(
+        &mut self,
+        batch: ColumnBatch,
+        top_k: &mut Option<TopKHeap>,
+        block: &mut Block,
+        runs: &mut Runs,
+        input: &dyn BatchCursor,
+        limit: usize,
+        retained_rows: Option<usize>,
+        key_types: &mut KeyTypes,
+        semantic: &mut (usize, usize, usize),
+    ) -> Result<BatchAdvance> {
+        if batch.len == 0 { return Ok(BatchAdvance::Continue); }
+        let batch = match self.push_top_k_batch(top_k, batch, limit, input, block, key_types)? {
+            TopKStep::Finished(sorted) => return Ok(BatchAdvance::Done(sorted)),
+            TopKStep::Consumed => return Ok(BatchAdvance::Continue),
+            TopKStep::Pass(batch) => batch,
+        };
+        self.append_sort_batch(batch, block, runs, retained_rows, key_types, semantic).await?;
+        let remaining = self.remaining_bound_for_block(block, runs, input, limit, retained_rows);
+        let candidates = self.maybe_order_retained(block, remaining.is_some(), retained_rows, key_types)?;
+        Ok(BatchAdvance::Candidates(candidates, remaining))
+    }
+
+    async fn sort(&mut self, mut input: BoxBatchCursor) -> Result<Sorted> {
+        let context = self.plan.work.as_ref();
+        let (mut block, mut runs) = (Block::new(context.memory())?, Runs::new(context.memory())?);
+        let mut key_types = KeyTypes::declared(&self.plan)?;
+        let mut semantic = (0usize, 0usize, 0usize);
+        let limit = self.plan_limit_usize();
+        let retained_rows = batches_step::top_k_retained_rows(limit, context.options().top_k_rows, context.options().batch_rows);
+        let mut top_k = self.init_top_k(limit, retained_rows, &key_types)?;
+        while let Some(batch) = input.next_batch().await? {
+            self.plan.work.check_cancelled()?;
+            match self.sort_batch_step(batch, &mut top_k, &mut block, &mut runs, input.as_ref(), limit, retained_rows, &mut key_types, &mut semantic).await? {
+                BatchAdvance::Done(sorted) => return Ok(sorted),
+                BatchAdvance::Continue => {}
+                BatchAdvance::Candidates(Some(mut candidates), remaining) => {
+                    if let Some(bound) = remaining
+                        && candidates.prefix_precedes(&self.plan, &self.key_columns, self.shape, limit, &bound)?
+                    {
+                        return Ok(Sorted::Memory(candidates));
+                    }
+                    self.reappend_pruned_candidates(&mut block, &mut candidates, limit, &mut key_types)?;
+                }
+                BatchAdvance::Candidates(None, _) => {}
+            }
+            rtdb_effects::consume_budget().await;
+        }
+        drop(input);
+        self.finalize_sort(top_k, block, runs, &key_types, semantic).await
     }
 
     async fn spill(
@@ -315,6 +450,29 @@ impl BatchSort {
         writer.finish().await
     }
 
+    fn merge_collect_page_positions(
+        runs: &mut [Run],
+        size: usize,
+        plan: &SortPlan,
+        key_columns: &[usize],
+    ) -> Result<Vec<(usize, usize)>> {
+        let context = plan.work.as_ref();
+        let mut positions = Vec::with_capacity(size);
+        let mut lanes: Vec<usize> = runs.iter().enumerate().filter(|(_, run)| run.key().is_some()).map(|(lane, _)| lane).collect();
+        heap::arrange(&mut lanes, |lane| (runs.get(lane).and_then(Run::key), lane), |left, right| Run::precedes(left, right, plan));
+        while positions.len() < size {
+            context.check_cancelled()?;
+            let Some(&lane) = lanes.first() else { break };
+            let (row, reached_end) = runs.get_mut(lane).ok_or_else(|| crate::broken("The winning run is absent"))?
+                .advance(plan, key_columns)?;
+            positions.push((lane, row));
+            // Keep every source batch alive until this output page has been gathered.
+            if reached_end { break; }
+            heap::sift(&mut lanes, 0, |lane| (runs.get(lane).and_then(Run::key), lane), |left, right| Run::precedes(left, right, plan));
+        }
+        Ok(positions)
+    }
+
     async fn merge(
         plan: &SortPlan,
         projection: &[usize],
@@ -323,54 +481,52 @@ impl BatchSort {
     ) -> Result<Box<dyn RunFile>> {
         let context = plan.work.as_ref();
         let mut writer = context.create_run().await?;
-        let _scratch = context.memory().reserve(
-            context
-                .options()
-                .batch_rows
-                .saturating_mul(64)
-                .saturating_add(8192),
-        )?;
+        let _scratch = context.memory().reserve(batches_step::merge_scratch_bytes(context.options().batch_rows))?;
         let mut runs = Vec::with_capacity(files.len());
         for file in files { runs.push(Run::new(file.reader().await?)); }
         let mut remaining = plan.limit;
         while remaining != 0 {
-            for run in &mut runs {
-                run.fill(plan, key_columns).await?;
-            }
-            let size = context
-                .options()
-                .batch_rows
-                .min(usize::try_from(remaining).unwrap_or(usize::MAX));
-            let mut positions = Vec::with_capacity(size);
-            let mut lanes: Vec<usize> = runs.iter().enumerate().filter(|(_, run)| run.key().is_some()).map(|(lane, _)| lane).collect();
-            heap::arrange(&mut lanes, |lane| (runs.get(lane).and_then(Run::key), lane), |left, right| Run::precedes(left, right, plan));
-            while positions.len() < size {
-                context.check_cancelled()?;
-                let Some(&lane) = lanes.first() else { break };
-                let (row, reached_end) = runs.get_mut(lane).ok_or_else(|| crate::broken("The winning run is absent"))?
-                    .advance(plan, key_columns)?;
-                positions.push((lane, row));
-                // Keep every source batch alive until this output page has been gathered.
-                if reached_end {
-                    break;
-                }
-                heap::sift(&mut lanes, 0, |lane| (runs.get(lane).and_then(Run::key), lane), |left, right| Run::precedes(left, right, plan));
-            }
-            if positions.is_empty() {
-                break;
-            }
+            for run in &mut runs { run.fill(plan, key_columns).await?; }
+            let size = batches_step::merge_batch_size(context.options().batch_rows, remaining);
+            let positions = Self::merge_collect_page_positions(&mut runs, size, plan, key_columns)?;
+            if positions.is_empty() { break; }
             #[allow(clippy::indexing_slicing, clippy::expect_used, reason = "`positions` names runs that gave a row to this page, and a run keeps its batch until the page is gathered.")]
             let source = |lane: usize| runs[lane].batch().expect("a selected lane owns its batch");
             let batch = gather(&positions, projection, context.memory(), source)?;
-            for run in &mut runs {
-                run.release_if_drained();
-            }
+            for run in &mut runs { run.release_if_drained(); }
             remaining -= batch.len as u64;
             writer.write_columns(batch, Arc::clone(&plan.schema)).await?;
             rtdb_effects::consume_budget().await;
         }
         writer.finish().await
     }
+
+    async fn read_sorted_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        let context = self.plan.work.as_ref();
+        let Some(output) = &mut self.output else { return Ok(None); };
+        match output {
+            Sorted::Memory(run) => {
+                let rows = match self.semantic_page_rows { Some(r) => r, None => context.options().batch_rows };
+                run.next(&self.plan, &self.projection, rows)
+            }
+            Sorted::Spill(reader) => match self.semantic_page_rows {
+                Some(rows) => read_semantic_page(reader, &mut self.spill_pending, rows, self.projection.len(), context).await,
+                None => reader.read_columns(self.projection.len()).await,
+            },
+        }
+    }
+}
+
+enum TopKStep {
+    Pass(ColumnBatch),
+    Consumed,
+    Finished(Sorted),
+}
+
+enum BatchAdvance {
+    Continue,
+    Done(Sorted),
+    Candidates(Option<MemoryRun>, Option<OrderBound>),
 }
 
 #[async_trait]
@@ -379,41 +535,23 @@ impl BatchCursor for BatchSort {
         if let Some(input) = self.input.take() {
             self.output = Some(self.sort(input).await?);
         }
-        let context = self.plan.work.as_ref();
-        while let Some(output) = &mut self.output {
-            context.check_cancelled()?;
-            let batch = match output {
-                Sorted::Memory(run) => run.next(
-                    &self.plan,
-                    &self.projection,
-                    self.semantic_page_rows.unwrap_or(context.options().batch_rows),
-                )?,
-                Sorted::Spill(reader) => match self.semantic_page_rows {
-                    Some(rows) => read_semantic_page(
-                        reader,
-                        &mut self.spill_pending,
-                        rows,
-                        self.projection.len(),
-                        context,
-                    ).await?,
-                    None => reader.read_columns(self.projection.len()).await?,
-                },
-            };
-            let Some(batch) = batch else {
+        while self.output.is_some() {
+            self.plan.work.check_cancelled()?;
+            let Some(batch) = self.read_sorted_batch().await? else {
                 self.output = None;
                 break;
             };
-            if self.offset >= batch.len as u64 {
-                self.offset -= batch.len as u64;
-                continue;
+            match batches_step::offset_batch_step(self.offset, batch.len) {
+                OffsetBatchStep::Skip { remaining_offset } => { self.offset = remaining_offset; continue; }
+                OffsetBatchStep::EmitAll => return Ok(Some(batch)),
+                OffsetBatchStep::SliceFrom { start } => {
+                    self.offset = 0;
+                    let memory = self.plan.work.memory();
+                    let _mask = memory.reserve(batch.len.saturating_add(256))?;
+                    let mask: Vec<_> = (0..batch.len).map(|row| row >= start).collect();
+                    return batch.select(&mask, memory).map(Some);
+                }
             }
-            let start = std::mem::take(&mut self.offset) as usize;
-            if start == 0 {
-                return Ok(Some(batch));
-            }
-            let _mask = context.memory().reserve(batch.len.saturating_add(256))?;
-            let mask: Vec<_> = (0..batch.len).map(|row| row >= start).collect();
-            return batch.select(&mask, context.memory()).map(Some);
         }
         Ok(None)
     }
@@ -474,11 +612,12 @@ impl Block {
         types: &mut KeyTypes,
         plan: &SortPlan,
     ) -> Result<()> {
-        let base = batch
-            .len
-            .checked_mul(size_of::<(usize, usize)>() + size_of::<usize>())
-            .and_then(|size| size.checked_add(256))
-            .ok_or_else(sort_size_error)?;
+        let base = batches_step::block_append_scratch_bytes(
+            batch.len,
+            size_of::<(usize, usize)>(),
+            size_of::<usize>(),
+        )
+        .ok_or_else(sort_size_error)?;
         let scratch = crate::sole(&mut self.scratch)?;
         scratch.extend(base)?;
         observe_scalar_keys(&batch, columns, shape, types, plan)?;
@@ -490,6 +629,36 @@ impl Block {
         Ok(())
     }
 
+    fn prune_unselected_sources(
+        batches: &mut [Option<Source>],
+        positions: &[(usize, usize)],
+        order: &[usize],
+    ) -> Result<()> {
+        for source in batches.iter_mut().flatten() { source.remaining = 0; }
+        for &index in order {
+            let &(source, _) = positions.get(index).ok_or_else(absent_row)?;
+            batches.get_mut(source).and_then(Option::as_mut).ok_or_else(absent_row)?.remaining += 1;
+        }
+        for source in batches {
+            if source.as_ref().is_some_and(|s| s.remaining == 0) { *source = None; }
+        }
+        Ok(())
+    }
+
+    fn settle_ordered_scratch(
+        scratch: &mut Arc<MemoryReservation>,
+        positions_cap: usize,
+        order_cap: usize,
+        batches_cap: usize,
+    ) -> Result<()> {
+        let bytes = positions_cap
+            .saturating_mul(size_of::<(usize, usize)>())
+            .saturating_add(order_cap.saturating_mul(size_of::<usize>()))
+            .saturating_add(batches_cap.saturating_mul(size_of::<Option<Source>>()))
+            .saturating_add(256);
+        crate::sole(scratch)?.settle_to(bytes)
+    }
+
     fn order(self, plan: &SortPlan, key_columns: &[usize], shape: BatchShape) -> Result<MemoryRun> {
         let context = plan.work.as_ref();
         let len = self.positions.len();
@@ -498,9 +667,8 @@ impl Block {
             let source = self.batches.get(source).and_then(Option::as_ref).ok_or_else(absent_row)?;
             Ok((&source.batch, row))
         };
-        let limit = usize::try_from(plan.limit).unwrap_or(usize::MAX);
-        let bytes = sort_scratch_bytes(len)?;
-        let _temporary = context.memory().reserve(bytes)?;
+        let limit = match usize::try_from(plan.limit) { Ok(v) => v, Err(_) => usize::MAX };
+        let _temporary = context.memory().reserve(sort_scratch_bytes(len)?)?;
         let mut keys = BlockKeys::new(len, context.memory())?;
         let mut comparisons = 0usize;
         let compare = |left_index, right_index| {
@@ -516,27 +684,9 @@ impl Block {
 
         let Self { mut batches, positions, mut scratch, .. } = self;
         if order.len() < len {
-            for source in batches.iter_mut().flatten() {
-                source.remaining = 0;
-            }
-            for &index in &order {
-                let &(source, _) = positions.get(index).ok_or_else(absent_row)?;
-                batches.get_mut(source).and_then(Option::as_mut).ok_or_else(absent_row)?.remaining += 1;
-            }
-            for source in &mut batches {
-                if source.as_ref().is_some_and(|source| source.remaining == 0) {
-                    *source = None;
-                }
-            }
+            Self::prune_unselected_sources(&mut batches, &positions, &order)?;
         }
-        let bytes = positions
-            .capacity()
-            .saturating_mul(size_of::<(usize, usize)>())
-            .saturating_add(order.capacity().saturating_mul(size_of::<usize>()))
-            .saturating_add(batches.capacity().saturating_mul(size_of::<Option<Source>>()))
-            .saturating_add(256);
-        let scratch_size = crate::sole(&mut scratch)?;
-        scratch_size.settle_to(bytes)?;
+        Self::settle_ordered_scratch(&mut scratch, positions.capacity(), order.capacity(), batches.capacity())?;
         Ok(MemoryRun {
             batches,
             positions,
@@ -592,6 +742,15 @@ fn observe_key(column: &Column, row: usize, shape: BatchShape) -> Result<KeyObse
     column.execution_value(row, shape.admits_dates()).map(KeyObservation::Decoded)
 }
 
+fn covered_selected_rows(selected: &rtdb_columnar::SelectedColumn, rows: usize) -> bool {
+    let mut cells = selected.arrow_cells();
+    (0..rows).all(|_| {
+        cells
+            .next()
+            .is_some_and(|cell| cell.is_none_or(|(array, _, _, row)| row < array.len()))
+    }) && cells.next().is_none()
+}
+
 fn covered_arrow_key(
     column: &Column,
     rows: usize,
@@ -606,20 +765,23 @@ fn covered_arrow_key(
             array.len() == rows && covered(array.as_ref(), field, logical.as_ref())
         }
         Column::Selected(selected) => {
-            if !selected
-                .source_layouts()
-                .all(|(array, field, logical)| covered(array, field, logical))
-            {
-                return false;
-            }
-            let mut cells = selected.arrow_cells();
-            (0..rows).all(|_| {
-                cells
-                    .next()
-                    .is_some_and(|cell| cell.is_none_or(|(array, _, _, row)| row < array.len()))
-            }) && cells.next().is_none()
+            selected.source_layouts().all(|(array, field, logical)| covered(array, field, logical))
+                && covered_selected_rows(selected, rows)
         }
     }
+}
+
+fn physical_field_type(
+    field: &arrow_schema::Field,
+    logical: Option<&LogicalType>,
+    memory: &Arc<MemoryBudget>,
+) -> Option<LogicalType> {
+    let _metadata = memory.reserve(field.size().saturating_mul(4)).ok()?;
+    let physical = rtdb_columnar::from_field(field).ok()?;
+    if logical.is_some_and(|logical| *logical != physical) {
+        return None;
+    }
+    Some(physical)
 }
 
 fn covered_arrow_layout(
@@ -632,15 +794,7 @@ fn covered_arrow_layout(
     if array.data_type() != field.data_type() || field.data_type().is_nested() {
         return false;
     }
-    let Ok(_metadata) = memory.reserve(field.size().saturating_mul(4)) else {
-        return false;
-    };
-    let Ok(physical) = rtdb_columnar::from_field(field) else {
-        return false;
-    };
-    if logical.is_some_and(|logical| *logical != physical) {
-        return false;
-    }
+    let Some(physical) = physical_field_type(field, logical, memory) else { return false; };
     let execution = rtdb_columnar::execution_type(&physical);
     let observed = match &execution {
         LogicalType::Maybe(inner) => inner,
@@ -702,6 +856,66 @@ pub(super) struct MemoryRun {
     pub(super) _scratch: Arc<MemoryReservation>,
 }
 
+fn order_key_is_non_finite(key: &OrderKey<'_>) -> bool {
+    matches!(key, OrderKey::Float(value) if !value.get().is_finite())
+}
+
+fn cutoff_read_key(
+    plan: &SortPlan,
+    batch: &ColumnBatch,
+    columns: &[usize],
+    column: usize,
+    row: usize,
+    shape: BatchShape,
+) -> Result<Option<OwnedOrderKey>> {
+    let _scratch = plan.work.memory().reserve(key_bound(batch, columns, row, size_of::<Value>())?)?;
+    let value = crate::column_at(batch, column)?.execution_value(row, shape.admits_dates())?;
+    let zone = ZoneId::parse(plan.work.timezone())?;
+    let key = OrderKey::from_value(&value, zone)?;
+    if order_key_is_non_finite(&key) { return Ok(None); }
+    Ok(Some(key.into_owned()))
+}
+
+fn cutoff_tie_is_iid(plan: &SortPlan, iid_column: usize) -> Result<bool> {
+    let field = crate::field_at(&plan.schema, iid_column)?;
+    Ok(field.name == rtdb_format::system_column::SystemColumn::Iid.name()
+        && field.data_type == LogicalType::Scalar(ScalarType::FixedSizeBinary(16)))
+}
+
+fn cutoff_read_iid(batch: &ColumnBatch, iid_column: usize, row: usize, shape: BatchShape) -> Result<Option<u128>> {
+    let Value::FixedSizeBinary(iid) = crate::column_at(batch, iid_column)?.execution_value(row, shape.admits_dates())? else {
+        return Ok(None);
+    };
+    Ok(Some(u128::from_be_bytes(*Iid::from_slice(&iid)?.as_bytes())))
+}
+
+fn cutoff_resolve_tie_iid(
+    plan: &SortPlan,
+    direction: Direction,
+    order: rtdb_value::truth::Order,
+    tail: &[SortExpr],
+    tie_columns: &[usize],
+    batch: &ColumnBatch,
+    row: usize,
+    shape: BatchShape,
+    row_iid: &mut Option<u128>,
+) -> Result<bool> {
+    match (order, tail) {
+        (rtdb_value::truth::Order::Less | rtdb_value::truth::Order::Greater, _) | (_, []) => Ok(true),
+        (_, [tie]) => {
+            let Some(&iid_column) = tie_columns.first() else { return Ok(false); };
+            let is_iid = cutoff_tie_is_iid(plan, iid_column)?;
+            if !bound_cutoff::iid_tie(direction.descending, tie.descending, is_iid) {
+                return Ok(false);
+            }
+            let Some(iid) = cutoff_read_iid(batch, iid_column, row, shape)? else { return Ok(false); };
+            *row_iid = Some(iid);
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
 pub(super) fn cutoff_precedes<'a>(
     plan: &SortPlan,
     columns: &[usize],
@@ -725,38 +939,13 @@ pub(super) fn cutoff_precedes<'a>(
         return Ok(false);
     }
     let Some((batch, row)) = at(limit - 1) else { return Ok(false); };
-    if matches!(bound.key(), OrderKey::Float(value) if !value.get().is_finite()) {
-        return Ok(false);
-    }
-    let _scratch = plan
-        .work
-        .memory()
-        .reserve(key_bound(batch, columns, row, size_of::<Value>())?)?;
-    let value = crate::column_at(batch, *column)?.execution_value(row, shape.admits_dates())?;
-    let zone = ZoneId::parse(plan.work.timezone())?;
-    let key = OrderKey::from_value(&value, zone)?;
-    if matches!(&key, OrderKey::Float(value) if !value.get().is_finite()) {
-        return Ok(false);
-    }
+    if order_key_is_non_finite(bound.key()) { return Ok(false); }
+    let Some(key) = cutoff_read_key(plan, batch, columns, *column, row, shape)? else { return Ok(false); };
     let order = rtdb_value::truth::Order::from(direction.compare_key(&key, bound.key()));
-    let row_iid = match (order, tail) {
-        (rtdb_value::truth::Order::Less | rtdb_value::truth::Order::Greater, _) => None,
-        (_, []) => None,
-        (_, [tie]) => {
-            let Some(&iid_column) = tie_columns.first() else { return Ok(false); };
-            let field = crate::field_at(&plan.schema, iid_column)?;
-            let is_iid = field.name == rtdb_format::system_column::SystemColumn::Iid.name()
-                && field.data_type == LogicalType::Scalar(ScalarType::FixedSizeBinary(16));
-            if !bound_cutoff::iid_tie(direction.descending, tie.descending, is_iid) {
-                return Ok(false);
-            }
-            let Value::FixedSizeBinary(iid) = crate::column_at(batch, iid_column)?.execution_value(row, shape.admits_dates())? else {
-                return Ok(false);
-            };
-            Some(u128::from_be_bytes(*Iid::from_slice(&iid)?.as_bytes()))
-        }
-        _ => return Ok(false),
-    };
+    let mut row_iid = None;
+    if !cutoff_resolve_tie_iid(plan, direction, order, tail, tie_columns, batch, row, shape, &mut row_iid)? {
+        return Ok(false);
+    }
     let bound_iid = bound.iid().map(|iid| u128::from_be_bytes(*iid.as_bytes()));
     Ok(bound_cutoff::precedes(direction.descending, order, row_iid, bound_iid))
 }
@@ -786,7 +975,7 @@ impl MemoryRun {
             return Ok(None);
         }
         let context = plan.work.as_ref();
-        let count = self.order.len().min(maximum);
+        let count = batches_step::memory_run_next_count(self.order.len(), maximum);
         let _scratch = context.memory().reserve(256 + count.saturating_mul(2 * std::mem::size_of::<(usize, usize)>()))?;
         #[allow(clippy::indexing_slicing, reason = "`order` holds places in `positions`.")]
         let positions: Vec<_> = self.order.as_slice().iter().take(count).map(|&index| self.positions[index]).collect();
@@ -853,15 +1042,7 @@ impl Runs {
     }
     fn push(&mut self, file: Box<dyn RunFile>) -> Result<()> {
         if self.files.len() == self.files.capacity() {
-            let capacity = self
-                .files
-                .len()
-                .checked_mul(2)
-                .ok_or_else(sort_size_error)?
-                .max(8);
-            let bytes = capacity
-                .checked_mul(256)
-                .and_then(|bytes| bytes.checked_add(256))
+            let (capacity, bytes) = batches_step::runs_next_capacity_bytes(self.files.len())
                 .ok_or_else(sort_size_error)?;
             crate::sole(&mut self.reservation)?.cover(bytes)?;
             self.files.reserve_exact(capacity - self.files.len());
@@ -996,14 +1177,16 @@ impl Run {
         let RunState::Ready { batch, row, .. } = state else {
             return Err(invalid(crate::errors::SORT_STATE, "Attempted to advance a non-ready spill run"));
         };
-        let next_row = row + 1;
-        if next_row == batch.len {
-            self.state = RunState::Drained { batch };
-            Ok((row, true))
-        } else {
-            let key = comparison_key(&batch, next_row, plan, columns, BatchShape::Native)?;
-            self.state = RunState::Ready { batch, row: next_row, key };
-            Ok((row, false))
+        match batches_step::run_advance_next_row(row, batch.len) {
+            RunAdvanceStep::Drained => {
+                self.state = RunState::Drained { batch };
+                Ok((row, true))
+            }
+            RunAdvanceStep::NextRow(next_row) => {
+                let key = comparison_key(&batch, next_row, plan, columns, BatchShape::Native)?;
+                self.state = RunState::Ready { batch, row: next_row, key };
+                Ok((row, false))
+            }
         }
     }
 
@@ -1036,6 +1219,24 @@ fn comparison_key(
     Ok(Key { cells, _reservation: reservation })
 }
 
+async fn next_semantic_source(
+    reader: &mut Box<dyn RunReader>,
+    pending: &mut Option<(Arc<ColumnBatch>, usize)>,
+    rows: usize,
+    limit: usize,
+    width: usize,
+) -> Result<Option<SemanticSource>> {
+    if let Some(next) = pending.take() { return Ok(Some(SemanticSource::Slice(next))); }
+    let Some(batch) = reader.read_columns(width).await? else { return Ok(None); };
+    if rows == 0 && batch.len == limit { return Ok(Some(SemanticSource::Whole(batch))); }
+    Ok(Some(SemanticSource::Slice((Arc::new(batch), 0))))
+}
+
+enum SemanticSource {
+    Whole(ColumnBatch),
+    Slice((Arc<ColumnBatch>, usize)),
+}
+
 async fn read_semantic_page(
     reader: &mut Box<dyn RunReader>,
     pending: &mut Option<(Arc<ColumnBatch>, usize)>,
@@ -1049,30 +1250,18 @@ async fn read_semantic_page(
     let mut reservation = context.memory().reserve(256)?;
     while rows < limit {
         context.check_cancelled()?;
-        let (batch, offset) = match pending.take() {
-            Some(next) => next,
-            None => {
-                let Some(batch) = reader.read_columns(width).await? else {
-                    break;
-                };
-                if rows == 0 && batch.len == limit {
-                    return Ok(Some(batch));
-                }
-                (Arc::new(batch), 0)
-            }
+        let (batch, offset) = match next_semantic_source(reader, pending, rows, limit, width).await? {
+            Some(SemanticSource::Whole(batch)) => return Ok(Some(batch)),
+            Some(SemanticSource::Slice(next)) => next,
+            None => break,
         };
-        let count = (batch.len - offset).min(limit - rows);
-        if offset + count < batch.len {
-            *pending = Some((Arc::clone(&batch), offset + count));
-        }
-        let bytes = (sources.len() + 1)
-            .checked_mul(256)
-            .and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(sort_size_error)?;
+        let slice = batches_step::semantic_slice_step(offset, batch.len, rows, limit);
+        if slice.has_pending { *pending = Some((Arc::clone(&batch), slice.next_offset)); }
+        let bytes = batches_step::semantic_source_cover_bytes(sources.len() + 1).ok_or_else(sort_size_error)?;
         crate::sole(&mut reservation)?.cover(bytes)?;
         sources.push(batch);
-        spans.push(offset..offset + count);
-        rows += count;
+        spans.push(offset..slice.next_offset);
+        rows += slice.count;
     }
     rtdb_columnar::gather::gather_batch_spans(sources, &spans, rows, context.memory())
 }

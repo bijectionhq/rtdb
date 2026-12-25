@@ -195,6 +195,8 @@ pub mod native_order;
 pub mod order;
 pub mod order_time;
 pub mod ordered;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod ordered_step;
 pub mod ordered_hex;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod outcome;

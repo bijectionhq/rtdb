@@ -11,14 +11,14 @@ use super::publication;
 use crate::collection::CoveredRoot;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::register::CoveredRoot;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::{
     laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq},
     prelude::*,
     std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec},
 };
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 use super::coverage::{holds, lookup, ordered};
 
@@ -49,19 +49,19 @@ impl RootHistory {
     {}
 }
 
-pub(super) open spec fn visible(s: Seq<CoveredRoot>, through: u64, at: u64) -> Option<CoveredRoot> {
+pub(crate) open spec fn visible(s: Seq<CoveredRoot>, through: u64, at: u64) -> Option<CoveredRoot> {
     match lookup(s, at) {
         Some(record) => if record.frozen(through) { Some(record) } else { None },
         None => None,
     }
 }
 
-pub(super) open spec fn latest(s: Seq<CoveredRoot>, through: u64, at: u64) -> bool {
+pub(crate) open spec fn latest(s: Seq<CoveredRoot>, through: u64, at: u64) -> bool {
     &&& visible(s, through, at).is_some()
     &&& forall|p: u64| p > at ==> #[trigger] visible(s, through, p).is_none()
 }
 
-pub(super) proof fn unique_latest(s: Seq<CoveredRoot>, through: u64, at: u64, other: u64)
+pub(crate) proof fn unique_latest(s: Seq<CoveredRoot>, through: u64, at: u64, other: u64)
     requires latest(s, through, at),
     ensures latest(s, through, other) == (at == other),
 {
@@ -69,7 +69,7 @@ pub(super) proof fn unique_latest(s: Seq<CoveredRoot>, through: u64, at: u64, ot
     if other > at { assert(visible(s, through, other).is_none()); }
 }
 
-pub(super) open spec fn projects(
+pub(crate) open spec fn projects(
     s: Seq<CoveredRoot>, through: u64, required: Set<u64>, t: Seq<CoveredRoot>,
 ) -> bool {
     &&& coverage::opens(t, through)
@@ -82,7 +82,7 @@ pub(super) open spec fn projects(
 
 // A competing ordered checkpoint may retain extra entries, provided it
 // gives the same newest basis and the same answers to requested lookups.
-pub(super) open spec fn answers(
+pub(crate) open spec fn answers(
     s: Seq<CoveredRoot>, through: u64, required: Set<u64>, t: Seq<CoveredRoot>,
 ) -> bool {
     &&& coverage::opens(t, through)
@@ -91,7 +91,7 @@ pub(super) open spec fn answers(
         ==> #[trigger] lookup(t, at) == visible(s, through, at)
 }
 
-pub(super) proof fn least(
+pub(crate) proof fn least(
     s: Seq<CoveredRoot>, through: u64, required: Set<u64>, t: Seq<CoveredRoot>, other: Seq<CoveredRoot>,
 )
     requires projects(s, through, required, t), answers(s, through, required, other),
@@ -113,7 +113,7 @@ pub(super) proof fn least(
 
 // Shrinking the requested set after a restart is equivalent to taking
 // the smaller checkpoint directly, including any previous non-answer.
-pub(super) proof fn narrow(
+pub(crate) proof fn narrow(
     s: Seq<CoveredRoot>, through: u64, required: Set<u64>, t: Seq<CoveredRoot>,
     keep: Set<u64>, restored: Seq<CoveredRoot>,
 )
@@ -194,7 +194,7 @@ proof fn step(
     }
 }
 
-pub(super) proof fn key_order()
+pub(crate) proof fn key_order()
     ensures
         obeys_cmp::<u64>(), obeys_cmp::<&u64>(), obeys_cmp_concrete_eq::<u64>(),
         key_obeys_cmp_spec::<u64>(),
@@ -206,7 +206,7 @@ pub(super) proof fn key_order()
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ordered(entries@),
     ensures
         out matches Some(i) ==> i < entries@.len() && latest(entries@, through, entries@[i as int].root.0),
@@ -214,7 +214,7 @@ pub(super) proof fn key_order()
 ))]
 fn newest(entries: &[CoveredRoot], through: u64) -> Option<usize> {
     let mut end = coverage::past(entries, through);
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             ordered(entries@), end <= entries@.len(),
             forall|i: int| 0 <= i < end ==> #[trigger] entries@[i].root.0 <= through,
@@ -224,7 +224,7 @@ fn newest(entries: &[CoveredRoot], through: u64) -> Option<usize> {
     while end > 0 {
         end -= 1;
         if entries[end].coverage_visible_at(through) {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 let key = entries@[end as int].root.0;
                 coverage::found(entries@, key, end as int);
@@ -238,7 +238,7 @@ fn newest(entries: &[CoveredRoot], through: u64) -> Option<usize> {
             return Some(end);
         }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|p: u64| #[trigger] visible(entries@, through, p).is_none() by {
             if visible(entries@, through, p).is_some() {
@@ -250,7 +250,7 @@ fn newest(entries: &[CoveredRoot], through: u64) -> Option<usize> {
     None
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         ordered(entries@), btree_set_inv(required), last < entries@.len(),
         entries@[last as int].root.0 <= through,
@@ -258,7 +258,7 @@ fn newest(entries: &[CoveredRoot], through: u64) -> Option<usize> {
 ))]
 fn dense(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, last: usize) -> Vec<CoveredRoot> {
     let mut out: Vec<CoveredRoot> = Vec::new();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         key_order();
         assert forall|at: u64| at < entries@[0].root.0 implies #[trigger] lookup(entries@, at).is_none() by {
@@ -270,7 +270,7 @@ fn dense(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, last: 
         assert(before(entries@, through, required@, entries@[0].root.0, out@));
     }
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             ordered(entries@), i <= last < entries@.len(), entries@[last as int].root.0 <= through,
             btree_set_inv(required), obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),
@@ -280,15 +280,15 @@ fn dense(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, last: 
     while i < last {
         let record = entries[i];
         let at = record.root.0;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         let prior = verus_exec_expr! { Ghost(out@) };
         if record.coverage_visible_at(through) {
             let wanted = required.contains(&at);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { lemma_btree_set_contains_ensures_if_obeys_cmp_concrete_eq(required, &at, wanted); }
             if wanted { out.push(record); }
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             let next = entries@[i + 1].root.0;
             assert(at < next);
@@ -309,7 +309,7 @@ fn dense(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, last: 
     out
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 spec fn cursor(keys: Seq<u64>, n: int, limit: u64) -> u64 {
     if n < keys.len() && keys[n] < limit { keys[n] } else { limit }
@@ -344,20 +344,20 @@ proof fn request_gap(keys: Seq<u64>, n: int, limit: u64, p: u64)
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ordered(entries@), btree_set_inv(required), limit <= through,
     ensures before(entries@, through, required@, limit, out@),
 ))]
 fn sparse(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, limit: u64) -> Vec<CoveredRoot> {
     let mut out: Vec<CoveredRoot> = Vec::new();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { key_order(); }
     let mut iter = required.iter();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     let keys = verus_exec_expr! { Ghost(into_iter_btree_keys(iter)) };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     let mut n = verus_exec_expr! { Ghost(0int) };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         requests(IteratorSpec::remaining(&iter));
         assert(keys@.to_set() == required@);
@@ -367,7 +367,7 @@ fn sparse(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, limit
         assert(before(entries@, through, required@, cursor(keys@, 0, limit), out@));
         assert(keys@ =~= keys@.skip(0));
     }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             ordered(entries@), limit <= through, keys@.to_set() == required@,
             super::search::ordered(keys@, |k: u64| k),
@@ -377,25 +377,25 @@ fn sparse(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, limit
         decreases keys@.len() - n@,
     ))]
     loop {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         let prior = verus_exec_expr! { Ghost(out@) };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         let previous = verus_exec_expr! { Ghost(iter) };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(IteratorSpec::remaining(&iter).unref().len() == IteratorSpec::remaining(&iter).len());
             assert(keys@.skip(n@).len() == keys@.len() - n@);
             assert(IteratorSpec::remaining(&iter).len() == keys@.len() - n@);
         }
         let Some(&at) = iter.next() else {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 assert(IteratorSpec::remaining(&previous@).len() == 0);
                 assert(n@ == keys@.len());
             }
             return out;
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             let old = IteratorSpec::remaining(&previous@);
             assert(old.len() > 0);
@@ -417,16 +417,16 @@ fn sparse(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, limit
         match coverage::find(entries, at) {
             Ok(i) => {
                 let record = entries[i];
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { coverage::found(entries@, at, i as int); }
                 if record.coverage_visible_at(through) { out.push(record); }
             }
             Err(_) => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { assert forall|i: int| !holds(entries@, at, i) by {} }
             }
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             let next = cursor(keys@, n@ + 1, limit);
             if n@ + 1 < keys@.len() { assert(at < keys@[n@ + 1]); }
@@ -436,16 +436,16 @@ fn sparse(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, limit
             }
             step(entries@, through, required@, at, next, prior@, out@);
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         {
             n = verus_exec_expr! { Ghost(n@ + 1) };
         }
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RootHistory {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.can_checkpoint(required),
         ensures self.freezes(through, required, out),
     ))]
@@ -458,7 +458,7 @@ impl RootHistory {
     /// A later control can cover an older cut. Find the newest eligible
     /// basis first. Visit each earlier request or each earlier history
     /// entry, whichever list is shorter.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires ordered(self.covered@), btree_set_inv(required),
         ensures projects(self.covered@, through, required@, out@),
     ))]
@@ -466,7 +466,7 @@ impl RootHistory {
         let entries = &self.covered;
         let Some(last) = newest(entries, through) else {
             let empty = Vec::new();
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 assert forall|at: u64| #[trigger] latest(empty@, through, at) ==
                     #[trigger] latest(entries@, through, at) by {
@@ -483,17 +483,17 @@ impl RootHistory {
         };
         let record = entries[last];
         let limit = record.root.0;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { coverage::found(entries@, limit, last as int); }
         let mut out = if required.len() < last {
             sparse(entries, through, required, limit)
         } else {
             dense(entries, through, required, last)
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { append(entries@, through, required@, limit, out@, record); }
         out.push(record);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|at: u64| #[trigger] lookup(out@, at) ==
                 (if required@.contains(at) || latest(entries@, through, at) {

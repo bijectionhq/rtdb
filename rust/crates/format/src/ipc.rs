@@ -14,6 +14,8 @@ mod allocation;
 mod buffer_layout;
 mod canonical;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod canonical_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_shape;
 pub mod copy_input;
 pub mod copy_stream;

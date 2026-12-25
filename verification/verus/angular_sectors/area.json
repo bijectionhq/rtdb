@@ -280,6 +280,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "heading_returns_first_ray_on_collinear_pair": {
+      "defect": "Return a copy of ray a instead of the quarter-turn ray after the collinear proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "                a_quarter_turn_is_between(way(*a, value), way(*b, value));\n            }\n        }\n        return out;\n    }\n",
+          "replace": "                a_quarter_turn_is_between(way(*a, value), way(*b, value));\n            }\n        }\n        let _ = out;\n        return Flat { x: (by.copied)(&a.x), y: (by.copied)(&a.y) };\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "heading",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

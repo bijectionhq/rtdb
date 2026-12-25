@@ -14,7 +14,9 @@ use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_effects::recent_counts::{ObservedCounts, RecentCounts};
 use tokio::sync::Notify;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pacing;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod samples;
 
 pub use pacing::MIN_INFLIGHT_BYTES;

@@ -6,7 +6,7 @@
 
 use logkeeper_contract::Lsn;
 use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 pub(super) struct Window {
@@ -16,7 +16,7 @@ pub(super) struct Window {
     pub(super) through: Lsn,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 pub(super) type Open<S> = spec_fn(S) -> Option<VerifiedSeal>;
 pub(super) type Keep<T> = spec_fn(VerifiedSeal) -> Option<T>;
@@ -143,9 +143,9 @@ impl Window {
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Window {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.admits(previous, *next)
     ))]
     fn joins(&self, previous: Option<BatchEnd>, next: &VerifiedSeal) -> bool {
@@ -161,6 +161,24 @@ impl Window {
     /// its admitted packet. Encoding needs only the checks and returns ().
     /// Decoding retains the exact signed packets. Neither path buffers a
     /// separate list of verified seals.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+        with open: Ghost<Open<S>>, keep: Ghost<Keep<T>>
+        requires
+            forall|s: &S| #[trigger] authenticate.requires((s,)),
+            forall|s: &S, x: Option<VerifiedSeal>| #[trigger] authenticate.ensures((s,), x) ==> x == open@(*s),
+            forall|v: &VerifiedSeal| self.contains(*v) ==> #[trigger] consume.requires((v,)),
+            forall|v: &VerifiedSeal, x: Result<T, E>| #[trigger] consume.ensures((v,), x) ==>
+                keep@(*v) == (match x { Ok(t) => Some(t), Err(_) => None }),
+            malformed.requires(()),
+        ensures
+            out.is_ok() == (forall|j: int| 0 <= j < words@.len() ==>
+                (#[trigger] self.entry(words@, j, open@, keep@)).is_some()),
+            out matches Ok(values) ==> {
+                &&& values@.len() == words@.len()
+                &&& forall|j: int| 0 <= j < words@.len() ==>
+                    #[trigger] self.entry(words@, j, open@, keep@) == Some(values@[j])
+            },
+    ))]
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires
             forall|s: &S| #[trigger] authenticate.requires((s,)),
@@ -196,7 +214,7 @@ impl Window {
         let mut values = Vec::new();
         let mut previous = None;
         let mut i = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= words@.len(), values@.len() == i,
                 previous == prior(words@, i as int, open@),
@@ -214,19 +232,19 @@ impl Window {
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { *inspected = Ghost(i as nat + 1); }
             let Some(next) = authenticate(&words[i]) else {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { assert(self.entry(words@, i as int, open@, keep@).is_none()); }
                 return Err(malformed());
             };
             if !self.joins(previous, &next) {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { assert(self.entry(words@, i as int, open@, keep@).is_none()); }
                 return Err(malformed());
             }
             let value = match consume(&next) {
                 Ok(value) => value,
                 Err(error) => {
-                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                    #[cfg(verus_keep_ghost)]
                     proof! { assert(self.entry(words@, i as int, open@, keep@).is_none()); }
                     return Err(error);
                 }

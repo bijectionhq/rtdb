@@ -1,0 +1,146 @@
+//! Pure verified state-decision, bounds, and layout validation steps for `values.rs`.
+//!
+//! Covers column admission matching, join-normal union leg/struct counts, fixed-size list
+//! length clamping, offset-based list lengths, row bounds checks, decimal width validation
+//! and unscaled coefficient slicing, scalar/mixed list repack guards, and nullability checks.
+//!
+//! `verification/verus/w11_fccfv_steps` mounts this file and `rust/crates/columnar` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Whether a non-join-normal column admits a value by exact match, maybe inner/null match, or join closure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (exact_eq || maybe_match || join_eq),
+))]
+pub fn admission_fast_match(exact_eq: bool, maybe_match: bool, join_eq: bool) -> bool {
+    exact_eq || maybe_match || join_eq
+}
+
+/// Whether a join-normal union carries at least two non-null legs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (non_null_legs >= 2usize),
+))]
+pub fn union_non_null_leg_count_valid(non_null_legs: usize) -> bool {
+    non_null_legs >= 2
+}
+
+/// Whether a join-normal union has seen at most one struct leg (`structs_seen == 1` on increment).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (structs_seen == 1usize),
+))]
+pub fn union_struct_count_valid(structs_seen: usize) -> bool {
+    structs_seen == 1
+}
+
+/// Clamps a fixed-size list element count to `i32::MAX` for logical list-kind matching.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        len <= i32::MAX as usize ==> out as int == len as int,
+        len > i32::MAX as usize ==> out == i32::MAX,
+))]
+pub fn fixed_size_list_len_i32(len: usize) -> i32 {
+    if len <= i32::MAX as usize {
+        len as i32
+    } else {
+        i32::MAX
+    }
+}
+
+/// Computes list array length `offsets_len - 1`, returning `None` when the offset buffer is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(len) ==> offsets_len >= 1usize && len as int == offsets_len as int - 1,
+        out is None ==> offsets_len == 0usize,
+))]
+pub fn list_length_from_offsets(offsets_len: usize) -> Option<usize> {
+    offsets_len.checked_sub(1)
+}
+
+/// Whether a requested cell row index is out of bounds for an array of `array_len` elements.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (row >= array_len),
+))]
+pub fn row_out_of_bounds(row: usize, array_len: usize) -> bool {
+    row >= array_len
+}
+
+/// Whether a decimal scalar's declared bit width is one of the canonical Arrow signed widths.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (bit_width == 32u16 || bit_width == 64u16 || bit_width == 128u16 || bit_width == 256u16),
+))]
+pub fn decimal_bit_width_valid(bit_width: u16) -> bool {
+    bit_width == 32 || bit_width == 64 || bit_width == 128 || bit_width == 256
+}
+
+/// Computes the starting offset `bytes_len - width` of a decimal coefficient's signed suffix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(start) ==> width <= bytes_len && start as int == bytes_len as int - width as int,
+        out is None ==> width > bytes_len,
+))]
+pub fn decimal_unscaled_start(bytes_len: usize, width: usize) -> Option<usize> {
+    bytes_len.checked_sub(width)
+}
+
+/// Whether a scalar-list repack request has matching field/array types, an in-bounds range, and a supported root type.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (types_eq && start <= end && end <= array_len && has_supported_root),
+))]
+pub fn repack_range_valid(
+    types_eq: bool,
+    start: usize,
+    end: usize,
+    array_len: usize,
+    has_supported_root: bool,
+) -> bool {
+    types_eq && start <= end && end <= array_len && has_supported_root
+}
+
+/// Converts a mixed scalar-list leg index into an Arrow union `i8` type id if `tag <= i8::MAX`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(id) ==> id as int == tag as int && tag <= i8::MAX as usize,
+        out is None ==> tag > i8::MAX as usize,
+))]
+pub fn mixed_leg_tag_i8(tag: usize) -> Option<i8> {
+    if tag <= i8::MAX as usize {
+        Some(tag as i8)
+    } else {
+        None
+    }
+}
+
+/// Whether a repacked scalar Arrow array carries any nulls and must mark its field nullable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (null_count != 0usize),
+))]
+pub fn scalar_arrow_is_nullable(null_count: usize) -> bool {
+    null_count != 0
+}
+
+/// Whether a numeric list component array length fits inside an Arrow `i32` offset index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (length <= i32::MAX as usize),
+))]
+pub fn numeric_components_len_fits_i32(length: usize) -> bool {
+    length <= i32::MAX as usize
+}
+
+/// Whether copied float components contain at least one null slot requiring a `NullBuffer`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (nulls != 0usize),
+))]
+pub fn float_nulls_present(nulls: usize) -> bool {
+    nulls != 0
+}
+
+/// Whether a map-entry struct field is permitted (`"key"`, `"value"`, or nullable extra field).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (is_key || is_value || is_nullable),
+))]
+pub fn map_field_allowed(is_key: bool, is_value: bool, is_nullable: bool) -> bool {
+    is_key || is_value || is_nullable
+}

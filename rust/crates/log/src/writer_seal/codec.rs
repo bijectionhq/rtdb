@@ -4,10 +4,10 @@
 #![allow(unexpected_cfgs)]
 
 use logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 pub(super) type Language = spec_fn(Seq<u8>) -> bool;
 
@@ -89,7 +89,7 @@ pub(super) proof fn unique(g: Seq<u8>, h: Seq<u8>, a: BatchSeal, b: BatchSeal)
 }
 
 /// Reuse the genesis allocation and refuse a record that cannot fit a Rust byte vector.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_some() == (0 < genesis@.len() && genesis@.len() + BATCH_SEAL_BYTES <= isize::MAX),
     out matches Some(wire) ==> wire@ == bytes(genesis@, *batch)
         && wire@.len() == genesis@.len() + BATCH_SEAL_BYTES,
@@ -99,15 +99,27 @@ pub(super) fn finish(mut genesis: Vec<u8>, batch: &BatchSeal) -> Option<Vec<u8>>
     if genesis.is_empty() || len > isize::MAX as usize {
         return None;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     let original = verus_exec_expr! { Ghost(genesis@) };
     batch.put(&mut genesis);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(genesis@ =~= bytes(original@, *batch)); }
     Some(genesis)
 }
 
 /// The parser receives precisely the bytes before the fixed-width seal.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+    with valid: Ghost<Language>
+    requires
+        forall|p: &[u8]| #[trigger] parse.requires((p,)),
+        forall|p: &[u8], r: Option<G>| #[trigger] parse.ensures((p,), r) ==> r.is_some() == valid@(p@),
+    ensures
+        out.is_some() == sealed(valid@, wire@),
+        out matches Some((g, b)) ==> {
+            &&& bytes(prefix(wire@), b) == wire@
+            &&& parsed(parse, prefix(wire@), g)
+        },
+))]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
         forall|p: &[u8]| #[trigger] parse.requires((p,)),
@@ -126,7 +138,7 @@ pub(super) fn decode<G, F: Fn(&[u8]) -> Option<G>>(
     let (genesis, batch) = wire.split_at(wire.len() - BATCH_SEAL_BYTES);
     let g = parse(genesis)?;
     let b = BatchSeal::decode(batch)?;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert(genesis@ =~= prefix(wire@));
         assert(parse.ensures((genesis,), Some(g)));

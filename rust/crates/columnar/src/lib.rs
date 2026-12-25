@@ -76,6 +76,8 @@ mod union_legs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod under_null;
 mod values;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod values_step;
 mod values_funded;
 
 pub use cell::{ArrowCell, lendable_list_child};

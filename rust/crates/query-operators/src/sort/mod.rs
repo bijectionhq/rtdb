@@ -10,6 +10,8 @@ use rtdb_value::{
 
 mod batches;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod batches_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound_cutoff;
 mod flat_order;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

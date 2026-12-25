@@ -687,6 +687,125 @@ pub fn delegates_uncontracted(a: bool, b: bool) -> bool { check_admits(a, b) }
             self.assertNotIn((p, "delegates_mixed"), derived)
             self.assertNotIn((p, "delegates_uncontracted"), derived)
 
+    def test_proof_equivalence_quantified_block_and_multi_hop_closure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_fixture(root)
+            write(
+                root,
+                "rust/crates/demo/src/proof_eq.rs",
+                """#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: demo = RTDB.Demo.Rules.admits
+pub open spec fn admitted(a: bool, b: bool) -> bool { a && !b }
+
+// lean-link: demo = RTDB.Demo.Rules.scopedDef
+pub open spec fn scoped_spec(x: nat) -> nat { x + 2 }
+
+// Does NOT call `admitted` syntactically; proved equivalent by `proof fn equiv_lemma`!
+pub open spec fn alt_admits(a: bool, b: bool) -> bool { a && !b }
+
+// Equated to two different linked specs -> MUST NOT ground!
+pub open spec fn ambiguous_alt(a: bool, b: bool) -> bool { a && !b }
+
+proof fn equiv_lemma(a: bool, b: bool)
+    ensures alt_admits(a, b) == admitted(a, b),
+{}
+
+proof fn bad_equiv_1(a: bool, b: bool)
+    ensures ambiguous_alt(a, b) == admitted(a, b),
+{}
+
+proof fn bad_equiv_2(a: bool, b: bool, x: nat)
+    ensures ambiguous_alt(a, b) == (scoped_spec(x) > 0),
+{}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == alt_admits(a, b)))]
+pub fn via_proof_equiv(a: bool, b: bool) -> bool { a && !b }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|k: bool| k ==> {
+        &&& out == alt_admits(a, b)
+        &&& a || !out
+    },
+))]
+pub fn via_quantified_block(a: bool, b: bool) -> bool { a && !b }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures if a { out == alt_admits(a, b) } else { !out },
+))]
+pub fn via_input_if(a: bool, b: bool) -> bool { a && !b }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures if out { alt_admits(a, b) } else { true },
+))]
+pub fn output_guarded_if(a: bool, b: bool) -> bool { a && !b }
+""",
+            )
+            write(
+                root,
+                "rust/crates/client/src/hop_b.rs",
+                """use rtdb_demo::proof_eq::alt_admits;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn mid_admits(a: bool, b: bool) -> bool { alt_admits(a, b) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == mid_admits(a, b)))]
+pub fn hop_b_fn(a: bool, b: bool) -> bool { a && !b }
+""",
+            )
+            write(
+                root,
+                "rust/crates/client/src/hop_c.rs",
+                """use crate::hop_b::{self, mid_admits};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == mid_admits(a, b)))]
+pub fn hop_c_spec(a: bool, b: bool) -> bool { a && !b }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a && !b)))]
+pub fn hop_c_qual_exec(a: bool, b: bool) -> bool { hop_b::hop_b_fn(a, b) }
+""",
+            )
+            write(
+                root,
+                "verification/in_place.json",
+                json.dumps({
+                    "crates": {
+                        "rust/crates/client": {
+                            "required": {
+                                "rtdb_client::hop_b::hop_b_fn": "rust/crates/client/src/hop_b.rs",
+                                "rtdb_client::hop_c::hop_c_spec": "rust/crates/client/src/hop_c.rs",
+                                "rtdb_client::hop_c::hop_c_qual_exec": "rust/crates/client/src/hop_c.rs",
+                            }
+                        }
+                    }
+                }),
+            )
+            derived = {(d.path, d.function): d for d in contract_links.derive_links(root)}
+            p = "rust/crates/demo/src/proof_eq.rs"
+            self.assertEqual(derived[(p, "via_proof_equiv")].lean, "RTDB.Demo.Rules.admits")
+            self.assertEqual(derived[(p, "via_quantified_block")].lean, "RTDB.Demo.Rules.admits")
+            self.assertEqual(derived[(p, "via_input_if")].lean, "RTDB.Demo.Rules.admits")
+            # Output-guarded `if out { ... }` MUST be rejected!
+            self.assertNotIn((p, "output_guarded_if"), derived)
+            # Multi-hop cross-file spec closure (A -> B -> C) and qualified exec delegation (`hop_b::hop_b_fn`)!
+            pb = "rust/crates/client/src/hop_b.rs"
+            pc = "rust/crates/client/src/hop_c.rs"
+            self.assertEqual(derived[(pb, "hop_b_fn")].lean, "RTDB.Demo.Rules.admits")
+            self.assertEqual(derived[(pc, "hop_c_spec")].lean, "RTDB.Demo.Rules.admits")
+            self.assertEqual(derived[(pc, "hop_c_qual_exec")].lean, "RTDB.Demo.Rules.admits")
+            self.assertEqual(derived[(pc, "hop_c_qual_exec")].kind, "cross_file_exec_delegation")
+
 
 class TestRealRtdbEstate(unittest.TestCase):
     def test_real_rtdb_lean_reach_and_links(self) -> None:
@@ -706,7 +825,7 @@ class TestRealRtdbEstate(unittest.TestCase):
                         f"{area}:{fn_name} -> missing/invalid theorem link_{fn_name}",
                     )
         derived = contract_links.derive_links(specs=specs, reach=reach)
-        self.assertGreaterEqual(len(derived), 550)
+        self.assertGreaterEqual(len(derived), 850)
         for item in derived:
             self.assertTrue(item.path.startswith("rust/"), item)
             self.assertTrue(reach.is_theorem_reached(item.lean), f"unreached Lean ref in {item}")

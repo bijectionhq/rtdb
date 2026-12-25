@@ -21,6 +21,7 @@ use crate::join_key::{JoinLayout, KeyedBatches, hash_join_row, index_rows};
 use crate::join_sides::BuildKeys;
 use crate::join_storage::HashIndex;
 use crate::mark_pairs::{Place, leaves_out};
+use crate::mark_step::{self, MarkKeyTypeTag, MarkRowSide};
 use crate::{
     batch_join::{JoinWork, KeptRows, ProbeInput},
     expression_execution::ExpressionExecution,
@@ -32,40 +33,64 @@ use crate::{
     trace::{OperatorCounter, OperatorObservation},
 };
 
+type KeySource<'a> = (
+    &'a arrow_array::ArrayRef,
+    &'a arrow_schema::FieldRef,
+    &'a Option<LogicalType>,
+    &'a Arc<rtdb_budget::memory::MemoryReservation>,
+    std::ops::Range<usize>,
+);
+
+fn select_key_source<'a>(
+    column: &'a Column,
+    owner: &'a Arc<rtdb_budget::memory::MemoryReservation>,
+    len: usize,
+) -> Option<KeySource<'a>> {
+    match column {
+        Column::Arrow { array, field, logical } => Some((array, field, logical, owner, 0..len)),
+        Column::Selected(selection) => {
+            let ((array, field, logical, custody), rows) = selection.contiguous_source(0..len)?;
+            let owner = match custody {
+                Some(custody) => custody,
+                None => owner,
+            };
+            Some((array, field, logical, owner, rows))
+        }
+    }
+}
+
+fn compact_or_reuse_key(
+    array: &arrow_array::ArrayRef,
+    field: &arrow_schema::FieldRef,
+    owner: &Arc<rtdb_budget::memory::MemoryReservation>,
+    rows: std::ops::Range<usize>,
+    memory: &Arc<MemoryBudget>,
+) -> Result<(arrow_array::ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
+    let view = if rows == (0..array.len()) { Arc::clone(array) } else { array.slice(rows.start, rows.len()) };
+    let visible = match view.to_data().get_slice_memory_size() {
+        Ok(size) => size,
+        Err(_) => 0,
+    };
+    let backing = distinct_charges(std::iter::once(owner), memory)?.max(array.get_buffer_memory_size());
+    if mark_step::should_reuse_key_backing(backing, visible) {
+        Ok((view, Arc::clone(owner)))
+    } else {
+        compact_arrow_rows(array.as_ref(), field, rows, memory)
+    }
+}
+
 fn membership_build_key(
     batch: &ColumnBatch, position: usize, memory: &Arc<MemoryBudget>,
 ) -> Result<ColumnBatch> {
     let column = crate::column_at(batch, position)?;
     let owner = batch.column_reservation(position);
-    let (array, field, logical, owner, rows) = match column {
-        Column::Arrow { array, field, logical } => (array, field, logical, owner, 0..batch.len),
-        Column::Selected(selection) => {
-            let Some(((array, field, logical, custody), rows)) =
-                selection.contiguous_source(0..batch.len)
-            else {
-                return project_columns(batch, &[position], SelectionCustody::Detach, memory);
-            };
-            (array, field, logical, custody.as_ref().unwrap_or(owner), rows)
-        }
+    let Some((array, field, logical, owner, rows)) = select_key_source(column, owner, batch.len) else {
+        return project_columns(batch, &[position], SelectionCustody::Detach, memory);
     };
     let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
-    let metadata = field.size().checked_mul(8)
-        .and_then(|bytes| bytes.checked_add(logical_bytes))
-        .and_then(|bytes| bytes.checked_add(512))
-        .ok_or_else(size_error)?;
+    let metadata = mark_step::build_key_metadata_bytes(field.size(), logical_bytes).ok_or_else(size_error)?;
     let reservation = memory.reserve(metadata)?;
-    let view = if rows == (0..array.len()) {
-        Arc::clone(array)
-    } else {
-        array.slice(rows.start, rows.len())
-    };
-    let visible = view.to_data().get_slice_memory_size().unwrap_or(0);
-    let backing = distinct_charges(std::iter::once(owner), memory)?.max(array.get_buffer_memory_size());
-    let (array, custody) = if backing <= visible.saturating_mul(2).saturating_add(4096) {
-        (view, Arc::clone(owner))
-    } else {
-        compact_arrow_rows(array.as_ref(), field, rows, memory)?
-    };
+    let (array, custody) = compact_or_reuse_key(array, field, owner, rows, memory)?;
     let column = Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() };
     Ok(ColumnBatch::from_funded_parts(vec![column], batch.len, reservation, vec![custody]))
 }
@@ -87,8 +112,12 @@ pub fn batch_membership_keys(input: &Schema, dependent: &Schema, comparison: &Ex
     let probe_type = &input.fields().get(probe)?.data_type;
     let candidate_type = &dependent.fields().get(candidate)?.data_type;
     let scalar = |ty: &LogicalType| ty.legs().into_iter().all(|leg| matches!(leg, LogicalType::Null | LogicalType::Scalar(_)));
-    (scalar(probe_type) && scalar(candidate_type) && rtdb_plan::validate_equality_types(probe_type, candidate_type).is_ok())
-        .then_some((probe, candidate))
+    let valid = mark_step::batch_membership_key_valid(
+        scalar(probe_type),
+        scalar(candidate_type),
+        rtdb_plan::validate_equality_types(probe_type, candidate_type).is_ok(),
+    );
+    valid.then_some((probe, candidate))
 }
 
 pub fn bounded_membership_input(input: &Relation) -> bool {
@@ -168,6 +197,64 @@ impl BatchMembership {
         Ok(matches!(column.value(row)?, Value::Null | Value::Undefined))
     }
 
+    fn record_build_facts(&mut self, batch: &ColumnBatch, build_key: usize) -> Result<()> {
+        let context = self.work.as_ref();
+        let column = crate::column_at(batch, build_key)?;
+        for row in 0..batch.len {
+            context.check_cancelled_at(row)?;
+            self.facts = self.facts.with(Self::is_null(column, row, context)?);
+        }
+        Ok(())
+    }
+
+    async fn absorb_build_key(
+        &self,
+        key: ColumnBatch,
+        shape: BatchShape,
+        schema: &Schema,
+        index: &mut BatchKeyIndex,
+        held: &mut PaidVec<ColumnBatch>,
+        writer: &mut Option<BlockWriter>,
+        count: &mut i64,
+    ) -> Result<()> {
+        let context = self.work.as_ref();
+        if !self.spill {
+            return index.build(key, shape, context);
+        }
+        if let Some(writer) = writer {
+            return writer.append(key, context).await;
+        }
+        *count = mark_step::build_row_count_next(*count, key.len).ok_or_else(mark_size)?;
+        if mark_step::build_exceeds_row_limit(*count, context.join_build_rows()) {
+            let mut spill = BlockWriter::new(schema, context).await?;
+            for item in held.drain() { spill.append(item, context).await?; }
+            spill.append(key, context).await?;
+            *writer = Some(spill);
+        } else {
+            held.push(key)?;
+        }
+        Ok(())
+    }
+
+    async fn finish_spilled_build(
+        &self,
+        writer: BlockWriter,
+        probe: ProbeInput,
+        probe_key: usize,
+    ) -> Result<MembershipState> {
+        let context = self.work.as_ref();
+        let build = writer.finish(context).await?.shuffle(1, context, |batch, row| membership_hash(batch, row, 0, context)).await?;
+        let schema = probe.schema().clone();
+        let BatchInput { batches: mut probe, .. } = Self::open(probe).await?;
+        let mut probe_writer = BlockWriter::new(&schema, context).await?;
+        while let Some(batch) = poll_nested_batch(probe.as_mut()).await? {
+            batch.validate_readable(context)?;
+            probe_writer.append(batch, context).await?;
+        }
+        let probe = probe_writer.finish(context).await?.shuffle(build.count(), context, |batch, row| membership_hash(batch, row, probe_key, context)).await?;
+        Ok(MembershipState::Spill(MembershipSpill { walk: Walk::new(build.nesting(&probe)?), build, probe, index: None, ready: None }))
+    }
+
     async fn build(&mut self, build: ProbeInput, probe: ProbeInput) -> Result<MembershipState> {
         let context = self.work.as_ref();
         let memory = context.memory();
@@ -188,57 +275,27 @@ impl BatchMembership {
                     return Ok(MembershipState::Done);
                 }
             };
-            batch.validate_readable(context)?;
+            batch.validate_readable(self.work.as_ref())?;
             if batch.len == 0 { continue; }
-            let column = crate::column_at(&batch, build_key)?;
-            for row in 0..batch.len {
-                context.check_cancelled_at(row)?;
-                self.facts = self.facts.with(Self::is_null(column, row, context)?);
-            }
-            let key = membership_build_key(&batch, build_key, memory)?;
+            self.record_build_facts(&batch, build_key)?;
+            let key = membership_build_key(&batch, build_key, self.work.memory())?;
             drop(batch);
-            if !self.spill {
-                index.build(key, shape, context)?;
-                continue;
-            }
-            if let Some(writer) = &mut writer {
-                writer.append(key, context).await?;
-                continue;
-            }
-            count = count.checked_add(i64::try_from(key.len).map_err(|_| mark_size())?).ok_or_else(mark_size)?;
-            if count > context.join_build_rows() {
-                let mut spill = BlockWriter::new(&schema, context).await?;
-                for key in held.drain() { spill.append(key, context).await?; }
-                spill.append(key, context).await?;
-                writer = Some(spill);
-            } else {
-                held.push(key)?;
-            }
+            self.absorb_build_key(key, shape, &schema, &mut index, &mut held, &mut writer, &mut count).await?;
         }
         drop(build);
-        let Some(build) = writer else {
-            for key in held { index.build(key, shape, context)?; }
+        let Some(writer) = writer else {
+            for key in held { index.build(key, shape, self.work.as_ref())?; }
             let BatchInput { batches: probe, shape } = Self::open(probe).await?;
             return Ok(MembershipState::Memory { probe, shape, index });
         };
-        let build = build.finish(context).await?.shuffle(1, context, |batch, row| membership_hash(batch, row, 0, context)).await?;
-        let schema = probe.schema().clone();
-        let BatchInput { batches: mut probe, .. } = Self::open(probe).await?;
-        let mut writer = BlockWriter::new(&schema, context).await?;
-        while let Some(batch) = poll_nested_batch(probe.as_mut()).await? {
-            batch.validate_readable(context)?;
-            writer.append(batch, context).await?;
-        }
-        let probe = writer.finish(context).await?.shuffle(build.count(), context, |batch, row| membership_hash(batch, row, probe_key, context)).await?;
-        let disk = MembershipSpill { walk: Walk::new(build.nesting(&probe)?), build, probe, index: None, ready: None };
-        Ok(MembershipState::Spill(disk))
+        self.finish_spilled_build(writer, probe, probe_key).await
     }
 
     fn mark_batch(&self, mut batch: ColumnBatch, index: &mut BatchKeyIndex, shape: BatchShape) -> Result<ColumnBatch> {
         let context = self.work.as_ref();
         let memory = context.memory();
         let probe_key = self.keys.0;
-        let bytes = batch.len.checked_add(256).ok_or_else(mark_size)?;
+        let bytes = mark_step::mark_batch_reservation_bytes(batch.len).ok_or_else(mark_size)?;
         let reservation = memory.reserve(bytes)?;
         let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
         for row in 0..batch.len {
@@ -254,10 +311,45 @@ impl BatchMembership {
 }
 
 impl MembershipSpill {
-    async fn next(&mut self, mark: &mut BatchMembership) -> Result<Option<ColumnBatch>> {
+    async fn load_build_partition(&mut self, part: usize, mark: &mut BatchMembership) -> Result<()> {
         let context = mark.work.as_ref();
-        loop {
+        let mut index = BatchKeyIndex::membership(context)?;
+        if let Some(stats) = &mut mark.spill_replay {
+            stats.start_build_partition();
+        }
+        for frame in 0..self.build.frames(part)? {
             context.check_cancelled()?;
+            let batch = self.build.read(part, frame).await?;
+            if let Some(stats) = &mut mark.spill_replay {
+                stats.build_frame(batch.len);
+            }
+            index.build(batch, BatchShape::Native, context)?;
+        }
+        self.index = Some(index);
+        Ok(())
+    }
+
+    async fn read_probe_partition(&mut self, partition: usize, mark: &mut BatchMembership) -> Result<()> {
+        let context = mark.work.as_ref();
+        let index = self.index.as_mut().ok_or_else(|| crate::broken("The build partition is not loaded"))?;
+        let count = self.probe.frames(partition)?;
+        let bytes = mark_step::probe_queue_reservation_bytes(count, std::mem::size_of::<ColumnBatch>()).ok_or_else(mark_size)?;
+        let reservation = context.memory().reserve(bytes)?;
+        let mut ready = std::collections::VecDeque::with_capacity(count);
+        for frame in 0..count {
+            let batch = self.probe.read(partition, frame).await?;
+            if let Some(stats) = &mut mark.spill_replay {
+                stats.probe_frame();
+            }
+            ready.push_back(mark.mark_batch(batch, index, BatchShape::Native)?);
+        }
+        self.ready = Some((ready, reservation));
+        Ok(())
+    }
+
+    async fn next(&mut self, mark: &mut BatchMembership) -> Result<Option<ColumnBatch>> {
+        loop {
+            mark.work.check_cancelled()?;
             if let Some(batch) = self.ready.as_mut().and_then(|(batches, _)| batches.pop_front()) { return Ok(Some(batch)); }
             self.ready = None;
             let part = self.walk.part();
@@ -271,34 +363,10 @@ impl MembershipSpill {
                 Step::Probe(partition) => partition,
             };
             if self.index.is_none() {
-                let mut index = BatchKeyIndex::membership(context)?;
-                if let Some(stats) = &mut mark.spill_replay {
-                    stats.start_build_partition();
-                }
-                for frame in 0..self.build.frames(part)? {
-                    context.check_cancelled()?;
-                    let batch = self.build.read(part, frame).await?;
-                    if let Some(stats) = &mut mark.spill_replay {
-                        stats.build_frame(batch.len);
-                    }
-                    index.build(batch, BatchShape::Native, context)?;
-                }
-                self.index = Some(index);
+                self.load_build_partition(part, mark).await?;
             }
-            let index = self.index.as_mut().ok_or_else(|| crate::broken("The build partition is not loaded"))?;
-            let count = self.probe.frames(partition)?;
-            let bytes = count.checked_mul(2 * std::mem::size_of::<ColumnBatch>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(mark_size)?;
-            let reservation = context.memory().reserve(bytes)?;
-            let mut ready = std::collections::VecDeque::with_capacity(count);
-            for frame in 0..count {
-                let batch = self.probe.read(partition, frame).await?;
-                if let Some(stats) = &mut mark.spill_replay {
-                    stats.probe_frame();
-                }
-                ready.push_back(mark.mark_batch(batch, index, BatchShape::Native)?);
-            }
+            self.read_probe_partition(partition, mark).await?;
             self.walk.advance();
-            self.ready = Some((ready, reservation));
         }
     }
 }
@@ -352,39 +420,52 @@ struct MarkRow<'a> {
 
 impl rtdb_eval::RowInput for MarkRow<'_> {
     fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
-        if index < self.probe.batch.columns.len() { self.probe.arrow_cell(index) }
-        else { self.candidate.arrow_cell(index - self.probe.batch.columns.len()) }
+        match mark_step::mark_row_side_index(index, self.probe.batch.columns.len()) {
+            MarkRowSide::Probe(i) => self.probe.arrow_cell(i),
+            MarkRowSide::Candidate(i) => self.candidate.arrow_cell(i),
+        }
     }
 
     fn value(&self, index: usize, scope: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<Option<Value>> {
-        if index < self.probe.batch.columns.len() { self.probe.value(index, scope) }
-        else { self.candidate.value(index - self.probe.batch.columns.len(), scope) }
+        match mark_step::mark_row_side_index(index, self.probe.batch.columns.len()) {
+            MarkRowSide::Probe(i) => self.probe.value(i, scope),
+            MarkRowSide::Candidate(i) => self.candidate.value(i, scope),
+        }
+    }
+}
+
+fn mark_key_scalar_tag(scalar: &ScalarType) -> MarkKeyTypeTag {
+    match scalar {
+        ScalarType::Timestamp { .. } => MarkKeyTypeTag::Timestamp,
+        ScalarType::Utf8 | ScalarType::Binary => MarkKeyTypeTag::Utf8OrBinary,
+        ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32
+            | ScalarType::I64 | ScalarType::F32 | ScalarType::F64 => MarkKeyTypeTag::NumericOrBool,
+        _ => MarkKeyTypeTag::Other,
+    }
+}
+
+fn mark_key_type_admitted(ty: &LogicalType, child: bool) -> bool {
+    match ty {
+        LogicalType::Maybe(value) | LogicalType::RunEndEncoded { value, .. } => mark_key_type_admitted(value, child),
+        LogicalType::Union(legs) => legs.iter().all(|leg| mark_key_type_admitted(leg, child)),
+        LogicalType::Null => mark_step::mark_key_admitted(MarkKeyTypeTag::Null, child),
+        LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_), element } => {
+            mark_step::mark_key_admitted(MarkKeyTypeTag::List, child) && mark_key_type_admitted(element, true)
+        }
+        LogicalType::Scalar(scalar) => mark_step::mark_key_admitted(mark_key_scalar_tag(scalar), child),
+        _ => mark_step::mark_key_admitted(MarkKeyTypeTag::Other, child),
     }
 }
 
 pub fn mark_keys(schema: &Schema, comparison: &Expr, probe_width: usize) -> Option<(usize, usize)> {
     let Expr::Binary { op: BinaryOp::Eq, left, right } = comparison else { return None; };
-    fn admitted(ty: &LogicalType, child: bool) -> bool {
-        match ty {
-            LogicalType::Maybe(value) | LogicalType::RunEndEncoded { value, .. } => admitted(value, child),
-            LogicalType::Union(legs) => legs.iter().all(|leg| admitted(leg, child)),
-            LogicalType::Null => true,
-            LogicalType::Scalar(ScalarType::Timestamp { .. }) => !child,
-            LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_), element } => !child && admitted(element, true),
-            LogicalType::Scalar(ScalarType::Utf8 | ScalarType::Binary) => true,
-            LogicalType::Scalar(ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32
-                | ScalarType::I64 | ScalarType::F32 | ScalarType::F64) => child,
-            _ => false,
-        }
-    }
     let position = |expr: &Expr| {
         let Expr::Column { id, .. } = expr else { return None; };
         let index = schema.position(*id)?;
-        admitted(&schema.fields().get(index)?.data_type, false).then_some(index)
+        mark_key_type_admitted(&schema.fields().get(index)?.data_type, false).then_some(index)
     };
     let (left, right) = (position(left)?, position(right)?);
-    let (probe, build) = if left < right { (left, right) } else { (right, left) };
-    (probe < probe_width && build >= probe_width).then(|| (probe, build - probe_width))
+    mark_step::order_mark_key_pair(left, right, probe_width)
 }
 
 /// What a pair adds to the mark: `comparison` where `condition` is true, and false elsewhere. The condition is asked as the
@@ -618,32 +699,43 @@ impl SharedBatchMark {
         }
     }
 
+    async fn append_candidate_batch(
+        &self,
+        batch: ColumnBatch,
+        schema: &Arc<Schema>,
+        batches: &mut PaidVec<ColumnBatch>,
+        spill: &mut Option<SpillWriter>,
+        rows: &mut i64,
+    ) -> Result<()> {
+        let context = self.work.as_ref();
+        let memory = context.memory();
+        *rows = mark_step::build_row_count_next(*rows, batch.len).ok_or_else(mark_size)?;
+        if spill.is_none() && mark_step::build_exceeds_row_limit(*rows, context.join_build_rows()) {
+            let mut writer = context.create_spill().await?;
+            for held in batches.drain() { writer.write_columns(held, Arc::clone(schema), memory).await?; }
+            *spill = Some(writer);
+        }
+        match spill {
+            Some(writer) => writer.write_columns(batch, Arc::clone(schema), memory).await,
+            None => batches.push(batch),
+        }
+    }
+
     /// The rows of `build`, or its failure, which counts only where the probe side has a row.
     async fn candidates(&mut self, build: ProbeInput) -> Result<Candidates> {
         if self.keys.is_some() { return self.keyed_candidates(build).await; }
         let context = self.work.as_ref();
-        let memory = context.memory();
         let schema = Arc::new(build.schema().clone());
         let BatchInput { batches: mut input, .. } = BatchMembership::open(build).await?;
-        let mut batches = PaidVec::new(memory);
+        let mut batches = PaidVec::new(context.memory());
         let mut rows = 0i64;
         let mut multiple_pages = false;
         let mut spill = None::<SpillWriter>;
         while let Some(batch) = poll_nested_batch(input.as_mut()).await? {
-            batch.validate_readable(context)?;
+            batch.validate_readable(self.work.as_ref())?;
             if batch.len == 0 { continue; }
             multiple_pages |= rows > 0;
-            rows = rows.checked_add(i64::try_from(batch.len).map_err(|_| mark_size())?).ok_or_else(mark_size)?;
-            if spill.is_none() && rows > context.join_build_rows() {
-                let mut writer = context.create_spill().await?;
-                for held in batches.drain() { writer.write_columns(held, Arc::clone(&schema), memory).await?; }
-                spill = Some(writer);
-            }
-            if let Some(writer) = &mut spill {
-                writer.write_columns(batch, Arc::clone(&schema), memory).await?;
-            } else {
-                batches.push(batch)?;
-            }
+            self.append_candidate_batch(batch, &schema, &mut batches, &mut spill, &mut rows).await?;
         }
         Ok(Candidates::Pages(match spill {
             Some(writer) => CandidatePages::Spill { file: writer.finish().await?, width: schema.len(), multiple_pages },
@@ -653,28 +745,39 @@ impl SharedBatchMark {
 
     fn layout(&self) -> Result<&JoinLayout> { self.keys.as_ref().ok_or_else(|| crate::broken("A mark without keys has no key layout")) }
 
+    async fn append_keyed_candidate(
+        &self,
+        batch: ColumnBatch,
+        schema: &Schema,
+        held: &mut PaidVec<ColumnBatch>,
+        spill: &mut Option<BlockWriter>,
+        rows: &mut i64,
+    ) -> Result<()> {
+        let context = self.work.as_ref();
+        *rows = mark_step::build_row_count_next(*rows, batch.len).ok_or_else(mark_size)?;
+        if spill.is_none() && mark_step::build_exceeds_row_limit(*rows, context.join_build_rows()) {
+            let mut writer = BlockWriter::new(schema, context).await?;
+            for item in held.drain() { writer.append(item, context).await?; }
+            *spill = Some(writer);
+        }
+        match spill {
+            Some(writer) => writer.append(batch, context).await,
+            None => held.push(batch),
+        }
+    }
+
     async fn keyed_candidates(&mut self, build: ProbeInput) -> Result<Candidates> {
         let context = self.work.as_ref();
-        let memory = context.memory();
         let layout = self.layout()?;
         let BatchInput { batches, shape } = BatchMembership::open(build).await?;
         let mut input = ProbePages::Keyed(layout.left.project_batches(batches, &self.execution)?);
-        let mut held = PaidVec::new(memory);
+        let mut held = PaidVec::new(context.memory());
         let mut rows = 0i64;
         let mut spill = None::<BlockWriter>;
         while let Some(batch) = input.next().await? {
             batch.validate_readable(context)?;
             let Some(batch) = rows_with_keys(batch, layout.left.key_positions(), context)? else { continue };
-            rows = rows.checked_add(i64::try_from(batch.len).map_err(|_| mark_size())?).ok_or_else(mark_size)?;
-            if spill.is_none() && rows > context.join_build_rows() {
-                let mut writer = BlockWriter::new(&layout.left.schema, context).await?;
-                for held in held.drain() { writer.append(held, context).await?; }
-                spill = Some(writer);
-            }
-            match &mut spill {
-                Some(writer) => writer.append(batch, context).await?,
-                None => held.push(batch)?,
-            }
+            self.append_keyed_candidate(batch, &layout.left.schema, &mut held, &mut spill, &mut rows).await?;
         }
         let candidates = match spill {
             Some(writer) => Candidates::Parts(writer.finish(context).await?
@@ -690,7 +793,7 @@ impl SharedBatchMark {
 
     fn places(&self, pages: &[ColumnBatch], shape: BatchShape) -> Result<Places> {
         let context = self.work.as_ref();
-        let bytes = pages.len().checked_mul(std::mem::size_of::<usize>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(mark_size)?;
+        let bytes = mark_step::places_reservation_bytes(pages.len(), std::mem::size_of::<usize>()).ok_or_else(mark_size)?;
         let reservation = context.memory().reserve(bytes)?;
         let mut starts = Vec::with_capacity(pages.len());
         let mut rows = 0usize;
@@ -717,6 +820,25 @@ impl SharedBatchMark {
         Ok(MarkParts { walk: Walk::new(build.nesting(&probe)?), build, probe, held: None, frame: 0 })
     }
 
+    async fn compare_parts_batch(&mut self, parts: &mut MarkParts, part: usize, batch: &ColumnBatch) -> Result<Marks> {
+        let mut marks = self.no_marks(batch)?;
+        let frames = parts.build.frames(part)?;
+        let mut next = 0;
+        loop {
+            // The frames of another turn go before those of this one are read.
+            if parts.held.as_ref().is_some_and(|held| held.frames.start != next) { parts.held = None; }
+            let held = match parts.held.take() {
+                Some(held) => held,
+                None => self.held_frames(&mut parts.build, part, next).await?,
+            };
+            self.compare(batch, &held.candidates, &mut marks).await?;
+            next = held.frames.end;
+            parts.held = Some(held);
+            if mark_step::parts_turn_finished(next, frames, marks.iter().all(settled)) { break; }
+        }
+        Ok(marks)
+    }
+
     async fn next_of_parts(&mut self, parts: &mut MarkParts) -> Result<Option<ColumnBatch>> {
         loop {
             self.work.check_cancelled()?;
@@ -737,21 +859,7 @@ impl SharedBatchMark {
             }
             let batch = parts.probe.read(partition, parts.frame).await?;
             parts.frame += 1;
-            let mut marks = self.no_marks(&batch)?;
-            let frames = parts.build.frames(part)?;
-            let mut next = 0;
-            loop {
-                // The frames of another turn go before those of this one are read.
-                if parts.held.as_ref().is_some_and(|held| held.frames.start != next) { parts.held = None; }
-                let held = match parts.held.take() {
-                    Some(held) => held,
-                    None => self.held_frames(&mut parts.build, part, next).await?,
-                };
-                self.compare(&batch, &held.candidates, &mut marks).await?;
-                next = held.frames.end;
-                parts.held = Some(held);
-                if next >= frames || marks.iter().all(settled) { break; }
-            }
+            let marks = self.compare_parts_batch(parts, part, &batch).await?;
             return self.marked(batch, marks).map(Some);
         }
     }
@@ -759,13 +867,13 @@ impl SharedBatchMark {
     async fn held_frames(&mut self, build: &mut Partitions, part: usize, start: usize) -> Result<HeldFrames> {
         let frames = build.frames(part)?;
         let mut pages = PaidVec::new(self.work.memory());
-        let share = self.work.memory().limit_bytes() / 8;
+        let share = mark_step::held_frames_memory_share(self.work.memory().limit_bytes());
         let (mut rows, mut bytes) = (0i64, 0usize);
         let mut end = start;
-        while end < frames && (end == start || rows < self.work.join_build_rows() && bytes < share) {
+        while mark_step::held_frames_continue(end, start, frames, rows, self.work.join_build_rows(), bytes, share) {
             self.work.check_cancelled()?;
             let page = build.read(part, end).await?;
-            rows = rows.checked_add(i64::try_from(page.len).map_err(|_| mark_size())?).ok_or_else(mark_size)?;
+            rows = mark_step::build_row_count_next(rows, page.len).ok_or_else(mark_size)?;
             bytes = bytes.saturating_add(page.working_set_bytes(self.work.memory())?);
             pages.push(page)?;
             end += 1;
@@ -787,63 +895,118 @@ impl SharedBatchMark {
         self.marked(batch, marks)
     }
 
+    async fn compare_indexed_row(
+        &self,
+        probe: &BatchRow<'_>,
+        pages: &[ColumnBatch],
+        places: &Places,
+        invocation: &rtdb_eval::Program,
+        mark: &mut Result<Option<bool>>,
+        keys: Option<(usize, usize)>,
+    ) -> Result<()> {
+        let context = self.work.as_ref();
+        let layout = self.layout()?;
+        if !has_keys(probe.batch, probe.row, layout.right.key_positions(), context)? { return Ok(()); }
+        let hash = hash_join_row(probe.batch, probe.row, layout.right.key_positions(), self.shapes.1, KeyHash::join(context.timezone()), context)?;
+        for (asked, candidate) in places.index.candidates(hash).enumerate() {
+            context.check_cancelled_at(asked)?;
+            let (page, offset) = crate::run_starts::place(&places.starts, candidate);
+            let page = pages.get(page).ok_or_else(|| crate::broken("A candidate of a mark has no page"))?;
+            compare_row(probe, page, offset, invocation, mark, keys, &self.execution).await?;
+            if settled(mark) { break; }
+        }
+        Ok(())
+    }
+
+    async fn compare_memory_pages_row(
+        &self,
+        probe: &BatchRow<'_>,
+        pages: &[ColumnBatch],
+        invocation: &rtdb_eval::Program,
+        mark: &mut Result<Option<bool>>,
+        keys: Option<(usize, usize)>,
+    ) -> Result<()> {
+        for page in pages {
+            compare_page(probe, page, invocation, mark, keys, &self.execution).await?;
+            if settled(mark) { break; }
+        }
+        Ok(())
+    }
+
+    async fn compare_spilled_row(
+        &mut self,
+        probe: &BatchRow<'_>,
+        spill: &mut Option<SpillReader>,
+        first_page: &mut Option<ColumnBatch>,
+        width: usize,
+        multiple_pages: bool,
+        invocation: &rtdb_eval::Program,
+        mark: &mut Result<Option<bool>>,
+        keys: Option<(usize, usize)>,
+    ) -> Result<()> {
+        let reader = spill.as_mut().ok_or_else(|| crate::broken("Spilled candidates have no reader"))?;
+        let replay_frames = &mut self.candidate_replay_frames;
+        if first_page.is_none() {
+            reader.rewind().await?;
+            *first_page = read_mark_candidate(reader, width, replay_frames).await?;
+        }
+        let Some(page) = first_page.as_ref() else { return Ok(()); };
+        compare_page(probe, page, invocation, mark, keys, &self.execution).await?;
+        if settled(mark) { return Ok(()); }
+        if multiple_pages {
+            drop(first_page.take());
+            return self.compare_spilled_tail(probe, reader, width, invocation, mark, keys).await;
+        }
+        self.check_spilled_cancelled()
+    }
+
+    async fn compare_spilled_tail(
+        &mut self,
+        probe: &BatchRow<'_>,
+        reader: &mut SpillReader,
+        width: usize,
+        invocation: &rtdb_eval::Program,
+        mark: &mut Result<Option<bool>>,
+        keys: Option<(usize, usize)>,
+    ) -> Result<()> {
+        while let Some(page) = read_mark_candidate(reader, width, &mut self.candidate_replay_frames).await? {
+            compare_page(probe, &page, invocation, mark, keys, &self.execution).await?;
+            if settled(mark) { break; }
+        }
+        Ok(())
+    }
+
+    fn check_spilled_cancelled(&self) -> Result<()> {
+        if self.execution.context.cancellation().is_cancelled()
+            || self.execution.context.owner_cancellation().is_cancelled()
+        {
+            return Err(cancelled());
+        }
+        Ok(())
+    }
+
     /// Adds the comparisons of each row of `batch` with `candidates` to its mark.
     async fn compare(&mut self, batch: &ColumnBatch, candidates: &CandidatePages, marks: &mut Marks) -> Result<()> {
-        let context = self.work.as_ref();
-        batch.validate_readable(context)?;
+        batch.validate_readable(self.work.as_ref())?;
         let keys = mark_keys(&self.schema, &self.comparison, batch.columns.len());
         let metadata = self.execution.scope()?;
         let invocation = self.execution.prepare_expression(&self.comparison, &self.schema, &metadata)?;
         let mut spill = match candidates {
-            CandidatePages::Spill { file, .. } => Some(context.spill_reader(file).await?),
+            CandidatePages::Spill { file, .. } => Some(self.work.spill_reader(file).await?),
             _ => None,
         };
         let mut first_page = None;
         for (row, mark) in marks.iter_mut().enumerate() {
-            context.check_cancelled_at(row)?;
+            self.work.check_cancelled_at(row)?;
             if settled(mark) { continue; }
             let probe = BatchRow { batch, row, admit_dates: true };
             match candidates {
-                CandidatePages::Memory { pages, places: Some(places) } => {
-                    let layout = self.keys.as_ref().ok_or_else(|| crate::broken("A mark without keys has no key layout"))?;
-                    if !has_keys(batch, row, layout.right.key_positions(), context)? { continue; }
-                    let hash = hash_join_row(batch, row, layout.right.key_positions(), self.shapes.1, KeyHash::join(context.timezone()), context)?;
-                    for (asked, candidate) in places.index.candidates(hash).enumerate() {
-                        context.check_cancelled_at(asked)?;
-                        let (page, offset) = crate::run_starts::place(&places.starts, candidate);
-                        let page = pages.get(page).ok_or_else(|| crate::broken("A candidate of a mark has no page"))?;
-                        compare_row(&probe, page, offset, &invocation, mark, keys, &self.execution).await?;
-                        if settled(mark) { break; }
-                    }
-                }
-                CandidatePages::Memory { pages, places: None } => for page in pages {
-                    compare_page(&probe, page, &invocation, mark, keys, &self.execution).await?;
-                    if settled(mark) { break; }
-                },
-                CandidatePages::Spill { width, multiple_pages, .. } => {
-                    let reader = spill.as_mut().ok_or_else(|| crate::broken("Spilled candidates have no reader"))?;
-                    let replay_frames = &mut self.candidate_replay_frames;
-                    if first_page.is_none() {
-                        reader.rewind().await?;
-                        first_page = read_mark_candidate(reader, *width, replay_frames).await?;
-                    }
-                    if let Some(page) = &first_page {
-                        compare_page(&probe, page, &invocation, mark, keys, &self.execution).await?;
-                        if !settled(mark) {
-                            if *multiple_pages {
-                                drop(first_page.take());
-                                while let Some(page) = read_mark_candidate(reader, *width, replay_frames).await? {
-                                    compare_page(&probe, &page, &invocation, mark, keys, &self.execution).await?;
-                                    if settled(mark) { break; }
-                                }
-                            } else if self.execution.context.cancellation().is_cancelled()
-                                || self.execution.context.owner_cancellation().is_cancelled()
-                            {
-                                return Err(cancelled());
-                            }
-                        }
-                    }
-                }
+                CandidatePages::Memory { pages, places: Some(places) } =>
+                    self.compare_indexed_row(&probe, pages, places, &invocation, mark, keys).await?,
+                CandidatePages::Memory { pages, places: None } =>
+                    self.compare_memory_pages_row(&probe, pages, &invocation, mark, keys).await?,
+                CandidatePages::Spill { width, multiple_pages, .. } =>
+                    self.compare_spilled_row(&probe, &mut spill, &mut first_page, *width, *multiple_pages, &invocation, mark, keys).await?,
             }
         }
         Ok(())
@@ -852,10 +1015,11 @@ impl SharedBatchMark {
     /// The rows of `batch` beside their marks, without their keys. The first mark that is a failure is the failure of the query.
     fn marked(&self, mut batch: ColumnBatch, found: Marks) -> Result<ColumnBatch> {
         let memory = self.work.memory();
-        let reservation = memory.reserve(batch.len.checked_mul(2).and_then(|bytes| bytes.checked_add(256)).ok_or_else(mark_size)?)?;
+        let bytes = mark_step::marked_output_reservation_bytes(batch.len).ok_or_else(mark_size)?;
+        let reservation = memory.reserve(bytes)?;
         let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
         for mark in found { marks.append_option(mark?); }
-        if let Some(layout) = &self.keys && layout.right.original.len() < batch.columns.len() {
+        if let Some(layout) = &self.keys && mark_step::needs_key_column_strip(layout.right.original.len(), batch.columns.len()) {
             let columns: Vec<usize> = (0..layout.right.original.len()).collect();
             batch = project_columns(&batch, &columns, SelectionCustody::Copy, memory)?;
         }
@@ -863,6 +1027,28 @@ impl SharedBatchMark {
         let field = Arc::new(rtdb_columnar::to_field("mark", &ty)?);
         batch.append_column(Column::Arrow { array: Arc::new(marks.finish()), field, logical: Some(ty) }, reservation, memory)?;
         Ok(batch)
+    }
+
+    async fn open_shared_state(&mut self, build: ProbeInput, probe: ProbeInput) -> Result<SharedState> {
+        let candidates = match self.candidates(build).await {
+            Ok(candidates) => candidates,
+            Err(error) => {
+                probe.without_rows_or(error).await?;
+                return Ok(SharedState::Done);
+            }
+        };
+        let BatchInput { batches: probe, shape } = BatchMembership::open(probe).await?;
+        self.shapes.1 = shape;
+        match candidates {
+            Candidates::Parts(build) => Ok(SharedState::Parts(self.probe_parts(probe, build).await?)),
+            Candidates::Pages(candidates) => {
+                let probe = match &self.keys {
+                    Some(layout) => ProbePages::Keyed(layout.right.project_batches(probe, &self.execution)?),
+                    None => ProbePages::Plain(probe),
+                };
+                Ok(SharedState::Open { candidates, probe })
+            }
+        }
     }
 }
 
@@ -885,22 +1071,7 @@ impl BatchCursor for SharedBatchMark {
             self.work.check_cancelled()?;
             match std::mem::replace(&mut self.state, SharedState::Done) {
                 SharedState::Unopened { build, probe } => {
-                    let candidates = match self.candidates(build).await {
-                        Ok(candidates) => candidates,
-                        Err(error) => {
-                            probe.without_rows_or(error).await?;
-                            continue;
-                        }
-                    };
-                    let BatchInput { batches: probe, shape } = BatchMembership::open(probe).await?;
-                    self.shapes.1 = shape;
-                    self.state = match candidates {
-                        Candidates::Parts(build) => SharedState::Parts(self.probe_parts(probe, build).await?),
-                        Candidates::Pages(candidates) => SharedState::Open { candidates, probe: match &self.keys {
-                            Some(layout) => ProbePages::Keyed(layout.right.project_batches(probe, &self.execution)?),
-                            None => ProbePages::Plain(probe),
-                        } },
-                    };
+                    self.state = self.open_shared_state(build, probe).await?;
                 }
                 SharedState::Parts(mut parts) => {
                     let output = self.next_of_parts(&mut parts).await?;

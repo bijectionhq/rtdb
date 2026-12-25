@@ -4,13 +4,13 @@
 
 use core::ops::Range;
 use logkeeper_contract::{Lsn, MAX_APPEND_RECORDS};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// RTDB's payload ceiling per physical append.
 pub(crate) const APPEND_BYTES: usize = 4 * 1024 * 1024;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 pub(super) type Width<T> = spec_fn(T) -> usize;
 
@@ -124,7 +124,7 @@ pub(super) open spec fn copies<T, F: Fn(&T) -> T>(copy: F) -> bool {
 
 /// Strip the positions only after checking each ordinal. A record copy
 /// shares the underlying bytes with the prepared submission.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires copies(copy),
     ensures
         (out is Some) == (group@.len() > 0 && forall |i: int| 0 <= i < group@.len()
@@ -140,7 +140,7 @@ pub(crate) fn claim_rows<T, F: Fn(&T) -> T>(group: &[(Lsn, T)], copy: F) -> Opti
     let at = group[0].0;
     let mut rows = Vec::with_capacity(group.len());
     let mut index = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             copies(copy), group.len() > 0, at == group@[0].0,
             rows.len() == index <= group.len(),
@@ -152,7 +152,7 @@ pub(crate) fn claim_rows<T, F: Fn(&T) -> T>(group: &[(Lsn, T)], copy: F) -> Opti
         let (position, row) = &group[index];
         if at.0.checked_add(index as u64) != Some(position.0) { return None; }
         let next = copy(row);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(copy.ensures((row,), next));
             assert(next == group@[index as int].1);
@@ -165,6 +165,19 @@ pub(crate) fn claim_rows<T, F: Fn(&T) -> T>(group: &[(Lsn, T)], copy: F) -> Opti
 
 /// Return every boundary before the first send. A failure identifies the
 /// first invalid record, checking its position before opening its size.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+    requires forall |row: &T| #[trigger] size.requires((row,)),
+    ensures
+        out matches Ok(groups) ==> {
+            &&& groups@.len() > 0
+            &&& forall|i: int| 0 <= i < groups@.len() ==> (#[trigger] groups@[i]).start < groups@[i].end <= records@.len()
+        },
+        out matches Err(e) && records@.len() == 0 ==> e == malformed,
+        forall|width: Width<T>| #[trigger] readable(size, width) ==> {
+            &&& (out is Ok) == (records@.len() > 0 && admitted(records@, width, records@.len() as int))
+            &&& out matches Ok(groups) ==> greedy(records@, width, groups@, records@.len() as int)
+        },
+))]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires forall |row: &T| #[trigger] size.requires((row,)),
     ensures
@@ -191,16 +204,33 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))] inspected: &mut Ghost<nat>,
 ) -> Result<Vec<Range<usize>>, E> {
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! {
-        *inspected = Ghost(0nat);
-        logkeeper_contract::append_claim::plain_batch_fits();
-    }
+    proof! { *inspected = Ghost(0nat); }
+    #[cfg(verus_keep_ghost)]
+    proof! { logkeeper_contract::append_claim::plain_batch_fits(); }
     if records.is_empty() { return Err(malformed); }
     let first = records[0].0.0;
     let mut groups: Vec<Range<usize>> = Vec::new();
     let mut start = 0;
     let mut bytes = 0;
     let mut index = 0;
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(
+        invariant
+            forall |row: &T| #[trigger] size.requires((row,)),
+            MAX_APPEND_RECORDS > 0,
+            records@.len() > 0, first == records@[0].0.0,
+            index <= records@.len(),
+            start <= index, index > 0 ==> start < index,
+            index == 0 ==> bytes == 0,
+            index - start <= MAX_APPEND_RECORDS,
+            bytes <= APPEND_BYTES,
+            forall|i: int| 0 <= i < groups@.len() ==> (#[trigger] groups@[i]).start < groups@[i].end <= start,
+            forall|width: Width<T>| #[trigger] readable(size, width) ==> {
+                &&& admitted(records@, width, index as int)
+                &&& greedy(records@, width, groups@, start as int)
+                &&& bytes == weight(records@, width, start as int, index as int)
+            },
+        decreases records@.len() - index,
+    ))]
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             forall |row: &T| #[trigger] size.requires((row,)),
@@ -224,7 +254,7 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
         proof! { *inspected = Ghost(inspected@ + 1); }
         let at = records[index].0.0;
         if at == 0 || at == u64::MAX || first.checked_add(index as u64) != Some(at) {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 assert(!positioned(records@, index as int));
                 assert forall|width: Width<T>| #[trigger] readable(size, width) implies
@@ -237,7 +267,7 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
         let row = &records[index].1;
         let len = size(row);
         if len > APPEND_BYTES {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 assert(positioned(records@, index as int));
                 assert(size.ensures((row,), len));
@@ -253,10 +283,10 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
         }
         if index - start == MAX_APPEND_RECORDS || bytes + len > APPEND_BYTES {
             let group = start..index;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost before_groups = groups@; }
             groups.push(group);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 assert(size.ensures((row,), len));
                 assert forall|width: Width<T>| #[trigger] readable(size, width) implies {
@@ -275,7 +305,7 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
             start = index;
             bytes = 0;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(positioned(records@, index as int));
             assert(size.ensures((row,), len));
@@ -294,10 +324,10 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
         index += 1;
     }
     let group = start..records.len();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before_groups = groups@; }
     groups.push(group);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|width: Width<T>| #[trigger] readable(size, width) implies
             greedy(records@, width, groups@, records@.len() as int) by {

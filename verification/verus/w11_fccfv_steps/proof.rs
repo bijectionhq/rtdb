@@ -1,0 +1,22 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/catalog/src/trie_catalog_step.rs"]
+mod trie_catalog_step;
+#[path = "../../../rust/crates/columnar/src/values_step.rs"]
+mod values_step;
+#[path = "../../../rust/crates/fold-persisted/src/history/text_epochs/text_epochs_step.rs"]
+mod text_epochs_step;
+#[path = "../../../rust/crates/fold-persisted/src/live/state/index_step.rs"]
+mod index_step;
+#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/root_step.rs"]
+mod root_step;
+#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/pages_step.rs"]
+mod pages_step;
+#[path = "../../../rust/crates/value/src/ordered_step.rs"]
+mod ordered_step;
+#[path = "../../../rust/crates/format/src/ipc/canonical_step.rs"]
+mod canonical_step;
+
+mod laws;
+
+fn main() {}

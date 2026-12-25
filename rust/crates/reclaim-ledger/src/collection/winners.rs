@@ -11,13 +11,17 @@ use super::register::{CoveredRoot, ImageConstraint, RegisteredEntry, RegisteredR
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::root_history::RootHistory;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::{boundary::{positioned, reaches}, coverage::{self, RootHistory}, projection};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use super::{coverage::{self, RootHistory}, projection, search};
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use crate::root_history::{coverage, projection, search};
+#[cfg(verus_keep_ghost)]
+use super::boundary::{positioned, reaches};
+#[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
-use super::coverage::{holds, lookup};
+use coverage::{holds, lookup};
 use super::register::observed;
 
 pub(super) open spec fn eligible(record: RegisteredEntry, all: bool) -> bool {
@@ -99,7 +103,7 @@ proof fn included(a: Seq<RegisteredEntry>, b: Seq<RegisteredEntry>)
         let j = choose|j: int| holds(b, p, j);
         assert(b[j] == a[i]);
     }
-    super::search::inclusion(a, b, |r: RegisteredEntry| r.root.0);
+    search::inclusion(a, b, |r: RegisteredEntry| r.root.0);
 }
 
 pub(super) open spec fn winner(
@@ -384,14 +388,14 @@ proof fn finish(
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == eligible(record, all)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == eligible(record, all)))]
 fn available(record: RegisteredEntry, all: bool) -> bool {
     all || matches!(record.evidence, ImageConstraint::Seal { .. })
 }
 
 /// Merge two ascending sources in one pass. A stored register wins its
 /// position. The newest winner is kept even if nobody requested it.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires positioned(prior@), coverage::ordered(replay@), btree_set_inv(wanted),
     ensures selects(prior@, all, replay@, wanted@, out@),
 ))]
@@ -402,14 +406,14 @@ fn retain(
     let mut aside: Option<RegisteredEntry> = None;
     let mut i = 0;
     let mut j = 0;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost mut cut = 0int; }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         projection::key_order();
         assert forall|p: u64| #[trigger] lookup(out@, p).is_none() by {}
     }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             positioned(prior@), coverage::ordered(replay@), btree_set_inv(wanted),
             obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),
@@ -428,12 +432,12 @@ fn retain(
         let record = if stored && available(prior[i], all) { Some(prior[i]) }
             else if replayed { Some(replay[j].recorded()) }
             else { None };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost earlier = out@;
             let ghost held = aside;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             advance(prior@, i as int, cut, at);
             advance(replay@, j as int, cut, at);
@@ -441,7 +445,7 @@ fn retain(
         }
         if let Some(record) = record {
             let requested = wanted.contains(&at);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { lemma_btree_set_contains_ensures_if_obeys_cmp_concrete_eq(wanted, &at, requested); }
             if requested {
                 out.push(record);
@@ -450,7 +454,7 @@ fn retain(
                 aside = Some(record);
             }
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             decide(prior@, all, replay@, wanted@, earlier, held, cut, at, out@, aside);
             cut = at as int + 1;
@@ -458,18 +462,18 @@ fn retain(
         if stored { i += 1; }
         if replayed { j += 1; }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost earlier = out@;
         let ghost held = aside;
     }
     if let Some(record) = aside { out.push(record); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { finish(prior@, all, replay@, wanted@, earlier, held, cut, out@); }
     out
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 proof fn answered(
     prior: Seq<RegisteredEntry>, all: bool, history: Seq<CoveredRoot>,
@@ -480,19 +484,19 @@ proof fn answered(
 {}
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires btree_set_inv(old(wanted)),
     ensures btree_set_inv(final(wanted)), final(wanted)@ == old(wanted)@.insert(at),
 ))]
 fn request(wanted: &mut BTreeSet<u64>, at: u64) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { projection::key_order(); }
     let _added = wanted.insert(at);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { lemma_btree_set_insert_ensures_if_obeys_cmp_concrete_eq(old(wanted), wanted, at, _added); }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 // Two selections start from the same tagged value. Each can see a
 // different replay, including entirely different control times.
@@ -600,12 +604,12 @@ pub(super) open spec fn reply(
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RootRegister {
     /// Select from the register actually observed for this edit. A
     /// requested position can be consumed only once, including on replay.
     /// The newest cut stands if the replay carries every entry a takeover drops.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
             self.consistent(), self.epoch <= epoch,
             coverage::ordered(history.covered@), btree_set_inv(required),
@@ -634,7 +638,7 @@ impl RootRegister {
         if let Some(root) = staging { request(&mut bases, root.0); }
         let covered = retain(&self.covered, same_epoch, history.winners(), &bases);
         let (next, answer) = self.writer_roots(epoch, covered, newest, staging, required);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(same_epoch == (self.epoch == epoch));
             let targets = demands(required@, newest, staging);
@@ -651,7 +655,7 @@ impl RootRegister {
     }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn positions(records: Seq<RegisteredEntry>) -> Seq<u64> {
     records.map(|_i: int, record: RegisteredEntry| record.root.0)

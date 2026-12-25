@@ -17,6 +17,7 @@ use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
 
 use super::super::{flush::Publication, receipt_evidence::{ReceiptsNow, Recorded}};
 use super::abandon_run;
+use super::publication_flow_step;
 use super::publication_step::{KeyAnswer, Lapse, Released, closed_for, is_over, key_answer, lapse, lets_payload_go, may_lease, within_longest};
 use super::publication_told::{after_order, after_release_lookup, failed};
 use super::publish_run::{self, Ask, Decided, Refusal, Told};
@@ -44,7 +45,7 @@ pub(super) async fn retire_unheld_payloads(
     let mut walk = rtdb_blob::ListingWalk::begin();
     let mut held: Option<BTreeSet<PhysicalObjectName>> = None;
     while let Some(page) = records.staged_payload_page(database, &mut walk).await? {
-        if held.is_none() && !page.is_empty() {
+        if publication_flow_step::payload_page_needs_root_load(held.is_some(), page.is_empty()) {
             let reader = StagingPageReader::new(store);
             held = Some(root.protected_payloads(&reader).await?);
         }
@@ -79,7 +80,7 @@ impl WriterCore {
     pub(in crate::pipeline) async fn retire_staged_payload_keys_below(
         &self, hot: super::super::AppendAuthority, time: &rtdb_log::KeeperTime,
     ) -> Result<()> {
-        let Some(fenced) = hot.epoch.0.checked_sub(1) else { return Ok(()) };
+        let Some(fenced) = publication_flow_step::fenced_epoch_below(hot.epoch.0) else { return Ok(()) };
         let root = self.require_prefix()?.transactions.head().meta.staging_root().clone();
         retire_unheld_payloads(&self.store, self.options.database, fenced, self.options.units.lineage(), &root, time).await
     }
@@ -110,7 +111,7 @@ impl WriterCore {
         let writer = self.seat.phase.writer().ok_or_else(no_writer)?;
         let Some(tx) = writer.pipeline.staged_erasure(write.version.0) else { return Ok(()); };
         let units: BTreeSet<_> = rtdb_tx::record_effect::closed_by(tx.effects()).into_iter().collect();
-        if units.is_empty() {
+        if publication_flow_step::erased_units_empty(units.len()) {
             return Ok(());
         }
         let predecessor = self.durable_transactions()?.head().meta.staging_root();
@@ -133,7 +134,7 @@ impl WriterCore {
         let pages = self.publication_pages_under(authority, at).await?;
         let root = self.durable_transactions()?.head().meta.staging_root();
         let edit = Directory::new(&pages, &self.options.memory).settle_restore(root, marker, cap, decided_at).await?;
-        if edit.is_some() {
+        if publication_flow_step::restore_edit_needs_finish(edit.is_some()) {
             pages.finish().await?;
         }
         Ok(edit)
@@ -151,7 +152,7 @@ impl PublicationPages {
     }
 
     fn holds_payloads(&self) -> bool {
-        !self.payloads.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
+        publication_flow_step::publication_holds_payloads(self.payloads.lock().unwrap_or_else(PoisonError::into_inner).len())
     }
 
     async fn upload(&self, descriptor: PageDescriptor, bytes: Bytes, protected: Option<&ProtectedUnits>) -> Result<PhysicalObjectName> {
@@ -230,7 +231,7 @@ pub(super) enum StagingRootInstall<'a> {
 impl WriterCore {
     /// Reaction edits require a durable deadline index.
     pub(super) fn require_reaction_index(&self) -> Result<()> {
-        if self.options.row_deadline_store.is_none() {
+        if !publication_flow_step::reaction_index_present(self.options.row_deadline_store.is_some()) {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
         }
         Ok(())
@@ -258,7 +259,7 @@ impl WriterCore {
     /// next flush or the next Stage that finds no room, and does not fail its caller, which did nothing yet.
     pub(in crate::pipeline) async fn discard_lapsed_parts(&mut self) -> bool {
         match self.discard_over_parts().await {
-            Ok(released) => released != 0,
+            Ok(released) => publication_flow_step::discard_released_any(released),
             Err(error) => {
                 tracing::warn!(database = %self.options.database, code = %error.code,
                     "The staged parts whose lease is over were not discarded; the next flush tries again");
@@ -270,7 +271,8 @@ impl WriterCore {
     /// The time of the record is no earlier than the keepers' latest bound, so the log holds the lapse of each part that it
     /// takes out, and no later Publish finds one of them live. A suspended writer leaves them, like the turns that lapsed.
     async fn discard_over_parts(&mut self) -> Result<u64> {
-        if self.leaves_lapses() || self.durable_transactions()?.head().meta.staging_root().directory().is_none() { return Ok(0); }
+        let has_dir = self.durable_transactions()?.head().meta.staging_root().directory().is_some();
+        if publication_flow_step::discard_over_skipped(self.leaves_lapses(), has_dir) { return Ok(0); }
         let Some(epoch) = self.flush_read().settled_authority()? else { return Ok(0) };
         let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
         let at = self.publication_decision_time(witnessed.upper())?;
@@ -401,7 +403,8 @@ impl WriterCore {
             self.commit_staging_root(admission, id, edit, install).await
         }.await;
         // A closed unit refuses before the append, so the installed root is known not to hold these payloads.
-        if installed.as_ref().is_err_and(|error| error.erased_unit().is_some())
+        let is_erased = installed.as_ref().is_err_and(|error| error.erased_unit().is_some());
+        if publication_flow_step::install_stage_retire_on_erased(is_erased)
             && let Err(error) = self.retire_staged_payload_keys().await
         {
             tracing::warn!(database = %self.options.database, code = %error.code,
@@ -487,7 +490,9 @@ impl WriterCore {
         const BATCH: usize = 128;
 
         let meta = &self.durable_transactions()?.head().meta;
-        if self.leaves_lapses() || meta.staging_root().release_ledger().is_none() || !self.flush_read().settled_for_flush(epoch)? {
+        let has_ledger = meta.staging_root().release_ledger().is_some();
+        let settled = self.flush_read().settled_for_flush(epoch)?;
+        if publication_flow_step::retire_releases_skipped(self.leaves_lapses(), has_ledger, settled) {
             return Ok(());
         }
         let log = &self.db_log.seat().ok_or_else(no_writer)?.log;
@@ -606,7 +611,7 @@ impl WriterCore {
         let &PublishCall { admission, id, manifest, tail, within, custody_edep, ref client_admission_tag, .. } = call;
         let current = self.refresh_publication(admission, id).await.map_err(Anomaly::with_prior_use_unknown)?;
         self.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
-        if !matches!(self.role(), crate::pipeline::Role::Writer(_)) {
+        if !publication_flow_step::earlier_decision_is_writer(matches!(self.role(), crate::pipeline::Role::Writer(_))) {
             return Err(no_writer().with_prior_use_unknown());
         }
         let key = id.receipt_key();
@@ -636,8 +641,7 @@ impl WriterCore {
     async fn prepare_decision(
         &mut self, call: &PublishCall<'_>, terms: PublishTerms,
     ) -> Result<(GuardedWrite, TransactionOrder<'static>)> {
-        let &PublishCall { admission, id, manifest, tail, within, require_turn_support, custody_edep, ref client_admission_tag } = call;
-        let client_admission_tag = client_admission_tag.clone();
+        let &PublishCall { admission, id, manifest, require_turn_support, .. } = call;
         let PublishTerms { visibility, turn, write_admission, generation_lease, adoption, looked_up } = terms;
         self.require_admitted(RequestKind::Write).map_err(Anomaly::with_prior_use_unknown)?;
         self.require_unreleased_publication(id, manifest).await.map_err(release_lookup_failure)?;
@@ -660,6 +664,19 @@ impl WriterCore {
             return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::RetryHistoryLost).code(),
                 "The database continues a lost history and holds no part or receipt of this publication").with_prior_use_unknown());
         }
+        let terms = PublishTerms { visibility, turn, write_admission, generation_lease, adoption, looked_up };
+        let request = self.build_publish_request(&directory, &current, call, terms).await?;
+        pages.finish().await?;
+        Ok((request, order))
+    }
+
+    async fn build_publish_request(
+        &self, directory: &crate::publication::Directory<'_, PublicationPages>,
+        current: &rtdb_tx::transact::HeadState, call: &PublishCall<'_>, terms: PublishTerms,
+    ) -> Result<GuardedWrite> {
+        let &PublishCall { admission, id, manifest, tail, within, custody_edep, ref client_admission_tag, .. } = call;
+        let client_admission_tag = client_admission_tag.clone();
+        let PublishTerms { visibility, turn, write_admission, generation_lease, adoption, looked_up } = terms;
         let predecessor_position = self.require_prefix()?.stream.version(self.require_prefix()?.head)?.0;
         let holds = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
             self.buffers.object_store().ephemeral_custody(), self.options.database, self.options.lineage_keys.object_names().clone(),
@@ -674,20 +691,26 @@ impl WriterCore {
             // Publish always binds the writer epoch, including a terminal-only publication.
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, &self.answer_floor, true).await
             .with_turn(turn);
-        let request = match looked_up {
+        Ok(match looked_up {
             Some(own) => request.with_looked_up(own),
             None => request,
-        };
-        pages.finish().await?;
-        Ok((request, order))
+        })
     }
 
     async fn send_decision(&mut self, decision: (GuardedWrite, TransactionOrder<'static>)) -> Result<Decided<Receipt>> {
         let (request, order) = decision;
         let resolved = self.apply_serial_transaction(&request, order, rtdb_tx::adapter::FreshPremises::NONE).await.map_err(publish_order_failure)?;
-        let again = matches!(&resolved.receipt.adapter, Some(rtdb_typed::submit::Evidence::Unrecorded(refusal))
-            if matches!(refusal.site_and_cause().1, rtdb_typed::submit::Refusal::DescendantBindingUnread { .. }
-                | rtdb_typed::submit::Refusal::BindingProbeRetired | rtdb_typed::submit::Refusal::BindingProposalExpired { .. }));
+        let again = match &resolved.receipt.adapter {
+            Some(rtdb_typed::submit::Evidence::Unrecorded(refusal)) => {
+                let (_, cause) = refusal.site_and_cause();
+                publication_flow_step::publish_retry_again(
+                    matches!(cause, rtdb_typed::submit::Refusal::DescendantBindingUnread { .. }),
+                    matches!(cause, rtdb_typed::submit::Refusal::BindingProbeRetired),
+                    matches!(cause, rtdb_typed::submit::Refusal::BindingProposalExpired { .. }),
+                )
+            }
+            _ => false,
+        };
         Ok(Decided { receipt: resolved.into_receipt(), again })
     }
 
@@ -702,10 +725,11 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
     ) -> Result<Option<ReceiptsNow>> {
         let current = self.refresh_write_receipts().await?;
-        if !(16..=64).contains(&id.key.as_bytes().len()) {
+        if !publication_flow_step::publication_key_len_valid(id.key.as_bytes().len()) {
             return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }
-        if id.database != admission.writer.db_log || id.database != rtdb_value::coord::LogId::of(self.applied_head()?.cut().basis.database) {
+        let head_log = rtdb_value::coord::LogId::of(self.applied_head()?.cut().basis.database);
+        if !publication_flow_step::publication_database_matches(id.database == admission.writer.db_log, id.database == head_log) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::PublicationWrongDatabase).code(),
                 "The publication belongs to another database"));
         }
@@ -725,6 +749,24 @@ impl WriterCore {
                 self.write_view().require_adapter_epoch(admission.writer.epoch)?;
                 Ok(TransactionOrder::Bound { epoch })
             }
+        }
+    }
+
+    async fn finalize_staging_edit(
+        &mut self, edit: rtdb_fold_persisted::history::StagingRootEdit, install: StagingRootInstall<'_>,
+    ) -> Result<rtdb_fold_persisted::history::StagingRootEdit> {
+        match install {
+            StagingRootInstall::Stage { lease_until, lease_cutoff, .. } => {
+                let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
+                let at = self.publication_decision_time(witnessed.upper())?;
+                self.require_live_publication_time(at, lease_cutoff).await?;
+                if !within_longest(lease_until.0, witnessed.lower().0) {
+                    return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                        "A stage lease exceeds thirty seconds at the ordered decision"));
+                }
+                Ok(edit.at_stage_decision(at, Some(lease_cutoff))?)
+            }
+            StagingRootInstall::Abandon => Ok(edit),
         }
     }
 
@@ -756,26 +798,15 @@ impl WriterCore {
         if !permits(charged, edit.next.charged_bytes(), staging_limit) {
             return Err(Anomaly::from_code(crate::errors::STAGING_EXHAUSTED, "The staging stock has insufficient bytes"));
         }
-        let edit = match install {
-            StagingRootInstall::Stage { lease_until, lease_cutoff, .. } => {
-                let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
-                let at = self.publication_decision_time(witnessed.upper())?;
-                self.require_live_publication_time(at, lease_cutoff).await?;
-                if !within_longest(lease_until.0, witnessed.lower().0) {
-                    return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                        "A stage lease exceeds thirty seconds at the ordered decision"));
-                }
-                edit.at_stage_decision(at, Some(lease_cutoff))?
-            }
-            StagingRootInstall::Abandon => edit,
-        };
-        if edit.predecessor == edit.next { return Ok(()); }
+        let edit = self.finalize_staging_edit(edit, install).await?;
+        if publication_flow_step::commit_staging_root_noop(edit.predecessor == edit.next) { return Ok(()); }
         self.writes().append_sections(epoch, rtdb_history::Entry::single(&edit)?).await
     }
 
     pub(super) fn publication_decision_time(&self, witness_upper: Timestamp) -> Result<Timestamp> {
         let assigned = self.census_moment_at(witness_upper)?;
-        Ok(assigned.max(self.durable_transactions()?.head().meta.publication_order_time()))
+        let order_time = self.durable_transactions()?.head().meta.publication_order_time();
+        Ok(Timestamp(publication_flow_step::publication_order_decision_time(assigned.0, order_time.0)))
     }
 
     pub(super) async fn require_live_publication_time(&mut self, at: Timestamp, cutoff: Timestamp) -> Result<()> {

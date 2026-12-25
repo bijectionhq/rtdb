@@ -7,9 +7,9 @@
 #![allow(unexpected_cfgs)]
 
 use super::reach_step::{Extent, Limits, may_limit, may_show, may_supersede};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::reach_step::{erases, meets, supersedes};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// The bounds and projection limits of a scan.
@@ -28,7 +28,7 @@ pub struct Dated<'a, P> {
     pub matched: bool,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The page may show a version to the scan.
@@ -90,14 +90,14 @@ proof fn pushed<A>(s: Seq<A>, x: A)
 }
 
 /// Whether a page with `extent` and `recency` may show a version to `read`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == page_shows(read, extent, recency)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == page_shows(read, extent, recency)))]
 pub fn may_show_page(read: ScanBounds, extent: Extent, recency: i64) -> bool {
     may_show(extent.valid, extent.system.0, recency, read.valid, read.system)
 }
 
 /// Puts the pages that a scan reads in `emitted`: the matches, and then the pages that matter to them. Both keep the order of
 /// `eligible`. `dependent` is a worklist.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires old(emitted)@.len() == 0, old(dependent)@.len() == 0,
     ensures exists|oldest: int, stale: bool|
         #[trigger] chosen(read, eligible@, final(emitted)@, oldest, stale),
@@ -109,7 +109,7 @@ pub fn select<'a, 'b, P>(
     let mut first_valid = i64::MAX;
     let mut first_system = i64::MAX;
     let mut k = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             k <= eligible@.len(),
             forall|i: int| 0 <= i < emitted@.len() ==> eligible@.contains(#[trigger] emitted@[i])
@@ -127,7 +127,7 @@ pub fn select<'a, 'b, P>(
     ))]
     while k < eligible.len() {
         let page = eligible[k];
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(eligible@.contains(eligible@[k as int]));
             pushed(emitted@, page);
@@ -149,16 +149,16 @@ pub fn select<'a, 'b, P>(
     }
     let count = emitted.len();
     if count == 0 {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(chosen(read, eligible@, emitted@, i64::MAX + 1, false)); }
         return;
     }
     let first = (first_valid, first_system);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost matched = emitted@; }
     let mut stale = false;
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= dependent@.len(),
             emitted@ == matched,
@@ -172,7 +172,7 @@ pub fn select<'a, 'b, P>(
         let page = dependent[i];
         let shows = may_show_page(read, page.extent, page.recency);
         let extent_of = {
-            #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == Some(of.extent)))]
+            #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(of.extent)))]
             |of: &Dated<'a, P>| -> Option<Extent> { Some(of.extent) }
         };
         stale = !shows && page.extent.system.0 < read.system.1
@@ -180,7 +180,7 @@ pub fn select<'a, 'b, P>(
         i += 1;
     }
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= dependent@.len(),
             count == matched.len(),
@@ -211,13 +211,13 @@ pub fn select<'a, 'b, P>(
             false
         } else {
             let extent_of = {
-                #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == Some(of.extent)))]
+                #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(of.extent)))]
                 |of: &Dated<'a, P>| -> Option<Extent> { Some(of.extent) }
             };
             may_limit(page.extent, Some(page.recency), read.limits, first, emitted.as_slice(), count, extent_of)
         };
         if retained {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 pushed(emitted@, page);
                 assert(emitted@.push(page).take(count as int) =~= emitted@.take(count as int));
@@ -226,7 +226,7 @@ pub fn select<'a, 'b, P>(
         }
         i += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|j: int| 0 <= j < eligible@.len()
             && page_shows(read, (#[trigger] eligible@[j]).extent, eligible@[j].recency)

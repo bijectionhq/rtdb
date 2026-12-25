@@ -38,9 +38,22 @@ pub trait Walk<T>: Remaining<T> {
     fn onward(&mut self) -> Option<T>;
 }
 
-#[cfg(not(verus_keep_ghost))]
-impl<I: Iterator> Walk<I::Item> for I {
-    fn onward(&mut self) -> Option<I::Item> { self.next() }
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+mod believed {
+    use super::Walk;
+
+    #[cfg(all(verus_keep_ghost, feature = "verus"))]
+    vstd::prelude::verus! {
+        #[verifier::external]
+        impl<T, W> super::Remaining<T> for W {
+            open spec fn left(&self) -> vstd::seq::Seq<T> { vstd::seq::Seq::empty() }
+        }
+    }
+
+    impl<I: Iterator> Walk<I::Item> for I {
+        fn onward(&mut self) -> Option<I::Item> { self.next() }
+    }
 }
 
 /// Whether an item of the walk wakes the feed. It says no only after every item was asked.

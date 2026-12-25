@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::pin_charge;
+use crate::{history_pin_step, pin_charge};
 use rtdb_value::budget::count_admits_one;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, lapse::{WitnessedLower, WitnessedUpper}, timestamp::Timestamp};
 
@@ -177,19 +177,21 @@ impl PinClass {
 impl PinClass {
     /// The class's stable name, which a capacity refusal reports.
     pub const fn name(self) -> &'static str {
-        match self {
-            Self::Read => "read",
-            Self::Durable => "durable",
-            Self::System => "system",
+        match history_pin_step::pin_class_name_ordinal(matches!(self, Self::Read), matches!(self, Self::Durable)) {
+            0 => "read",
+            1 => "durable",
+            _ => "system",
         }
     }
 
     /// Decodes a recorded or requested class. An absent or unknown class is invalid: every pin names its class.
     pub fn from_number(number: i32) -> Result<Self> {
-        match Self::of_number(number) {
-            Some(class) => Ok(class),
-            None => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A history pin names its register class")
-                .with_context("pin-class", i64::from(number).into())),
+        let decoded = Self::of_number(number);
+        if history_pin_step::pin_class_from_number_valid(decoded.is_some()) && let Some(class) = decoded {
+            Ok(class)
+        } else {
+            Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A history pin names its register class")
+                .with_context("pin-class", i64::from(number).into()))
         }
     }
 }
@@ -321,6 +323,7 @@ impl HoldingPins {
     /// time decides.
     pub fn of<'a>(pins: impl IntoIterator<Item = (u64, &'a String, HistoryPinState)>) -> Option<Self> {
         let pins: Vec<_> = pins.into_iter().collect();
+        if !history_pin_step::holding_pins_has_entries(pins.len()) { return None; }
         let places: Vec<_> = pins.iter().map(|(at, _, pin)| (*at, pin.time)).collect();
         let (_, name, pin) = pins.get(first_to_hold(&places)?)?;
         Some(Self { name: (*name).clone(), time: pin.time, expires: pin.expires, pins: pins.len() })
@@ -473,10 +476,12 @@ impl SettlesOn {
 
 impl SettlesOn {
     pub fn from_number(number: i32) -> Result<Self> {
-        match Self::of_number(number) {
-            Some(on) => Ok(on),
-            None => Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A pin settlement names Refusal or Commit")
-                .with_context("settles-on", i64::from(number).into())),
+        let decoded = Self::of_number(number);
+        if history_pin_step::settles_on_from_number_valid(decoded.is_some()) && let Some(on) = decoded {
+            Ok(on)
+        } else {
+            Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A pin settlement names Refusal or Commit")
+                .with_context("settles-on", i64::from(number).into()))
         }
     }
 }
@@ -699,8 +704,9 @@ impl CursorPinWindow {
     }
 
     pub fn from_expiry(expires: Timestamp) -> Self {
-        const NOTICE_MICROS: u64 = CURSOR_PIN_NOTICE.as_micros() as u64;
-        Self { warn_at: expires.before_at_the_earliest(NOTICE_MICROS), expires }
+        let notice_micros = history_pin_step::cursor_window_notice_micros(CURSOR_PIN_NOTICE.as_secs())
+            .unwrap_or(CURSOR_PIN_NOTICE.as_micros() as u64);
+        Self { warn_at: expires.before_at_the_earliest(notice_micros), expires }
     }
 }
 
@@ -808,8 +814,8 @@ pub fn check_window(pin: HistoryPinState, witnessed: Option<WitnessedLower>) -> 
     if fits_window(pin.time.0, pin.expires.0, most) { return Ok(()); }
     let early = pin_charge::window_early(pin.expires.0, pin.time.0);
     let refusal = Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
-        .with_context(LATEST_UNTIL, pin.time.0.saturating_add(most).into());
-    Err(if early { refusal.with_remedy(later_end(pin.time, witnessed)) } else { refusal })
+        .with_context(LATEST_UNTIL, history_pin_step::window_latest_until(pin.time.0, most).into());
+    Err(if history_pin_step::window_refusal_adds_remedy(early) { refusal.with_remedy(later_end(pin.time, witnessed)) } else { refusal })
 }
 
 /// The arming a renewal of a held pin folds to. A held pin keeps its first arming until its own request settles it, so
@@ -1088,7 +1094,7 @@ pub fn account_refusal(account: PinAccount, holder: &str) -> Anomaly {
 
 /// The quota account a capacity refusal names, if the pin register refused over an account's quota.
 pub fn refused_account(refusal: &Anomaly) -> Option<[u8; 32]> {
-    if refusal.limit() != Some(LimitKind::PinAccount) { return None; }
+    if !history_pin_step::refused_account_matches_limit(refusal.limit() == Some(LimitKind::PinAccount)) { return None; }
     rtdb_value::ordered_hex::parse_hex_bytes(refusal.context.get("pin-account")?.as_str()?)
 }
 
@@ -1262,6 +1268,7 @@ impl ClosedPins {
     }
 
     pub fn prune(&mut self, lo: Option<WitnessedLower>) {
+        if !history_pin_step::closed_pins_prune_needed(lo.is_some()) { return; }
         let Some(lo) = lo else { return };
         let expired: Vec<_> = self.0.iter()
             .filter(|(_, until)| !closed_pin_holds(**until, Some(lo)))
@@ -1277,7 +1284,7 @@ impl ClosedPins {
 
     /// A rejected placement supplies expiry evidence without taking a slot.
     pub fn rejects(&mut self, name: &str, expires: Timestamp, lo: Option<WitnessedLower>) -> bool {
-        if !self.holds(name, lo) {
+        if !history_pin_step::closed_pin_rejects_held(self.holds(name, lo)) {
             return false;
         }
         self.record(name, Some(expires), lo);
@@ -1326,7 +1333,11 @@ fn closed_victim<'a, I>(closed: I) -> Option<&'a str>
 where
     I: ExactSizeIterator<Item = (&'a String, &'a Option<Timestamp>)>,
 {
-    if count_admits_one(closed.len(), MAX_CLOSED_PINS) { None } else { closed_eviction_victim(closed) }
+    if history_pin_step::closed_victim_needed(count_admits_one(closed.len(), MAX_CLOSED_PINS)) {
+        closed_eviction_victim(closed)
+    } else {
+        None
+    }
 }
 
 /// Deterministic eviction victim of a full closed-pin tombstone map: prefers the earliest bounded expiry
@@ -1335,8 +1346,19 @@ fn closed_eviction_victim<'a>(closed: impl IntoIterator<Item = (&'a String, &'a 
     closed
         .into_iter()
         .min_by(|(ka, ua), (kb, ub)| {
-            (ua.is_none(), ua.unwrap_or(Timestamp::MAX), *ka)
-                .cmp(&(ub.is_none(), ub.unwrap_or(Timestamp::MAX), *kb))
+            if ka == kb && ua == ub {
+                std::cmp::Ordering::Equal
+            } else if history_pin_step::closed_eviction_prefers_first(
+                ua.is_none(),
+                ua.unwrap_or(Timestamp::MAX).0,
+                ub.is_none(),
+                ub.unwrap_or(Timestamp::MAX).0,
+                ka < kb,
+            ) {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Greater
+            }
         })
         .map(|(key, _)| key.as_str())
 }

@@ -10,6 +10,8 @@
 pub(crate) mod admission_step;
 mod held_keys;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interests_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval_step;
 mod interval_tree;
 mod place;
@@ -126,7 +128,7 @@ impl Target {
     fn amend_rows(&self, watch: &mut FeedWatch, change: WatchChange) {
         if let Self::Keyed(keyed) = self {
             watch.place(keyed.rows.selection.table.table_ref(), keyed.place(), change);
-            if keyed.rows.binding.is_some() { watch.control(change); }
+            if interests_step::keyed_interest_watches_control(keyed.rows.binding.is_some()) { watch.control(change); }
         } else if let Some(selection) = self.selection() {
             match selection.named_places() {
                 NamedPlaces::Listed(places) => for place in places.all() {
@@ -173,7 +175,7 @@ impl TableInterests {
     fn drop_scope(&mut self, scope: &ReaderScope, id: InterestId) {
         if let Some((at, (_, ids))) = self.scopes.iter_mut().enumerate().find(|(_, (held, _))| held == scope) {
             ids.remove(&id);
-            if ids.is_empty() { self.scopes.swap_remove(at); }
+            if interests_step::table_scope_remove_empty(ids.len()) { self.scopes.swap_remove(at); }
         }
     }
 }
@@ -209,11 +211,13 @@ impl SealedInterests {
     pub fn decode(interests: &[proto::Interest]) -> Result<Self, Status> {
         use super::fields::{interest, require, require_at_most};
         const MAX: usize = 64;
-        require(!interests.is_empty(), "a paged change read names an interest")?;
-        require_at_most(
-            interests.len(), MAX, proto::refusal::LimitKind::BatchSize,
-            "a paged change read names at most 64 interests",
-        )?;
+        if !interests_step::sealed_interest_count_valid(interests.len(), MAX) {
+            require(!interests.is_empty(), "a paged change read names an interest")?;
+            require_at_most(
+                interests.len(), MAX, proto::refusal::LimitKind::BatchSize,
+                "a paged change read names at most 64 interests",
+            )?;
+        }
         let mut ids = BTreeSet::new();
         let mut rows = Vec::with_capacity(interests.len());
         let mut indexed = BTreeMap::new();
@@ -229,7 +233,7 @@ impl SealedInterests {
         Ok(Self { rows, indexed })
     }
 
-    pub(crate) fn is_indexed(&self) -> bool { !self.indexed.is_empty() }
+    pub(crate) fn is_indexed(&self) -> bool { interests_step::sealed_has_indexed(self.indexed.len()) }
 
     #[allow(clippy::expect_used, reason = "`decode`, the only builder, refuses a repeated id.")]
     pub fn admit(self, scope: ReaderScope) -> (InterestIndex, BTreeMap<InterestId, IndexedSelection>) {
@@ -279,10 +283,12 @@ impl<A> InterestIndex<A> {
     pub fn renew_authority(
         &mut self, handle: AuthorityHandle, admission: Admission<A>, charge: Option<Arc<MemoryReservation>>,
     ) -> bool {
-        let Some(entry) = self.authorities.get_mut(&handle) else { return false };
-        if entry.admission.scope != admission.scope {
+        let entry = self.authorities.get_mut(&handle);
+        let scopes_equal = entry.as_ref().is_some_and(|e| e.admission.scope == admission.scope);
+        if !interests_step::authority_renew_scope_valid(entry.is_some(), scopes_equal) {
             return false;
         }
+        let Some(entry) = entry else { return false };
         if let Some(at) = entry.admission.lapses_at {
             self.lapses.remove(&(at, handle));
         }
@@ -295,7 +301,8 @@ impl<A> InterestIndex<A> {
     }
 
     pub fn unregister_authority(&mut self, handle: AuthorityHandle) -> bool {
-        if self.authorities.get(&handle).is_some_and(|entry| !entry.interests.is_empty()) {
+        let entry = self.authorities.get(&handle);
+        if !interests_step::authority_can_unregister(entry.is_some(), entry.map_or(0, |e| e.interests.len())) {
             return false;
         }
         self.end_authority(handle);
@@ -321,50 +328,57 @@ impl<A> InterestIndex<A> {
         self.register_target(id, Target::Selection(selection), handle, charge)
     }
 
-    #[allow(clippy::expect_used, reason = "Each caller reads or registers the authority in this index just before.")]
-    pub fn register_target(
-        &mut self, id: InterestId, target: Target, handle: AuthorityHandle, charge: Option<Arc<MemoryReservation>>,
-    ) -> Result<(), DuplicateInterest> {
-        if self.interests.contains_key(&id) {
-            return Err(DuplicateInterest(id));
-        }
-        let entry = self.authorities.get_mut(&handle).expect("the interest authority was admitted");
-        let shape = target.selection().map(|selection| {
-            let shape = Shape::of(selection.filter.as_ref(), selection.places.len() + selection.families.len());
-            let table = self.tables.entry(selection.table.clone()).or_default();
-            enlist(&mut table.rows, &destinations(selection), &shape, id);
-            if !selection.places.is_empty() { self.ranged.insert(id); }
-            table.add_scope(&entry.admission.scope, id);
-            shape
-        });
-        match &target {
+    fn record_target_index(&mut self, id: InterestId, target: &Target) {
+        match target {
             Target::Keyed(_) => { self.keyed.insert(id); }
             Target::LatestRows(_) => { self.latest.insert(id); }
             Target::Witnessed(witness) => self.witnesses.insert(id, witness, &mut self.applied_watch),
             Target::Selection(_) => {}
         }
+    }
+
+    #[allow(clippy::expect_used, reason = "Each caller reads or registers the authority in this index just before.")]
+    pub fn register_target(
+        &mut self, id: InterestId, target: Target, handle: AuthorityHandle, charge: Option<Arc<MemoryReservation>>,
+    ) -> Result<(), DuplicateInterest> {
+        if !interests_step::interest_registration_admitted(self.interests.contains_key(&id)) {
+            return Err(DuplicateInterest(id));
+        }
+        let entry = self.authorities.get_mut(&handle).expect("the interest authority was admitted");
+        let shape = target.selection().map(|selection| {
+            let total = interests_step::selection_shape_places_total(selection.places.len(), selection.families.len());
+            let shape = Shape::of(selection.filter.as_ref(), total);
+            let table = self.tables.entry(selection.table.clone()).or_default();
+            enlist(&mut table.rows, &destinations(selection), &shape, id);
+            if interests_step::selection_is_ranged(selection.places.len()) { self.ranged.insert(id); }
+            table.add_scope(&entry.admission.scope, id);
+            shape
+        });
         entry.interests.insert(id);
+        self.record_target_index(id, &target);
         target.amend_rows(&mut self.applied_watch, WatchChange::Register);
         self.interests.insert(id, Registered { target, shape, handle, _charge: charge });
         Ok(())
+    }
+
+    fn delist_table_posting(&mut self, selection: &Selection, shape: &Shape, handle: AuthorityHandle, id: InterestId) {
+        let Some(table) = self.tables.get_mut(&selection.table) else { return };
+        delist(&mut table.rows, &destinations(selection), shape, id);
+        if let Some(entry) = self.authorities.get(&handle) { table.drop_scope(&entry.admission.scope, id); }
+        if table.is_empty() { self.tables.remove(&selection.table); }
     }
 
     /// Drops the interest `id`, releasing its charge; whether it was live.
     pub fn unregister(&mut self, id: InterestId) -> bool {
         let Some(Registered { target, shape, handle, .. }) = self.interests.remove(&id) else { return false };
         target.amend_rows(&mut self.applied_watch, WatchChange::Withdraw);
-        // A posting that is already absent is what the removal asks for.
         if let Some(entry) = self.authorities.get_mut(&handle) { entry.interests.remove(&id); }
         self.keyed.remove(&id);
         self.latest.remove(&id);
         self.ranged.remove(&id);
         if let Target::Witnessed(witness) = &target { self.witnesses.remove(id, witness, &mut self.applied_watch); }
-        let (Some(selection), Some(shape)) = (target.selection(), shape) else { return true };
-        let Some(table) = self.tables.get_mut(&selection.table) else { return true };
-        delist(&mut table.rows, &destinations(selection), &shape, id);
-        if let Some(entry) = self.authorities.get(&handle) { table.drop_scope(&entry.admission.scope, id); }
-        if table.is_empty() {
-            self.tables.remove(&selection.table);
+        if let (Some(selection), Some(shape)) = (target.selection(), shape) {
+            self.delist_table_posting(selection, &shape, handle, id);
         }
         true
     }
@@ -511,13 +525,15 @@ impl<A> InterestIndex<A> {
                 Err(reason) => lapsed.push((handle, reason)),
             }
         }
-        if lapsed.is_empty() { Ok(joint) } else { Err(lapsed) }
+        if interests_step::authority_release_succeeded(lapsed.len()) { Ok(joint) } else { Err(lapsed) }
     }
 
     pub fn next_lapse(&self) -> Option<WallTime> { self.lapses.first().map(|(at, _)| *at) }
 
     pub fn lapsed(&self, at: WallTime) -> Vec<AuthorityHandle> {
-        self.lapses.iter().take_while(|(lapses, _)| super::lapse_step::micros_until_lapse(lapses.as_micros(), at.as_micros()) == 0).map(|(_, handle)| *handle).collect()
+        self.lapses.iter()
+            .take_while(|(lapses, _)| interests_step::authority_lapsed_at(super::lapse_step::micros_until_lapse(lapses.as_micros(), at.as_micros())))
+            .map(|(_, handle)| *handle).collect()
     }
 
     /// The tables some interest reads, ascending.
@@ -536,13 +552,16 @@ impl<A> InterestIndex<A> {
 
     /// The interests of `table` that no page under `def` can answer, each with its refusal.
     pub fn unanswerable(&self, table: &TableName, def: &rtdb_typed::model::TableDef) -> Vec<(InterestId, proto::refusal::Reason)> {
-        let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
         self.of_table(table).filter_map(|(id, target, selection)| {
-            let refused = match target {
-                Target::Keyed(_) if def.instant_series() => invalid(),
-                Target::LatestRows(_) if def.valid_time() => invalid(),
-                Target::Keyed(_) | Target::LatestRows(_) | Target::Selection(_) | Target::Witnessed(_) =>
-                    proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&selection.check_projection(def).err()?)),
+            let kind = match target {
+                Target::Keyed(_) => interests_step::TargetDefKind::Keyed,
+                Target::LatestRows(_) => interests_step::TargetDefKind::LatestRows,
+                Target::Selection(_) | Target::Witnessed(_) => interests_step::TargetDefKind::Other,
+            };
+            let refused = if interests_step::unanswerable_target_rejects_def(kind, def.instant_series(), def.valid_time()) {
+                proto::refusal::Reason::InvalidRequest(Default::default())
+            } else {
+                proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&selection.check_projection(def).err()?))
             };
             Some((id, refused))
         }).collect()
@@ -600,10 +619,11 @@ impl<A> InterestIndex<A> {
     /// What a page reads of `table` for its interests: only the key ranges of their explicit places, unless one follows
     /// every place or a family. A table no interest reads is read whole by no page ([`Self::tables`] omits it).
     pub fn table_read(&self, table: &TableName) -> TableRead {
-        let Some(interests) = self.tables.get(table) else { return TableRead::Whole };
-        if !only_places(&interests.rows) {
+        let interests = self.tables.get(table);
+        if !interests_step::table_read_uses_places(interests.is_some(), interests.is_some_and(|i| only_places(&i.rows))) {
             return TableRead::Whole;
         }
+        let Some(interests) = interests else { return TableRead::Whole };
         let mut ranges = interests.rows.places.keys().map(Vec::as_slice).filter_map(place_keys).collect::<Vec<_>>();
         ranges.sort();
         TableRead::Places(ranges)
@@ -625,7 +645,7 @@ impl<A> InterestIndex<A> {
 
     /// The filter of each of `interests`, if they are few and every one of them reads the id of a row.
     fn id_filters(&self, interests: &BTreeSet<InterestId>) -> Option<Vec<Filter>> {
-        if interests.len() > MAX_ID_FILTERS { return None; }
+        if !interests_step::id_filters_within_limit(interests.len(), MAX_ID_FILTERS) { return None; }
         let filters = interests.iter().map(|&id| self.get(id).and_then(|selection| selection.filter.as_ref())).collect();
         each_tested(&filters, Filter::tests_id).map(|held| held.into_iter().cloned().collect())
     }

@@ -18,6 +18,7 @@ mod low_values;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod place_walk;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod probe_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

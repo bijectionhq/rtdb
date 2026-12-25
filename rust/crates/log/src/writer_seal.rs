@@ -3,6 +3,7 @@
 use logkeeper_contract::{BatchSeal, Checkpoint, Lsn, SegmentGenesis};
 use rtdb_history::writer_evidence::VerifiedSeal;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod codec;
 
 /// The writer's own evidence of its committed tip: the genesis of the segment it writes, and its seal of the tip, or none

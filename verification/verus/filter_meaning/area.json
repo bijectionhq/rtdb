@@ -1042,6 +1042,23 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "decided_and_inverts_truth_after_proof": {
+      "defect": "Invert the boolean return value of decided_and after its proof block.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "    out\n}\n\n/// Whether the truth of `filter`",
+          "replace": "    !out\n}\n\n/// Whether the truth of `filter`"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "decided_and",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -7,21 +7,22 @@ use super::{cuts::Cuts, seek};
 use logkeeper_contract::Lsn;
 use logkeeper_law::big_endian;
 use std::ops::Range;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const MAGIC: &[u8; 11] = &[b'R', b'T', b'D', b'B', b'-', b'S', b'E', b'A', b'L', b'S', 5];
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const INDEX_STRIDE: u32 = 256;
 
 /// Upper bound on the number of records in a placed segment.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_RECORDS: u64 = 1 << 20;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const HEADER_BYTES: u64 = 11 + 29;
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Header {
     pub(super) first: Lsn,
     pub(super) last: Lsn,
@@ -31,7 +32,7 @@ pub struct Header {
     pub(super) birth: bool,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 impl Header {
     pub(super) open spec fn frames(&self) -> int {
@@ -150,14 +151,14 @@ impl Header {
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Header {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.marks_birth()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.marks_birth()))]
     pub fn birth(&self) -> bool { self.birth }
 
     /// Fetch genesis and the sparse index together, splitting at the
     /// returned length even when the index occupies no bytes.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.bounds(),
         ensures self.prefix_extent(out),
     ))]
@@ -165,7 +166,7 @@ impl Header {
         (HEADER_BYTES..self.index().end, self.genesis_bytes as usize)
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.bounds(),
         ensures out.count == self.frames(), out.total == self.opening_bytes,
     ))]
@@ -173,7 +174,7 @@ impl Header {
         Cuts { count: (self.last.0 - self.first.0 + 1) as u32, total: self.opening_bytes }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.bounds(),
         ensures
             out == self.sparse(),
@@ -185,7 +186,7 @@ impl Header {
         Cuts { count: 1 + (self.count - 1) / INDEX_STRIDE, total: self.openings().count }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.bounds(),
         ensures
             out.start == 40 + self.genesis_bytes,
@@ -196,7 +197,7 @@ impl Header {
         start..start + self.indexed().bytes()
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.bounds(),
         ensures out == self.payload_start(),
     ))]
@@ -204,7 +205,7 @@ impl Header {
         self.index().end + self.openings().bytes()
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.bounds(),
         ensures out == self.payload_start() + self.opening_bytes,
     ))]
@@ -213,12 +214,12 @@ impl Header {
     }
 
     /// Validate the shape before using any unchecked table arithmetic.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == self.valid(genesis_min as int, other_min as int),
         out matches Some(n) ==> n == self.size(),
     ))]
     pub(super) fn measured(&self, genesis_min: u32, other_min: u32) -> Option<u64> {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(MAX_RECORDS == 1048576) by (bit_vector); }
         if self.first.0 == 0 || self.first.0 > self.last.0 || self.genesis_bytes == 0
             || self.last.0 - self.first.0 >= MAX_RECORDS
@@ -227,7 +228,7 @@ impl Header {
         }
         let frames = self.last.0 - self.first.0 + 1;
         if !seek::fits(self.count, frames, self.birth) { return None; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(self.bounds());
             assert(frames * other_min <= u64::MAX) by (nonlinear_arith)
@@ -241,13 +242,13 @@ impl Header {
             frames * u64::from(other_min)
         };
         if u64::from(self.opening_bytes) < minimum { return None; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! { crate::batch_wire::sizes(); }
+        #[cfg(verus_keep_ghost)]
+        proof! { logkeeper_contract::batch_wire::sizes(); }
         let (_, end) = seek::extent(self.seals_start(), self.count, 0, usize::MAX)?;
         Some(end)
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         final(out)@ == old(out)@ + self.wire(),
     ))]
     pub(super) fn write(&self, out: &mut Vec<u8>) {
@@ -258,11 +259,11 @@ impl Header {
         out.extend_from_slice(&big_endian::bytes32(self.genesis_bytes));
         out.extend_from_slice(&big_endian::bytes32(self.opening_bytes));
         out.push(if self.birth { 1 } else { 0 });
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(out@ =~= old(out)@ + self.wire()); }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == Self::framed(bytes@),
         out matches Some(h) ==> h.wire() == bytes@,
     ))]
@@ -278,7 +279,7 @@ impl Header {
             opening_bytes: big_endian::read32(&bytes[35..39]),
             birth: bytes[39] == 1,
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(bytes@.take(11) =~= MAGIC@);
             big_endian::canonical_field(bytes@.subrange(11, 19));
@@ -291,7 +292,7 @@ impl Header {
         Some(h)
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|h: Self| #[trigger] h.admits(bytes@, length, first, last, genesis_min, other_min)
             == (out == Some(h)),
     ))]
@@ -299,7 +300,7 @@ impl Header {
         bytes: &[u8], length: u64, first: Lsn, last: Lsn, genesis_min: u32, other_min: u32,
     ) -> Option<Self> {
         let parsed = Self::parse(bytes);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|h: Self| #[trigger] h.admits(bytes@, length, first, last, genesis_min, other_min)
                 implies parsed == Some(h) by {

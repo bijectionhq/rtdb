@@ -10,15 +10,15 @@
 use rtdb_value::id::Iid;
 
 use crate::iid_bounds::path_bounds;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use crate::iid_bounds::{a_path_encloses, alike, between, follows};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use crate::trie::partition_step::iid_digit;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// What a node of a page index is.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub enum Kind {
     Nil,
     /// One page of rows.
@@ -37,7 +37,7 @@ pub struct IndexOps<K, F, C> {
     pub child: C,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The tree of an index as a specification value.
@@ -234,21 +234,21 @@ proof fn a_visit_loses_no_leaf(
 }
 
 /// The leaves that a walk reached, each with the ends of its path, and the depth of the deepest branch over ids.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct Reached {
     pub leaves: Vec<(usize, (Iid, Iid))>,
     pub depth: usize,
 }
 
 /// `path`, and then `digit`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires path@.len() <= 64,
     ensures out@ == if digit is Some { path@.push(digit->Some_0) } else { path@ },
 ))]
 fn below(path: &[u8], digit: Option<u8>) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(path.len() + 1);
     out.extend_from_slice(path);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(out@ =~= path@); }
     if let Some(digit) = digit { out.push(digit); }
     out
@@ -256,7 +256,7 @@ fn below(path: &[u8], digit: Option<u8>) -> Vec<u8> {
 
 /// Every leaf of the tree under `root` that may hold rows of an id that `may_want` selects. An id with the first `depth`
 /// digits of a wanted one has no other leaf.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         index_callable(index),
         forall|lower: &Iid, upper: &Iid| #[trigger] may_want.requires((lower, upper)),
@@ -272,7 +272,7 @@ fn below(path: &[u8], digit: Option<u8>) -> Vec<u8> {
                 ==> listed(reached.leaves@, leaf)
         },
 ))]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::exec_allows_no_decreases_clause)]
+#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 pub fn walk<
     K: Fn(usize) -> Kind, F: Fn(usize) -> usize, C: Fn(usize, usize) -> Option<usize>,
     W: Fn(&Iid, &Iid) -> bool, Ch: Fn() -> Result<(), E>, Np: Fn() -> E, E,
@@ -282,7 +282,7 @@ pub fn walk<
     let mut pending: Vec<(usize, Vec<u8>)> = Vec::new();
     let start: Vec<u8> = Vec::new();
     pending.push((root, start));
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|shape: TreeShape, other: Seq<u8>, leaf: usize|
             #[trigger] index_ops(index, shape) && #[trigger] reaches(shape, root, other, leaf)
@@ -294,7 +294,7 @@ pub fn walk<
         }
         assert(pending@[0].1@.len() == 0);
     }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             index_callable(index),
             forall|lower: &Iid, upper: &Iid| #[trigger] may_want.requires((lower, upper)),
@@ -308,14 +308,14 @@ pub fn walk<
         ensures pending@.len() == 0,
     ))]
     loop {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost before = pending@;
             let ghost found = leaves@;
             let ghost deep = depth;
         }
         let Some((node, path)) = pending.pop() else { break };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(before.last() == (node, path));
             assert(before[before.len() - 1].1@.len() <= depth);
@@ -327,7 +327,7 @@ pub fn walk<
         check()?;
         let Some((lower, upper)) = path_bounds(path.as_slice()) else { return Err(no_path()) };
         let (lower, upper) = (Iid(lower), Iid(upper));
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost ends = (lower.0@, upper.0@); }
         if may_want(&lower, &upper) {
             let digits = match (index.kind)(node) {
@@ -345,7 +345,7 @@ pub fn walk<
             if let Some(digits) = digits {
                 let fan = (index.fan)(node);
                 let mut slot: usize = 0;
-                #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+                #[cfg_attr(verus_keep_ghost, verus_spec(
                     invariant
                         index_callable(index),
                         (index.fan).ensures((node,), fan),
@@ -359,14 +359,14 @@ pub fn walk<
                     decreases fan - slot,
                 ))]
                 while slot < fan {
-                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                    #[cfg(verus_keep_ghost)]
                     proof_decl! { let ghost earlier = pending@; }
                     if let Some(child) = (index.child)(node, slot) {
                         let next = below(path.as_slice(), if digits { Some(slot as u8) } else { None });
-                        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                        #[cfg(verus_keep_ghost)]
                         proof_decl! { let ghost at = next@; }
                         pending.push((child, next));
-                        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                        #[cfg(verus_keep_ghost)]
                         proof! {
                             assert(pending@[earlier.len() as int].0 == child && pending@[earlier.len() as int].1@ == at);
                             assert(added(pending@, before.len() - 1, child, at));
@@ -377,7 +377,7 @@ pub fn walk<
                             assert(pending@.last().0 == child);
                         }
                     }
-                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                    #[cfg(verus_keep_ghost)]
                     proof! {
                         assert forall|shape: TreeShape| #[trigger] index_ops(index, shape) implies
                             spread(shape, node, path@, digits, pending@, before.len() - 1, (slot + 1) as int) by {
@@ -399,7 +399,7 @@ pub fn walk<
                 }
             }
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|shape: TreeShape, wants: spec_fn(Seq<u8>) -> bool|
                 #[trigger] index_ops(index, shape) && #[trigger] selects(may_want, wants) implies
@@ -428,7 +428,7 @@ pub fn walk<
             }
         }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|shape: TreeShape, wants: spec_fn(Seq<u8>) -> bool|
             #[trigger] index_ops(index, shape) && #[trigger] selects(may_want, wants) implies
@@ -445,7 +445,7 @@ pub fn walk<
 
 /// Whether a read leaves out a file, which it does only where the file holds no row that it wants. `points` are the ids that
 /// the read wants, if they are few.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         forall|id: &Iid| #[trigger] may_hold.requires((id,)),
         forall|lower: &Iid, upper: &Iid| #[trigger] may_want.requires((lower, upper)),
@@ -468,7 +468,7 @@ pub fn leaves_out<M: Fn(&Iid) -> bool, W: Fn(&Iid, &Iid) -> bool>(
     }
     let Some(few) = points else { return false };
     let mut at: usize = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             forall|id: &Iid| #[trigger] may_hold.requires((id,)),
             at <= few@.len(),

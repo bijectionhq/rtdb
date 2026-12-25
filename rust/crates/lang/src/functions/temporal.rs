@@ -20,6 +20,7 @@ use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, Resul
 use crate::context::EvalContext;
 use crate::errors::overflow;
 use crate::kernel::{Kernel, RowFn};
+use crate::temporal_step::{self, ClockUnitTag, IntervalMonthField, StrideVerdict};
 use crate::volatility::Volatility;
 
 fn is_null(v: &Value) -> bool {
@@ -32,11 +33,11 @@ fn time_err(msg: impl rtdb_value::error::Wording) -> Anomaly {
 
 /// Clock results use the smallest Arrow unit that can carry the declared precision.
 pub fn clock_unit(precision: u32) -> TimeUnit {
-    match precision {
-        0 => TimeUnit::Second,
-        1..=3 => TimeUnit::Millisecond,
-        4..=6 => TimeUnit::Microsecond,
-        _ => TimeUnit::Nanosecond,
+    match temporal_step::clock_unit_tag(precision) {
+        ClockUnitTag::Second => TimeUnit::Second,
+        ClockUnitTag::Millisecond => TimeUnit::Millisecond,
+        ClockUnitTag::Microsecond => TimeUnit::Microsecond,
+        ClockUnitTag::Nanosecond => TimeUnit::Nanosecond,
     }
 }
 
@@ -51,9 +52,7 @@ fn clock_ticks(seconds: i64, nanos: u32, precision: u32) -> Result<(i64, TimeUni
     let unit = clock_unit(precision);
     let per_second = unit.units_per_second();
     let quantum = (per_second / 10i64.pow(precision)).max(1);
-    let subsecond = i64::from(nanos) / (1_000_000_000 / per_second) / quantum * quantum;
-    let value = seconds.checked_mul(per_second)
-        .and_then(|value| value.checked_add(subsecond)).ok_or_else(overflow)?;
+    let value = temporal_step::clock_tick_value(seconds, nanos, per_second, quantum).ok_or_else(overflow)?;
     Ok((value, unit))
 }
 
@@ -70,7 +69,7 @@ fn eval_current_date(_args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn clock_time(seconds: i64, nanos: u32, args: &[Value]) -> Result<Value> {
     let (value, unit) = clock_ticks(seconds, nanos, clock_precision(args)?)?;
-    let bit_width = if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 };
+    let bit_width = temporal_step::clock_time_bit_width(matches!(unit, TimeUnit::Second | TimeUnit::Millisecond));
     Ok(Value::Time { value, unit, bit_width })
 }
 
@@ -116,12 +115,21 @@ fn to_civil_datetime(value: &Value, zone: ZoneId) -> Result<(CivilDateTime, Opti
     }
 }
 
+fn time_unit_tag(unit: TimeUnit) -> ClockUnitTag {
+    match unit {
+        TimeUnit::Second => ClockUnitTag::Second,
+        TimeUnit::Millisecond => ClockUnitTag::Millisecond,
+        TimeUnit::Microsecond => ClockUnitTag::Microsecond,
+        TimeUnit::Nanosecond => ClockUnitTag::Nanosecond,
+    }
+}
+
 /// The digits of a second that a value of this type holds.
 fn fraction_digits(ty: &LogicalType) -> i32 {
     match ty {
-        LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Millisecond, .. }) => 3,
-        LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, .. }) => 6,
-        LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Nanosecond, .. }) => 9,
+        LogicalType::Scalar(ScalarType::Timestamp { unit, .. }) => {
+            temporal_step::timestamp_fraction_digits(time_unit_tag(*unit))
+        }
         _ => 0,
     }
 }
@@ -136,15 +144,15 @@ fn seconds_type(args: &[LogicalType], whole: fn(i32) -> i32) -> Result<LogicalTy
         bare => bare,
     };
     let digits = fraction_digits(bare);
-    let scale = digits.max(6);
-    let result = LogicalType::Scalar(ScalarType::Decimal { precision: whole(digits) + scale, scale, bit_width: 128 });
+    let (precision, scale) = temporal_step::seconds_decimal_shape(digits, whole(digits));
+    let result = LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width: 128 });
     Ok(if source.nullable() { result.maybe() } else { result })
 }
 
 fn second_type(args: &[LogicalType]) -> Result<LogicalType> { seconds_type(args, |_| 2) }
 
 /// 19 digits hold every 64-bit count of ticks.
-fn epoch_type(args: &[LogicalType]) -> Result<LogicalType> { seconds_type(args, |digits| 19 - digits) }
+fn epoch_type(args: &[LogicalType]) -> Result<LogicalType> { seconds_type(args, temporal_step::epoch_whole_digits) }
 
 /// `ticks`, each a second divided by ten to the power `digits`, as a decimal of the type `ty`.
 fn seconds_value(ticks: i128, digits: i32, ty: LogicalType) -> Result<Value> {
@@ -195,25 +203,11 @@ fn seconds_def(id: ScalarId, result: fn(&[LogicalType]) -> Result<LogicalType>, 
     }
 }
 
-fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    let [field, source] = args else {
-        return Err(time_err("EXTRACT expects 2 arguments"));
-    };
-    if is_null(field) || is_null(source) {
-        return Ok(Value::Null);
-    }
-    let Value::Utf8(field_name) = field else {
-        return Err(time_err("EXTRACT field must be text"));
-    };
-    let zone = match source {
-        Value::Timestamp { timezone: Some(zone), .. } => ZoneId::parse(zone)?,
-        _ => ctx.timezone,
-    };
-    let (local, offset_secs) = to_civil_datetime(source, zone)?;
+fn extract_moment(local: CivilDateTime, offset_secs: Option<i32>) -> Moment {
     let date = local.date();
     let (year, month, day) = date.ymd();
-    let offset = offset_secs.unwrap_or(0);
-    let moment = Moment {
+    let offset = match offset_secs { Some(s) => s, None => 0 };
+    Moment {
         year, month, day, offset,
         weekday: date.iso_day_of_week(),
         day_of_year: date.day_of_year(),
@@ -221,12 +215,26 @@ fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         second_of_day: local.second_of_day(),
         nano: local.nano(),
         epoch: local.epoch_second() - i64::from(offset),
-    };
+    }
+}
+
+fn source_zone(source: &Value, ctx: &EvalContext<'_>) -> Result<ZoneId> {
+    match source {
+        Value::Timestamp { timezone: Some(zone), .. } => ZoneId::parse(zone),
+        _ => Ok(ctx.timezone),
+    }
+}
+
+fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [field, source] = args else { return Err(time_err("EXTRACT expects 2 arguments")); };
+    if is_null(field) || is_null(source) { return Ok(Value::Null); }
+    let Value::Utf8(field_name) = field else { return Err(time_err("EXTRACT field must be text")); };
+    let (local, offset_secs) = to_civil_datetime(source, source_zone(source, ctx)?)?;
     let name = field_name.to_ascii_lowercase();
     let Some(field) = field_named(&name) else {
         return Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported EXTRACT field: {name}")));
     };
-    Ok(Value::I64(field_of(moment, field)))
+    Ok(Value::I64(field_of(extract_moment(local, offset_secs), field)))
 }
 
 /// A 32-bit field of an interval, cut toward zero to a multiple of `step`.
@@ -234,120 +242,143 @@ fn cut_field(value: i32, step: i64) -> Result<i32> {
     cut_tick(i64::from(value), step, Cut::TowardZero).and_then(|value| i32::try_from(value).ok()).ok_or_else(overflow)
 }
 
-/// Each field is cut toward zero, as XTDB cuts it. The fields below the unit become zero.
-fn truncate_interval(value: &Value, precision: &str) -> Result<Option<Value>> {
-    use TemporalField as F;
-    let (mut months, mut days, mut clock, ticks_per_millisecond) = match value {
-        Value::IntervalYearMonth(months) => (*months, 0, 0, 1_000_000),
-        Value::IntervalDayTime { days, milliseconds } => (0, *days, i64::from(*milliseconds), 1),
-        Value::IntervalMonthDayMicro { months, days, nanoseconds }
-        | Value::IntervalMonthDayNano { months, days, nanoseconds } => (*months, *days, *nanoseconds, 1_000_000),
-        _ => return Ok(None),
-    };
-    let field = field_named(precision);
+fn interval_month_field(field: Option<TemporalField>) -> Option<IntervalMonthField> {
     match field {
-        Some(F::Millennium | F::Century | F::Decade | F::Year | F::Quarter | F::Month) => {
-            let quantum = match field {
-                Some(F::Millennium) => 12_000,
-                Some(F::Century) => 1_200,
-                Some(F::Decade) => 120,
-                Some(F::Year) => 12,
-                Some(F::Quarter) => 3,
-                _ => 1,
-            };
-            months = cut_field(months, quantum)?;
-            days = 0;
-            clock = 0;
-        }
-        Some(F::Week) => { days = cut_field(days, 7)?; clock = 0; }
-        Some(F::Day) => clock = 0,
-        _ => {
-            let millis = match field {
-                Some(F::Hour) => 3_600_000,
-                Some(F::Minute) => 60_000,
-                Some(F::Second) => 1_000,
-                Some(F::Millisecond) => 1,
-                Some(F::Microsecond) => 0,
-                _ => return Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC interval precision: {precision}"))),
-            };
-            let quantum = if millis == 0 { (ticks_per_millisecond / 1_000).max(1) } else { millis * ticks_per_millisecond };
-            clock = cut_tick(clock, quantum, Cut::TowardZero).ok_or_else(overflow)?;
-        }
+        Some(TemporalField::Millennium) => Some(IntervalMonthField::Millennium),
+        Some(TemporalField::Century) => Some(IntervalMonthField::Century),
+        Some(TemporalField::Decade) => Some(IntervalMonthField::Decade),
+        Some(TemporalField::Year) => Some(IntervalMonthField::Year),
+        Some(TemporalField::Quarter) => Some(IntervalMonthField::Quarter),
+        Some(TemporalField::Month) => Some(IntervalMonthField::Month),
+        _ => None,
     }
-    Ok(Some(match value {
+}
+
+fn interval_clock_millis(field: Option<TemporalField>, precision: &str) -> Result<i64> {
+    match field {
+        Some(TemporalField::Hour) => Ok(3_600_000),
+        Some(TemporalField::Minute) => Ok(60_000),
+        Some(TemporalField::Second) => Ok(1_000),
+        Some(TemporalField::Millisecond) => Ok(1),
+        Some(TemporalField::Microsecond) => Ok(0),
+        _ => Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC interval precision: {precision}"))),
+    }
+}
+
+fn rebuild_interval(template: &Value, months: i32, days: i32, clock: i64) -> Value {
+    match template {
         Value::IntervalYearMonth(_) => Value::IntervalYearMonth(months),
         Value::IntervalDayTime { .. } => Value::IntervalDayTime { days, milliseconds: clock as i32 },
         Value::IntervalMonthDayMicro { .. } => Value::IntervalMonthDayMicro { months, days, nanoseconds: clock },
         _ => Value::IntervalMonthDayNano { months, days, nanoseconds: clock },
-    }))
+    }
 }
 
-fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+fn unpack_interval(value: &Value) -> Option<(i32, i32, i64, i64)> {
+    match value {
+        Value::IntervalYearMonth(m) => Some((*m, 0, 0, 1_000_000)),
+        Value::IntervalDayTime { days, milliseconds } => Some((0, *days, i64::from(*milliseconds), 1)),
+        Value::IntervalMonthDayMicro { months, days, nanoseconds }
+        | Value::IntervalMonthDayNano { months, days, nanoseconds } => Some((*months, *days, *nanoseconds, 1_000_000)),
+        _ => None,
+    }
+}
+
+/// Each field is cut toward zero, as XTDB cuts it. The fields below the unit become zero.
+fn truncate_interval(value: &Value, precision: &str) -> Result<Option<Value>> {
+    let Some((mut months, mut days, mut clock, ticks_per_ms)) = unpack_interval(value) else {
+        return Ok(None);
+    };
+    let field = field_named(precision);
+    if let Some(mf) = interval_month_field(field) {
+        months = cut_field(months, temporal_step::interval_month_quantum(mf))?;
+        (days, clock) = (0, 0);
+    } else if matches!(field, Some(TemporalField::Week)) {
+        days = cut_field(days, 7)?;
+        clock = 0;
+    } else if matches!(field, Some(TemporalField::Day)) {
+        clock = 0;
+    } else {
+        let quantum = temporal_step::interval_clock_quantum(interval_clock_millis(field, precision)?, ticks_per_ms);
+        clock = cut_tick(clock, quantum, Cut::TowardZero).ok_or_else(overflow)?;
+    }
+    Ok(Some(rebuild_interval(value, months, days, clock)))
+}
+
+fn truncate_subsecond_timestamp(source: &Value, field: Option<TemporalField>) -> Result<Option<Value>> {
+    let Value::Timestamp { value, unit, timezone, .. } = source else { return Ok(None); };
+    let fraction = match field {
+        Some(TemporalField::Millisecond) => 1_000,
+        Some(TemporalField::Microsecond) => 1_000_000,
+        _ => return Ok(None),
+    };
+    let quantum = temporal_step::trunc_fraction_quantum(unit.units_per_second(), fraction);
+    let cut = cut_tick(*value, quantum, Cut::Before).ok_or_else(overflow)?;
+    Value::timestamp(cut, *unit, timezone.clone()).map(Some)
+}
+
+fn date_trunc_zone(args: &[Value], source: &Value, ctx: &EvalContext<'_>) -> Result<ZoneId> {
+    match args.get(2) {
+        Some(Value::Utf8(z)) => ZoneId::parse(z),
+        None => source_zone(source, ctx),
+        _ => Err(time_err("DATE_TRUNC timezone must be text")),
+    }
+}
+
+fn trunc_first_day(year: i64, month: u8) -> Result<CivilDateTime> {
+    CivilDate::from_ymd(i32::try_from(year).map_err(|_| overflow())?, month, 1).map(CivilDateTime::midnight)
+}
+
+fn trunc_within_day(local: CivilDateTime, nanos: i64) -> Result<CivilDateTime> {
+    let cut = cut_tick(local.nano_of_day() as i64, nanos, Cut::Before).ok_or_else(overflow)?;
+    CivilDateTime::new(local.date(), cut as u64)
+}
+
+fn trunc_week_field(local: CivilDateTime, source: &Value) -> Result<CivilDateTime> {
+    let back = i64::from(local.date().iso_day_of_week() - 1);
+    if source.logical_type() == LogicalType::Scalar(ScalarType::DateDay) {
+        i32::try_from(local.date().epoch_day() - back).map_err(|_| overflow())?;
+    }
+    Ok(CivilDateTime::midnight(local.date().plus_days(-back)?))
+}
+
+fn trunc_year_scale_field(field: TemporalField, year: i32, month: u8) -> Result<Option<CivilDateTime>> {
     use TemporalField as F;
-    if args.iter().any(is_null) {
-        return Ok(Value::Null);
+    match field {
+        F::Millennium => trunc_first_day(age_start(year, 1_000), 1).map(Some),
+        F::Century => trunc_first_day(age_start(year, 100), 1).map(Some),
+        F::Decade => trunc_first_day(decade_of(year) * 10, 1).map(Some),
+        F::Year => trunc_first_day(i64::from(year), 1).map(Some),
+        F::Quarter => trunc_first_day(i64::from(year), quarter_start(month)).map(Some),
+        F::Month => trunc_first_day(i64::from(year), month).map(Some),
+        _ => Ok(None),
     }
-    let (Some(Value::Utf8(precision)), Some(source)) = (args.first(), args.get(1)) else {
-        return Err(time_err("DATE_TRUNC expects (text, temporal[, timezone])"));
-    };
-    let precision = precision.to_ascii_lowercase();
-    if let Some(result) = truncate_interval(source, &precision)? { return Ok(result); }
-    let field = field_named(&precision);
-    if let Value::Timestamp { value, unit, timezone, .. } = source {
-        let fraction = match field {
-            Some(F::Millisecond) => Some(1_000),
-            Some(F::Microsecond) => Some(1_000_000),
-            _ => None,
-        };
-        if let Some(fraction) = fraction {
-            let quantum = (unit.units_per_second() / fraction).max(1);
-            let value = cut_tick(*value, quantum, Cut::Before).ok_or_else(overflow)?;
-            return Value::timestamp(value, *unit, timezone.clone());
-        }
-    }
-    let zone = match args.get(2) {
-        Some(Value::Utf8(z)) => ZoneId::parse(z)?,
-        None => match source {
-            Value::Timestamp { timezone: Some(zone), .. } => ZoneId::parse(zone)?,
-            _ => ctx.timezone,
-        },
-        _ => return Err(time_err("DATE_TRUNC timezone must be text")),
-    };
-    let (local, _) = to_civil_datetime(source, zone)?;
+}
+
+fn trunc_calendar_field(field: Option<TemporalField>, local: CivilDateTime, source: &Value) -> Result<Option<CivilDateTime>> {
+    let Some(field) = field else { return Ok(None); };
     let (year, month, _) = local.date().ymd();
-    let within_day = |nanos: i64| {
-        let cut = cut_tick(local.nano_of_day() as i64, nanos, Cut::Before).ok_or_else(overflow)?;
-        CivilDateTime::new(local.date(), cut as u64)
-    };
+    if let Some(dt) = trunc_year_scale_field(field, year, month)? { return Ok(Some(dt)); }
+    match field {
+        TemporalField::Week => trunc_week_field(local, source).map(Some),
+        TemporalField::Day => Ok(Some(CivilDateTime::midnight(local.date()))),
+        _ => Ok(None),
+    }
+}
 
-    let first_day = |year: i64, month| {
-        CivilDate::from_ymd(i32::try_from(year).map_err(|_| overflow())?, month, 1).map(CivilDateTime::midnight)
-    };
+fn trunc_clock_field(field: Option<TemporalField>, local: CivilDateTime, precision: &str) -> Result<CivilDateTime> {
+    use TemporalField as F;
+    match field {
+        Some(F::Hour) => trunc_within_day(local, 3_600_000_000_000),
+        Some(F::Minute) => trunc_within_day(local, 60_000_000_000),
+        Some(F::Second) => trunc_within_day(local, 1_000_000_000),
+        Some(F::Millisecond) => trunc_within_day(local, 1_000_000),
+        Some(F::Microsecond) => trunc_within_day(local, 1_000),
+        _ => Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC precision: {precision}"))),
+    }
+}
 
-    // As EXTRACT counts them: the century of 2026 starts in 2001. XTDB cuts the number of the year, which gives 2000.
-    let truncated = match field {
-        Some(F::Millennium) => first_day(age_start(year, 1_000), 1)?,
-        Some(F::Century) => first_day(age_start(year, 100), 1)?,
-        Some(F::Decade) => first_day(decade_of(year) * 10, 1)?,
-        Some(F::Year) => first_day(i64::from(year), 1)?,
-        Some(F::Quarter) => first_day(i64::from(year), quarter_start(month))?,
-        Some(F::Month) => first_day(i64::from(year), month)?,
-        Some(F::Week) => {
-            let back = i64::from(local.date().iso_day_of_week() - 1);
-            if source.logical_type() == LogicalType::Scalar(ScalarType::DateDay) {
-                i32::try_from(local.date().epoch_day() - back).map_err(|_| overflow())?;
-            }
-            CivilDateTime::midnight(local.date().plus_days(-back)?)
-        }
-        Some(F::Day) => CivilDateTime::midnight(local.date()),
-        Some(F::Hour) => within_day(3_600_000_000_000)?,
-        Some(F::Minute) => within_day(60_000_000_000)?,
-        Some(F::Second) => within_day(1_000_000_000)?,
-        Some(F::Millisecond) => within_day(1_000_000)?,
-        Some(F::Microsecond) => within_day(1_000)?,
-        _ => return Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC precision: {precision}"))),
-    };
-
+fn rebuild_truncated_temporal(source: &Value, truncated: CivilDateTime, zone: ZoneId) -> Result<Value> {
     match source {
         Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
             let unit = match source.logical_type() {
@@ -364,24 +395,38 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         }
         Value::Timestamp { value, unit, timezone, .. } => {
             let per_sec = unit.units_per_second();
-            let ticks = if timezone.is_some() {
+            let (secs, nanos) = if timezone.is_some() {
                 let offset = zone.offset_at(value.div_euclid(per_sec))?;
                 let inst = zone.resolve_local(truncated, Some(offset))?;
-                inst.seconds()
-                    .checked_mul(per_sec)
-                    .and_then(|s| s.checked_add(i64::from(inst.nanos()) / (1_000_000_000 / per_sec)))
-                    .ok_or_else(overflow)?
+                (inst.seconds(), inst.nanos())
             } else {
-                truncated
-                    .epoch_second()
-                    .checked_mul(per_sec)
-                    .and_then(|s| s.checked_add(i64::from(truncated.nano()) / (1_000_000_000 / per_sec)))
-                    .ok_or_else(overflow)?
+                (truncated.epoch_second(), truncated.nano())
             };
+            let ticks = secs.checked_mul(per_sec)
+                .and_then(|s| s.checked_add(i64::from(nanos) / (1_000_000_000 / per_sec)))
+                .ok_or_else(overflow)?;
             Value::timestamp(ticks, *unit, timezone.clone())
         }
         _ => Err(time_err("DATE_TRUNC requires date or timestamp")),
     }
+}
+
+fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) { return Ok(Value::Null); }
+    let (Some(Value::Utf8(precision)), Some(source)) = (args.first(), args.get(1)) else {
+        return Err(time_err("DATE_TRUNC expects (text, temporal[, timezone])"));
+    };
+    let precision = precision.to_ascii_lowercase();
+    if let Some(result) = truncate_interval(source, &precision)? { return Ok(result); }
+    let field = field_named(&precision);
+    if let Some(result) = truncate_subsecond_timestamp(source, field)? { return Ok(result); }
+    let zone = date_trunc_zone(args, source, ctx)?;
+    let (local, _) = to_civil_datetime(source, zone)?;
+    let truncated = match trunc_calendar_field(field, local, source)? {
+        Some(dt) => dt,
+        None => trunc_clock_field(field, local, &precision)?,
+    };
+    rebuild_truncated_temporal(source, truncated, zone)
 }
 
 /// A stride's clock resolution and calendar components. The same stride
@@ -396,15 +441,19 @@ fn bin_stride_type(ty: &LogicalType) -> Option<TimeUnit> {
     }
 }
 
+fn strip_maybe(ty: &LogicalType) -> LogicalType {
+    match ty {
+        LogicalType::Maybe(inner) => inner.as_ref().clone(),
+        ty => ty.clone(),
+    }
+}
+
 fn date_bin_type(args: &[LogicalType]) -> Result<LogicalType> {
     if args.contains(&LogicalType::Nothing) { return Ok(LogicalType::Nothing); }
     if args.contains(&LogicalType::Null) { return Ok(LogicalType::Null); }
-    let nonnull = |ty: &LogicalType| match ty {
-        LogicalType::Maybe(inner) => inner.as_ref().clone(),
-        ty => ty.clone(),
-    };
-    let stride = bin_stride_type(&nonnull(super::operand(args, 0)?)).ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
-    let origin = args.get(2).map(nonnull).unwrap_or_else(tstz_ty);
+    let stride = bin_stride_type(&strip_maybe(super::operand(args, 0)?))
+        .ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
+    let origin = match args.get(2) { Some(ty) => strip_maybe(ty), None => tstz_ty() };
     let (unit, timezone) = match origin {
         LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => (unit.max(stride), timezone),
         LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli) => (stride, None),
@@ -443,6 +492,21 @@ fn bin_stride_parts(stride: &Value) -> Result<(i32, i32, i128)> {
     })
 }
 
+fn bin_stride_nanos(stride: &Value) -> Result<(TimeUnit, i128)> {
+    let stride_unit = bin_stride_type(&stride.logical_type())
+        .ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
+    let (months, days, nanos) = bin_stride_parts(stride)?;
+    if months != 0 {
+        return Err(Anomaly::from_code(
+            crate::errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS,
+            "Cannot convert the stride's month component to a fixed number of ticks",
+        ));
+    }
+    let stride_nanos = i128::from(days) * 86_400_000_000_000 + nanos;
+    positive_stride(stride_nanos)?;
+    Ok((stride_unit, stride_nanos))
+}
+
 /// The start of the bin that holds the source, at or before it, exact to the nanosecond. A day of the stride has 24 hours in
 /// every zone, so the bins have one width.
 fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -451,26 +515,19 @@ fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         return Err(time_err("DATE_BIN expects (stride, source[, origin])"));
     };
     let default_origin = Value::instant(0, TimeUnit::Microsecond, "UTC");
-    let origin = args.get(2).unwrap_or(&default_origin);
+    let origin = match args.get(2) { Some(o) => o, None => &default_origin };
     let (source_unit, source_zone) = bin_coordinate(source)?;
     let (origin_unit, origin_zone) = bin_coordinate(origin)?;
-    let localize = (source_zone.is_some() != origin_zone.is_some()).then_some(&ctx.timezone);
+    let localize = temporal_step::date_bin_localize_needed(source_zone.is_some(), origin_zone.is_some())
+        .then_some(&ctx.timezone);
     let nanos_per = |unit: TimeUnit| i128::from(1_000_000_000 / unit.units_per_second());
     let source_nanos = i128::from(bin_ticks(source, source_unit, localize)?) * nanos_per(source_unit);
     let compared_origin = i128::from(bin_ticks(origin, origin_unit, localize)?) * nanos_per(origin_unit);
-
-    let stride_unit = bin_stride_type(&stride.logical_type()).ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
+    let (stride_unit, stride_nanos) = bin_stride_nanos(stride)?;
     let output_unit = if origin.date_days().is_some() { stride_unit } else { origin_unit.max(stride_unit) };
-    let (months, days, nanos) = bin_stride_parts(stride)?;
-    if months != 0 {
-        return Err(Anomaly::from_code(crate::errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS, "Cannot convert the stride's month component to a fixed number of ticks"));
-    }
-    let stride_nanos = i128::from(days) * 86_400_000_000_000 + nanos;
-    positive_stride(stride_nanos)?;
     let shift = bin_start(source_nanos, compared_origin, stride_nanos) - compared_origin;
     let origin_nanos = i128::from(bin_ticks(origin, origin_unit, None)?) * nanos_per(origin_unit);
-    let ticks = (origin_nanos + shift).div_euclid(nanos_per(output_unit));
-    let value = i64::try_from(ticks).map_err(|_| overflow())?;
+    let value = i64::try_from((origin_nanos + shift).div_euclid(nanos_per(output_unit))).map_err(|_| overflow())?;
     Value::timestamp(value, output_unit, origin_zone.map(str::to_owned))
 }
 
@@ -490,10 +547,10 @@ fn eval_integer_date_bin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value
 }
 
 fn positive_stride(stride: i128) -> Result<()> {
-    match stride {
-        0 => Err(Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "DATE_BIN stride is zero")),
-        ..0 => Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "DATE_BIN stride must be greater than zero")),
-        _ => Ok(()),
+    match temporal_step::positive_stride_verdict(stride) {
+        StrideVerdict::Zero => Err(Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "DATE_BIN stride is zero")),
+        StrideVerdict::Negative => Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "DATE_BIN stride must be greater than zero")),
+        StrideVerdict::Positive => Ok(()),
     }
 }
 
@@ -506,21 +563,9 @@ fn age_type(args: &[LogicalType]) -> Result<LogicalType> {
     Ok(if args.iter().any(LogicalType::nullable) { ty.maybe() } else { ty })
 }
 
-fn eval_age(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    if args.iter().any(is_null) { return Ok(Value::Null); }
-    let today;
-    let (end, start) = match args {
-        [end, start] => (end, start),
-        [start] => { today = eval_current_date(&[], ctx)?; (&today, start) }
-        _ => return Err(time_err("AGE expects 1 or 2 arguments")),
-    };
-    let nanos = [end, start].into_iter().any(|value| matches!(value, Value::Timestamp { unit: TimeUnit::Nanosecond, .. }));
-    let local = |value| to_civil_datetime(value, ctx.timezone).map(|(local, _)| local);
-    let end = local(end)?;
-    let start = local(start)?;
-    let (ey, em, ed) = end.date().ymd();
-    let (sy, sm, sd) = start.date().ymd();
-    let (before_year, before_month) = if em == 1 { (ey - 1, 12) } else { (ey, em - 1) };
+fn compute_age_parts(end: CivilDateTime, start: CivilDateTime) -> Result<(i32, i32, i64)> {
+    let ((ey, em, ed), (sy, sm, sd)) = (end.date().ymd(), start.date().ymd());
+    let (before_year, before_month) = temporal_step::age_prev_month(ey, em);
     let Age { months, days, nanos: clock } = age(Apart {
         months: (i64::from(ey) - i64::from(sy)) * 12 + i64::from(em) - i64::from(sm),
         start_day: i64::from(sd),
@@ -530,8 +575,21 @@ fn eval_age(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         month_before: i64::from(CivilDate::month_length(before_year, before_month)),
         end_month: i64::from(CivilDate::month_length(ey, em)),
     });
-    let months = i32::try_from(months).map_err(|_| overflow())?;
-    let days = i32::try_from(days).map_err(|_| overflow())?;
+    Ok((i32::try_from(months).map_err(|_| overflow())?, i32::try_from(days).map_err(|_| overflow())?, clock))
+}
+
+fn eval_age(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) { return Ok(Value::Null); }
+    let today;
+    let (end, start) = match args {
+        [end, start] => (end, start),
+        [start] => { today = eval_current_date(&[], ctx)?; (&today, start) }
+        _ => return Err(time_err("AGE expects 1 or 2 arguments")),
+    };
+    let nanos = [end, start].into_iter().any(|v| matches!(v, Value::Timestamp { unit: TimeUnit::Nanosecond, .. }));
+    let (end_dt, _) = to_civil_datetime(end, ctx.timezone)?;
+    let (start_dt, _) = to_civil_datetime(start, ctx.timezone)?;
+    let (months, days, clock) = compute_age_parts(end_dt, start_dt)?;
     Ok(if nanos {
         Value::IntervalMonthDayNano { months, days, nanoseconds: clock }
     } else {
@@ -539,52 +597,55 @@ fn eval_age(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     })
 }
 
+fn range_bin_coordinate(value: &Value, ctx: &EvalContext<'_>) -> Result<i128> {
+    if let Some(day) = value.date_days() {
+        return crate::cast::date_timestamp_ticks(day, TimeUnit::Microsecond, Some(&ctx.timezone))
+            .map(|micros| i128::from(micros) * 1_000);
+    }
+    let Value::Timestamp { value, unit, timezone, .. } = value else {
+        return Err(time_err("RANGE_BINS bounds and origin must be dates or timestamps"));
+    };
+    let hz = unit.units_per_second();
+    if timezone.is_some() {
+        return Ok(i128::from(*value) * i128::from(1_000_000_000 / hz));
+    }
+    let local = CivilDateTime::from_epoch_second(value.div_euclid(hz), (value.rem_euclid(hz) * (1_000_000_000 / hz)) as u32)?;
+    let instant = ctx.timezone.resolve_local(local, None)?;
+    Ok(i128::from(instant.seconds()) * 1_000_000_000 + i128::from(instant.nanos()))
+}
+
+fn range_bin_stride_micros(stride: &Value) -> Result<i64> {
+    let (months, days, nanos) = bin_stride_parts(stride)?;
+    if months != 0 {
+        return Err(Anomaly::from_code(
+            crate::errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS,
+            "RANGE_BINS requires a stride without months",
+        ));
+    }
+    let total = i128::from(days) * 86_400_000_000_000 + nanos;
+    if total <= 0 || total % 1_000 != 0 {
+        return Err(time_err("RANGE_BINS requires a positive stride in whole microseconds"));
+    }
+    temporal_step::range_bins_stride_micros(total).ok_or_else(overflow)
+}
+
 /// The bins of one width over a range, each with the share of the range that it holds, exact to the nanosecond. A bin
 /// starts and ends at a whole microsecond, so a stride or an origin inside one is refused.
 fn eval_range_bins(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    if args.iter().any(is_null) {
-        return Ok(Value::Null);
-    }
+    if args.iter().any(is_null) { return Ok(Value::Null); }
     let (stride, from, to, origin) = match args {
         [stride, from, to] => (stride, from, to, None),
         [stride, from, to, origin] => (stride, from, to, Some(origin)),
         _ => return Err(time_err("RANGE_BINS expects a stride, two bounds and an optional origin")),
     };
-    let (months, days, nanos) = bin_stride_parts(stride)?;
-    if months != 0 {
-        return Err(Anomaly::from_code(crate::errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS,
-            "RANGE_BINS requires a stride without months"));
-    }
-    let nanos = i128::from(days) * 86_400_000_000_000 + nanos;
-    if nanos <= 0 || nanos % 1_000 != 0 {
-        return Err(time_err("RANGE_BINS requires a positive stride in whole microseconds"));
-    }
-    let stride = i64::try_from(nanos / 1_000).map_err(|_| overflow())?;
-    let coordinate = |value: &Value| {
-        if let Some(day) = value.date_days() {
-            return crate::cast::date_timestamp_ticks(day, TimeUnit::Microsecond, Some(&ctx.timezone))
-                .map(|micros| i128::from(micros) * 1_000);
-        }
-        let Value::Timestamp { value, unit, timezone, .. } = value else {
-            return Err(time_err("RANGE_BINS bounds and origin must be dates or timestamps"));
-        };
-        let hz = unit.units_per_second();
-        if timezone.is_some() {
-            return Ok(i128::from(*value) * i128::from(1_000_000_000 / hz));
-        }
-        let seconds = value.div_euclid(hz);
-        let nanos = (value.rem_euclid(hz) * (1_000_000_000 / hz)) as u32;
-        let local = CivilDateTime::from_epoch_second(seconds, nanos)?;
-        let instant = ctx.timezone.resolve_local(local, None)?;
-        Ok(i128::from(instant.seconds()) * 1_000_000_000 + i128::from(instant.nanos()))
-    };
-    let from = coordinate(from)?;
-    let to = coordinate(to)?;
-    let origin = origin.map(coordinate).transpose()?.unwrap_or(0);
-    if origin % 1_000 != 0 {
+    let stride = range_bin_stride_micros(stride)?;
+    let from = range_bin_coordinate(from, ctx)?;
+    let to = range_bin_coordinate(to, ctx)?;
+    let origin_nanos = match origin { Some(o) => range_bin_coordinate(o, ctx)?, None => 0 };
+    if origin_nanos % 1_000 != 0 {
         return Err(time_err("RANGE_BINS requires an origin at a whole microsecond"));
     }
-    let origin = i64::try_from(origin / 1_000).map_err(|_| overflow())?;
+    let origin = temporal_step::range_bins_origin_micros(origin_nanos).ok_or_else(overflow)?;
     rtdb_value::list_value::ListValue::time_bins(from, to, stride, origin).map(Value::List)
 }
 
@@ -594,8 +655,7 @@ fn eval_epoch_nanos_be(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> 
     let Value::Timestamp { value, unit, .. } = a else {
         return Err(time_err("epoch_nanos_be requires timestamp input"));
     };
-    let nanos = i128::from(*value) * (1_000_000_000 / i128::from(unit.units_per_second()));
-    let nanos = i64::try_from(nanos).map_err(|_| overflow())?;
+    let nanos = temporal_step::epoch_nanos_checked(*value, unit.units_per_second()).ok_or_else(overflow)?;
     Ok(Value::Binary(nanos.to_be_bytes().to_vec()))
 }
 
@@ -613,110 +673,78 @@ fn ts_local_ty() -> LogicalType {
     })
 }
 
-pub fn defs() -> Vec<FunctionDef> {
+fn eval_at_time_zone(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [ts, zone] = args else { return Err(time_err("AT TIME ZONE expects 2 arguments")); };
+    if is_null(ts) || is_null(zone) { return Ok(Value::Null); }
+    let Value::Utf8(z) = zone else { return Err(time_err("AT TIME ZONE requires text zone")); };
+    let target = match ts {
+        Value::Timestamp { unit, timezone: Some(_), .. } => {
+            crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Local, precision: None }
+        }
+        Value::Timestamp { unit, timezone: None, .. } => {
+            crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Explicit(z.clone()), precision: None }
+        }
+        _ => return Err(time_err("AT TIME ZONE requires a timestamp operand")),
+    };
+    let zctx = crate::context::EvalContext { timezone: rtdb_value::zone::ZoneId::parse(z)?, ..*ctx };
+    crate::CastPlan::plan(&ts.logical_type(), &target)?.apply_value(ts, &zctx)
+}
+
+fn clock_defs() -> Vec<FunctionDef> {
+    let time_ty = LogicalType::Scalar(ScalarType::Time { unit: TimeUnit::Microsecond, bit_width: 64 });
     vec![
         FunctionDef {
             id: ScalarId::CurrentTimestamp,
             names: Nameable::with_aliases("current_timestamp", &["now", "transaction_timestamp", "statement_timestamp"]),
             body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([]),
-                    result: ResultRule::Fixed(tstz_ty()),
-                    kernel: Kernel::Elementwise(eval_current_timestamp),
-                    volatility: Volatility::Stable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Int]),
-                    result: ResultRule::Fixed(tstz_ty()),
-                    kernel: Kernel::Elementwise(eval_current_timestamp),
-                    volatility: Volatility::Stable,
-                },
+                ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(tstz_ty()), kernel: Kernel::Elementwise(eval_current_timestamp), volatility: Volatility::Stable },
+                ComputeOverload { params: Params::fixed([TypePattern::Int]), result: ResultRule::Fixed(tstz_ty()), kernel: Kernel::Elementwise(eval_current_timestamp), volatility: Volatility::Stable },
             ]),
         },
         FunctionDef {
             id: ScalarId::CurrentDate,
             names: Nameable::named("current_date"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([]),
-                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::DateDay)),
-                kernel: Kernel::Elementwise(eval_current_date),
-                volatility: Volatility::Stable,
-            }]),
+            body: Body::Compute(vec![ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::DateDay)), kernel: Kernel::Elementwise(eval_current_date), volatility: Volatility::Stable }]),
         },
         FunctionDef {
             id: ScalarId::CurrentTime,
             names: Nameable::named("current_time"),
             body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([]),
-                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Time { unit: TimeUnit::Microsecond, bit_width: 64 })),
-                    kernel: Kernel::Elementwise(eval_current_time),
-                    volatility: Volatility::Stable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Int]),
-                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Time { unit: TimeUnit::Microsecond, bit_width: 64 })),
-                    kernel: Kernel::Elementwise(eval_current_time),
-                    volatility: Volatility::Stable,
-                },
+                ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(time_ty.clone()), kernel: Kernel::Elementwise(eval_current_time), volatility: Volatility::Stable },
+                ComputeOverload { params: Params::fixed([TypePattern::Int]), result: ResultRule::Fixed(time_ty.clone()), kernel: Kernel::Elementwise(eval_current_time), volatility: Volatility::Stable },
             ]),
         },
         FunctionDef {
             id: ScalarId::CurrentTimezone,
             names: Nameable::named("current_timezone"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([]),
-                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)),
-                kernel: Kernel::Elementwise(eval_current_timezone),
-                volatility: Volatility::Stable,
-            }]),
+            body: Body::Compute(vec![ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Utf8)), kernel: Kernel::Elementwise(eval_current_timezone), volatility: Volatility::Stable }]),
         },
         FunctionDef {
             id: ScalarId::LocalDate,
             names: Nameable::with_aliases("local_date", &["localdate"]),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([]),
-                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::DateDay)),
-                kernel: Kernel::Elementwise(eval_current_date),
-                volatility: Volatility::Stable,
-            }]),
+            body: Body::Compute(vec![ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::DateDay)), kernel: Kernel::Elementwise(eval_current_date), volatility: Volatility::Stable }]),
         },
         FunctionDef {
             id: ScalarId::LocalTime,
             names: Nameable::with_aliases("local_time", &["localtime"]),
             body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([]),
-                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Time { unit: TimeUnit::Microsecond, bit_width: 64 })),
-                    kernel: Kernel::Elementwise(eval_local_time),
-                    volatility: Volatility::Stable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Int]),
-                    result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Time { unit: TimeUnit::Microsecond, bit_width: 64 })),
-                    kernel: Kernel::Elementwise(eval_local_time),
-                    volatility: Volatility::Stable,
-                },
+                ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(time_ty.clone()), kernel: Kernel::Elementwise(eval_local_time), volatility: Volatility::Stable },
+                ComputeOverload { params: Params::fixed([TypePattern::Int]), result: ResultRule::Fixed(time_ty), kernel: Kernel::Elementwise(eval_local_time), volatility: Volatility::Stable },
             ]),
         },
         FunctionDef {
             id: ScalarId::LocalTimestamp,
             names: Nameable::with_aliases("local_timestamp", &["localtimestamp"]),
             body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([]),
-                    result: ResultRule::Fixed(ts_local_ty()),
-                    kernel: Kernel::Elementwise(eval_local_timestamp),
-                    volatility: Volatility::Stable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Int]),
-                    result: ResultRule::Fixed(ts_local_ty()),
-                    kernel: Kernel::Elementwise(eval_local_timestamp),
-                    volatility: Volatility::Stable,
-                },
+                ComputeOverload { params: Params::fixed([]), result: ResultRule::Fixed(ts_local_ty()), kernel: Kernel::Elementwise(eval_local_timestamp), volatility: Volatility::Stable },
+                ComputeOverload { params: Params::fixed([TypePattern::Int]), result: ResultRule::Fixed(ts_local_ty()), kernel: Kernel::Elementwise(eval_local_timestamp), volatility: Volatility::Stable },
             ]),
         },
+    ]
+}
+
+fn extract_and_trunc_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::Extract,
             names: Nameable::named("extract"),
@@ -733,66 +761,31 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::DateTrunc,
             names: Nameable::named("date_trunc"),
             body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Temporal]),
-                    result: ResultRule::SameAsArg(1),
-                    kernel: Kernel::Elementwise(eval_date_trunc),
-                    volatility: Volatility::Stable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Interval]),
-                    result: ResultRule::SameAsArg(1),
-                    kernel: Kernel::Elementwise(eval_date_trunc),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::ZonedTimestamp, TypePattern::Text]),
-                    result: ResultRule::SameAsArg(1),
-                    kernel: Kernel::Elementwise(eval_date_trunc),
-                    volatility: Volatility::Immutable,
-                },
+                ComputeOverload { params: Params::fixed([TypePattern::Text, TypePattern::Temporal]), result: ResultRule::SameAsArg(1), kernel: Kernel::Elementwise(eval_date_trunc), volatility: Volatility::Stable },
+                ComputeOverload { params: Params::fixed([TypePattern::Text, TypePattern::Interval]), result: ResultRule::SameAsArg(1), kernel: Kernel::Elementwise(eval_date_trunc), volatility: Volatility::Immutable },
+                ComputeOverload { params: Params::fixed([TypePattern::Text, TypePattern::ZonedTimestamp, TypePattern::Text]), result: ResultRule::SameAsArg(1), kernel: Kernel::Elementwise(eval_date_trunc), volatility: Volatility::Immutable },
             ]),
         },
+    ]
+}
+
+fn bin_and_age_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::DateBin,
             names: Nameable::named("date_bin"),
             body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Temporal]),
-                    result: ResultRule::Derived(date_bin_type),
-                    kernel: Kernel::Elementwise(eval_date_bin),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Temporal, TypePattern::Temporal]),
-                    result: ResultRule::Derived(date_bin_type),
-                    kernel: Kernel::Elementwise(eval_date_bin),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Int, TypePattern::Int, TypePattern::Int]),
-                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I64)),
-                    kernel: Kernel::Elementwise(eval_integer_date_bin),
-                    volatility: Volatility::Immutable,
-                },
+                ComputeOverload { params: Params::fixed([TypePattern::Any, TypePattern::Temporal]), result: ResultRule::Derived(date_bin_type), kernel: Kernel::Elementwise(eval_date_bin), volatility: Volatility::Immutable },
+                ComputeOverload { params: Params::fixed([TypePattern::Any, TypePattern::Temporal, TypePattern::Temporal]), result: ResultRule::Derived(date_bin_type), kernel: Kernel::Elementwise(eval_date_bin), volatility: Volatility::Immutable },
+                ComputeOverload { params: Params::fixed([TypePattern::Int, TypePattern::Int, TypePattern::Int]), result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I64)), kernel: Kernel::Elementwise(eval_integer_date_bin), volatility: Volatility::Immutable },
             ]),
         },
         FunctionDef {
             id: ScalarId::Age,
             names: Nameable::named("age"),
             body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Temporal]),
-                    result: ResultRule::Derived(age_type),
-                    kernel: Kernel::Elementwise(eval_age),
-                    volatility: Volatility::Stable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Temporal, TypePattern::Temporal]),
-                    result: ResultRule::Derived(age_type),
-                    kernel: Kernel::Elementwise(eval_age),
-                    volatility: Volatility::Stable,
-                },
+                ComputeOverload { params: Params::fixed([TypePattern::Temporal]), result: ResultRule::Derived(age_type), kernel: Kernel::Elementwise(eval_age), volatility: Volatility::Stable },
+                ComputeOverload { params: Params::fixed([TypePattern::Temporal, TypePattern::Temporal]), result: ResultRule::Derived(age_type), kernel: Kernel::Elementwise(eval_age), volatility: Volatility::Stable },
             ]),
         },
         FunctionDef {
@@ -821,26 +814,18 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Timestamp, TypePattern::Text]),
                 result: ResultRule::FixedNullable(ts_local_ty()),
-                kernel: Kernel::Elementwise(|args, ctx| {
-                    let [ts, zone] = args else { return Err(time_err("AT TIME ZONE expects 2 arguments")); };
-                    if is_null(ts) || is_null(zone) { return Ok(Value::Null); }
-                    let Value::Utf8(z) = zone else { return Err(time_err("AT TIME ZONE requires text zone")); };
-                    let target = match ts {
-                        Value::Timestamp { unit, timezone: Some(_), .. } => {
-                            crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Local, precision: None }
-                        }
-                        Value::Timestamp { unit, timezone: None, .. } => {
-                            crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Explicit(z.clone()), precision: None }
-                        }
-                        _ => return Err(time_err("AT TIME ZONE requires a timestamp operand")),
-                    };
-                    let zctx = crate::context::EvalContext { timezone: rtdb_value::zone::ZoneId::parse(z)?, ..*ctx };
-                    crate::CastPlan::plan(&ts.logical_type(), &target)?.apply_value(ts, &zctx)
-                }),
+                kernel: Kernel::Elementwise(eval_at_time_zone),
                 volatility: Volatility::Immutable,
             }]),
         },
     ]
+}
+
+pub fn defs() -> Vec<FunctionDef> {
+    let mut out = clock_defs();
+    out.extend(extract_and_trunc_defs());
+    out.extend(bin_and_age_defs());
+    out
 }
 
 /// Struct element type produced by `RANGE_BINS`.

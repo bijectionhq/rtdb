@@ -26,6 +26,8 @@ pub mod errors;
 mod lawful_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod parked_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod standing_step;
 
 use bytes::Bytes;
 use rtdb_store::register::{Cell, Db, Pool};
@@ -271,7 +273,7 @@ impl ReceiptKey {
 
     pub fn suffix(&self) -> [String; 3] {
         [
-            format!("{:020}", self.issued_at_millis.max(0)),
+            format!("{:020}", standing_step::receipt_key_clamped_millis(self.issued_at_millis)),
             self.principal.clone(),
             self.key.clone(),
         ]
@@ -515,23 +517,36 @@ pub enum StandingEvent {
 }
 
 impl StandingEvent {
-    fn act(&self) -> Act {
+    fn act_service(&self) -> Option<Act> {
         match self {
-            Self::BeginSuspend { .. } => Act::BeginSuspend,
-            Self::CompleteSuspend { .. } => Act::CompleteSuspend,
-            Self::EraseWhileSuspended { .. } => Act::Erase,
-            Self::RaiseFloor { .. } | Self::PoolMove { .. } => Act::Move,
-            Self::BeginResume { .. } => Act::BeginResume,
-            Self::CompleteResume { .. } => Act::CompleteResume,
-            Self::RecordQuarantine(_) => Act::RecordQuarantine,
-            Self::Restore { .. } => Act::Restore,
-            Self::QuarantineUnseatedResume { .. } => Act::QuarantineUnseatedResume,
+            Self::BeginSuspend { .. } => Some(Act::BeginSuspend),
+            Self::CompleteSuspend { .. } => Some(Act::CompleteSuspend),
+            Self::EraseWhileSuspended { .. } => Some(Act::Erase),
+            Self::RaiseFloor { .. } | Self::PoolMove { .. } => Some(Act::Move),
+            Self::BeginResume { .. } => Some(Act::BeginResume),
+            Self::CompleteResume { .. } => Some(Act::CompleteResume),
+            Self::Restore { .. } => Some(Act::Restore),
+            _ => None,
+        }
+    }
+
+    fn act_quarantine(&self) -> Option<Act> {
+        match self {
+            Self::RecordQuarantine(_) => Some(Act::RecordQuarantine),
+            Self::QuarantineUnseatedResume { .. } => Some(Act::QuarantineUnseatedResume),
+            Self::VerifyQuarantine { .. } => Some(Act::VerifyQuarantine),
+            Self::ClearQuarantine => Some(Act::ClearQuarantine),
+            _ => None,
+        }
+    }
+
+    fn act(&self) -> Act {
+        if let Some(act) = self.act_service().or_else(|| self.act_quarantine()) { return act; }
+        match self {
             Self::WithdrawResume { .. } => Act::WithdrawResume,
-            Self::VerifyQuarantine { .. } => Act::VerifyQuarantine,
-            Self::ClearQuarantine => Act::ClearQuarantine,
             Self::RetireMove { fenced: None, .. } => Act::RetireMove,
             Self::RetireMove { fenced: Some(_), .. } => Act::TakeBack,
-            Self::End(_) => Act::End,
+            _ => Act::End,
         }
     }
 }
@@ -580,36 +595,57 @@ impl StandingRefusal {
 }
 
 impl Standing {
+    fn check_live_standing_place(&self) -> Result<()> {
+        let check = standing_step::live_standing_place_valid(
+            matches!(self, Self::Ended(_)),
+            matches!(self, Self::Live { service: Service::Suspending { .. }, .. }),
+        );
+        match check {
+            standing_step::LivePlaceCheck::Admitted => Ok(()),
+            standing_step::LivePlaceCheck::UnexpectedEnded => Err(Anomaly::from_code(
+                crate::standing::errors::STANDING_STATE,
+                "A head without an End states that its database ended",
+            )),
+            standing_step::LivePlaceCheck::UnsealedSuspension => Err(Anomaly::from_code(
+                crate::standing::errors::STANDING_STATE,
+                "The head contains an unsealed suspension",
+            )),
+        }
+    }
+
+    fn check_live_standing_covers(&self, database: Uuid, here: HeadPlace) -> Result<()> {
+        match self {
+            Self::Live { service: Service::Suspended { identity, fence, .. }, .. }
+                if !fence_covers(identity.database_id == database, fence.place(), here) =>
+            {
+                Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The suspension fence does not cover this head"))
+            }
+            Self::Live { service: Service::Resuming { identity, selected, .. }, .. }
+                if !resume_covers(identity.database_id == database, selected.cut.place(), here) =>
+            {
+                Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The pending Resume does not cover this head"))
+            }
+            Self::Live { service: Service::Serving { resumed: Some(done), .. }, .. }
+                if !standing_step::completed_resume_belongs_to_head(
+                    done.identity.database_id == database, done.completion_version, here.version,
+                ) =>
+            {
+                Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The completed Resume does not belong to this head"))
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub async fn read_live(log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> Result<Self> {
-        if matches!(&head.value, logkeeper_contract::Head::End { .. }) { return Err(Anomaly::ended()); }
+        if standing_step::live_head_is_ended(matches!(&head.value, logkeeper_contract::Head::End { .. })) {
+            return Err(Anomaly::ended());
+        }
         log.require_not_moving(head).await.map_err(rtdb_log::log_error)?;
         let control = log.control_annex(head).await.map_err(rtdb_log::log_error)?;
         let standing = Self::decode(&control)?;
         let here = HeadPlace { version: head.version.0, position: head.value.recorded().0 };
-        match &standing {
-            Self::Ended(_) => {
-                return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "A head without an End states that its database ended"));
-            }
-            Self::Live { service: Service::Suspending { .. }, .. } => {
-                return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The head contains an unsealed suspension"));
-            }
-            Self::Live { service: Service::Suspended { identity, fence, .. }, .. }
-                if !fence_covers(identity.database_id == log.database(), fence.place(), here) =>
-            {
-                return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The suspension fence does not cover this head"));
-            }
-            Self::Live { service: Service::Resuming { identity, selected, .. }, .. }
-                if !resume_covers(identity.database_id == log.database(), selected.cut.place(), here) =>
-            {
-                return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The pending Resume does not cover this head"));
-            }
-            Self::Live { service: Service::Serving { resumed: Some(done), .. }, .. }
-                if done.identity.database_id != log.database() || done.completion_version > head.version.0 =>
-            {
-                return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The completed Resume does not belong to this head"));
-            }
-            _ => {}
-        }
+        standing.check_live_standing_place()?;
+        standing.check_live_standing_covers(log.database(), here)?;
         Ok(standing)
     }
 
@@ -623,8 +659,8 @@ impl Standing {
     /// This standing once `order` relies on its suspension, at the head version `next_head_version`. `None` when that changes
     /// nothing: the order relies on none ([`relies`]), or an act relied on this one already. The mark ends with the suspension.
     pub fn relied_on_by(&self, order: SuspensionOrder, next_head_version: u64) -> Result<Option<Self>> {
-        let Self::Live { service: Service::Suspended { relied_on: false, .. }, .. } = self else { return Ok(None) };
-        if !relies(order) { return Ok(None); }
+        let is_unrelied = matches!(self, Self::Live { service: Service::Suspended { relied_on: false, .. }, .. });
+        if !standing_step::relied_on_update_needed(is_unrelied, relies(order)) { return Ok(None); }
         let mut next = self.step(StandingEvent::RaiseFloor { next_head_version }).map_err(StandingRefusal::into_anomaly)?;
         if let Self::Live { service: Service::Suspended { relied_on, .. }, .. } = &mut next { *relied_on = true; }
         Ok(Some(next))
@@ -662,10 +698,15 @@ impl Standing {
                     Service::Resuming { .. } => Place::Resuming,
                 },
                 quarantined: quarantine.is_some(),
-                retired: service.retired_through(),
+                retired: standing_step::stand_retired_floor(false, service.retired_through()),
                 unbound: *unbound,
             },
-            Self::Ended(_) => Stand { place: Place::Ended, quarantined: false, retired: u64::MAX, unbound: false },
+            Self::Ended(_) => Stand {
+                place: Place::Ended,
+                quarantined: false,
+                retired: standing_step::stand_retired_floor(true, 0),
+                unbound: false,
+            },
         }
     }
 
@@ -683,20 +724,28 @@ impl Standing {
         }
     }
 
+    fn quarantine_mark(&self) -> Option<Quarantine> {
+        match self { Self::Live { quarantine, .. } => *quarantine, Self::Ended(_) => None }
+    }
+
+    fn retired_move_id(&self) -> Option<Uuid> {
+        match self { Self::Live { retired_move, .. } => *retired_move, Self::Ended(_) => None }
+    }
+
     fn carried(&self, next: &Self) -> Carried {
         let (before, after) = (self.suspension(), next.suspension());
-        let mark = |standing: &Self| match standing { Self::Live { quarantine, .. } => *quarantine, Self::Ended(_) => None };
-        let refused = |standing: &Self| match standing { Self::Live { retired_move, .. } => *retired_move, Self::Ended(_) => None };
-        let (marked, marks) = (mark(self), mark(next));
+        let (marked, marks) = (self.quarantine_mark(), next.quarantine_mark());
+        let order_pair = before.zip(after);
+        let fence_pair = before.and_then(|(_, fence, _)| fence).zip(after.and_then(|(_, fence, _)| fence));
+        let mark_pair = marked.zip(marks);
         Carried {
-            same_order: before.zip(after).is_none_or(|((before, ..), (after, ..))| before == after),
-            same_fence: before.and_then(|(_, fence, _)| fence).zip(after.and_then(|(_, fence, _)| fence))
-                .is_none_or(|(before, after)| before == after),
+            same_order: standing_step::carried_optional_matches(order_pair.is_some(), order_pair.is_some_and(|((b, ..), (a, ..))| b == a)),
+            same_fence: standing_step::carried_optional_matches(fence_pair.is_some(), fence_pair.is_some_and(|(b, a)| b == a)),
             rebuild: after.is_some_and(|(identity, ..)| relies(identity.began_by.freeze())),
             relied_before: before.is_some_and(|(.., relied)| relied),
             relied_after: after.is_some_and(|(.., relied)| relied),
-            same_move: refused(self) == refused(next),
-            same_evidence: marked.zip(marks).is_none_or(|(before, after)| before.evidence_digest == after.evidence_digest),
+            same_move: self.retired_move_id() == next.retired_move_id(),
+            same_evidence: standing_step::carried_optional_matches(mark_pair.is_some(), mark_pair.is_some_and(|(b, a)| b.evidence_digest == a.evidence_digest)),
             verified_before: marked.and_then(|mark| mark.verified_through),
             verified_after: marks.and_then(|mark| mark.verified_through),
         }
@@ -979,7 +1028,7 @@ impl Standing {
     /// The standing of a restored head that replaces this one, written by `replaced_epoch`. `None` keeps this one.
     pub fn after_restore(&self, replaced_epoch: u64) -> Result<Option<Self>> {
         let next = self.step(StandingEvent::Restore { replaced_epoch }).map_err(StandingRefusal::into_anomaly)?;
-        Ok((next != *self).then_some(next))
+        Ok(standing_step::after_restore_changed(next != *self).then_some(next))
     }
 
     pub fn is_ended(&self) -> bool { matches!(self, Self::Ended(_)) }
@@ -999,12 +1048,19 @@ impl Standing {
     pub fn is_resuming(&self) -> bool { matches!(self, Self::Live { service: Service::Resuming { .. }, .. }) }
     /// Whether the Resume of another order than `order` is selected and not complete.
     pub fn is_resuming_for_another(&self, order: &ResumeOrder) -> bool {
-        matches!(self, Self::Live { service: Service::Resuming { selected, .. }, .. } if selected.order != *order)
+        let (is_resuming, order_eq) = match self {
+            Self::Live { service: Service::Resuming { selected, .. }, .. } => (true, selected.order == *order),
+            _ => (false, false),
+        };
+        standing_step::resuming_for_another_order(is_resuming, order_eq)
     }
     pub fn is_quarantined(&self) -> bool { matches!(self, Self::Live { quarantine: Some(_), .. }) }
 
     /// Whether a desk refused the pool move `id` on this head.
-    pub fn retired_move(&self, id: Uuid) -> bool { matches!(self, Self::Live { retired_move: Some(retired), .. } if *retired == id) }
+    pub fn retired_move(&self, id: Uuid) -> bool {
+        let retired = self.retired_move_id();
+        standing_step::retired_move_matches(retired.is_some(), retired == Some(id))
+    }
 
     pub fn is_suspended(&self) -> bool { matches!(self, Self::Live { service: Service::Suspended { .. }, .. }) }
 
@@ -1028,7 +1084,7 @@ impl Standing {
     /// Refuses `db` while this standing records a quarantine: a quarantined database has no writer and serves no
     /// adapter reader until its quarantine is cleared.
     pub fn require_unquarantined(&self, db: rtdb_store::register::Db) -> Result<()> {
-        if self.is_quarantined() { Err(quarantined(db)) } else { Ok(()) }
+        if standing_step::quarantine_refuses_access(self.is_quarantined()) { Err(quarantined(db)) } else { Ok(()) }
     }
 
     /// What this live standing admits of a writer epoch's calls: a suspending or suspended database admits no commit
@@ -1042,8 +1098,12 @@ impl Standing {
                 fence: Some(cut.fence()),
                 retired_through: *retired_through,
             },
-            Self::Live { service, .. } => WriterAdmission::Serving { retired_through: service.retired_through() },
-            Self::Ended(_) => WriterAdmission::Serving { retired_through: u64::MAX },
+            Self::Live { service, .. } => WriterAdmission::Serving {
+                retired_through: standing_step::stand_retired_floor(false, service.retired_through()),
+            },
+            Self::Ended(_) => WriterAdmission::Serving {
+                retired_through: standing_step::stand_retired_floor(true, 0),
+            },
         }
     }
 
@@ -1059,7 +1119,7 @@ impl Standing {
     /// The default live state (`Serving { retired_through: 0 }`, unquarantined) encodes to empty
     /// bytes so untouched heads pay zero annex overhead.
     pub fn encode(&self) -> Result<Bytes> {
-        if *self == Self::default() {
+        if standing_step::standing_encode_is_empty(*self == Self::default()) {
             return Ok(Bytes::new());
         }
         let body = serde_json::to_vec(self)
@@ -1072,7 +1132,7 @@ impl Standing {
 
     /// Decodes `Standing` from the head annex's control section, refusing unknown tags.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.is_empty() {
+        if standing_step::standing_decode_is_empty(bytes.is_empty()) {
             return Ok(Self::default());
         }
         let body = bytes.strip_prefix(STANDING_TAG).ok_or_else(|| {
@@ -1082,10 +1142,12 @@ impl Standing {
             .map_err(|error| Anomaly::from_code(rtdb_store::errors::CODEC, error.to_string()))?;
         let ordered = match &standing {
             Self::Live { service: Service::Resuming { identity, retired_through, selected }, quarantine, .. } =>
-                quarantine.is_none() && selected.ordered(identity, *retired_through),
+                standing_step::decoded_resuming_valid(quarantine.is_some(), selected.ordered(identity, *retired_through)),
             Self::Live { service: Service::Serving { resumed: Some(done), retired_through }, .. } =>
-                done.selected.ordered(&done.identity, *retired_through)
-                    && follows(done.completion_version, done.selected.successor_epoch),
+                standing_step::decoded_completed_resume_valid(
+                    done.selected.ordered(&done.identity, *retired_through),
+                    follows(done.completion_version, done.selected.successor_epoch),
+                ),
             _ => true,
         };
         if !ordered {

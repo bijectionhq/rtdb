@@ -6,6 +6,7 @@ use crate::live::install;
 use crate::live::section_mark::{self, Mark, Seen};
 use crate::index::section_status;
 use super::cut_step::{self, Ids, Leave, Unfrozen};
+use super::index_step;
 use super::time_step;
 
 fn invalid_order(error: AdvanceError) -> Anomaly {
@@ -45,14 +46,16 @@ impl BatchHistory {
     const LIMIT: usize = 256;
 
     fn remember(&mut self, through: u64, row: Option<(u64, Timestamp)>) {
-        let start = row.map_or(through, |(at, _)| at);
+        let start = index_step::history_entry_start(through, row.map(|(at, _)| at));
         if let Some((end, _)) = self.ranges.get_mut(&start) {
             *end = time_step::reaches(*end, through);
             return;
         }
         // Even a flush larger than the index leaves the previous crossing and
         // its left neighbour resident. At most two disjoint ranges qualify.
-        while self.ranges.len() == Self::LIMIT && let Some(oldest) = self.insertion_order.pop_front() {
+        while index_step::history_at_capacity(self.ranges.len(), Self::LIMIT)
+            && let Some(oldest) = self.insertion_order.pop_front()
+        {
             let Some(&(end, _)) = self.ranges.get(&oldest) else { continue };
             if time_step::guards(oldest, end, self.crossing.map(|at| at.0)) {
                 self.insertion_order.push_back(oldest);
@@ -119,7 +122,8 @@ impl LiveSegment {
     pub(super) fn merged(&self, newer: &LiveSegment) -> Result<LiveSegment> {
         let mut merged = self.clone();
         merged.span = cut_step::joined(self.span, newer.span);
-        merged.rows = self.rows.checked_add(newer.rows).ok_or_else(|| invalid("Live row count overflow"))?;
+        merged.rows = index_step::merged_row_count(self.rows, newer.rows)
+            .ok_or_else(|| invalid("Live row count overflow"))?;
         for (table, rows) in &newer.tables {
             let rows = match self.tables.get(table) {
                 Some(older) => Arc::new(older.merged_with(rows)?),
@@ -144,14 +148,15 @@ impl LiveSegment {
 
     /// The positions of this segment where it holds rows of `table`.
     fn positions_of(&self, table: &TableRef) -> Option<(u64, u64)> {
-        self.tables.get(table).filter(|live| live.row_count() > 0).and_then(|_| self.positions())
+        self.tables.get(table).filter(|live| index_step::segment_holds_rows(live.row_count())).and_then(|_| self.positions())
     }
 
     /// This segment without the rows of `table`, their sections and the mark where the segment last took one.
     fn without(&self, table: &TableRef) -> Result<LiveSegment> {
         let gone = self.tables.get(table).map_or(0, |live| u64::from(live.row_count()));
         let mut next = self.clone();
-        next.rows = self.rows.checked_sub(gone).ok_or_else(|| invalid("A live segment counts fewer rows than a table of it"))?;
+        next.rows = index_step::remaining_row_count(self.rows, gone)
+            .ok_or_else(|| invalid("A live segment counts fewer rows than a table of it"))?;
         next.tables.remove(table);
         next.last_rows_at.remove(table);
         next.sections = self.sections.iter().filter(|(key, _)| key.table != *table)
@@ -161,8 +166,8 @@ impl LiveSegment {
 
     pub(super) fn retained_bytes(&self) -> u64 {
         self.tables.values().fold(0u64, |bytes, table| {
-            bytes.saturating_add(table.relation.retained_bytes())
-                .saturating_add(table.binary_keys.as_ref().map_or(0, |keys| keys.bytes))
+            let with_rel = index_step::saturating_add_u64(bytes, table.relation.retained_bytes());
+            index_step::saturating_add_u64(with_rel, table.binary_keys.as_ref().map_or(0, |keys| keys.bytes))
         })
     }
 }
@@ -197,6 +202,14 @@ impl FrozenLive {
 
     /// These rows with every version `erased` hides masked, so that a flush cut writes none of them into an object.
     pub fn masking_erased(&self, erased: &rtdb_fold_core::erasure::LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let (tables, tombstones) = self.mask_frozen_tables(erased, memory)?;
+        let sections = self.mask_frozen_sections(erased, &tombstones);
+        Ok(Self { tables, sections, ..self.clone() })
+    }
+
+    fn mask_frozen_tables(
+        &self, erased: &rtdb_fold_core::erasure::LineageErasures, memory: &Arc<MemoryBudget>,
+    ) -> Result<(imbl::OrdMap<TableRef, Arc<LiveTable>>, BTreeMap<TableRef, BTreeSet<VersionId>>)> {
         let mut tables = self.tables.clone();
         let mut tombstones: BTreeMap<TableRef, BTreeSet<VersionId>> = BTreeMap::new();
         for (table, live) in &self.tables {
@@ -211,16 +224,23 @@ impl FrozenLive {
                 tombstones.insert(table.clone(), versions);
             }
         }
+        Ok((tables, tombstones))
+    }
+
+    fn mask_frozen_sections(
+        &self,
+        erased: &rtdb_fold_core::erasure::LineageErasures,
+        tombstones: &BTreeMap<TableRef, BTreeSet<VersionId>>,
+    ) -> imbl::OrdMap<rtdb_index::section::SectionKey, crate::index::HeadSection> {
         let routers = crate::erasure::masked_router_sections(erased);
-        let sections = self.sections.iter().filter(|(key, _)| !routers.contains(&key.identity))
+        self.sections.iter().filter(|(key, _)| !routers.contains(&key.identity))
             .map(|(key, head)| {
                 let local = tombstones.get(&key.table);
                 let masked = head.masking(|version| {
                     crate::erasure::hidden(erased, &key.table, version) || local.is_some_and(|versions| versions.contains(version))
                 });
                 (key.clone(), masked)
-            }).collect();
-        Ok(Self { tables, sections, ..self.clone() })
+            }).collect()
     }
 
     /// These rows with every version their own erases hide masked: each erase event hides its iid's non-erase versions
@@ -254,10 +274,10 @@ impl LiveIndex {
     }
 
     pub fn row_count(&self) -> u64 {
-        self.segments().fold(0u64, |rows, segment| rows.saturating_add(segment.rows))
+        self.segments().fold(0u64, |rows, segment| index_step::saturating_add_u64(rows, segment.rows))
     }
     pub fn live_batch_bytes(&self) -> u64 {
-        self.segments().fold(0u64, |bytes, segment| bytes.saturating_add(segment.retained_bytes()))
+        self.segments().fold(0u64, |bytes, segment| index_step::saturating_add_u64(bytes, segment.retained_bytes()))
     }
     /// The active segment's tables: everything applied since the last seal.
     pub fn tables(&self) -> &imbl::OrdMap<TableRef, Arc<LiveTable>> { &self.active.tables }
@@ -317,7 +337,7 @@ impl LiveIndex {
     pub fn tail_tables(&self, table: &TableRef, hi: rtdb_value::position::TxId) -> Vec<Arc<LiveTable>> {
         self.segments().filter(|segment| cut_step::ended_by(segment.ids(), hi.0))
             .filter_map(|segment| segment.tables.get(table).cloned())
-            .filter(|table| table.row_count() > 0)
+            .filter(|table| index_step::segment_holds_rows(table.row_count()))
             .collect()
     }
 
@@ -329,7 +349,7 @@ impl LiveIndex {
             let Some((first, _)) = segment.positions() else { continue; };
             for (table, live) in &segment.tables {
                 let held = oldest.get(table).map(|at| at.0);
-                if let Some(at) = cut_step::first_row(held, first, live.row_count() > 0) { oldest.insert(table.clone(), Version(at)); }
+                if let Some(at) = cut_step::first_row(held, first, index_step::segment_holds_rows(live.row_count())) { oldest.insert(table.clone(), Version(at)); }
             }
         }
         oldest
@@ -341,7 +361,7 @@ impl LiveIndex {
         self.segments()
             .filter(move |segment| cut_step::ended_by(segment.ids(), through.0))
             .flat_map(|segment| &segment.tables)
-            .filter(|(_, table)| table.row_count() == 0 && !table.declared_columns().is_empty())
+            .filter(|(_, table)| index_step::schema_only_table(table.row_count(), table.declared_columns().is_empty()))
             .map(|(table, live)| (table, live.declared_columns()))
     }
 
@@ -376,29 +396,7 @@ impl LiveIndex {
         let mut next = self.with_writes(staged_writes, staged_writes.len() == 1)?;
         let placed: Vec<(&StagedWrite, u64)> = staged_writes.iter().copied().zip(positions).collect();
 
-        let mut deltas: BTreeMap<&rtdb_index::section::SectionKey, Cow<'_, [rtdb_index::section::SignedEntry]>> = BTreeMap::new();
-        for (key, delta) in placed.iter().flat_map(|(staged, _)| &staged.index) {
-            deltas.entry(key).and_modify(|held| held.to_mut().extend_from_slice(delta)).or_insert(Cow::Borrowed(delta.as_slice()));
-        }
-        let keys: std::collections::BTreeSet<_> = self.active.sections.keys().chain(deltas.keys().copied()).collect();
-        for key in keys {
-            let section = self.active.sections.get(key);
-            let held = section.is_some_and(|section| section.complete);
-            let mark = Mark { complete: held, last_rows_at: self.active.last_rows_at.get(&key.table).copied() };
-            let complete = section_mark::over(mark, key.generation, &placed, |&(staged, position)| Seen {
-                position,
-                wrote_rows: staged.tables.get(&key.table).is_some_and(|write| write.row_count() > 0),
-                indexed: staged.index.contains_key(key),
-            }).complete;
-            let delta = deltas.get(key);
-            if delta.is_none() && complete == held { continue; }
-            let entries = section.map(|section| section.entries.clone()).unwrap_or_default();
-            let entries = match delta {
-                Some(delta) => entries.applied(delta),
-                None => entries,
-            };
-            next.active.sections.insert(key.clone(), LiveSection { entries, complete });
-        }
+        self.apply_section_deltas(&mut next, &placed);
 
         // The tables of the active segment have the rows already (`with_writes`). A write changes no other part of the index.
         let Self {
@@ -408,11 +406,9 @@ impl LiveIndex {
         let last_writes = Arc::make_mut(last_writes);
         for &(staged, at) in &placed {
             let TransactionKey { system_time, .. } = staged.tx_key();
-            for (table, write) in &staged.tables {
-                last_writes.insert(table.clone(), staged.tx_key());
-                if write.row_count() > 0 { last_rows_at.insert(table.clone(), at); }
-            }
-            *rows = rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
+            record_table_writes(staged, at, last_writes, last_rows_at);
+            *rows = index_step::merged_row_count(*rows, staged.row_count()?)
+                .ok_or_else(|| invalid("Live row count overflow"))?;
             batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
             batch_times.insert(at, system_time);
         }
@@ -421,10 +417,40 @@ impl LiveIndex {
         Ok(next)
     }
 
+    fn apply_section_deltas(&self, next: &mut Self, placed: &[(&StagedWrite, u64)]) {
+        let deltas = collect_section_deltas(placed);
+        let keys: std::collections::BTreeSet<_> = self.active.sections.keys().chain(deltas.keys().copied()).collect();
+        for key in keys {
+            if let Some(updated) = self.next_live_section(key, deltas.get(key), placed) {
+                next.active.sections.insert(key.clone(), updated);
+            }
+        }
+    }
+
+    fn next_live_section(
+        &self,
+        key: &rtdb_index::section::SectionKey,
+        delta: Option<&Cow<'_, [rtdb_index::section::SignedEntry]>>,
+        placed: &[(&StagedWrite, u64)],
+    ) -> Option<LiveSection> {
+        let section = self.active.sections.get(key);
+        let held = index_step::section_is_complete(section.is_some(), section.is_some_and(|s| s.complete));
+        let mark = Mark { complete: held, last_rows_at: self.active.last_rows_at.get(&key.table).copied() };
+        let complete = section_mark::over(mark, key.generation, placed, |&(staged, position)| Seen {
+            position,
+            wrote_rows: staged.tables.get(&key.table).is_some_and(|write| index_step::segment_holds_rows(write.row_count())),
+            indexed: staged.index.contains_key(key),
+        }).complete;
+        if !index_step::section_update_needed(delta.is_some(), complete, held) { return None; }
+        let entries = section.map(|section| section.entries.clone()).unwrap_or_default();
+        let entries = match delta { Some(delta) => entries.applied(delta), None => entries };
+        Some(LiveSection { entries, complete })
+    }
+
     /// Seals the active segment at the head, so later applies start a new one and a cut at the head can be frozen while
     /// they continue.
     pub fn seal(&self) -> Self {
-        if self.active.span.is_none() { return self.clone(); }
+        if !index_step::can_seal_active(self.active.span.is_some()) { return self.clone(); }
         let mut next = self.clone();
         next.sealed.push_back(std::mem::take(&mut next.active));
         next
@@ -479,7 +505,7 @@ impl LiveIndex {
         next.sealed = self.sealed.iter().zip(&stays)
             .map(|(segment, stays)| if *stays { Ok(segment.clone()) } else { segment.without(table) })
             .collect::<Result<_>>()?;
-        if stays.last() == Some(&false) { next.active = self.active.without(table)?; }
+        if index_step::active_segment_clears(stays.last().copied()) { next.active = self.active.without(table)?; }
         Ok(Some(next))
     }
 
@@ -513,7 +539,7 @@ impl LiveIndex {
             .ok_or_else(|| invalid("An absorbed cut must end a live segment"))?;
         let mut next = self.clone();
         next.sealed = self.sealed.iter().zip(&stays).filter(|(_, stays)| **stays).map(|(segment, _)| segment.clone()).collect();
-        if stays.last() == Some(&false) { next.active = LiveSegment::default(); }
+        if index_step::active_segment_clears(stays.last().copied()) { next.active = LiveSegment::default(); }
         Arc::make_mut(&mut next.last_writes).retain(|_, written| cut_step::stays_after(written.tx_id.0, hi.tx_id.0));
         next.drop_batch_times(leaving.timed());
         next.clock = clock;
@@ -560,7 +586,7 @@ impl LiveIndex {
     pub fn batches(&self) -> &imbl::OrdMap<u64, LiveBatch> { &self.batches }
 
     pub(crate) fn crossing_hint(&self) -> Version {
-        self.history.lock().crossing.unwrap_or(Version(1))
+        Version(index_step::default_crossing_hint(self.history.lock().crossing.map(|v| v.0)))
     }
 
     pub(crate) fn remember_crossing(&self, at: Version) {
@@ -601,6 +627,30 @@ impl LiveIndex {
 
     /// The system times of [`LiveIndex::batches`].
     pub fn batch_times(&self) -> &imbl::OrdMap<u64, Timestamp> { &self.batch_times }
+}
+
+fn collect_section_deltas<'a>(
+    placed: &[(&'a StagedWrite, u64)],
+) -> BTreeMap<&'a rtdb_index::section::SectionKey, Cow<'a, [rtdb_index::section::SignedEntry]>> {
+    let mut deltas: BTreeMap<&'a rtdb_index::section::SectionKey, Cow<'a, [rtdb_index::section::SignedEntry]>> = BTreeMap::new();
+    for (key, delta) in placed.iter().flat_map(|(staged, _)| &staged.index) {
+        deltas.entry(key).and_modify(|held| held.to_mut().extend_from_slice(delta)).or_insert(Cow::Borrowed(delta.as_slice()));
+    }
+    deltas
+}
+
+fn record_table_writes(
+    staged: &StagedWrite,
+    at: u64,
+    last_writes: &mut BTreeMap<TableRef, TransactionKey>,
+    last_rows_at: &mut imbl::OrdMap<TableRef, u64>,
+) {
+    for (table, write) in &staged.tables {
+        last_writes.insert(table.clone(), staged.tx_key());
+        if index_step::segment_holds_rows(write.row_count()) {
+            last_rows_at.insert(table.clone(), at);
+        }
+    }
 }
 
 #[cfg(test)]

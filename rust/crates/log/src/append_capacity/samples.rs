@@ -6,14 +6,15 @@
 #![allow(unexpected_cfgs)]
 
 use super::pacing::{second_of, whole};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::pacing::{is_whole, less, more};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound}, prelude::*};
 
 /// Cumulative acknowledged groups. Times are in nanoseconds.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Totals {
     pub(super) groups: u64,
     pub(super) overlapping_groups: u64,
@@ -60,7 +61,7 @@ pub(super) struct ShownGrouping {
     pub(super) valid_for: u64,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// Which number of a bucket is added up.
@@ -168,7 +169,7 @@ pub(super) open spec fn wanted_bytes(budget: u64, count: u128) -> int {
 }
 
 /// How many of `count` groups with `bytes` in all fill `budget` at once: rounded up, at least one, and no more than `cap`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out >= 1,
     out > 1 ==> out <= cap,
     out < cap ==> wanted_bytes(budget, count) <= out * mean_part(bytes),
@@ -179,7 +180,7 @@ fn beside(budget: u64, count: u128, bytes: u128, cap: usize) -> u64 {
     let wanted = (budget as u128).saturating_mul(count);
     let exact = wanted / part;
     let rest = wanted % part;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         lemma_fundamental_div_mod(wanted as int, part as int);
         lemma_mod_pos_bound(wanted as int, part as int);
@@ -187,7 +188,7 @@ fn beside(budget: u64, count: u128, bytes: u128, cap: usize) -> u64 {
     }
     if exact >= cap as u128 { return if cap == 0 { 1 } else { cap as u64 }; }
     let out = if rest != 0 { exact as u64 + 1 } else if exact == 0 { 1 } else { exact as u64 };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         if rest != 0 {
             assert(out * part == exact * part + part) by (nonlinear_arith) requires out == exact + 1;
@@ -203,12 +204,12 @@ fn beside(budget: u64, count: u128, bytes: u128, cap: usize) -> u64 {
 }
 
 /// How long the samples of `second` still count.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == less(end_of(second), now as int)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == less(end_of(second), now as int)))]
 fn left_of(second: u64, now: u64) -> u64 {
     second.saturating_add(60).saturating_mul(1_000_000_000).saturating_sub(now)
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == later_of(newest, second)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == later_of(newest, second)))]
 fn later(newest: Option<u64>, second: u64) -> Option<u64> {
     match newest {
         Some(latest) => if second <= latest { newest } else { Some(second) },
@@ -216,10 +217,10 @@ fn later(newest: Option<u64>, second: u64) -> Option<u64> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Totals {
     /// Counts one acknowledged group, also one that took no time.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         final(self).groups == more(old(self).groups, 1),
         final(self).overlapping_groups == if overlapping { more(old(self).overlapping_groups, 1) } else { old(self).overlapping_groups },
         final(self).submit_groups == if submits is Some { more(old(self).submit_groups, 1) } else { old(self).submit_groups },
@@ -237,9 +238,9 @@ impl Totals {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Window {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         placed(out.buckets@), forall|i: int| 0 <= i < 60 ==> (#[trigger] out.buckets@[i]).count == 0,
     ))]
     pub(super) fn empty() -> Self {
@@ -248,7 +249,7 @@ impl Window {
     }
 
     /// Counts one acknowledged group in the second of `now`. One that took no time shows no rate and is left out.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         placed(old(self).buckets@) ==> placed(final(self).buckets@),
         elapsed == 0 ==> final(self).buckets@ == old(self).buckets@,
         elapsed > 0 ==> ({
@@ -279,7 +280,7 @@ impl Window {
     }
 
     /// Adds up the samples that are younger than a minute at `second`, and leaves out all others.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.count == summed(self.buckets@, second, Part::Count, 60),
         out.bytes == summed(self.buckets@, second, Part::Bytes, 60),
         out.elapsed == summed(self.buckets@, second, Part::Elapsed, 60),
@@ -292,7 +293,7 @@ impl Window {
     fn sum(&self, second: u64) -> Sum {
         let mut sum = Sum { newest: None, newest_submits: None, count: 0, bytes: 0, elapsed: 0, submit_batches: 0, submits: 0 };
         let mut at: usize = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 at <= 60,
                 self.buckets@.len() == 60,
@@ -312,7 +313,7 @@ impl Window {
         ))]
         while at < 60 {
             let bucket = self.buckets[at];
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 the_newest_of_one_more(sum.newest, self.buckets@, second, false, at as int);
                 the_newest_of_one_more(sum.newest_submits, self.buckets@, second, true, at as int);
@@ -333,7 +334,7 @@ impl Window {
 
     /// The appends per second that the last minute shows for a seat with this budget and `cap`, or nothing without a
     /// sample. The rate is never above that of `cap` groups in flight, and never below that of one at a time.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         ({
             let second = (now / 1_000_000_000) as u64;
             let count = summed(self.buckets@, second, Part::Count, 60);
@@ -361,7 +362,7 @@ impl Window {
         let in_flight = sum.count.saturating_mul(groups as u128);
         let appends = in_flight.saturating_mul(1_000_000_000);
         let appends_per_second = whole(appends, sum.elapsed);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             let (n, g) = (sum.count as int, groups as int);
             let most = if cap == 0 { 1 } else { cap as int };

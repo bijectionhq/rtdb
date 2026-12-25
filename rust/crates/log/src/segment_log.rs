@@ -234,6 +234,7 @@ mod authority;
 pub use authority::ObservedAuthority;
 pub(crate) use authority::{Asked, Unfenced, holds_head, resends, unfenced};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod groups;
 pub(crate) use groups::{APPEND_BYTES, claim_rows};
 pub mod commitment;
@@ -242,6 +243,7 @@ pub mod commitment;
 mod charge;
 pub use charge::retained_charge;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cover;
 use cover::advance_cover;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -259,6 +261,7 @@ mod packet;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod prepared;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

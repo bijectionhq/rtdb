@@ -20,6 +20,8 @@ pub mod fork_filter;
 pub mod frame_facts;
 pub mod frame_header;
 pub mod history_pin;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod history_pin_step;
 pub mod lineage;
 pub mod merkle;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

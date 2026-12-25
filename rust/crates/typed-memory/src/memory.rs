@@ -2865,6 +2865,8 @@ fn version_at(version: VersionId) -> rtdb_typed::submit::VersionAt {
 }
 
 mod predecessor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod predecessor_step;
 use predecessor::PredecessorView;
 
 #[cfg(test)]

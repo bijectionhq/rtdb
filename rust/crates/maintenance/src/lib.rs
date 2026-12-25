@@ -17,6 +17,8 @@ mod held_units;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held_step;
 mod job;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod job_plan_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod job_step;

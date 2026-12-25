@@ -1,5 +1,7 @@
 mod authentication;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod config_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stated_grant;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod setting_step;
@@ -68,7 +70,11 @@ pub(crate) struct AnalyticalSettings {
 
 impl AnalyticalSettings {
     pub(crate) fn is_stateless_reader(&self) -> bool {
-        matches!(self.mode, AnalyticalReaderMode::StatelessReader)
+        let tag = match self.mode {
+            AnalyticalReaderMode::ReadWrite => config_step::AnalyticalModeTag::ReadWrite,
+            AnalyticalReaderMode::StatelessReader => config_step::AnalyticalModeTag::StatelessReader,
+        };
+        config_step::analytical_mode_is_reader(tag)
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -90,19 +96,20 @@ impl AnalyticalSettings {
 }
 
 pub(crate) fn validate_analytical_endpoint_uri(uri: &str) -> Result<()> {
-    if uri.is_empty() || uri.trim() != uri {
+    if !config_step::analytical_endpoint_text_valid(uri.is_empty(), uri.trim() == uri) {
         return Err(invalid("analytical.analyticalEndpoints entries must be non-empty URIs without surrounding whitespace"));
     }
     let parsed = url::Url::parse(uri)
         .map_err(|_| invalid(format!("Invalid analytical endpoint URI '{uri}'")))?;
     let valid_scheme = matches!(parsed.scheme(), "grpc" | "grpc+tls" | "grpc+tcp" | "http" | "https");
-    if !valid_scheme
-        || parsed.host_str().is_none()
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.query().is_some()
-        || parsed.fragment().is_some()
-    {
+    if !config_step::analytical_endpoint_parts_valid(
+        valid_scheme,
+        parsed.host_str().is_some(),
+        parsed.username().is_empty(),
+        parsed.password().is_some(),
+        parsed.query().is_some(),
+        parsed.fragment().is_some(),
+    ) {
         return Err(invalid(format!(
             "Analytical endpoint URI '{uri}' must use grpc, grpc+tls, grpc+tcp, http, or https with a host and no credentials, query, or fragment"
         )));
@@ -147,13 +154,13 @@ impl OtlpSettings {
     fn decode(fields: &mut YamlFields) -> Result<Self> {
         let endpoint = fields.required_string("endpoint")?;
         let uri = endpoint.parse::<http::Uri>().map_err(|_| invalid("Invalid OTLP metrics URI"))?;
-        if uri.authority().is_none() || endpoint.contains('#') || !uri.path().ends_with("/v1/metrics") {
+        if !config_step::otlp_uri_valid(uri.authority().is_some(), endpoint.contains('#'), uri.path().ends_with("/v1/metrics")) {
             return Err(invalid("OTLP metrics require an absolute HTTP or HTTPS endpoint ending in /v1/metrics"));
         }
         let anchors = outbound_anchors(fields)?;
         rtdb_outbound::InfrastructureEndpoint::new(&endpoint, anchors.clone())?;
         let interval = duration(fields, "interval", 15)?;
-        if interval < Duration::from_millis(1) || interval.as_nanos() > i64::MAX as u128 {
+        if !config_step::otlp_interval_nanos_valid(interval.as_nanos()) {
             return Err(invalid("OTLP metrics interval must be at least one millisecond and fit signed nanoseconds"));
         }
         Ok(Self { endpoint, anchors, interval })
@@ -263,68 +270,147 @@ impl NodeConfiguration {
         value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool, _wall: std::time::SystemTime,
     ) -> Result<Self> {
         let mut fields = YamlFields::new(value, "node")?;
-        let memory_cache = fields.take("memoryCache").map(memory_cache).transpose()?.unwrap_or_default();
-        let disk_cache = fields.take_nullable("diskCache").map(disk_cache).transpose()?;
-        let peer_cache = fields.take("peerCache").map(peer_cache).transpose()?.unwrap_or_default();
-        let node_id = fields.string("nodeId")?.or_else(|| environment("RTDB_NODE_ID")).unwrap_or_else(|| uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string().split('-').next().unwrap_or("rtdb").into());
-        let query_spill_limit_bytes = query_spill_limit(fields.take("query"))?;
-        let domain_storage = fields.take_nullable("domainStorage").map(DomainSettings::decode).transpose()?.unwrap_or_default();
+        let shared = decode_shared_fields(&mut fields, environment)?;
         let configuration = if ingest {
-            Self { playground: false, pgwire: None, grpc: None,
-                #[cfg(feature = "servers")]
-                installation_admin: None,
-                #[cfg(feature = "servers")]
-                adapter_lifecycle: None,
-                #[cfg(feature = "servers")]
-                adapter_heads: None,
-                cell_trust: None,
-                memory_cache, disk_cache, peer_cache,
-                default_timezone: None, statement_timeout: None, compactor: compactor(None)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
-                tracing: tracing(None)?, modules: Vec::new(), cloudwatch: None,
-                read_only_databases: false, query_spill_limit_bytes, census_client_roots: BTreeSet::new(), node_id,
-                domain_storage,
-                analytical: AnalyticalSettings::default(),
-            }
+            decode_ingest_config(shared, environment)?
         } else {
-            let pgwire = Some(fields.take("pgwire").map(pgwire).transpose()?.unwrap_or_default());
-            let typed_read_time = duration(&mut fields, "typedReadTimeout", TYPED_READ_SECONDS)?;
-            let grpc = Some(grpc(fields.take("paging"), fields.take("flightSql"), typed_read_time)?);
-            let analytical = analytical(fields.take_nullable("analytical"))?;
-            let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_lang::normalize_timezone).transpose()?;
-            let statement_timeout = fields.string("statementTimeout")?.as_deref().map(parse_duration).transpose()?.filter(|timeout| !timeout.is_zero());
-            let compactor = compactor(fields.take("compactor"))?;
-            let garbage = garbage(fields.take("garbageCollector"))?;
-            let search = search(fields.take("search"))?;
-            let auth = fields.take("authn").map(|value| authentication::decode(value, environment)).transpose()?.unwrap_or_else(|| authentication::default_auth(environment));
-            #[cfg(feature = "servers")]
-            let installation_admin = authentication::installation_administrators(
-                fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?,
-            )?;
-            #[cfg(not(feature = "servers"))]
-            let _ = (fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?);
-            let tracing = tracing(fields.take("tracer"))?;
-            let modules = fields.sequence("modules")?.unwrap_or_default().into_iter().map(module).collect::<Result<_>>()?;
-            let read_only_databases = fields.boolean("readOnlyDatabases")?.unwrap_or(false);
-            let census_client_roots = fields.sequence("censusClientRoots")?.unwrap_or_default().iter()
-                .map(|value| rtdb_domain::names::RootId::try_from(scalar_string(value, "censusClientRoots")?)).collect::<Result<_>>()?;
-            let config = Self { playground: false, pgwire, grpc,
-                #[cfg(feature = "servers")]
-                installation_admin,
-                #[cfg(feature = "servers")]
-                adapter_lifecycle: None,
-                #[cfg(feature = "servers")]
-                adapter_heads: None,
-                cell_trust: None,
-                memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, query_spill_limit_bytes, census_client_roots, node_id,
-                domain_storage,
-                analytical,
-            };
-            config.validate_analytical()?;
-            config
+            decode_serving_config(&mut fields, shared, environment)?
         };
         fields.finish()?;
         Ok(configuration)
     }
+}
+
+struct SharedConfigFields {
+    memory_cache: MemoryCacheSettings,
+    disk_cache: Option<DiskCacheSettings>,
+    peer_cache: PeerCacheSettings,
+    node_id: String,
+    query_spill_limit_bytes: Option<u64>,
+    domain_storage: DomainSettings,
+}
+
+fn default_node_id() -> String {
+    let generated = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string();
+    match generated.split('-').next() {
+        Some(prefix) => prefix.into(),
+        None => "rtdb".into(),
+    }
+}
+
+fn decode_shared_fields(fields: &mut YamlFields, environment: &impl Fn(&str) -> Option<String>) -> Result<SharedConfigFields> {
+    let memory_cache = match fields.take("memoryCache").map(memory_cache).transpose()? {
+        Some(v) => v,
+        None => MemoryCacheSettings::default(),
+    };
+    let disk_cache = fields.take_nullable("diskCache").map(disk_cache).transpose()?;
+    let peer_cache = match fields.take("peerCache").map(peer_cache).transpose()? {
+        Some(v) => v,
+        None => PeerCacheSettings::default(),
+    };
+    let node_id = match fields.string("nodeId")?.or_else(|| environment("RTDB_NODE_ID")) {
+        Some(id) => id,
+        None => default_node_id(),
+    };
+    let query_spill_limit_bytes = query_spill_limit(fields.take("query"))?;
+    let domain_storage = match fields.take_nullable("domainStorage").map(DomainSettings::decode).transpose()? {
+        Some(v) => v,
+        None => DomainSettings::default(),
+    };
+    Ok(SharedConfigFields { memory_cache, disk_cache, peer_cache, node_id, query_spill_limit_bytes, domain_storage })
+}
+
+fn decode_ingest_config(shared: SharedConfigFields, environment: &impl Fn(&str) -> Option<String>) -> Result<NodeConfiguration> {
+    Ok(NodeConfiguration {
+        playground: false, pgwire: None, grpc: None,
+        #[cfg(feature = "servers")]
+        installation_admin: None,
+        #[cfg(feature = "servers")]
+        adapter_lifecycle: None,
+        #[cfg(feature = "servers")]
+        adapter_heads: None,
+        cell_trust: None,
+        memory_cache: shared.memory_cache, disk_cache: shared.disk_cache, peer_cache: shared.peer_cache,
+        default_timezone: None, statement_timeout: None,
+        compactor: compactor(None)?, garbage: garbage(None)?, search: search(None)?,
+        auth: authentication::default_auth(environment),
+        tracing: tracing(None)?, modules: Vec::new(), cloudwatch: None,
+        read_only_databases: false, query_spill_limit_bytes: shared.query_spill_limit_bytes,
+        census_client_roots: BTreeSet::new(), node_id: shared.node_id,
+        domain_storage: shared.domain_storage, analytical: AnalyticalSettings::default(),
+    })
+}
+
+fn decode_serving_services(fields: &mut YamlFields) -> Result<(Option<PgwireSettings>, Option<GrpcSettings>, AnalyticalSettings, Option<String>, Option<Duration>)> {
+    let pgwire = Some(match fields.take("pgwire").map(pgwire).transpose()? {
+        Some(v) => v,
+        None => PgwireSettings::default(),
+    });
+    let typed_read_time = duration(fields, "typedReadTimeout", TYPED_READ_SECONDS)?;
+    let grpc = Some(grpc(fields.take("paging"), fields.take("flightSql"), typed_read_time)?);
+    let analytical = analytical(fields.take_nullable("analytical"))?;
+    let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_lang::normalize_timezone).transpose()?;
+    let statement_timeout = fields.string("statementTimeout")?.as_deref().map(parse_duration).transpose()?
+        .filter(|timeout| config_step::statement_timeout_kept(timeout.is_zero()));
+    Ok((pgwire, grpc, analytical, default_timezone, statement_timeout))
+}
+
+fn decode_serving_modules(fields: &mut YamlFields) -> Result<(Vec<ModuleSettings>, bool, BTreeSet<rtdb_domain::names::RootId>)> {
+    let raw_modules = match fields.sequence("modules")? {
+        Some(list) => list,
+        None => Vec::new(),
+    };
+    let modules = raw_modules.into_iter().map(module).collect::<Result<_>>()?;
+    let read_only_databases = match fields.boolean("readOnlyDatabases")? {
+        Some(v) => v,
+        None => false,
+    };
+    let raw_roots = match fields.sequence("censusClientRoots")? {
+        Some(list) => list,
+        None => Vec::new(),
+    };
+    let census_client_roots = raw_roots.iter()
+        .map(|value| rtdb_domain::names::RootId::try_from(scalar_string(value, "censusClientRoots")?))
+        .collect::<Result<_>>()?;
+    Ok((modules, read_only_databases, census_client_roots))
+}
+
+fn decode_serving_config(
+    fields: &mut YamlFields, shared: SharedConfigFields, environment: &impl Fn(&str) -> Option<String>,
+) -> Result<NodeConfiguration> {
+    let (pgwire, grpc, analytical, default_timezone, statement_timeout) = decode_serving_services(fields)?;
+    let compactor = compactor(fields.take("compactor"))?;
+    let garbage = garbage(fields.take("garbageCollector"))?;
+    let search = search(fields.take("search"))?;
+    let auth = fields.take("authn").map(|value| authentication::decode(value, environment)).transpose()?;
+    let auth = match auth {
+        Some(v) => v,
+        None => authentication::default_auth(environment),
+    };
+    #[cfg(feature = "servers")]
+    let installation_admin = authentication::installation_administrators(
+        fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?,
+    )?;
+    #[cfg(not(feature = "servers"))]
+    let _ = (fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?);
+    let tracing = tracing(fields.take("tracer"))?;
+    let (modules, read_only_databases, census_client_roots) = decode_serving_modules(fields)?;
+    let config = NodeConfiguration {
+        playground: false, pgwire, grpc,
+        #[cfg(feature = "servers")]
+        installation_admin,
+        #[cfg(feature = "servers")]
+        adapter_lifecycle: None,
+        #[cfg(feature = "servers")]
+        adapter_heads: None,
+        cell_trust: None,
+        memory_cache: shared.memory_cache, disk_cache: shared.disk_cache, peer_cache: shared.peer_cache,
+        default_timezone, statement_timeout, compactor, garbage, search, auth, tracing, modules,
+        cloudwatch: None, read_only_databases, query_spill_limit_bytes: shared.query_spill_limit_bytes,
+        census_client_roots, node_id: shared.node_id, domain_storage: shared.domain_storage, analytical,
+    };
+    config.validate_analytical()?;
+    Ok(config)
 }
 
 fn reject_retired_compactor_setting(value: &Yaml) -> Result<()> {
@@ -350,17 +436,25 @@ fn pgwire(value: Yaml) -> Result<PgwireSettings> {
     fields.finish()?;
     Ok(PgwireSettings { connections })
 }
+fn decode_flight_sql(flight_sql: Option<Yaml>) -> Result<Option<FlightSettings>> {
+    let is_null = matches!(flight_sql, Some(Yaml::Null));
+    match (config_step::flight_sql_presence(flight_sql.is_some(), is_null), flight_sql) {
+        (config_step::FlightSqlKind::DefaultSettings, _) => Ok(Some(FlightSettings::default())),
+        (config_step::FlightSqlKind::Unmounted, _) => Ok(None),
+        (config_step::FlightSqlKind::Configured, Some(value)) => Ok(Some(flight(value)?)),
+        (config_step::FlightSqlKind::Configured, None) => Ok(Some(FlightSettings::default())),
+    }
+}
+
 /// Decodes the gRPC services' paging and their optional Flight SQL service, which `flightSql: null` unmounts.
 fn grpc(paging: Option<Yaml>, flight_sql: Option<Yaml>, typed_read_time: Duration) -> Result<GrpcSettings> {
-    if typed_read_time.is_zero() { return Err(invalid("typedReadTimeout must be positive")); }
-    let flight_sql = match flight_sql {
-        None => Some(FlightSettings::default()),
-        Some(Yaml::Null) => None,
-        Some(value) => Some(flight(value)?),
-    };
-    let mut fields = YamlFields::new(paging.unwrap_or_else(empty), "paging")?;
+    if !config_step::duration_is_positive(typed_read_time.as_secs(), typed_read_time.subsec_nanos()) {
+        return Err(invalid("typedReadTimeout must be positive"));
+    }
+    let flight_sql = decode_flight_sql(flight_sql)?;
+    let mut fields = YamlFields::new(match paging { Some(v) => v, None => empty() }, "paging")?;
     let page_token_ttl = duration(&mut fields, "pageTokenTtl", 900)?;
-    if page_token_ttl.is_zero() {
+    if !config_step::duration_is_positive(page_token_ttl.as_secs(), page_token_ttl.subsec_nanos()) {
         return Err(invalid("paging.pageTokenTtl must be positive"));
     }
     fields.finish()?;
@@ -374,48 +468,48 @@ fn flight(value: Yaml) -> Result<FlightSettings> {
     fields.finish()?;
     Ok(config)
 }
+fn parse_analytical_mode(raw: Option<&str>) -> Result<AnalyticalReaderMode> {
+    match raw {
+        None | Some("read_write") => Ok(AnalyticalReaderMode::ReadWrite),
+        Some("stateless_reader") => Ok(AnalyticalReaderMode::StatelessReader),
+        Some(other) => Err(invalid(format!(
+            "analytical.mode must be 'read_write' or 'stateless_reader', got '{other}'"
+        ))),
+    }
+}
+
+fn parse_analytical_u64(fields: &mut YamlFields) -> Result<Option<u64>> {
+    match fields.nullable_string("analyticalMemoryBytes")? {
+        Some(text) => Ok(Some(text.parse::<u64>().map_err(|_| invalid("analytical.analyticalMemoryBytes must be a positive integer"))?)),
+        None => Ok(None),
+    }
+}
+
+fn parse_analytical_u32(fields: &mut YamlFields) -> Result<Option<u32>> {
+    match fields.nullable_string("parallelSlices")? {
+        Some(text) => Ok(Some(text.parse::<u32>().map_err(|_| invalid("analytical.parallelSlices must be a positive integer"))?)),
+        None => Ok(None),
+    }
+}
+
+fn parse_analytical_endpoints(fields: &mut YamlFields) -> Result<Vec<String>> {
+    match fields.sequence("analyticalEndpoints")? {
+        Some(values) => values.iter().map(|value| scalar_string(value, "analytical.analyticalEndpoints")).collect(),
+        None => Ok(Vec::new()),
+    }
+}
+
 fn analytical(value: Option<Yaml>) -> Result<AnalyticalSettings> {
     let Some(value) = value else {
         return Ok(AnalyticalSettings::default());
     };
     let mut fields = YamlFields::new(value, "analytical")?;
-    let mode = match fields.string("mode")?.as_deref() {
-        None | Some("read_write") => AnalyticalReaderMode::ReadWrite,
-        Some("stateless_reader") => AnalyticalReaderMode::StatelessReader,
-        Some(other) => {
-            return Err(invalid(format!(
-                "analytical.mode must be 'read_write' or 'stateless_reader', got '{other}'"
-            )));
-        }
-    };
-    let analytical_memory_bytes = match fields.nullable_string("analyticalMemoryBytes")? {
-        Some(text) => Some(
-            text.parse::<u64>()
-                .map_err(|_| invalid("analytical.analyticalMemoryBytes must be a positive integer"))?,
-        ),
-        None => None,
-    };
-    let parallel_slices = match fields.nullable_string("parallelSlices")? {
-        Some(text) => Some(
-            text.parse::<u32>()
-                .map_err(|_| invalid("analytical.parallelSlices must be a positive integer"))?,
-        ),
-        None => None,
-    };
-    let analytical_endpoints = match fields.sequence("analyticalEndpoints")? {
-        Some(values) => values
-            .iter()
-            .map(|value| scalar_string(value, "analytical.analyticalEndpoints"))
-            .collect::<Result<Vec<_>>>()?,
-        None => Vec::new(),
-    };
+    let mode = parse_analytical_mode(fields.string("mode")?.as_deref())?;
+    let analytical_memory_bytes = parse_analytical_u64(&mut fields)?;
+    let parallel_slices = parse_analytical_u32(&mut fields)?;
+    let analytical_endpoints = parse_analytical_endpoints(&mut fields)?;
     fields.finish()?;
-    let settings = AnalyticalSettings {
-        mode,
-        analytical_memory_bytes,
-        parallel_slices,
-        analytical_endpoints,
-    };
+    let settings = AnalyticalSettings { mode, analytical_memory_bytes, parallel_slices, analytical_endpoints };
     settings.validate()?;
     Ok(settings)
 }
@@ -449,13 +543,15 @@ fn peer_cache(value: Yaml) -> Result<PeerCacheSettings> {
     let defaults = PeerCacheSettings::default();
     let enabled = fields.boolean("enabled")?.unwrap_or(defaults.enabled);
     let timeout = fields.string("timeout")?.map(|value| parse_duration(&value)).transpose()?.unwrap_or(defaults.timeout);
-    if timeout.is_zero() { return Err(invalid("peerCache.timeout must be positive")); }
+    if !config_step::duration_is_positive(timeout.as_secs(), timeout.subsec_nanos()) {
+        return Err(invalid("peerCache.timeout must be positive"));
+    }
     fields.finish()?;
     Ok(PeerCacheSettings { enabled, timeout })
 }
 /// Compaction threads where the configuration states none: half the available processors, and at least one.
 pub fn default_compaction_threads() -> usize {
-    (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1)
+    config_step::default_compaction_threads_for(std::thread::available_parallelism().map_or(1, usize::from))
 }
 
 fn compactor(value: Option<Yaml>) -> Result<CompactorSettings> {
@@ -479,16 +575,34 @@ fn search(value: Option<Yaml>) -> Result<SearchSettings> {
     fields.finish()?;
     Ok(result)
 }
+fn bool_or(fields: &mut YamlFields, key: &str, default: bool) -> Result<bool> {
+    match fields.boolean(key)? {
+        Some(v) => Ok(v),
+        None => Ok(default),
+    }
+}
+fn string_or(fields: &mut YamlFields, key: &str, default: &str) -> Result<String> {
+    match fields.string(key)? {
+        Some(v) => Ok(v),
+        None => Ok(default.into()),
+    }
+}
 fn tracing(value: Option<Yaml>) -> Result<TracingSettings> {
-    let mut fields = YamlFields::new(value.unwrap_or_else(empty), "tracer")?;
-    let result = TracingSettings { enabled: fields.boolean("enabled")?.unwrap_or(false), endpoint: fields.string("endpoint")?.unwrap_or_else(|| "http://localhost:4318/v1/traces".into()),
-        ca_anchors: outbound_anchors(&mut fields)?, service_name: fields.string("serviceName")?.unwrap_or_else(|| "rtdb".into()), query_tracing: fields.boolean("queryTracing")?.unwrap_or(true), transaction_tracing: fields.boolean("transactionTracing")?.unwrap_or(true) };
+    let mut fields = YamlFields::new(match value { Some(v) => v, None => empty() }, "tracer")?;
+    let result = TracingSettings {
+        enabled: bool_or(&mut fields, "enabled", false)?,
+        endpoint: string_or(&mut fields, "endpoint", "http://localhost:4318/v1/traces")?,
+        ca_anchors: outbound_anchors(&mut fields)?,
+        service_name: string_or(&mut fields, "serviceName", "rtdb")?,
+        query_tracing: bool_or(&mut fields, "queryTracing", true)?,
+        transaction_tracing: bool_or(&mut fields, "transactionTracing", true)?,
+    };
     fields.finish()?;
     Ok(result)
 }
 fn outbound_anchors(fields: &mut YamlFields) -> Result<Option<rtdb_outbound::TrustAnchors>> {
     fields.nullable_string("caCertificate")?.map(|pem| {
-        if pem.len() > 64 * 1024 { return Err(invalid("caCertificate must be a PEM bundle up to 64 KiB")); }
+        if !config_step::ca_bundle_size_valid(pem.len()) { return Err(invalid("caCertificate must be a PEM bundle up to 64 KiB")); }
         rtdb_outbound::TrustAnchors::from_pem(pem.as_bytes())
     }).transpose()
 }
@@ -503,12 +617,16 @@ fn module(value: Yaml) -> Result<ModuleSettings> {
     Ok(result)
 }
 fn empty() -> Yaml { Yaml::Mapping(Default::default()) }
-fn positive(value: i64, key: &str) -> Result<usize> { usize::try_from(value).ok().filter(|value| *value > 0).ok_or_else(|| invalid(format!("{key} must be positive"))) }
+fn positive(value: i64, key: &str) -> Result<usize> {
+    config_step::positive_i64(value)
+        .and_then(|v| usize::try_from(v).ok())
+        .ok_or_else(|| invalid(format!("{key} must be positive")))
+}
 fn integer(fields: &mut YamlFields, key: &str, default: i64) -> Result<i64> { fields.string(key)?.map(|value| value.parse().map_err(|_| invalid(format!("{key} must be an integer")))).transpose().map(|value| value.unwrap_or(default)) }
 fn nullable_i64(fields: &mut YamlFields, key: &str) -> Result<Option<i64>> { fields.nullable_string(key)?.map(|value| value.parse().map_err(|_| invalid(format!("{key} must be an integer")))).transpose() }
 fn ratio(fields: &mut YamlFields, key: &str) -> Result<Option<f64>> {
     let Some(value) = fields.string(key)? else { return Ok(None) };
-    value.parse::<f64>().ok().filter(|value| *value > 0.0 && *value <= 1.0).map(Some)
+    value.parse::<f64>().ok().filter(|value| config_step::ratio_bounds_valid(*value > 0.0, *value <= 1.0)).map(Some)
         .ok_or_else(|| invalid(format!("{key} must be greater than zero and at most one")))
 }
 fn duration(fields: &mut YamlFields, key: &str, seconds: u64) -> Result<Duration> { fields.string(key)?.map(|value| parse_duration(&value)).transpose().map(|value| value.unwrap_or(Duration::from_secs(seconds))) }
@@ -535,8 +653,8 @@ pub fn control_modules(engine: Yaml) -> Result<Vec<ModuleSettings>> {
 /// Parses a non-negative ISO-8601 duration of days, hours, minutes and seconds.
 pub fn parse_duration(value: &str) -> Result<Duration> {
     let nanos = duration_nanos(value)?;
-    let seconds = u64::try_from(nanos / 1_000_000_000).map_err(|_| invalid("Duration must be nonnegative"))?;
-    let fraction = u32::try_from(nanos % 1_000_000_000).map_err(|_| invalid("Duration must be nonnegative"))?;
+    let (seconds, fraction) = config_step::non_negative_duration_nanos_parts(nanos)
+        .ok_or_else(|| invalid("Duration must be nonnegative"))?;
     Ok(Duration::new(seconds, fraction))
 }
 
@@ -548,22 +666,42 @@ pub fn parse_signed_duration(value: &str) -> Result<chrono::TimeDelta> {
     chrono::TimeDelta::new(seconds, nanos.rem_euclid(1_000_000_000) as u32).ok_or_else(|| invalid("Duration exceeds range"))
 }
 
+fn duration_range_error() -> Anomaly { invalid("Duration exceeds range") }
+
+fn accumulate_duration_parts(captures: &regex::Captures<'_>) -> Result<i128> {
+    let mut nanos = 0i128;
+    for (index, factor) in [(2, 86400i128), (3, 3600), (4, 60), (5, 1)] {
+        if let Some(matched) = captures.get(index) {
+            let parsed = matched.as_str().parse::<i128>().map_err(|_| duration_range_error())?;
+            let scaled = parsed.checked_mul(factor * 1_000_000_000).ok_or_else(duration_range_error)?;
+            nanos = nanos.checked_add(scaled).ok_or_else(duration_range_error)?;
+        }
+    }
+    Ok(nanos)
+}
+
+fn duration_fraction_nanos(captures: &regex::Captures<'_>) -> Result<i128> {
+    let Some(fraction) = captures.get(6) else { return Ok(0); };
+    let Some(scale) = config_step::duration_fraction_scale(fraction.len()) else { return Ok(0); };
+    let parsed = fraction.as_str().parse::<i128>().map_err(|_| invalid("Invalid duration fraction"))?;
+    let sign = if captures.get(5).is_some_and(|seconds| seconds.as_str().starts_with('-')) { -1 } else { 1 };
+    Ok(parsed * (scale as i128) * sign)
+}
+
 fn duration_nanos(value: &str) -> Result<i128> {
     let regex = regex::Regex::new(r"(?i)^([+-]?)P(?:([+-]?\d+)D)?(?:T(?:([+-]?\d+)H)?(?:([+-]?\d+)M)?(?:([+-]?\d+)(?:[.,](\d{0,9}))?S)?)?$").map_err(|error| invalid(error.to_string()))?;
     let captures = regex.captures(value).ok_or_else(|| invalid("Duration must use ISO-8601 days, hours, minutes and seconds"))?;
-    if (2..=5).all(|index| captures.get(index).is_none()) || (value.to_ascii_uppercase().contains('T') && (3..=5).all(|index| captures.get(index).is_none())) { return Err(invalid("Duration has no components")); }
-    let mut nanos = 0i128;
-    for (index, factor) in [(2, 86400i128), (3, 3600), (4, 60), (5, 1)] {
-        if let Some(value) = captures.get(index) { nanos = nanos.checked_add(value.as_str().parse::<i128>().map_err(|_| invalid("Duration exceeds range"))?.checked_mul(factor * 1_000_000_000).ok_or_else(|| invalid("Duration exceeds range"))?).ok_or_else(|| invalid("Duration exceeds range"))?; }
+    if !config_step::duration_components_present(
+        captures.get(2).is_some(), captures.get(3).is_some(), captures.get(4).is_some(), captures.get(5).is_some(),
+        value.to_ascii_uppercase().contains('T'),
+    ) {
+        return Err(invalid("Duration has no components"));
     }
-    if let Some(fraction) = captures.get(6) {
-        if !fraction.is_empty() {
-            let fraction_value = fraction.as_str().parse::<i128>().map_err(|_| invalid("Invalid duration fraction"))? * 10i128.pow((9 - fraction.len()) as u32);
-            let sign = if captures.get(5).is_some_and(|seconds| seconds.as_str().starts_with('-')) { -1 } else { 1 };
-            nanos = nanos.checked_add(fraction_value * sign).ok_or_else(|| invalid("Duration exceeds range"))?;
-        }
+    let base = accumulate_duration_parts(&captures)?;
+    let mut nanos = base.checked_add(duration_fraction_nanos(&captures)?).ok_or_else(duration_range_error)?;
+    if captures.get(1).is_some_and(|sign| sign.as_str() == "-") {
+        nanos = nanos.checked_neg().ok_or_else(duration_range_error)?;
     }
-    if captures.get(1).is_some_and(|sign| sign.as_str() == "-") { nanos = nanos.checked_neg().ok_or_else(|| invalid("Duration exceeds range"))?; }
     Ok(nanos)
 }
 

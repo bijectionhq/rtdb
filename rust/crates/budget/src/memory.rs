@@ -23,6 +23,8 @@ mod held;
 mod kinds;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod levels;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_step;
 mod need;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod overdraft;
@@ -90,15 +92,29 @@ impl MemoryBudget {
         Arc::new(levels::level(up, limit_bytes, Counts::default()))
     }
 
+    fn up_kind(&self) -> memory_step::UpKind {
+        match &self.up {
+            Up::Root => memory_step::UpKind::Root,
+            Up::TooDeep => memory_step::UpKind::TooDeep,
+            Up::Under(_) => memory_step::UpKind::Under,
+            Up::Shared(..) => memory_step::UpKind::Shared,
+            Up::Beyond(..) => memory_step::UpKind::Beyond,
+            Up::Prepaid(..) => memory_step::UpKind::Prepaid,
+        }
+    }
+
     /// A child for one database, which has `share` of what the databases of the node share.
     pub(crate) fn scope_with_share(self: &Arc<Self>, share: TenantShare) -> Arc<Self> {
         Self::open(Up::Shared(Arc::clone(self), share), self.limit)
     }
 
     fn parent(&self) -> Option<&Arc<Self>> {
+        if !memory_step::up_has_parent(self.up_kind()) {
+            return None;
+        }
         match &self.up {
-            Up::Root | Up::TooDeep | Up::Prepaid(..) => None,
             Up::Under(parent) | Up::Shared(parent, _) | Up::Beyond(parent, _) => Some(parent),
+            Up::Root | Up::TooDeep | Up::Prepaid(..) => None,
         }
     }
 
@@ -116,14 +132,14 @@ impl MemoryBudget {
     /// Opens a child with its own byte ceiling and the parent's existing admission limits.
     /// The effective ceiling cannot exceed this budget's byte limit.
     pub fn scope_with_limit(self: &Arc<Self>, limit_bytes: usize) -> Arc<Self> {
-        Self::open(Up::Under(Arc::clone(self)), limit_bytes.min(self.limit))
+        Self::open(Up::Under(Arc::clone(self)), memory_step::child_limit(self.limit, limit_bytes))
     }
 
     /// Opens a child for one read and nothing else, with its own byte ceiling. What the read holds in it adds up, so a refusal can
     /// tell whether the read alone needs more than there ever is.
     pub fn scope_of_read(self: &Arc<Self>, limit_bytes: usize) -> Arc<Self> {
         let counts = Counts { one_read: true, ..Counts::default() };
-        Arc::new(levels::level(Up::Under(Arc::clone(self)), limit_bytes.min(self.limit), counts))
+        Arc::new(levels::level(Up::Under(Arc::clone(self)), memory_step::child_limit(self.limit, limit_bytes), counts))
     }
 
     /// Opens a child for the reads of one erase, which other work of the node may not refuse. Its reservations count here while
@@ -155,8 +171,12 @@ impl MemoryBudget {
             erase = parent;
         };
         let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if beyond.for_pages { return Ok(None); }
-        if let Some(pages) = beyond.pages.upgrade() { return Ok(Some(pages)); }
+        let cached_pages = beyond.pages.upgrade();
+        match memory_step::pages_of_erase_action(beyond.for_pages, cached_pages.is_some()) {
+            memory_step::PagesAction::NotEligible => return Ok(None),
+            memory_step::PagesAction::ReuseExisting => return Ok(cached_pages),
+            memory_step::PagesAction::CreateNew => {}
+        }
         let turn = beyond.turn.clone().or_else(|| erase.reserve_turn()).ok_or_else(|| Anomaly::from_code(
             crate::errors::ERASE_RESERVE_LENT, "An erase needs the reserve of the node for a large page, and another erase holds it"))?;
         beyond.lent = Arc::downgrade(&turn);
@@ -168,7 +188,7 @@ impl MemoryBudget {
     /// Whether the reads of this budget are those of an erase, or of an ordered record that has to apply. What refuses another
     /// read for the state of a stored page lets these through, because they are what clears it.
     pub fn may_go_beyond(&self) -> bool {
-        matches!(self.up, Up::Beyond(..)) || self.parent().is_some_and(|parent| parent.may_go_beyond())
+        memory_step::up_is_beyond(self.up_kind()) || self.parent().is_some_and(|parent| parent.may_go_beyond())
     }
 
     fn reserve_turn(&self) -> Option<Arc<OwnedSemaphorePermit>> { self.root().turns().try_acquire_owned().ok().map(Arc::new) }
@@ -194,16 +214,18 @@ impl MemoryBudget {
 
     pub fn settle_prepaid(&self) { levels::settle_at(self, &mut Counters); }
 
-    pub fn is_prepaid(&self) -> bool { matches!(self.up, Up::Prepaid(..)) }
+    pub fn is_prepaid(&self) -> bool { memory_step::up_is_prepaid(self.up_kind()) }
 
     /// Derived snapshot data can share ordinary reservations within the same root budget.
     pub fn snapshot_budget(self: &Arc<Self>) -> Option<&Arc<Self>> {
         let mut root = self;
         while let Some(parent) = root.parent() {
-            if root.limit != parent.limit || !matches!(root.up, Up::Under(_)) { return None; }
+            if !memory_step::snapshot_step_valid(matches!(root.up, Up::Under(_)), root.limit, parent.limit) {
+                return None;
+            }
             root = parent;
         }
-        (!root.is_prepaid()).then_some(root)
+        memory_step::snapshot_root_eligible(root.is_prepaid()).then_some(root)
     }
 
     /// Reserves bytes without waiting; release occurs when the last reservation handle drops.
@@ -232,8 +254,7 @@ impl MemoryBudget {
     pub fn reserve_with_backing(self: &Arc<Self>, bytes: usize,
         backing: impl ExactSizeIterator<Item = Arc<MemoryReservation>>,
     ) -> Result<Arc<MemoryReservation>> {
-        let bytes = backing.len().checked_mul(std::mem::size_of::<Arc<MemoryReservation>>())
-            .and_then(|slots| bytes.checked_add(slots))
+        let bytes = memory_step::combined_backing_bytes(bytes, backing.len(), std::mem::size_of::<Arc<MemoryReservation>>())
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SIZE, "Combined reservation exceeds addressable memory"))?;
         let mut lease = self.lease(bytes).map_err(|refusal| self.refused(refusal, 0))?;
         lease.backing = backing.collect();
@@ -255,12 +276,11 @@ impl MemoryBudget {
 
     /// Why this budget's own limit refuses.
     fn cause(&self) -> Cause {
-        match &self.up {
-            Up::Beyond(_, beyond) if beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).for_pages => Cause::PageTooLarge,
-            Up::Beyond(..) => Cause::EraseTooLong,
-            Up::TooDeep => Cause::TooManyLevels,
-            Up::Root | Up::Under(_) | Up::Shared(..) | Up::Prepaid(..) => Cause::Full,
-        }
+        let for_pages = match &self.up {
+            Up::Beyond(_, beyond) => beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).for_pages,
+            _ => false,
+        };
+        cause_from_kind(memory_step::cause_for_level(self.up_kind(), for_pages))
     }
 
     /// Counts the reservation controls created by a successful `reserve`, including this budget and every ancestor.
@@ -297,27 +317,59 @@ impl MemoryBudget {
         let mut available = usize::MAX;
         let mut budget = Some(self);
         while let Some(current) = budget {
-            available = available.min(current.limit.saturating_sub(current.used_bytes()));
-            budget = match &current.up {
-                // An overdraft goes beyond the room of the budgets above it.
-                Up::Root | Up::TooDeep | Up::Beyond(..) => None,
-                Up::Under(parent) => Some(parent),
-                Up::Shared(parent, share) => {
-                    available = available.min(share.available_bytes());
+            available = memory_step::available_at_level(available, current.limit, current.used_bytes());
+            let prepaid_settled = match &current.up {
+                Up::Prepaid(_, lease) => lease.open().settled(),
+                _ => false,
+            };
+            budget = match (memory_step::available_walk_next(current.up_kind(), prepaid_settled), &current.up) {
+                (memory_step::AvailableWalk::Parent, Up::Under(parent))
+                | (memory_step::AvailableWalk::Parent, Up::Prepaid(parent, _)) => Some(parent),
+                (memory_step::AvailableWalk::ParentWithShare, Up::Shared(parent, share)) => {
+                    available = memory_step::available_with_share(available, share.available_bytes());
                     Some(parent)
                 }
-                Up::Prepaid(payer, lease) => if lease.open().settled() { Some(payer) } else { None },
+                _ => None,
             };
         }
         available
     }
 }
 
+fn cause_from_kind(kind: memory_step::CauseKind) -> Cause {
+    match kind {
+        memory_step::CauseKind::Full => Cause::Full,
+        memory_step::CauseKind::EraseTooLong => Cause::EraseTooLong,
+        memory_step::CauseKind::PageTooLarge => Cause::PageTooLarge,
+        memory_step::CauseKind::ReserveLent => Cause::ReserveLent,
+        memory_step::CauseKind::TooManyLevels => Cause::TooManyLevels,
+    }
+}
+
+fn cause_to_kind(cause: Cause) -> memory_step::CauseKind {
+    match cause {
+        Cause::Full => memory_step::CauseKind::Full,
+        Cause::EraseTooLong => memory_step::CauseKind::EraseTooLong,
+        Cause::PageTooLarge => memory_step::CauseKind::PageTooLarge,
+        Cause::ReserveLent => memory_step::CauseKind::ReserveLent,
+        Cause::TooManyLevels => memory_step::CauseKind::TooManyLevels,
+    }
+}
+
 fn into_refusal(denied: Denied<'_, Counts, TenantShare, Mutex<Beyond>, Lease>) -> Refusal {
     match denied {
-        Denied::Full { level, bytes, shown } => level.refuse(bytes, shown, level.cause()),
-        Denied::TooLarge { level, bytes } => level.refuse(bytes, level.used_bytes(), Cause::Full),
-        Denied::Lent { level, bytes } => level.refuse(bytes, level.used_bytes(), Cause::ReserveLent),
+        Denied::Full { level, bytes, shown } => {
+            let kind = memory_step::cause_for_denied(memory_step::DeniedKind::Full, cause_to_kind(level.cause()));
+            level.refuse(bytes, shown, cause_from_kind(kind))
+        }
+        Denied::TooLarge { level, bytes } => {
+            let kind = memory_step::cause_for_denied(memory_step::DeniedKind::TooLarge, memory_step::CauseKind::Full);
+            level.refuse(bytes, level.used_bytes(), cause_from_kind(kind))
+        }
+        Denied::Lent { level, bytes } => {
+            let kind = memory_step::cause_for_denied(memory_step::DeniedKind::Lent, memory_step::CauseKind::Full);
+            level.refuse(bytes, level.used_bytes(), cause_from_kind(kind))
+        }
     }
 }
 
@@ -350,7 +402,9 @@ impl<'a> Books<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
     fn raise(&mut self, level: &MemoryBudget, from: usize, to: usize) -> std::result::Result<(), usize> {
         let counts = &level.state;
         counts.used_bytes.compare_exchange_weak(from, to, Ordering::AcqRel, Ordering::Relaxed)?;
-        if to > counts.peak_bytes.load(Ordering::Relaxed) { counts.peak_bytes.fetch_max(to, Ordering::Relaxed); }
+        if memory_step::peak_should_update(to, counts.peak_bytes.load(Ordering::Relaxed)) {
+            counts.peak_bytes.fetch_max(to, Ordering::Relaxed);
+        }
         Ok(())
     }
     fn lower(&mut self, level: &MemoryBudget, bytes: usize) -> usize { level.state.used_bytes.fetch_sub(bytes, Ordering::AcqRel) }
@@ -452,11 +506,14 @@ impl MemoryReservation {
 
     /// Moves an independent charge between reservations on the same budget without acquiring it again.
     pub fn absorb(&mut self, other: &mut Self) -> Result<()> {
-        if !Arc::ptr_eq(&self.budget, &other.budget) {
-            return Err(Anomaly::from_code(crate::errors::RESERVATION_BUDGET, "Reservations belong to different budgets"));
-        }
-        if !other.backing.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::RESERVATION_BACKING, "Reservation depends on other allocations"));
+        match memory_step::absorb_precheck(Arc::ptr_eq(&self.budget, &other.budget), other.backing.is_empty()) {
+            memory_step::AbsorbCheck::DifferentBudget => {
+                return Err(Anomaly::from_code(crate::errors::RESERVATION_BUDGET, "Reservations belong to different budgets"));
+            }
+            memory_step::AbsorbCheck::HasBacking => {
+                return Err(Anomaly::from_code(crate::errors::RESERVATION_BACKING, "Reservation depends on other allocations"));
+            }
+            memory_step::AbsorbCheck::Admitted => {}
         }
         if !self.held.join(&mut other.held) {
             return Err(Anomaly::from_code(crate::errors::RESERVATION_SIZE, "Combined reservation exceeds addressable memory"));

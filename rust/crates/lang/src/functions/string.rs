@@ -19,6 +19,7 @@ use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, Resul
 use crate::context::EvalContext;
 use crate::kernel::{Kernel, Operand};
 use crate::places;
+use crate::string_step::{self, FormatNullAction, FormatSpecifier, SplitArrayMode};
 use crate::text_kernel::{TextFn, text_input};
 use crate::volatility::Volatility;
 
@@ -66,33 +67,50 @@ fn concat_bytes(left: &[u8], right: &[u8], ctx: &EvalContext<'_>) -> Result<Vec<
     Ok(result)
 }
 
+fn append_str_int(arg: &Value, out: &mut String) -> bool {
+    match arg {
+        Value::I8(v) => out.push_str(&v.to_string()),
+        Value::I16(v) => out.push_str(&v.to_string()),
+        Value::I32(v) => out.push_str(&v.to_string()),
+        Value::I64(v) => out.push_str(&v.to_string()),
+        _ => return false,
+    }
+    true
+}
+
+fn append_str_scalar(arg: &Value, out: &mut String) -> bool {
+    match arg {
+        Value::Null | Value::Undefined => true,
+        Value::Utf8(s) => { out.push_str(s); true }
+        Value::Bool(b) => { out.push_str(if *b { "true" } else { "false" }); true }
+        other => append_str_int(other, out),
+    }
+}
+
+fn append_str_extended(arg: &Value, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
+    match arg {
+        Value::F32(v) => out.push_str(&v.to_string()),
+        Value::F64(v) => out.push_str(&v.to_string()),
+        Value::Keyword(k) => { out.push(':'); out.push_str(k.as_str()); }
+        Value::Uuid(u) => out.push_str(&uuid::Uuid::from_bytes(*u).to_string()),
+        Value::Uri(u) => out.push_str(u),
+        Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_)
+        | Value::Binary(_) | Value::FixedSizeBinary(_) => out.push_str(&crate::cast::cast_to_text(arg, ctx)?),
+        Value::List(values) | Value::FixedSizeList(values) => {
+            rtdb_value::canonical_size::value_bytes(arg)?;
+            append_str_list(values.view(), out, ctx)?;
+        }
+        other => out.push_str(&format!("{other:?}")),
+    }
+    Ok(())
+}
+
 /// Renders the arguments using the STR builtin.
 pub fn str_values(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let mut out = String::new();
     for arg in args {
-        match arg {
-            Value::Null | Value::Undefined => {}
-            Value::Utf8(s) => out.push_str(s),
-            Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-            Value::I8(v) => out.push_str(&v.to_string()),
-            Value::I16(v) => out.push_str(&v.to_string()),
-            Value::I32(v) => out.push_str(&v.to_string()),
-            Value::I64(v) => out.push_str(&v.to_string()),
-            Value::F32(v) => out.push_str(&v.to_string()),
-            Value::F64(v) => out.push_str(&v.to_string()),
-            Value::Keyword(k) => {
-                out.push(':');
-                out.push_str(k.as_str());
-            }
-            Value::Uuid(u) => out.push_str(&uuid::Uuid::from_bytes(*u).to_string()),
-            Value::Uri(u) => out.push_str(u),
-            Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_)
-            | Value::Binary(_) | Value::FixedSizeBinary(_) => out.push_str(&crate::cast::cast_to_text(arg, ctx)?),
-            Value::List(values) | Value::FixedSizeList(values) => {
-                rtdb_value::canonical_size::value_bytes(arg)?;
-                append_str_list(values.view(), &mut out, ctx)?;
-            }
-            other => out.push_str(&format!("{other:?}")),
+        if !append_str_scalar(arg, &mut out) {
+            append_str_extended(arg, &mut out, ctx)?;
         }
     }
     Ok(Value::Utf8(out))
@@ -110,6 +128,46 @@ fn eval_sql_str(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> { str_va
 
 fn eval_sql_format(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> { eval_format(&sql_infinities(args), ctx) }
 
+fn append_escaped_utf8_item(text: &str, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
+    let bound = string_step::str_list_utf8_reserve_bytes(text.len()).ok_or_else(crate::errors::overflow)?;
+    ctx.reserve(bound)?;
+    out.push('"');
+    for character in text.chars() {
+        match character {
+            '"' | '\\' => { out.push('\\'); out.push(character); }
+            character if character <= '\u{001f}' => out.push_str(&format!("\\u{:04x}", u32::from(character))),
+            character => out.push(character),
+        }
+    }
+    out.push('"');
+    Ok(())
+}
+
+fn append_list_item(value: &Value, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
+    match value {
+        Value::Uri(text) => {
+            let uri = rtdb_value::uri::UriParts::parse(text)?;
+            let bytes = string_step::str_list_uri_reserve_bytes(uri.ascii_allocation_bound()?)
+                .ok_or_else(crate::errors::overflow)?;
+            ctx.reserve(bytes)?;
+            out.push_str("#xt/uri \"");
+            out.push_str(&uri.to_ascii_string());
+            out.push('"');
+        }
+        Value::List(items) | Value::FixedSizeList(items) => append_str_list(items.view(), out, ctx)?,
+        Value::Null | Value::Undefined => { ctx.reserve(3)?; out.push_str("nil"); }
+        Value::Utf8(text) => append_escaped_utf8_item(text, out, ctx)?,
+        atom => {
+            let Value::Utf8(text) = str_values(std::slice::from_ref(atom), ctx)? else {
+                return Err(str_err("STR returns text"));
+            };
+            ctx.reserve(text.len())?;
+            out.push_str(&text);
+        }
+    }
+    Ok(())
+}
+
 fn append_str_list(view: rtdb_value::list_value::ListView<'_>, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
     if let Some(text) = crate::value_ops::float_list_text(view, 0..view.len()) {
         ctx.reserve(text.len())?;
@@ -119,46 +177,9 @@ fn append_str_list(view: rtdb_value::list_value::ListView<'_>, out: &mut String,
     ctx.reserve(view.len().saturating_add(2))?;
     out.push('[');
     for (index, value) in view.iter().enumerate() {
-        if index & 0x3ff == 0 { ctx.check_cancelled()?; }
+        if string_step::str_list_cancel_check_due(index) { ctx.check_cancelled()?; }
         if index != 0 { out.push(' '); }
-        match value.as_ref() {
-            Value::Uri(text) => {
-                let uri = rtdb_value::uri::UriParts::parse(text)?;
-                ctx.reserve(rtdb_budget::allocation::checked_add(uri.ascii_allocation_bound()?, 10)?)?;
-                out.push_str("#xt/uri \"");
-                out.push_str(&uri.to_ascii_string());
-                out.push('"');
-            }
-            Value::List(items) | Value::FixedSizeList(items) => {
-                append_str_list(items.view(), out, ctx)?;
-            }
-            Value::Null | Value::Undefined => {
-                ctx.reserve(3)?;
-                out.push_str("nil");
-            }
-            Value::Utf8(text) => {
-                let bound = rtdb_budget::allocation::checked_mul(text.len(), 6)?;
-                ctx.reserve(rtdb_budget::allocation::checked_add(bound, 2)?)?;
-                out.push('"');
-                for character in text.chars() {
-                    match character {
-                        '"' | '\\' => { out.push('\\'); out.push(character); }
-                        character if character <= '\u{001f}' => {
-                            out.push_str(&format!("\\u{:04x}", u32::from(character)));
-                        }
-                        character => out.push(character),
-                    }
-                }
-                out.push('"');
-            }
-            atom => {
-                let Value::Utf8(text) = str_values(std::slice::from_ref(atom), ctx)? else {
-                    return Err(str_err("STR returns text"));
-                };
-                ctx.reserve(text.len())?;
-                out.push_str(&text);
-            }
-        }
+        append_list_item(value.as_ref(), out, ctx)?;
     }
     out.push(']');
     Ok(())
@@ -271,7 +292,7 @@ fn eval_trim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         }
         [Value::Binary(bytes) | Value::FixedSizeBinary(bytes), Value::Binary(chars) | Value::FixedSizeBinary(chars)] => {
             let start = trim_byte_start(bytes, chars);
-            let end = trim_byte_end(bytes, chars).max(start);
+            let end = string_step::binary_trim_end_clamped(start, trim_byte_end(bytes, chars));
             let trimmed = bytes.split_at(end).0.split_at(start).1;
             Ok(Value::Binary(trimmed.to_vec()))
         }
@@ -324,8 +345,7 @@ fn eval_substring(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     match args.first() {
         Some(Value::Utf8(text)) => Ok(Value::Utf8(text.chars().skip(skip).take(take).collect())),
         Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => {
-            let from = skip.min(bytes.len());
-            let to = from.saturating_add(take).min(bytes.len());
+            let (from, to) = string_step::binary_substring_bounds(bytes.len(), skip, take);
             Ok(Value::Binary(bytes.split_at(to).0.split_at(from).1.to_vec()))
         }
         _ => Err(str_err("SUBSTRING requires a string or binary first argument")),
@@ -344,10 +364,12 @@ fn eval_overlay(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let start = integer(start_v).ok_or_else(|| str_err("OVERLAY start must be integer"))?;
     let chars: Vec<char> = target.chars().collect();
     let remove_len = match args.get(3) {
-        Some(v) => integer(v).ok_or_else(|| str_err("OVERLAY length must be integer"))?.max(0),
+        Some(v) => string_step::overlay_effective_remove_len(
+            integer(v).ok_or_else(|| str_err("OVERLAY length must be integer"))?,
+        ),
         None => placing.chars().count() as i128,
     };
-    let (before, left_out) = places::overlaid(start.max(1), remove_len);
+    let (before, left_out) = places::overlaid(string_step::overlay_effective_start(start), remove_len);
     let prefix: String = chars.iter().take(before).collect();
     let suffix: String = chars.iter().skip(left_out).collect();
     Ok(Value::Utf8(format!("{prefix}{placing}{suffix}")))
@@ -359,7 +381,9 @@ fn eval_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let (Value::Utf8(n), Value::Utf8(h)) = (needle, haystack) else {
         return Err(str_err("POSITION requires text operands"));
     };
-    super::count(h.split_once(n.as_str()).map_or(0, |(before, _)| before.chars().count() + 1)).map(Value::I32)
+    let offset = h.split_once(n.as_str()).map(|(before, _)| before.chars().count());
+    let pos = string_step::position_one_based(offset).ok_or_else(crate::errors::overflow)?;
+    super::count(pos).map(Value::I32)
 }
 
 fn eval_octet_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -368,7 +392,8 @@ fn eval_octet_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> 
     let (Value::Utf8(n), Value::Utf8(h)) = (needle, haystack) else {
         return Err(str_err("OCTET_POSITION requires text operands"));
     };
-    super::count(h.find(n.as_str()).map_or(0, |byte_idx| byte_idx + 1)).map(Value::I32)
+    let pos = string_step::position_one_based(h.find(n.as_str())).ok_or_else(crate::errors::overflow)?;
+    super::count(pos).map(Value::I32)
 }
 
 fn eval_replace(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -400,7 +425,7 @@ fn eval_sql_overlay(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let (Some(start), Some(length)) = (integer(start), integer(length)) else {
         return Err(str_err("OVERLAY start and length must be integers"));
     };
-    if start < 1 {
+    if !string_step::sql_overlay_start_valid(start) {
         return Err(Anomaly::from_code(crate::errors::NEGATIVE_SUBSTRING_LENGTH, "Negative substring length"));
     }
     let (before, left_out) = places::overlaid(start, length);
@@ -410,19 +435,25 @@ fn eval_sql_overlay(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Utf8(output))
 }
 
+fn split_part_lookup<'a>(s: &'a str, delim: &str, n: i128) -> &'a str {
+    // An empty delimiter splits nothing, so the text is its only field.
+    let parts: Vec<&str> = if delim.is_empty() { vec![s] } else { s.split(delim).collect() };
+    match places::field_index(n, parts.len()).and_then(|index| parts.get(index)) {
+        Some(&part) => part,
+        None => "",
+    }
+}
+
 fn eval_split_part(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [s, delim, idx] = args else { return Err(str_err("SPLIT_PART expects 3 arguments")); };
     if is_null(s) || is_null(delim) || is_null(idx) { return Ok(Value::Null); }
     let (Value::Utf8(s), Value::Utf8(delim), Some(n)) = (s, delim, integer(idx)) else {
         return Err(str_err("SPLIT_PART requires (text, text, integer)"));
     };
-    if n == 0 {
+    if !string_step::split_part_index_valid(n) {
         return Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "SPLIT_PART field position must not be zero"));
     }
-    // An empty delimiter splits nothing, so the text is its only field.
-    let parts: Vec<&str> = if delim.is_empty() { vec![s.as_str()] } else { s.split(delim.as_str()).collect() };
-    let chosen = places::field_index(n, parts.len()).and_then(|index| parts.get(index)).copied().unwrap_or("");
-    Ok(Value::Utf8(chosen.to_owned()))
+    Ok(Value::Utf8(split_part_lookup(s, delim, n).to_owned()))
 }
 
 fn eval_quote_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -453,6 +484,43 @@ fn format_text(value: &Value, ctx: &EvalContext<'_>) -> Result<String> {
     }
 }
 
+fn append_formatted_arg(spec: FormatSpecifier, value: &Value, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
+    match string_step::format_null_action(spec, is_null(value)) {
+        FormatNullAction::EmitNullKeyword => out.push_str("NULL"),
+        FormatNullAction::EmitEmpty => {}
+        FormatNullAction::FormatValue => match spec {
+            FormatSpecifier::String => out.push_str(&format_text(value, ctx)?),
+            FormatSpecifier::Ident => out.push_str(&rtdb_sql_ident::quote_ident(&format_text(value, ctx)?)),
+            _ => {
+                out.push('\'');
+                out.push_str(&format_text(value, ctx)?.replace('\'', "''"));
+                out.push('\'');
+            }
+        },
+    }
+    Ok(())
+}
+
+fn eval_format_specifier(
+    spec: FormatSpecifier,
+    args: &[Value],
+    arg_idx: &mut usize,
+    out: &mut String,
+    ctx: &EvalContext<'_>,
+) -> Result<()> {
+    match spec {
+        FormatSpecifier::LiteralPercent => out.push('%'),
+        FormatSpecifier::Invalid => return Err(Anomaly::from_code(crate::errors::INVALID_FORMAT, "Invalid FORMAT specifier")),
+        _ => {
+            let value = args.get(*arg_idx)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_FORMAT, "FORMAT has too few arguments for its template"))?;
+            *arg_idx += 1;
+            append_formatted_arg(spec, value, out, ctx)?;
+        }
+    }
+    Ok(())
+}
+
 fn eval_format(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let Some(first) = args.first() else { return Err(str_err("FORMAT expects at least 1 argument")); };
     if is_null(first) { return Ok(Value::Null); }
@@ -461,58 +529,40 @@ fn eval_format(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let mut chars = fmt_str.chars().peekable();
     let mut arg_idx = 1usize;
     while let Some(ch) = chars.next() {
-        if ch != '%' {
-            out.push(ch);
-            continue;
-        }
-        match chars.next() {
-            Some('%') => out.push('%'),
-            Some(kind @ ('s' | 'I' | 'L')) => {
-                let value = args.get(arg_idx)
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_FORMAT, "FORMAT has too few arguments for its template"))?;
-                arg_idx += 1;
-                match kind {
-                    'L' if is_null(value) => out.push_str("NULL"),
-                    _ if is_null(value) => {}
-                    's' => out.push_str(&format_text(value, ctx)?),
-                    'I' => out.push_str(&rtdb_sql_ident::quote_ident(&format_text(value, ctx)?)),
-                    _ => {
-                        out.push('\'');
-                        out.push_str(&format_text(value, ctx)?.replace('\'', "''"));
-                        out.push('\'');
-                    }
-                }
-            }
-            _ => return Err(Anomaly::from_code(crate::errors::INVALID_FORMAT, "Invalid FORMAT specifier")),
-        }
+        if ch != '%' { out.push(ch); continue; }
+        let spec = string_step::format_specifier_action(chars.next());
+        eval_format_specifier(spec, args, &mut arg_idx, &mut out, ctx)?;
     }
     Ok(Value::Utf8(out))
 }
 
-fn eval_like_impl(args: &[Value], case_insensitive: bool, ctx: &EvalContext<'_>) -> Result<Value> {
-    if args.iter().any(is_null) {
-        return Ok(Value::Null);
+fn parse_like_escape(arg: Option<&Value>) -> Result<Option<char>> {
+    match arg {
+        None => Ok(None),
+        Some(Value::Utf8(escape)) => {
+            let mut chars = escape.chars();
+            let first = chars.next();
+            if !string_step::like_escape_valid(chars.next().is_some()) {
+                return Err(str_err("LIKE escape must contain at most one character"));
+            }
+            Ok(first)
+        }
+        _ => Err(str_err("LIKE escape must be text")),
     }
-    if let [Value::Binary(text), Value::Binary(pattern)] = args
-        && !case_insensitive
+}
+
+fn eval_like_impl(args: &[Value], case_insensitive: bool, ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) { return Ok(Value::Null); }
+    let both_binary = matches!(args, [Value::Binary(_), Value::Binary(_)]);
+    if string_step::binary_like_eligible(both_binary, case_insensitive)
+        && let [Value::Binary(text), Value::Binary(pattern)] = args
     {
         return crate::regex::binary_like(text, pattern, ctx.allocation).map(Value::Bool);
     }
     let (Some(Value::Utf8(text)), Some(Value::Utf8(pat))) = (args.first(), args.get(1)) else {
         return Err(str_err("LIKE requires text operands"));
     };
-    let escape = match args.get(2) {
-        None => None,
-        Some(Value::Utf8(escape)) => {
-            let mut chars = escape.chars();
-            let first = chars.next();
-            if chars.next().is_some() {
-                return Err(str_err("LIKE escape must contain at most one character"));
-            }
-            first
-        }
-        _ => return Err(str_err("LIKE escape must be text")),
-    };
+    let escape = parse_like_escape(args.get(2))?;
     let mut patterns = crate::like::LikePatterns::new(escape, case_insensitive, ctx.allocation);
     let program = patterns.compiled(pat)?
         .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PATTERN, "LIKE pattern ends with a dangling escape"))?;
@@ -569,7 +619,7 @@ fn bool_nullable() -> ResultRule {
     ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool))
 }
 
-pub fn defs() -> Vec<FunctionDef> {
+fn concat_and_str_defs() -> Vec<FunctionDef> {
     vec![
         FunctionDef {
             id: ScalarId::Concat,
@@ -625,6 +675,11 @@ pub fn defs() -> Vec<FunctionDef> {
                 },
             ]),
         },
+    ]
+}
+
+fn length_and_case_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::Length,
             names: Nameable::with_aliases("length", &["char_length", "character_length"]),
@@ -689,78 +744,41 @@ pub fn defs() -> Vec<FunctionDef> {
                 },
             ]),
         },
-        FunctionDef {
-            id: ScalarId::Trim,
-            names: Nameable::with_aliases("trim", &["btrim"]),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Text(TextFn::Text(|text| text.trim().to_owned())),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(eval_trim),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Binary, TypePattern::Binary]),
-                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
-                    kernel: Kernel::Elementwise(eval_trim),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::Ltrim,
-            names: Nameable::with_aliases("ltrim", &["trim_leading"]),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Text(TextFn::Text(|text| text.trim_start().to_owned())),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(eval_ltrim),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Binary, TypePattern::Binary]),
-                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
-                    kernel: Kernel::Elementwise(eval_ltrim),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
-        FunctionDef {
-            id: ScalarId::Rtrim,
-            names: Nameable::with_aliases("rtrim", &["trim_trailing"]),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Text(TextFn::Text(|text| text.trim_end().to_owned())),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(eval_rtrim),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Binary, TypePattern::Binary]),
-                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
-                    kernel: Kernel::Elementwise(eval_rtrim),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
+    ]
+}
+
+fn trim_def(id: ScalarId, names: Nameable, unary: fn(&str) -> String, binary: crate::kernel::RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names,
+        body: Body::Compute(vec![
+            ComputeOverload {
+                params: Params::fixed([TypePattern::Text]),
+                result: utf8_nullable(),
+                kernel: Kernel::Text(TextFn::Text(unary)),
+                volatility: Volatility::Immutable,
+            },
+            ComputeOverload {
+                params: Params::fixed([TypePattern::Text, TypePattern::Text]),
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(binary),
+                volatility: Volatility::Immutable,
+            },
+            ComputeOverload {
+                params: Params::fixed([TypePattern::Binary, TypePattern::Binary]),
+                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
+                kernel: Kernel::Elementwise(binary),
+                volatility: Volatility::Immutable,
+            },
+        ]),
+    }
+}
+
+fn trim_and_slice_defs() -> Vec<FunctionDef> {
+    vec![
+        trim_def(ScalarId::Trim, Nameable::with_aliases("trim", &["btrim"]), |t| t.trim().to_owned(), eval_trim),
+        trim_def(ScalarId::Ltrim, Nameable::with_aliases("ltrim", &["trim_leading"]), |t| t.trim_start().to_owned(), eval_ltrim),
+        trim_def(ScalarId::Rtrim, Nameable::with_aliases("rtrim", &["trim_trailing"]), |t| t.trim_end().to_owned(), eval_rtrim),
         FunctionDef {
             id: ScalarId::Substring,
             names: Nameable::with_aliases("substring", &["substr"]),
@@ -809,6 +827,11 @@ pub fn defs() -> Vec<FunctionDef> {
                 },
             ]),
         },
+    ]
+}
+
+fn edit_and_position_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::Position,
             names: Nameable::named("position"),
@@ -879,6 +902,11 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
+    ]
+}
+
+fn format_and_ident_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::Format,
             names: Nameable::named("format"),
@@ -927,46 +955,26 @@ pub fn defs() -> Vec<FunctionDef> {
                 },
             ]),
         },
+    ]
+}
+
+fn pattern_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::Like,
             names: Nameable::named("like"),
             body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
-                    result: bool_nullable(),
-                    kernel: Kernel::Elementwise(eval_like),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Binary, TypePattern::Binary]),
-                    result: bool_nullable(),
-                    kernel: Kernel::Elementwise(eval_like),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
-                    result: bool_nullable(),
-                    kernel: Kernel::Elementwise(eval_like),
-                    volatility: Volatility::Immutable,
-                },
+                ComputeOverload { params: Params::fixed([TypePattern::Text, TypePattern::Text]), result: bool_nullable(), kernel: Kernel::Elementwise(eval_like), volatility: Volatility::Immutable },
+                ComputeOverload { params: Params::fixed([TypePattern::Binary, TypePattern::Binary]), result: bool_nullable(), kernel: Kernel::Elementwise(eval_like), volatility: Volatility::Immutable },
+                ComputeOverload { params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]), result: bool_nullable(), kernel: Kernel::Elementwise(eval_like), volatility: Volatility::Immutable },
             ]),
         },
         FunctionDef {
             id: ScalarId::Ilike,
             names: Nameable::named("ilike"),
             body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text]),
-                    result: bool_nullable(),
-                    kernel: Kernel::Elementwise(eval_ilike),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
-                    result: bool_nullable(),
-                    kernel: Kernel::Elementwise(eval_ilike),
-                    volatility: Volatility::Immutable,
-                },
+                ComputeOverload { params: Params::fixed([TypePattern::Text, TypePattern::Text]), result: bool_nullable(), kernel: Kernel::Elementwise(eval_ilike), volatility: Volatility::Immutable },
+                ComputeOverload { params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]), result: bool_nullable(), kernel: Kernel::Elementwise(eval_ilike), volatility: Volatility::Immutable },
             ]),
         },
         FunctionDef {
@@ -994,22 +1002,17 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }).collect()),
         },
+    ]
+}
+
+fn overlay_and_array_defs() -> Vec<FunctionDef> {
+    vec![
         FunctionDef {
             id: ScalarId::DefaultOverlayLength,
             names: Nameable::named("default_overlay_length"),
             body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text]),
-                    result: i32_nullable(),
-                    kernel: Kernel::Text(TextFn::Count(|text| text.chars().count())),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Binary]),
-                    result: i32_nullable(),
-                    kernel: Kernel::column(octet_length_column, eval_octet_length),
-                    volatility: Volatility::Immutable,
-                },
+                ComputeOverload { params: Params::fixed([TypePattern::Text]), result: i32_nullable(), kernel: Kernel::Text(TextFn::Count(|text| text.chars().count())), volatility: Volatility::Immutable },
+                ComputeOverload { params: Params::fixed([TypePattern::Binary]), result: i32_nullable(), kernel: Kernel::column(octet_length_column, eval_octet_length), volatility: Volatility::Immutable },
             ]),
         },
         FunctionDef {
@@ -1028,29 +1031,51 @@ pub fn defs() -> Vec<FunctionDef> {
     ]
 }
 
+pub fn defs() -> Vec<FunctionDef> {
+    let mut out = concat_and_str_defs();
+    out.extend(length_and_case_defs());
+    out.extend(trim_and_slice_defs());
+    out.extend(edit_and_position_defs());
+    out.extend(format_and_ident_defs());
+    out.extend(pattern_defs());
+    out.extend(overlay_and_array_defs());
+    out
+}
+
+fn split_to_array_values(text: &str, delim: Option<&str>, null_str: Option<&str>) -> Vec<Value> {
+    let field = |s: &str| if null_str == Some(s) { Value::Null } else { Value::Utf8(s.to_owned()) };
+    let delim_str = match delim { Some(d) => d, None => "" };
+    match string_step::string_to_array_mode(delim.is_none(), text.is_empty(), delim_str.is_empty()) {
+        SplitArrayMode::Chars => text.chars().map(|c| field(c.encode_utf8(&mut [0; 4]))).collect(),
+        SplitArrayMode::EmptyList => vec![],
+        SplitArrayMode::WholeText => vec![field(text)],
+        SplitArrayMode::SplitByDelim => text.split(delim_str).map(field).collect(),
+    }
+}
+
+fn parse_string_to_array_delim(arg: Option<&Value>) -> Result<Option<&str>> {
+    match arg {
+        None | Some(Value::Null | Value::Undefined) => Ok(None),
+        Some(Value::Utf8(d)) => Ok(Some(d.as_str())),
+        _ => Err(str_err("STRING_TO_ARRAY delimiter must be text")),
+    }
+}
+
+fn parse_string_to_array_null(arg: Option<&Value>) -> Result<Option<&str>> {
+    match arg {
+        None | Some(Value::Null | Value::Undefined) => Ok(None),
+        Some(Value::Utf8(text)) => Ok(Some(text.as_str())),
+        Some(_) => Err(str_err("STRING_TO_ARRAY null string must be text")),
+    }
+}
+
 fn eval_string_to_array(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let Some(first) = args.first() else {
         return Err(str_err("STRING_TO_ARRAY expects 2 or 3 arguments"));
     };
-    if is_null(first) {
-        return Ok(Value::Null);
-    }
-    let Value::Utf8(text) = first else {
-        return Err(str_err("STRING_TO_ARRAY requires text input"));
-    };
-    let delim = args.get(1);
-    let null_str = match args.get(2) {
-        None | Some(Value::Null | Value::Undefined) => None,
-        Some(Value::Utf8(text)) => Some(text.as_str()),
-        Some(_) => return Err(str_err("STRING_TO_ARRAY null string must be text")),
-    };
-    let field = |text: &str| if null_str == Some(text) { Value::Null } else { Value::Utf8(text.to_owned()) };
-    let parts: Vec<Value> = match delim {
-        None | Some(Value::Null) | Some(Value::Undefined) => text.chars().map(|c| field(c.encode_utf8(&mut [0; 4]))).collect(),
-        Some(Value::Utf8(_)) if text.is_empty() => vec![],
-        Some(Value::Utf8(d)) if d.is_empty() => vec![field(text)],
-        Some(Value::Utf8(d)) => text.split(d.as_str()).map(field).collect(),
-        _ => return Err(str_err("STRING_TO_ARRAY delimiter must be text")),
-    };
-    Ok(Value::list(parts))
+    if is_null(first) { return Ok(Value::Null); }
+    let Value::Utf8(text) = first else { return Err(str_err("STRING_TO_ARRAY requires text input")); };
+    let delim = parse_string_to_array_delim(args.get(1))?;
+    let null_str = parse_string_to_array_null(args.get(2))?;
+    Ok(Value::list(split_to_array_values(text, delim, null_str)))
 }

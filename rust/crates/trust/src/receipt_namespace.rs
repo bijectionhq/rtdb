@@ -13,6 +13,7 @@ use rtdb_domain::names::CellName;
 use crate::capability::RootRef;
 
 mod f2;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owner;
 
 use owner::Parts;

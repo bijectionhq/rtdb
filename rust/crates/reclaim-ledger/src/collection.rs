@@ -58,13 +58,17 @@ use rtdb_unit_store::{
 pub const COLLECTION_FORMAT: u8 = 1;
 
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod basis;
 #[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves every index in bounds and every unwrapped value present.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod boundary;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod codec;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod edit;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_step;
@@ -74,11 +78,14 @@ mod parked;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod readback;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod register;
 mod trim;
 #[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves every index in bounds and every unwrapped value present.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod validation;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod winners;
 pub use opening::WriterRoots;
 pub use register::{PublishedRoot, RegisteredRoot, RootRegister};
@@ -957,6 +964,7 @@ mod loss_holds;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod loss_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod object_names;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod release;

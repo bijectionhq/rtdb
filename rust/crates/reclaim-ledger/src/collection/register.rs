@@ -6,7 +6,7 @@
 use logkeeper_contract::digest_eq;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// A registered root is its physical position and catalog digest.
@@ -15,6 +15,7 @@ pub type RegisteredRoot = (u64, [u8; 32]);
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub(crate) enum Coverage {
     ImportedBirth,
     Log { publication: u64, covered: u64 },
@@ -27,20 +28,22 @@ pub(crate) enum Coverage {
 #[derive(Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub(crate) struct CoveredRoot<E: Copy = Coverage> {
     pub root: RegisteredRoot,
     pub evidence: E,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E: Copy> Clone for CoveredRoot<E> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == *self))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == *self))]
     fn clone(&self) -> Self { *self }
 }
 
 /// A missing seal must never decode as unrestricted publication.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ImageConstraint {
     Catalog,
     Seal { object: [u8; 32] },
@@ -48,7 +51,7 @@ pub(super) enum ImageConstraint {
 
 pub(super) type RegisteredEntry = CoveredRoot<ImageConstraint>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 impl CoveredRoot {
     pub(super) open spec fn observation(self) -> RegisteredEntry {
@@ -104,9 +107,9 @@ impl RegisteredEntry {
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CoveredRoot {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.observation(),
         self.well_formed() ==> out.admissible(),
     ))]
@@ -119,11 +122,11 @@ impl CoveredRoot {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RegisteredEntry {
     /// Whether this is the catalog of an imported birth. A writer appends its genesis before it cuts a root, so no root of a
     /// log lies at position zero, and a sealed one there names its own object.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self.evidence is Catalog && self.root.0 == 0)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.evidence is Catalog && self.root.0 == 0)))]
     fn is_birth(&self) -> bool {
         match self.evidence {
             ImageConstraint::Catalog => self.root.0 == 0,
@@ -131,7 +134,7 @@ impl RegisteredEntry {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.admissible()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.admissible()))]
     pub(super) fn valid_entry(self) -> bool {
         match self.evidence {
             ImageConstraint::Catalog => self.root.0 < u64::MAX - 1,
@@ -139,7 +142,7 @@ impl RegisteredEntry {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.installed(),
         out matches Some(record) ==> record.observation() == self && (self.admissible() ==> record.well_formed()),
     ))]
@@ -154,6 +157,7 @@ impl RegisteredEntry {
 /// A compact projection of the retained history. Staging
 /// holds protect bytes but cannot supply a publication to a reader.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RootRegister {
     pub epoch: u64,
     pub(super) covered: Vec<RegisteredEntry>,
@@ -165,7 +169,7 @@ pub struct RootRegister {
 #[derive(Clone, Copy)]
 pub struct PublishedRoot<'a>(&'a RegisteredEntry);
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 impl<'a> PublishedRoot<'a> {
     pub closed spec fn key(self) -> RegisteredRoot { self.0.root }
@@ -393,12 +397,12 @@ pub proof fn projection_residual(a: Option<Option<[u8; 32]>>, b: Option<Option<[
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> PublishedRoot<'a> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.key()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.key()))]
     pub fn root(self) -> RegisteredRoot { self.0.root }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.constraint()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.constraint()))]
     pub fn object(self) -> Option<[u8; 32]> {
         match self.0.evidence {
             ImageConstraint::Seal { object } => Some(object),
@@ -406,7 +410,7 @@ impl<'a> PublishedRoot<'a> {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == allows(Some(self.constraint()), *object),
     ))]
     fn admits(self, object: &[u8; 32]) -> bool {
@@ -415,9 +419,13 @@ impl<'a> PublishedRoot<'a> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RootRegister {
     /// Resolve one exact identity with a single pass through the winners.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out.is_some() == self.lookup(root).is_some(),
+        out matches Some(entry) ==> entry.key() == root && self.lookup(root) == Some(entry.constraint()),
+    ))]
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.is_some() == self.lookup(root).is_some(),
         out matches Some(entry) ==> entry.key() == root && self.lookup(root) == Some(entry.constraint()),
@@ -428,7 +436,7 @@ impl RootRegister {
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))] inspected: &mut Ghost<nat>,
     ) -> Option<PublishedRoot<'_>> {
         let mut i = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= self.covered@.len(),
                 forall|j: int| 0 <= j < i ==> self.covered@[j].root != root,
@@ -437,25 +445,29 @@ impl RootRegister {
         while i < self.covered.len() {
             let held = &self.covered[i];
             if held.root.0 == root.0 && digest_eq(&held.root.1, &root.1) {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     self.found(root, i as int);
                     assert(self.listed(root));
-                    *inspected = Ghost(i as nat + 1);
                 }
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof! { *inspected = Ghost(i as nat + 1); }
                 return Some(PublishedRoot(held));
             }
             i += 1;
         }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert forall|j: int| !self.first(root, j) by {} }
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! {
-            assert forall|j: int| !self.first(root, j) by {}
-            *inspected = Ghost(i as nat);
-        }
+        proof! { *inspected = Ghost(i as nat); }
         None
     }
 
     /// Check the current publication and any installed seal together.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out.is_some() == allows(self.lookup(root), *object),
+        out matches Some(entry) ==> entry.key() == root && self.lookup(root) == Some(entry.constraint()),
+    ))]
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.is_some() == allows(self.lookup(root), *object),
         out matches Some(entry) ==> entry.key() == root && self.lookup(root) == Some(entry.constraint()),
@@ -471,10 +483,10 @@ impl RootRegister {
 
     /// Whether a covered entry holds the whole-image seal of `checkpoint`'s own object at its cut. A pending root,
     /// another object at that cut and a catalog-only entry do not.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.seals(checkpoint.through.0, checkpoint.root)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.seals(checkpoint.through.0, checkpoint.root)))]
     pub fn selects_seal(&self, checkpoint: &logkeeper_contract::Checkpoint) -> bool {
         let mut i = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= self.covered@.len(),
                 forall|j: int| 0 <= j < i ==> !self.sealed_at(checkpoint.through.0, checkpoint.root, j),
@@ -484,19 +496,20 @@ impl RootRegister {
             let entry = PublishedRoot(&self.covered[i]);
             let own = match entry.object() { Some(held) => digest_eq(&held, &checkpoint.root), None => false };
             if own && entry.root().0 == checkpoint.through.0 {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { assert(self.sealed_at(checkpoint.through.0, checkpoint.root, i as int)); }
                 return true;
             }
             i += 1;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert forall|j: int| !self.sealed_at(checkpoint.through.0, checkpoint.root, j) by {} }
         false
     }
 }
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl RootRegister {
     /// The roots this database published itself. The entry of an imported birth keeps the catalog that its image was
     /// projected into and is none of them: no root object stands for it, and the birth root answers until the first own root.

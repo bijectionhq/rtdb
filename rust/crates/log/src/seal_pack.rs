@@ -12,9 +12,12 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::FrameOpen
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cuts;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod header;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seek;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
 pub use header::{HEADER_BYTES, Header, MAX_RECORDS};
 use header::INDEX_STRIDE;

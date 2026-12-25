@@ -5,13 +5,17 @@ use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
 use rtdb_value::error::{Anomaly, Result};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod coverage;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod coverage;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod projection;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod projection;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod search;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod search;
 pub use coverage::{RootCheckpoint, RootHistory};
 
 impl RootCheckpoint {

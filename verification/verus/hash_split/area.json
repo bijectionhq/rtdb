@@ -336,6 +336,23 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "beside_drops_combined_witness_after_proof": {
+      "defect": "Return an empty Hashes after the proof block instead of the merged summary.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "        out\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Nesting {",
+          "replace": "        let _ = out;\n        Self { first: None, varied: false }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Nesting {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

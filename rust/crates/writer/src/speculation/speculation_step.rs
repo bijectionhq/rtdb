@@ -1,0 +1,197 @@
+//! Pure Verus-verified speculation head, prefetch, parallel-rebind, deadline, and acknowledgement
+//! decisions for `writer/src/speculation.rs`.
+//!
+//! `verification/verus/w11_awmhc_steps` mounts this file and `rust/crates/writer` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Clamps `max_in_flight` to at least 1 so a writer can always stage one transaction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= 1usize,
+        requested == 0usize ==> out == 1usize,
+        requested >= 1usize ==> out == requested,
+))]
+pub fn effective_max_in_flight(requested: usize) -> usize {
+    if requested < 1 { 1 } else { requested }
+}
+
+/// Whether a `DecisionSnapshot`'s weak live token still points to the current generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(live =>
+    ensures
+        live == (strong_count != 0usize),
+))]
+pub fn snapshot_is_live(strong_count: usize) -> bool {
+    strong_count != 0
+}
+
+/// Computes the speculative frame position immediately following `mark_position`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_none() <==> mark_position == u64::MAX,
+        out matches Some(next) ==> next == mark_position + 1,
+))]
+pub fn prefetch_frame_position(mark_position: u64) -> Option<u64> {
+    mark_position.checked_add(1)
+}
+
+/// Monotone census moment used during `DecisionSnapshot::prefetch`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= cut_time && out >= fold_moment,
+        out == cut_time || out == fold_moment,
+))]
+pub fn prefetch_census_moment(cut_time: i64, fold_moment: i64) -> i64 {
+    if cut_time >= fold_moment { cut_time } else { fold_moment }
+}
+
+/// Whether a prefetch dispatch may construct a `PreResolved` rebindable append.
+#[cfg_attr(verus_keep_ghost, verus_spec(eligible =>
+    ensures
+        eligible == (has_epoch && !needed_armings && reaction_keys_empty),
+))]
+pub fn prefetch_preresolved_eligible(
+    has_epoch: bool,
+    needed_armings: bool,
+    reaction_keys_empty: bool,
+) -> bool {
+    has_epoch && !needed_armings && reaction_keys_empty
+}
+
+/// Whether `DeadlineReader::armings` must inspect unsettled armings (restored or forked head).
+#[cfg_attr(verus_keep_ghost, verus_spec(check =>
+    ensures
+        check == (has_restore_marker || !ancestors_empty),
+))]
+pub fn deadline_reader_has_ancestors(has_restore_marker: bool, ancestors_empty: bool) -> bool {
+    has_restore_marker || !ancestors_empty
+}
+
+/// Whether `DeadlineReader::needed` / `settle` has reaction keys or unsettled armings to settle.
+#[cfg_attr(verus_keep_ghost, verus_spec(needed =>
+    ensures
+        needed == ((!placed && needs_reactions) || !armings_empty),
+))]
+pub fn deadline_reader_settle_needed(
+    placed: bool,
+    needs_reactions: bool,
+    armings_empty: bool,
+) -> bool {
+    (!placed && needs_reactions) || !armings_empty
+}
+
+/// Whether a reserved position strictly follows `decided_through`.
+#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
+    ensures
+        valid == (position > decided_through),
+))]
+pub fn require_after_decided_valid(position: u64, decided_through: u64) -> bool {
+    position > decided_through
+}
+
+/// Whether `SpeculativeHead` has room below `max_in_flight` to stage another write.
+#[cfg_attr(verus_keep_ghost, verus_spec(room =>
+    ensures
+        room == (in_flight < max_in_flight),
+))]
+pub fn append_room_available(in_flight: usize, max_in_flight: usize) -> bool {
+    in_flight < max_in_flight
+}
+
+/// Whether a cached speculative prefix of length `prefix_len` (with lowest set bit `lowbit`) can be
+/// extended to `current_len` without carrying.
+#[cfg_attr(verus_keep_ghost, verus_spec(reusable =>
+    ensures
+        reusable == (prefix_len <= current_len && (current_len - prefix_len) < lowbit),
+))]
+pub fn speculative_prefix_fits(prefix_len: usize, current_len: usize, lowbit: usize) -> bool {
+    prefix_len <= current_len && current_len - prefix_len < lowbit
+}
+
+/// First eligibility gate for `validate_preresolved_for_parallel` (eligibility, adapter, window, context, cut).
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    ensures
+        ok == (eligible && has_adapter && !has_window_bounds && !has_retry_horizon && context_matches && cut_matches),
+))]
+pub fn parallel_window_and_context_ok(
+    eligible: bool,
+    has_adapter: bool,
+    has_window_bounds: bool,
+    has_retry_horizon: bool,
+    context_matches: bool,
+    cut_matches: bool,
+) -> bool {
+    eligible && has_adapter && !has_window_bounds && !has_retry_horizon && context_matches && cut_matches
+}
+
+/// Second eligibility gate for `validate_preresolved_for_parallel` (placement, catalog, home, keys, room, erasure).
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    ensures
+        ok == (!placed && catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_pub_or_fence),
+))]
+pub fn parallel_placement_and_room_ok(
+    placed: bool,
+    catalog_matches: bool,
+    all_home: bool,
+    all_keys_present: bool,
+    fits_room: bool,
+    uses_erasure: bool,
+    has_pub_or_fence: bool,
+) -> bool {
+    !placed && catalog_matches && all_home && all_keys_present && fits_room && !uses_erasure && !has_pub_or_fence
+}
+
+/// Whether `SpeculativeHead::read_head` reads the durable head instead of the speculative head.
+#[cfg_attr(verus_keep_ghost, verus_spec(durable =>
+    ensures
+        durable == validates_only,
+))]
+pub fn read_head_uses_durable(validates_only: bool) -> bool {
+    validates_only
+}
+
+/// Whether `set_lineage_erasures` replaces the mask and advances generation (when pointers differ).
+#[cfg_attr(verus_keep_ghost, verus_spec(changed =>
+    ensures
+        changed == !same_ptr,
+))]
+pub fn lineage_erasures_changed(same_ptr: bool) -> bool {
+    !same_ptr
+}
+
+/// Whether `settle_erased_staging` matches the newest in-flight entry's position.
+#[cfg_attr(verus_keep_ghost, verus_spec(matches =>
+    ensures
+        matches == (has_back && back_position == position),
+))]
+pub fn settle_erased_position_matches(has_back: bool, back_position: u64, position: u64) -> bool {
+    has_back && back_position == position
+}
+
+/// Whether `DecisionSnapshot::receipt_reads` short-circuits with an empty read set on an expired key.
+#[cfg_attr(verus_keep_ghost, verus_spec(skip =>
+    ensures
+        skip == expired,
+))]
+pub fn receipt_reads_expired(expired: bool) -> bool {
+    expired
+}
+
+/// Whether a `ResolverContext` matches the current write context, epoch, and durable policy bounds.
+#[cfg_attr(verus_keep_ghost, verus_spec(matches =>
+    ensures
+        matches == (same_features && same_epoch && same_authority && same_visibility && same_retention && same_erasure_bound),
+))]
+pub fn resolver_context_matches(
+    same_features: bool,
+    same_epoch: bool,
+    same_authority: bool,
+    same_visibility: bool,
+    same_retention: bool,
+    same_erasure_bound: bool,
+) -> bool {
+    same_features && same_epoch && same_authority && same_visibility && same_retention && same_erasure_bound
+}

@@ -14,6 +14,7 @@ use rtdb_fold_core::erasure::LineageErasures;
 use crate::compact::cold_tier::{ColdTierPolicy, DEFAULT_TARGET_COLD_FILE_BYTES, partition_ceiling};
 use crate::compact::archive_step::cold_eligible;
 use crate::compact::neighbour_step::{merge_together, rewritten_alone};
+use crate::job_plan_step;
 use crate::job_step::{Met, first_of, in_turn, may_be_rewritten, place_beside};
 use crate::unit_purge::UnitHits;
 use crate::walk::{each, unless_failed};
@@ -164,68 +165,91 @@ impl CompactionJob {
 
     /// Whether this job rewrites one historical file under the horizon.
     pub fn is_horizon_rewrite(&self) -> bool {
-        self.certifies_pruning || (self.horizon.is_some() && self.absorbs_erase.is_none()
-            && matches!(self.inputs.as_slice(), [input] if input.meta.class == FileClass::Historical))
+        let single_historical = matches!(self.inputs.as_slice(), [input] if input.meta.class == FileClass::Historical);
+        job_plan_step::is_horizon_rewrite_rule(
+            self.certifies_pruning,
+            self.horizon.is_some(),
+            self.absorbs_erase.is_some(),
+            single_historical,
+        )
     }
 
     /// Whether this job rewrites one file a fork or restore cap still covers, or every file of that file's slot
     /// ([`redate_capped`]), which materializes the capped image.
     pub fn is_cap_rewrite(&self) -> bool {
-        self.absorbs_erase.is_none() && match self.inputs.as_slice() {
-            [input] => input.cap().is_some(),
-            inputs => inputs.iter().any(|input| input.cap().is_some())
-                && inputs.iter().all(|input| same_slot(&input.trie.key, &self.output)),
-        }
+        let single_capped = self.inputs.first().is_some_and(|input| input.cap().is_some());
+        let any_capped = self.inputs.iter().any(|input| input.cap().is_some());
+        let all_same_slot = self.inputs.iter().all(|input| same_slot(&input.trie.key, &self.output));
+        job_plan_step::is_cap_rewrite_rule(
+            self.absorbs_erase.is_some(),
+            self.inputs.len(),
+            single_capped,
+            any_capped,
+            all_same_slot,
+        )
     }
 
     /// Whether this job rewrites one quiet `rtdb$receipts` file alone to reclaim expired bounded receipts.
     pub fn is_receipt_reclamation_rewrite(&self) -> bool {
-        self.table == rtdb_fold_core::temporal::time_map::receipts_table()
-            && self.retry_floor.is_some()
-            && self.absorbs_erase.is_none()
-            && self.purge.is_none()
-            && self.horizon.is_none()
-            && !self.is_cap_rewrite()
-            && matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1)
+        let single_above_l0 = matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1);
+        job_plan_step::is_receipt_reclamation_rule(
+            self.table == rtdb_fold_core::temporal::time_map::receipts_table(),
+            self.retry_floor.is_some(),
+            self.absorbs_erase.is_some(),
+            self.purge.is_some(),
+            self.horizon.is_some(),
+            self.is_cap_rewrite(),
+            single_above_l0,
+        )
     }
 
     /// Whether this job rewrites one quiet file alone to leave out the rows that a drop of its table hides.
     pub fn is_drop_rewrite(&self) -> bool {
-        self.dropped_below.is_some()
-            && self.absorbs_erase.is_none()
-            && self.purge.is_none()
-            && self.horizon.is_none()
-            && !self.is_cap_rewrite()
-            && matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1)
+        let single_above_l0 = matches!(self.inputs.as_slice(), [input] if input.meta.level >= 1);
+        job_plan_step::is_drop_rewrite_rule(
+            self.dropped_below.is_some(),
+            self.absorbs_erase.is_some(),
+            self.purge.is_some(),
+            self.horizon.is_some(),
+            self.is_cap_rewrite(),
+            single_above_l0,
+        )
     }
 
     /// Whether this job rewrites one aged warm historical (`r<date>`) Arrow IPC file alone
     /// to graduate it into cold Parquet.
     pub fn is_cold_graduation_rewrite(&self) -> bool {
-        self.absorbs_erase.is_none()
-            && self.purge.is_none()
-            && self.horizon.is_none()
-            && !self.certifies_pruning
-            && self.retry_floor.is_none()
-            && !self.is_cap_rewrite()
-            && matches!(
-                self.inputs.as_slice(),
-                [input] if input.meta.class == FileClass::Historical
-                    && input.meta.level >= 1
-                    && input.trie.key.recency().is_some()
-                    && input.trie.run_index.is_some()
-            )
+        let single_warm_historical = matches!(
+            self.inputs.as_slice(),
+            [input] if input.meta.class == FileClass::Historical
+                && input.meta.level >= 1
+                && input.trie.key.recency().is_some()
+                && input.trie.run_index.is_some()
+        );
+        job_plan_step::is_cold_graduation_rule(
+            self.absorbs_erase.is_some(),
+            self.purge.is_some(),
+            self.horizon.is_some(),
+            self.certifies_pruning,
+            self.retry_floor.is_some(),
+            self.is_cap_rewrite(),
+            single_warm_historical,
+        )
     }
 
     /// Where the planner orders this job, `first` saying whether its table is rid of its caps before ordinary compaction.
     pub fn rank(&self, first: bool) -> JobRank {
         if self.absorbs_erase.is_some() || self.purge.is_some() { JobRank::Erasure }
-        else if self.is_cap_rewrite() { if first { JobRank::RestoreIndexes } else { JobRank::Materialize } }
-        else if self.is_horizon_rewrite() { JobRank::Horizon }
-        else if self.is_receipt_reclamation_rewrite() { JobRank::ReceiptReclamation }
-        else if self.is_drop_rewrite() { JobRank::DroppedTable }
-        else if self.is_cold_graduation_rewrite() { JobRank::ColdGraduation }
-        else { JobRank::Compaction }
+        else {
+            map_non_erasure_rank(job_plan_step::non_erasure_rank(
+                self.is_cap_rewrite(),
+                first,
+                self.is_horizon_rewrite(),
+                self.is_receipt_reclamation_rewrite(),
+                self.is_drop_rewrite(),
+                self.is_cold_graduation_rewrite(),
+            ))
+        }
     }
     pub fn table(&self) -> &TableRef { &self.table }
 
@@ -258,7 +282,17 @@ impl CompactionJob {
     }
 }
 
-/// The order the planner offers jobs in.
+fn map_non_erasure_rank(rank: job_plan_step::NonErasureRank) -> JobRank {
+    match rank {
+        job_plan_step::NonErasureRank::RestoreIndexes => JobRank::RestoreIndexes,
+        job_plan_step::NonErasureRank::Compaction => JobRank::Compaction,
+        job_plan_step::NonErasureRank::Horizon => JobRank::Horizon,
+        job_plan_step::NonErasureRank::ReceiptReclamation => JobRank::ReceiptReclamation,
+        job_plan_step::NonErasureRank::DroppedTable => JobRank::DroppedTable,
+        job_plan_step::NonErasureRank::ColdGraduation => JobRank::ColdGraduation,
+        job_plan_step::NonErasureRank::Materialize => JobRank::Materialize,
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum JobRank {
     Erasure,
@@ -285,30 +319,37 @@ pub enum JobRank {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CapRewrite { First, Last }
 
+fn cap_rewrite_outputs_compatible(files: &[&CatalogFile], outputs: &[publication::File]) -> Result<bool> {
+    if let [file] = files {
+        return Ok(!outputs.first().is_some_and(|output| output.trie_key == file.descriptor.trie_key));
+    }
+    let keys = files.iter().map(|file| &file.descriptor.trie_key).chain(outputs.iter().map(|output| &output.trie_key))
+        .map(|key| key.as_deref().ok_or_else(|| crate::invalid("A published file has no trie key"))?.parse::<TrieKey>())
+        .collect::<Result<Vec<_>>>()?;
+    Ok(keys.split_first().is_none_or(|(first, others)| others.iter().all(|key| same_slot(key, first))))
+}
+
 /// For a publication that rewrites one file a fork ancestor's cap covers in `catalog`, under `meta`, or every file of that
 /// file's slot, whether it goes before ordinary compaction at the head of `meta`: the publications of the jobs
 /// [`CompactionJob::is_cap_rewrite`] names. A re-seal, which copies its file under the same trie key, is not one.
 pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &DbHead, record: &PublishRecord) -> Result<Option<CapRewrite>> {
     let publication = record.publication();
-    if publication.inputs.is_empty() || publication.tail.is_some() || publication.absorbs_erase.is_some() { return Ok(None) }
+    if !job_plan_step::cap_rewrite_eligible_publication(
+        publication.inputs.is_empty(),
+        publication.tail.is_some(),
+        publication.absorbs_erase.is_some(),
+    ) { return Ok(None) }
     let table = catalog.published_table(record).map_err(|refusal|
         Anomaly::from_code(crate::errors::PUBLICATION_TABLE, format!("A rewrite names no registered table: {:?}", refusal.0)))?;
     let tries = catalog.tries(table).await?;
     let files: Vec<_> = tries.files().iter().filter(|file| publication.inputs.contains(&file.meta.object.name)).collect();
     if files.len() != publication.inputs.len() { return Ok(None) }
-    let capped = files.iter().any(|file| meta.inherited_cap(file.capped_at).is_some()
-        || (meta.fork_edge().is_some() && file.admitted == Version(0)));
-    if !capped { return Ok(None) }
-    let outputs = &record.wire().outputs;
-    if let [file] = files.as_slice() {
-        if outputs.first().is_some_and(|output| output.trie_key == file.descriptor.trie_key) { return Ok(None) }
-    } else {
-        let keys = files.iter().map(|file| &file.descriptor.trie_key).chain(outputs.iter().map(|output| &output.trie_key))
-            .map(|key| key.as_deref().ok_or_else(|| crate::invalid("A published file has no trie key"))?.parse::<TrieKey>())
-            .collect::<Result<Vec<_>>>()?;
-        if let Some((first, others)) = keys.split_first()
-            && !others.iter().all(|key| same_slot(key, first)) { return Ok(None) }
-    }
+    let capped = files.iter().any(|file| job_plan_step::file_is_inherited_capped(
+        meta.inherited_cap(file.capped_at).is_some(),
+        meta.fork_edge().is_some(),
+        file.admitted.0,
+    ));
+    if !capped || !cap_rewrite_outputs_compatible(&files, &record.wire().outputs)? { return Ok(None) }
     Ok(Some(if meta.uncaps_first(table) { CapRewrite::First } else { CapRewrite::Last }))
 }
 
@@ -359,6 +400,124 @@ impl Planned {
     pub(crate) fn whole(self) -> Result<Vec<CompactionJob>> { unless_failed(self.jobs, self.unreadable) }
 }
 
+fn project_lineage_mask(meta: Option<&DbHead>, mask: Option<Arc<LineageErasures>>) -> Option<Arc<LineageErasures>> {
+    let mask = mask?;
+    let projected = match meta.map(|head| head.source_erasures(&mask)) {
+        Some(std::borrow::Cow::Owned(projected)) => Arc::new(projected),
+        _ => mask,
+    };
+    Some(match projected.lasting() {
+        std::borrow::Cow::Owned(lasting) => Arc::new(lasting),
+        std::borrow::Cow::Borrowed(_) => projected,
+    })
+}
+
+fn table_erase_witness(
+    tries: &TableTries, mask: Option<&Arc<LineageErasures>>, ancestors: &[rtdb_fold_core::erasure::LineageStep],
+) -> Option<Version> {
+    let (Some(witness), Some(_)) = (tries.last_erase(), oldest_tainted(tries)) else { return None };
+    mask.is_some_and(|erased| erased.hold_erase_at(ancestors, witness.0)).then_some(witness)
+}
+
+#[expect(clippy::too_many_arguments, reason = "pure table planning inputs")]
+fn plan_base_table_jobs(
+    catalog: &BoundedCatalog, table: &TableRef, tries: &TableTries, base: Version, witness: Option<Version>,
+    mask: Option<&Arc<LineageErasures>>, pruning: Option<Timestamp>, horizon: Option<Timestamp>,
+    meta: Option<&DbHead>, held: &HeldFiles, idle: &BTreeSet<ObjectName>, turn: u64, target: u64,
+) -> Result<Vec<CompactionJob>> {
+    let pruned_below = pruning.is_some_and(|h| catalog.pruned_through(table).is_none_or(|pruned| pruned < h));
+    let any_idle = tries.files().iter().any(|file| idle.contains(&file.meta.object.name));
+    if job_plan_step::table_pruning_eligible(pruning.is_some(), pruned_below, held.apart.contains(table), any_idle)
+        && let Some(pruning_horizon) = pruning
+        && let Some(job) = plan_pruning_job(tries, base, witness, mask, pruning_horizon, meta)?
+    {
+        return Ok(vec![job]);
+    }
+    table_jobs(tries, base, witness, mask, horizon, meta, held, turn, target)
+}
+
+fn attach_purge_deadlines(planned: &mut [CompactionJob], hits: &UnitHits) {
+    for job in planned {
+        job.purge = job.purge.or_else(|| job.names().filter_map(|name| hits.get(&name)).map(|hit| hit.rewrite_deadline).min());
+    }
+}
+
+struct TableFollowups;
+
+impl TableFollowups {
+    #[expect(clippy::too_many_arguments, reason = "pure post-base table planning inputs")]
+    fn plan(
+        table: &TableRef, tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
+        first_read: Option<Timestamp>, hits: &UnitHits, cold: Option<(ColdTierPolicy, Option<Timestamp>)>,
+        meta: &Option<DbHead>, held: &HeldFiles, idle: &BTreeSet<ObjectName>, turn: u64, target: u64,
+        mut planned: Vec<CompactionJob>,
+    ) -> Result<Vec<CompactionJob>> {
+        if !hits.is_empty() {
+            let taken = taken(&planned, &idle);
+            planned.extend(plan_purge_jobs(tries, base, witness, mask, hits, &taken, meta.as_ref())?);
+            attach_purge_deadlines(&mut planned, hits);
+        }
+        if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
+            let retry_floor = meta.as_ref().and_then(DbHead::witnessed_lo);
+            if let Some(floor) = retry_floor {
+                let taken = taken(&planned, &idle);
+                planned.extend(plan_receipt_reclamation_jobs(tries, base, witness, mask, &taken, meta.as_ref(), floor, turn)?);
+            }
+            planned.iter_mut().for_each(|job| {
+                job.retry_floor = retry_floor.map(RetryFloor);
+            });
+        }
+        let dead_below = first_read.and_then(|first| meta.as_ref()?.dead_below(table, first))
+            .map(|below| below.min(base.next_or_last()));
+        if let Some(below) = dead_below {
+            let taken = taken(&planned, &idle);
+            planned.extend(plan_dropped_table_jobs(tries, base, witness, mask, &taken, meta.as_ref(), below, turn)?);
+        }
+        if let Some((policy, explicit_now)) = cold
+            && let Some(now) = explicit_now.or_else(|| meta.as_ref().and_then(DbHead::witnessed_lo))
+        {
+            let idle: BTreeSet<ObjectName> = idle.union(&held.warm).copied().collect();
+            let taken = taken(&planned, &idle);
+            planned.extend(plan_cold_graduation_jobs(tries, base, witness, mask, &taken, meta.as_ref(), policy, now, turn)?);
+        }
+        plan_table_full_and_redate(tries, base, witness, mask, dead_below, hits, cold.is_some(), meta.as_ref(), held, idle, turn, target, planned)
+    }
+}
+
+#[expect(clippy::too_many_arguments, reason = "pure full-file and redate planning inputs")]
+fn plan_table_full_and_redate(
+    tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
+    dead_below: Option<Version>, hits: &UnitHits, has_cold: bool,
+    meta: Option<&DbHead>, held: &HeldFiles, idle: &BTreeSet<ObjectName>, turn: u64, target: u64,
+    mut planned: Vec<CompactionJob>,
+) -> Result<Vec<CompactionJob>> {
+    if has_cold && let Some(witness) = witness {
+        let taken = taken(&planned, idle);
+        planned.extend(plan_full_file_jobs(tries, base, witness, mask, &taken, meta, target, turn)?);
+    }
+    let mut planned = redate_capped(planned, tries, witness, hits, meta, &held.withheld)?;
+    if let Some(below) = dead_below {
+        tag_dropped_below(&mut planned, tries, below);
+    }
+    Ok(planned)
+}
+
+fn tag_dropped_below(planned: &mut [CompactionJob], tries: &TableTries, below: Version) {
+    let older = before_drop(tries, below);
+    for job in planned {
+        let has_older = job.names().any(|name| older.contains(&name));
+        job.dropped_below = has_older.then_some(DroppedBelow(below));
+    }
+}
+
+fn collect_uncaps_first(tables: &[&TableRef], meta: Option<&DbHead>) -> BTreeSet<TableRef> {
+    let mut first = BTreeSet::new();
+    for table in tables.iter().copied() {
+        if meta.is_some_and(|meta| meta.uncaps_first(table)) { first.insert(table.clone()); }
+    }
+    first
+}
+
 /// Plans each of `tables` by itself: one that cannot be read or planned leaves the jobs of the others as they are.
 #[expect(clippy::too_many_arguments, reason = "pure planning inputs from the caller and head image")]
 pub(crate) async fn plan_catalog_tables<'a>(
@@ -367,98 +526,23 @@ pub(crate) async fn plan_catalog_tables<'a>(
     cold: Option<(ColdTierPolicy, Option<Timestamp>)>, held: &HeldFiles,
     turn: u64, tables: impl Iterator<Item = &'a TableRef>,
 ) -> Result<Planned> {
-    let base = catalog.at();
-    let idle = held.idle();
-    let first_read = horizon;
+    let (base, idle, first_read) = (catalog.at(), held.idle(), horizon);
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
     let meta = catalog.head_image_with(codec, &codec.inventory()?)?;
-    let mask = mask.map(|mask| {
-        let projected = match meta.as_ref().map(|head| head.source_erasures(&mask)) {
-            Some(std::borrow::Cow::Owned(projected)) => Some(Arc::new(projected)),
-            _ => None,
-        };
-        let projected = projected.unwrap_or(mask);
-        let lasting = match projected.lasting() {
-            std::borrow::Cow::Owned(lasting) => Some(Arc::new(lasting)),
-            std::borrow::Cow::Borrowed(_) => None,
-        };
-        lasting.unwrap_or(projected)
-    });
-    let ancestors = meta.as_ref().map(|meta| meta.ancestors()).unwrap_or(&[]);
+    let mask = project_lineage_mask(meta.as_ref(), mask);
+    let ancestors = meta.as_ref().map_or(&[][..], DbHead::ancestors);
     let pruning = meta.as_ref().and_then(DbHead::raised_floor)
-        .filter(|floor| horizon.is_some_and(|horizon| floor.time <= horizon))
-        .map(|floor| floor.time);
+        .filter(|floor| horizon.is_some_and(|horizon| floor.time <= horizon)).map(|floor| floor.time);
     let target = cold.map_or(DEFAULT_TARGET_COLD_FILE_BYTES, |(policy, _)| policy.target_cold_file_bytes);
     let tables: Vec<&TableRef> = tables.collect();
-    let mut first = BTreeSet::new();
-    for table in tables.iter().copied() {
-        if meta.as_ref().is_some_and(|meta| meta.uncaps_first(table)) { first.insert(table.clone()); }
-    }
+    let first = collect_uncaps_first(&tables, meta.as_ref());
     let (meta, mask, idle) = (&meta, &mask, &idle);
     let walk = each(tables, move |table| async move {
         let tries = catalog.tries(table).await?;
-        let witness = match (tries.last_erase(), oldest_tainted(&tries)) {
-            (Some(witness), Some(_)) if mask.as_ref().is_some_and(|erased| erased.hold_erase_at(ancestors, witness.0)) => Some(witness),
-            _ => None,
-        };
-        let mut planned = if let Some(horizon) = pruning.filter(|horizon| catalog.pruned_through(table).is_none_or(|pruned| pruned < *horizon))
-            // Pruning takes every file of its table or none.
-            && !held.apart.contains(table) && !tries.files().iter().any(|file| idle.contains(&file.meta.object.name))
-            && let Some(job) = plan_pruning_job(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref())?
-        {
-            vec![job]
-        } else {
-            table_jobs(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref(), held, turn, target)?
-        };
-        if !hits.is_empty() {
-            let taken = taken(&planned, &idle);
-            planned.extend(plan_purge_jobs(&tries, base, witness, mask.as_ref(), hits, &taken, meta.as_ref())?);
-            for job in &mut planned {
-                job.purge = job.purge.or_else(|| job.names().filter_map(|name| hits.get(&name)).map(|hit| hit.rewrite_deadline).min());
-            }
-        }
-        if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
-            let retry_floor = meta.as_ref().and_then(DbHead::witnessed_lo);
-            if let Some(floor) = retry_floor {
-                let taken = taken(&planned, &idle);
-                planned.extend(plan_receipt_reclamation_jobs(
-                    &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), floor, turn,
-                )?);
-            }
-            for job in &mut planned {
-                job.retry_floor = retry_floor.map(RetryFloor);
-            }
-        }
-        // The files keep no row past the catalog's position, which is all that a dropped table needs.
-        let dead_below = first_read.and_then(|first| meta.as_ref()?.dead_below(table, first))
-            .map(|below| below.min(base.next_or_last()));
-        if let Some(below) = dead_below {
-            let taken = taken(&planned, &idle);
-            planned.extend(plan_dropped_table_jobs(&tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), below, turn)?);
-        }
-        if let Some((policy, explicit_now)) = cold
-            && let Some(now) = explicit_now.or_else(|| meta.as_ref().and_then(DbHead::witnessed_lo))
-        {
-            let idle: BTreeSet<ObjectName> = idle.union(&held.warm).copied().collect();
-            let taken = taken(&planned, &idle);
-            planned.extend(plan_cold_graduation_jobs(
-                &tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), policy, now, turn,
-            )?);
-        }
-        if cold.is_some() && let Some(witness) = witness {
-            let taken = taken(&planned, &idle);
-            planned.extend(plan_full_file_jobs(&tries, base, witness, mask.as_ref(), &taken, meta.as_ref(), target, turn)?);
-        }
-        let mut planned = redate_capped(planned, &tries, witness, hits, meta.as_ref(), &held.withheld)?;
-        if let Some(below) = dead_below {
-            let older = before_drop(&tries, below);
-            for job in &mut planned {
-                let has_older = job.names().any(|name| older.contains(&name));
-                job.dropped_below = has_older.then_some(DroppedBelow(below));
-            }
-        }
-        Ok(planned)
+        let witness = table_erase_witness(&tries, mask.as_ref(), ancestors);
+        let planned = plan_base_table_jobs(catalog, table, &tries, base, witness, mask.as_ref(), pruning, horizon, meta.as_ref(), held, idle, turn, target)?;
+        TableFollowups::plan(table, &tries, base, witness, mask.as_ref(), first_read, hits, cold, meta, held, idle, turn, target, planned)
     }).await;
     Ok(Planned {
         jobs: offer(walk.done.into_iter().flat_map(|(_, planned)| planned).collect(), &first, exclusive),
@@ -505,36 +589,60 @@ fn needs_new_dates(slot: &[(CompactionInput, bool)]) -> bool {
 /// The output's epoch is above the job's base. An archived run of the slot is not a live file, and a new date can meet its
 /// date. Every rewrite raises an epoch by one and takes a version of its own, or takes an epoch from here and publishes above
 /// its base, so no file's epoch passes the version that published it, and no run published by the base has this one's key.
-fn redate_capped(
-    planned: Vec<CompactionJob>, tries: &TableTries, witness: Option<Version>, hits: &UnitHits, fold: Option<&DbHead>,
-    withheld: &BTreeSet<ObjectName>,
-) -> Result<Vec<CompactionJob>> {
+fn split_redate_candidates(
+    planned: Vec<CompactionJob>, tries: &TableTries, fold: Option<&DbHead>,
+) -> Result<(Vec<CompactionJob>, Vec<(CompactionJob, Vec<(CompactionInput, bool)>)>)> {
     let mut jobs = Vec::with_capacity(planned.len());
-    let mut redated: Vec<CompactionJob> = Vec::new();
     let mut waiting = Vec::new();
     for job in planned {
-        let slot = match job.inputs.as_slice() {
-            [input] if input.cap().is_some() && job.recency_mode == RecencyMode::Preserve => Some(slot_of(tries, &input.trie.key, fold)?),
-            _ => None,
+        let single_cap = job.inputs.first().is_some_and(|input| input.cap().is_some());
+        let needs_check = job_plan_step::redate_slot_needed(
+            job.inputs.len() == 1,
+            single_cap,
+            job.recency_mode == RecencyMode::Preserve,
+        );
+        let slot = if needs_check && let Some(input) = job.inputs.first() {
+            Some(slot_of(tries, &input.trie.key, fold)?)
+        } else {
+            None
         };
         match slot.filter(|slot| needs_new_dates(slot)) {
             Some(slot) => waiting.push((job, slot)),
             None => jobs.push(job),
         }
     }
+    Ok((jobs, waiting))
+}
+
+fn redate_one_slot(
+    mut job: CompactionJob, slot: Vec<(CompactionInput, bool)>, witness: Option<Version>,
+    hits: &UnitHits, taken: &BTreeSet<ObjectName>,
+) -> Result<Option<CompactionJob>> {
+    let tainted = slot.iter().any(|(_, tainted)| *tainted);
+    let free = |(input, tainted): &(CompactionInput, bool)| may_be_rewritten(input.meta.level, taken.contains(&input.name()), *tainted, witness.is_some());
+    if !slot.iter().all(free) { return Ok(None); }
+    let max_slot_epoch = slot.iter().map(|(input, _)| input.trie.key.epoch()).max().unwrap_or(0);
+    let epoch = job_plan_step::redate_output_epoch(max_slot_epoch, job.base.0);
+    job.output = TrieKey::new(job.output.level(), None, job.output.part().to_vec(), job.output.through())?.after_epoch(epoch)?;
+    job.recency_mode = RecencyMode::Partition;
+    job.absorbs_erase = witness.filter(|_| tainted);
+    job.inputs = slot.into_iter().map(|(input, _)| input).collect();
+    job.purge = job.names().filter_map(|name| hits.get(&name)).map(|hit| hit.rewrite_deadline).min();
+    Ok(Some(job))
+}
+
+fn redate_capped(
+    planned: Vec<CompactionJob>, tries: &TableTries, witness: Option<Version>, hits: &UnitHits, fold: Option<&DbHead>,
+    withheld: &BTreeSet<ObjectName>,
+) -> Result<Vec<CompactionJob>> {
+    let (mut jobs, waiting) = split_redate_candidates(planned, tries, fold)?;
     let taken = taken(&jobs, withheld);
-    for (mut job, slot) in waiting {
+    let mut redated: Vec<CompactionJob> = Vec::new();
+    for (job, slot) in waiting {
         if redated.iter().any(|other| same_slot(&other.output, &job.output)) { continue; }
-        let tainted = slot.iter().any(|(_, tainted)| *tainted);
-        let free = |(input, tainted): &(CompactionInput, bool)| may_be_rewritten(input.meta.level, taken.contains(&input.name()), *tainted, witness.is_some());
-        if !slot.iter().all(free) { continue; }
-        let epoch = slot.iter().map(|(input, _)| input.trie.key.epoch()).max().unwrap_or(0).max(job.base.0);
-        job.output = TrieKey::new(job.output.level(), None, job.output.part().to_vec(), job.output.through())?.after_epoch(epoch)?;
-        job.recency_mode = RecencyMode::Partition;
-        job.absorbs_erase = witness.filter(|_| tainted);
-        job.inputs = slot.into_iter().map(|(input, _)| input).collect();
-        job.purge = job.names().filter_map(|name| hits.get(&name)).map(|hit| hit.rewrite_deadline).min();
-        redated.push(job);
+        if let Some(job) = redate_one_slot(job, slot, witness, hits, &taken)? {
+            redated.push(job);
+        }
     }
     jobs.extend(redated);
     Ok(jobs)
@@ -580,7 +688,7 @@ fn plan_pruning_job(
     horizon: Timestamp, fold: Option<&DbHead>,
 ) -> Result<Option<CompactionJob>> {
     let tainted = tries.files().iter().any(|file| file.tainted);
-    if tries.files().is_empty() || (tainted && witness.is_none()) {
+    if !job_plan_step::pruning_inputs_eligible(tries.files().is_empty(), tainted, witness.is_some()) {
         return Ok(None);
     }
     let mut inputs = tries.files().iter().map(|file| CompactionInput::from_file(file, tries.table(), fold))
@@ -622,37 +730,35 @@ fn files_in_turn<'a>(
 /// no compaction job takes is rewritten alone under its cap, at most [`FORK_CAP_REWRITES_PER_PLAN`] of them, so that
 /// the fork's capped image materializes.
 /// A refused file is out of all of these. The trials come after them, so a trial that fails stops no other job.
+fn attach_table_job_context(
+    jobs: &mut [CompactionJob], tries: &TableTries, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
+    horizon: Option<Timestamp>,
+) {
+    let tainted: BTreeSet<ObjectName> = tries.files().iter().filter(|file| file.tainted).map(|file| file.meta.object.name).collect();
+    for job in jobs {
+        if let Some(witness) = witness && job.names().any(|name| tainted.contains(&name)) {
+            job.absorbs_erase = Some(witness);
+        }
+        if let Some(mask) = mask { job.mask = Some(Arc::clone(mask)); }
+        job.horizon = crate::compact::horizon_step::horizon_of_whole(horizon, job.inputs.len(), tries.files().len());
+    }
+}
+
 #[expect(clippy::too_many_arguments, reason = "pure planning inputs from the caller and head image")]
 fn table_jobs(
     tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
     horizon: Option<Timestamp>, fold: Option<&DbHead>, held: &HeldFiles, turn: u64, target: u64,
 ) -> Result<Vec<CompactionJob>> {
-    let tainted: BTreeSet<ObjectName> = tries.files().iter().filter(|file| file.tainted).map(|file| file.meta.object.name).collect();
     let idle = held.idle();
     let mut jobs = if held.apart.contains(tries.table()) {
         plan_apart_jobs(tries, base, &idle, witness.is_some(), fold)?
     } else {
         plan_compaction_jobs(tries, base, witness.is_some(), fold, &idle, turn, target)?
     };
-    let trials = plan_trial_jobs(tries, base, held, &jobs, witness.is_some(), fold, turn)?;
-    jobs.extend(trials);
+    jobs.extend(plan_trial_jobs(tries, base, held, &jobs, witness.is_some(), fold, turn)?);
     let taken = taken(&jobs, &idle);
     jobs.extend(plan_fork_cap_jobs(tries, base, &taken, witness.is_some(), fold, turn)?);
-    if let Some(witness) = witness {
-        for job in &mut jobs {
-            if job.names().any(|name| tainted.contains(&name)) {
-                job.absorbs_erase = Some(witness);
-            }
-        }
-    }
-    if let Some(mask) = mask {
-        for job in &mut jobs {
-            job.mask = Some(Arc::clone(mask));
-        }
-    }
-    for job in &mut jobs {
-        job.horizon = crate::compact::horizon_step::horizon_of_whole(horizon, job.inputs.len(), tries.files().len());
-    }
+    attach_table_job_context(&mut jobs, tries, witness, mask, horizon);
     Ok(jobs)
 }
 
@@ -663,6 +769,34 @@ pub(crate) const TRIALS_PER_PLAN: usize = 4;
 /// refusal is of that file and holds no other: a level-0 file in a roll-up of its own, and a file above level 0 at its
 /// own level and partition under the next epoch of its trie key. A file that [`redate_capped`] rewrites with its slot is
 /// one trial with the slot, however many files that has. A file that no job can take now uses up no trial.
+fn trial_slot_free(
+    tries: &TableTries, input: &CompactionInput, jobs: &[CompactionJob], blocked: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>,
+) -> Result<bool> {
+    if input.cap().is_none() { return Ok(true); }
+    let slot = slot_of(tries, &input.trie.key, fold)?;
+    if !needs_new_dates(&slot) { return Ok(true); }
+    Ok(!jobs.iter().any(|job| same_slot(&job.output, &input.trie.key))
+        && slot.iter().all(|(member, tainted)| may_be_rewritten(member.meta.level, blocked.contains(&member.name()), *tainted, masked)))
+}
+
+#[expect(clippy::too_many_arguments, reason = "pure single trial job builder")]
+fn plan_one_trial(
+    tries: &TableTries, file: &CatalogFile, base: Version, planned: &[CompactionJob], jobs: &[CompactionJob],
+    blocked: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>,
+) -> Result<Option<CompactionJob>> {
+    let input = CompactionInput::from_file(file, tries.table(), fold)?;
+    if file.meta.class == FileClass::L0 {
+        let job = roll_up(tries, base, vec![input], fold)?;
+        return Ok(planned.iter().chain(jobs).all(|other| other.output != job.output).then_some(job));
+    }
+    if !trial_slot_free(tries, &input, jobs, blocked, masked, fold)? { return Ok(None); }
+    let output = input.trie.key.renewed()?;
+    Ok(Some(CompactionJob {
+        table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
+        inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
+    }))
+}
+
 fn plan_trial_jobs(
     tries: &TableTries, base: Version, held: &HeldFiles, planned: &[CompactionJob], masked: bool, fold: Option<&DbHead>, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
@@ -670,26 +804,9 @@ fn plan_trial_jobs(
     let mut jobs: Vec<CompactionJob> = Vec::new();
     for file in planning_order(tries.files(), turn).filter(|file| held.due.contains(&file.meta.object.name) && (masked || !file.tainted)) {
         if jobs.len() == TRIALS_PER_PLAN { break; }
-        let input = CompactionInput::from_file(file, tries.table(), fold)?;
-        if file.meta.class == FileClass::L0 {
-            let job = roll_up(tries, base, vec![input], fold)?;
-            // A worker finds a job by its output.
-            if planned.iter().chain(&jobs).all(|other| other.output != job.output) { jobs.push(job); }
-            continue;
+        if let Some(job) = plan_one_trial(tries, file, base, planned, &jobs, &blocked, masked, fold)? {
+            jobs.push(job);
         }
-        if input.cap().is_some() {
-            let slot = slot_of(tries, &input.trie.key, fold)?;
-            if needs_new_dates(&slot) && (jobs.iter().any(|job| same_slot(&job.output, &input.trie.key))
-                || !slot.iter().all(|(member, tainted)| may_be_rewritten(member.meta.level, blocked.contains(&member.name()), *tainted, masked)))
-            {
-                continue;
-            }
-        }
-        let output = input.trie.key.renewed()?;
-        jobs.push(CompactionJob {
-            table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-            inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
-        });
     }
     Ok(jobs)
 }
@@ -741,9 +858,11 @@ pub fn plan_fork_cap_jobs(
     tries: &TableTries, base: Version, taken: &BTreeSet<ObjectName>, masked: bool, fold: Option<&DbHead>, turn: u64,
 ) -> Result<Vec<CompactionJob>> {
     let Some(fold) = fold.filter(|fold| fold.fork_edge().is_some() || !fold.fork_caps().is_empty()) else { return Ok(Vec::new()) };
-    let capped = |file: &CatalogFile| {
-        fold.inherited_cap(file.capped_at).is_some() || fold.fork_edge().is_some() && file.admitted == Version(0)
-    };
+    let capped = |file: &CatalogFile| job_plan_step::file_is_inherited_capped(
+        fold.inherited_cap(file.capped_at).is_some(),
+        fold.fork_edge().is_some(),
+        file.admitted.0,
+    );
     files_in_turn(tries, turn, FORK_CAP_REWRITES_PER_PLAN, taken, masked, capped)
         .map(|file| {
             let meta = &file.meta;
@@ -807,7 +926,7 @@ const DROPPED_TABLE_REWRITES_PER_PLAN: usize = 4;
 
 /// The files of `tries` that can hold a row below `below`.
 fn before_drop(tries: &TableTries, below: Version) -> BTreeSet<ObjectName> {
-    tries.files().iter().filter(|file| file.first < below).map(|file| file.meta.object.name).collect()
+    tries.files().iter().filter(|file| job_plan_step::before_drop_file(file.first.0, below.0)).map(|file| file.meta.object.name).collect()
 }
 
 /// Pure planner for the files above level 0 that can hold a row below `below`, hidden by a drop of the table, and that no
@@ -851,7 +970,9 @@ pub fn plan_cold_graduation_jobs(
 ) -> Result<Vec<CompactionJob>> {
     let warm_micros = policy.warm_window_micros()?;
     let aged = |file: &CatalogFile| {
-        if file.meta.class != FileClass::Historical || file.descriptor.run_index.is_none() { return false; }
+        if !job_plan_step::cold_graduation_candidate(file.meta.class == FileClass::Historical, file.descriptor.run_index.is_some()) {
+            return false;
+        }
         // A file that cannot be read is taken, and then the plan of its table says what is wrong with it.
         let Ok(input) = CompactionInput::from_file(file, tries.table(), fold) else { return true };
         input.trie.key.recency().and_then(partition_ceiling)
@@ -919,6 +1040,91 @@ fn oldest_tainted(tries: &TableTries) -> Option<Version> {
     tries.files().iter().filter(|file| file.tainted).map(|file| file.admitted).min()
 }
 
+fn group_current_files<'a>(
+    files: &'a [CompactionInput], withheld: &BTreeSet<ObjectName>,
+) -> BTreeMap<(u32, Vec<u8>), Vec<&'a CompactionInput>> {
+    let mut groups: BTreeMap<(u32, Vec<u8>), Vec<&'a CompactionInput>> = BTreeMap::new();
+    for file in files.iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level >= 1 && !withheld.contains(&file.name())) {
+        groups.entry((file.meta.level, file.meta.part.clone())).or_default().push(file);
+    }
+    groups
+}
+
+fn plan_current_splits(
+    tries: &TableTries, files: &[CompactionInput], base: Version, masked: bool, fold: Option<&DbHead>,
+    withheld: &BTreeSet<ObjectName>,
+) -> Result<Vec<CompactionJob>> {
+    let mut taken = BTreeSet::new();
+    let mut jobs = Vec::new();
+    for ((level, part), mut group) in group_current_files(files, withheld) {
+        group.retain(|file| !taken.contains(&file.meta.object.name));
+        if !job_plan_step::split_group_ready(group.len()) { continue; }
+        let Some(job) = build_split_job(tries, level, part, group, base, masked, fold, withheld)? else { continue };
+        taken.extend(job.inputs.iter().map(|input| input.meta.object.name));
+        jobs.push(job);
+    }
+    Ok(jobs)
+}
+
+#[expect(clippy::too_many_arguments, reason = "pure split job builder inputs")]
+fn build_split_job(
+    tries: &TableTries, level: u32, part: Vec<u8>, group: Vec<&CompactionInput>, base: Version,
+    masked: bool, fold: Option<&DbHead>, withheld: &BTreeSet<ObjectName>,
+) -> Result<Option<CompactionJob>> {
+    let next = job_plan_step::next_compaction_level(level).ok_or_else(|| crate::invalid("Compaction level overflow"))?;
+    let mut inputs: Vec<CompactionInput> = group.into_iter().take(4).cloned().collect();
+    let mut output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
+    let met = tries.files().iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level == next && file.meta.part == part)
+        .map(|file| Ok((CompactionInput::from_file(file, tries.table(), fold)?, file.tainted)))
+        .collect::<Result<Vec<_>>>()?.into_iter().find(|(file, _)| same_slot(&file.trie.key, &output));
+    if let Some((met, tainted)) = met {
+        if !may_be_rewritten(met.meta.level, withheld.contains(&met.name()), tainted, masked) { return Ok(None); }
+        output = output.after_epoch(met.trie.key.epoch())?.at_ordinal(met.trie.key.ordinal());
+        inputs.push(met);
+    }
+    Ok(Some(CompactionJob {
+        table: tries.table().clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve,
+        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
+    }))
+}
+
+fn historical_window_eligible(run: &[CompactionInput], last: &TrieKey, withheld: &BTreeSet<ObjectName>, target: u64) -> Result<bool> {
+    let Some(date) = last.recency() else { return Ok(false) };
+    let matches_run = run.iter().all(|file| file.meta.class == FileClass::Historical && !withheld.contains(&file.name())
+        && file.trie.key.level() == last.level() && file.trie.key.part() == last.part()
+        && file.trie.key.recency() == Some(date) && file.cap().is_none());
+    if !matches_run { return Ok(false); }
+    let sizes = run.iter().map(|file| u64::try_from(file.trie.data_file_size).map_err(crate::invalid)).collect::<Result<Vec<_>>>()?;
+    Ok(merge_together(&sizes, target))
+}
+
+fn historical_window_cost(run: &[CompactionInput], nominated: u64, index: usize) -> (bool, usize, i128) {
+    let missing = run.iter().filter(|file| file.trie.metadata_file_size.is_none()).count();
+    let known = run.iter().map(|file| i128::from(file.trie.data_file_size) + i128::from(file.trie.metadata_file_size.unwrap_or_default())).sum::<i128>();
+    (nominated != index as u64 + 1, missing, known)
+}
+
+fn plan_historical_consolidation(
+    table: &TableRef, mut files: Vec<CompactionInput>, base: Version, withheld: &BTreeSet<ObjectName>, turn: u64, target: u64,
+) -> Result<Option<CompactionJob>> {
+    let Some(nominated) = job_plan_step::historical_window_nominated(turn, files.len()) else { return Ok(None) };
+    files.sort_by(|a, b| a.trie.key.scan_precedence().cmp(&b.trie.key.scan_precedence()));
+    let mut best = None;
+    for (index, run) in files.windows(4).enumerate() {
+        let Some(last) = run.last().map(|file| &file.trie.key) else { continue };
+        if !historical_window_eligible(run, last, withheld, target)? { continue; }
+        let cost = historical_window_cost(run, nominated, index);
+        if best.is_none_or(|(previous, _, _)| cost < previous) {
+            best = Some((cost, run, last));
+        }
+    }
+    best.map(|(_, run, last)| Ok(CompactionJob {
+        table: table.clone(), base, inputs: run.to_vec(), part: last.part().to_vec(),
+        output: last.renewed()?, recency_mode: RecencyMode::Preserve,
+        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
+    })).transpose()
+}
+
 /// Ordinary roll-up, current level splits and historical consolidation.
 ///
 /// Roll-ups and splits go past a file in `withheld`, as they go past a tainted file that has no mask. A row keeps its
@@ -926,93 +1132,30 @@ fn oldest_tainted(tries: &TableTries) -> Option<Version> {
 /// which hides nothing. Such a job never takes every file, so it has no horizon and drops no superseded version.
 /// A historical window must be unbroken in scan precedence, so none spans a file left out. A historical file of `target` bytes or
 /// more is merged with no neighbour again ([`merge_together`]).
+fn plan_l0_rollup(
+    tries: &TableTries, files: &[CompactionInput], base: Version, fold: Option<&DbHead>, withheld: &BTreeSet<ObjectName>,
+) -> Result<Option<CompactionJob>> {
+    let l0: Vec<CompactionInput> = files.iter().filter(|file| file.meta.class == FileClass::L0 && !withheld.contains(&file.name())).cloned().collect();
+    if l0.is_empty() { return Ok(None); }
+    let inputs = files.iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level == 1 && file.meta.part.is_empty() && !withheld.contains(&file.name()))
+        .cloned().chain(l0).collect();
+    Ok(Some(roll_up(tries, base, inputs, fold)?))
+}
+
 pub fn plan_compaction_jobs(
     tries: &TableTries, base: Version, masked: bool, fold: Option<&DbHead>, withheld: &BTreeSet<ObjectName>, turn: u64, target: u64,
 ) -> Result<Vec<CompactionJob>> {
-    let table = tries.table();
     let mut files = tries.files().iter().filter(|file| masked || !file.tainted)
         .map(|file| CompactionInput::from_file(file, tries.table(), fold))
         .collect::<Result<Vec<_>>>()?;
     files.sort_by_key(|file| file.meta.object.name);
-    let usable = |file: &CompactionInput| !withheld.contains(&file.name());
-    let mut jobs = Vec::new();
-    let l0: Vec<CompactionInput> = files.iter().filter(|file| file.meta.class == FileClass::L0 && usable(file)).cloned().collect();
-    if !l0.is_empty() {
-        let inputs = files.iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level == 1 && file.meta.part.is_empty() && usable(file))
-            .cloned().chain(l0).collect();
-        jobs.push(roll_up(tries, base, inputs, fold)?);
-        return Ok(jobs);
-    }
-    let mut groups: BTreeMap<(u32, Vec<u8>), Vec<&CompactionInput>> = BTreeMap::new();
-    for file in files.iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level >= 1 && usable(file)) {
-        groups.entry((file.meta.level, file.meta.part.clone())).or_default().push(file);
-    }
-    let mut taken = BTreeSet::new();
-    for ((level, part), mut group) in groups {
-        group.retain(|file| !taken.contains(&file.meta.object.name));
-        if group.len() < 4 { continue; }
-        let next = level.checked_add(1).ok_or_else(|| crate::invalid("Compaction level overflow"))?;
-        let mut inputs: Vec<CompactionInput> = group.into_iter().take(4).cloned().collect();
-        let mut output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
-        // A file that `redate_capped` made current again sits at its old position, whose first occupant may already be
-        // one level up. Two live files cannot share a key, so this merge takes the one its output would meet.
-        let met = tries.files().iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level == next && file.meta.part == part)
-            .map(|file| Ok((CompactionInput::from_file(file, tries.table(), fold)?, file.tainted)))
-            .collect::<Result<Vec<_>>>()?.into_iter().find(|(file, _)| same_slot(&file.trie.key, &output));
-        if let Some((met, tainted)) = met {
-            if !may_be_rewritten(met.meta.level, !usable(&met), tainted, masked) { continue; }
-            output = output.after_epoch(met.trie.key.epoch())?.at_ordinal(met.trie.key.ordinal());
-            inputs.push(met);
-        }
-        taken.extend(inputs.iter().map(|input| input.meta.object.name));
-        jobs.push(CompactionJob {
-            table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve,
-            absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
-        });
-    }
-    // A skipped tainted file could stand between two candidates in scan precedence.
-    if jobs.is_empty() && files.len() == tries.files().len()
-        && files.iter().filter(|file| file.meta.class == FileClass::Historical).take(4).count() == 4
+    if let Some(job) = plan_l0_rollup(tries, &files, base, fold, withheld)? { return Ok(vec![job]); }
+    let mut jobs = plan_current_splits(tries, &files, base, masked, fold, withheld)?;
+    let hist_four = files.iter().filter(|file| file.meta.class == FileClass::Historical).take(4).count() == 4;
+    if job_plan_step::historical_consolidation_eligible(jobs.is_empty(), files.len(), tries.files().len(), hist_four)
+        && let Some(job) = plan_historical_consolidation(tries.table(), files, base, withheld, turn, target)?
     {
-        files.sort_by(|a, b| a.trie.key.scan_precedence().cmp(&b.trie.key.scan_precedence()));
-        let mut best = None;
-        // Preserve the cost winner on turn zero and whenever the nominated
-        // raw window is ineligible. Never wrap a merge across scan precedence.
-        let nominated = turn % (files.len() - 2) as u64;
-        for (index, run) in files.windows(4).enumerate() {
-            let Some(last) = run.last().map(|file| &file.trie.key) else { continue };
-            let Some(date) = last.recency() else { continue };
-            if !run.iter().all(|file| file.meta.class == FileClass::Historical && usable(file)
-                && file.trie.key.level() == last.level() && file.trie.key.part() == last.part()
-                && file.trie.key.recency() == Some(date)
-                // Its rows need new dates, which this merge does not compute.
-                && file.cap().is_none())
-            {
-                continue;
-            }
-            // Avoid folding a growing output into every small flush.
-            let sizes = run.iter().map(|file| u64::try_from(file.trie.data_file_size).map_err(crate::invalid))
-                .collect::<Result<Vec<_>>>()?;
-            if !merge_together(&sizes, target) { continue; }
-            // All candidates remove three descriptors. Prefer fewer input bytes
-            // while old roots may still retain the entire input generation.
-            let missing = run.iter().filter(|file| file.trie.metadata_file_size.is_none()).count();
-            let known = run.iter().map(|file| i128::from(file.trie.data_file_size)
-                + i128::from(file.trie.metadata_file_size.unwrap_or_default())).sum::<i128>();
-            let cost = (nominated != index as u64 + 1, missing, known);
-            if best.is_none_or(|(previous, _, _)| cost < previous) {
-                best = Some((cost, run, last));
-            }
-        }
-        if let Some((_, run, last)) = best {
-            // Reuse the last scan position in a fresh epoch. No outside source changes sides
-            // of a same-time tie, and the maximum through position survives a resumed scan.
-            jobs.push(CompactionJob {
-                table: table.clone(), base, inputs: run.to_vec(), part: last.part().to_vec(),
-                output: last.renewed()?, recency_mode: RecencyMode::Preserve,
-                absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
-            });
-        }
+        jobs.push(job);
     }
     Ok(jobs)
 }

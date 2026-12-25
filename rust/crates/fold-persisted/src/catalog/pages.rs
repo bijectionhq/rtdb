@@ -58,9 +58,13 @@ mod absorb_read;
 mod floor_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pages_step;
 pub mod publication_view;
 pub mod read;
 mod root;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod root_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod address;
@@ -218,50 +222,76 @@ impl CatalogDelta {
         }
         let top = delta_top(&pages, PageRef::from(root))?
             .ok_or_else(|| corrupt("A catalog delta does not contain its root"))?;
-        if top.extension_refs.is_some() {
-            return Err(extension::missing_admission());
-        }
+        if top.extension_refs.is_some() { return Err(extension::missing_admission()); }
         top.require_distinct_table_oids()?;
         let dependencies = top.dependencies();
         let mut edges = BTreeMap::new();
         edges.insert(root.name, dependencies.children().into_iter().map(PageRef::edge).collect());
-        let TopDependencies { meta, census, schema, stats, sketches, tables } = dependencies;
-        if let Some(census) = census {
-            census_pages::CensusPages::life_edges(census, &pages, &mut edges)?;
-        }
-        for (slot, page) in meta.iter().enumerate() {
-            if let Some(raw) = delta_bytes(&pages, *page)? {
-                head::decode(raw, slot, meta.len())
-                    .ok_or_else(|| corrupt("A checkpoint register page has a noncanonical extent"))?;
-                edges.insert(page.name, Vec::new());
-            }
-        }
-        if let Some(page) = schema && let Some(bytes) = delta_bytes(&pages, page)? {
-            decode_schema(bytes)?;
-            edges.insert(page.name, Vec::new());
-        }
-        if let Some(page) = stats && delta_page::<StatsPage>(&pages, page)?.is_some() {
-            edges.insert(page.name, Vec::new());
-        }
-        for page in sketches {
-            if delta_page::<SketchPage>(&pages, page)?.is_some() {
-                edges.insert(page.name, Vec::new());
-            }
-        }
-        for table in tables {
-            let Some(bytes) = delta_bytes(&pages, table)? else { continue };
-            let page = decode_table(table, bytes)?;
-            edges.insert(table.name, page.leaves.iter().map(|(_, leaf)| leaf.edge()).collect());
-            for (_, leaf) in page.leaves {
-                let Some(page): Option<LeafPage> = delta_page(&pages, leaf)? else { continue };
-                edges.insert(leaf.name, page.life_edges()?);
-            }
-        }
+        collect_delta_root_edges(&pages, &dependencies, &mut edges)?;
+        collect_delta_table_edges(&pages, &dependencies.tables, &mut edges)?;
         if edges.len() != pages.len() {
             return Err(corrupt("A catalog delta contains a page outside its root"));
         }
         Ok(edges)
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn collect_delta_root_edges(
+    pages: &BTreeMap<ObjectName, &Bytes>,
+    dependencies: &TopDependencies<PageRef>,
+    edges: &mut BTreeMap<ObjectName, Vec<ObjectRef>>,
+) -> Result<()> {
+    if let Some(census) = dependencies.census {
+        census_pages::CensusPages::life_edges(census, pages, edges)?;
+    }
+    for (slot, page) in dependencies.meta.iter().enumerate() {
+        if let Some(raw) = delta_bytes(pages, *page)? {
+            head::decode(raw, slot, dependencies.meta.len())
+                .ok_or_else(|| corrupt("A checkpoint register page has a noncanonical extent"))?;
+            edges.insert(page.name, Vec::new());
+        }
+    }
+    collect_delta_aux_edges(pages, dependencies, edges)
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn collect_delta_aux_edges(
+    pages: &BTreeMap<ObjectName, &Bytes>,
+    dependencies: &TopDependencies<PageRef>,
+    edges: &mut BTreeMap<ObjectName, Vec<ObjectRef>>,
+) -> Result<()> {
+    if let Some(page) = dependencies.schema && let Some(bytes) = delta_bytes(pages, page)? {
+        decode_schema(bytes)?;
+        edges.insert(page.name, Vec::new());
+    }
+    if let Some(page) = dependencies.stats && delta_page::<StatsPage>(pages, page)?.is_some() {
+        edges.insert(page.name, Vec::new());
+    }
+    for &page in &dependencies.sketches {
+        if delta_page::<SketchPage>(pages, page)?.is_some() {
+            edges.insert(page.name, Vec::new());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn collect_delta_table_edges(
+    pages: &BTreeMap<ObjectName, &Bytes>,
+    tables: &[PageRef],
+    edges: &mut BTreeMap<ObjectName, Vec<ObjectRef>>,
+) -> Result<()> {
+    for &table in tables {
+        let Some(bytes) = delta_bytes(pages, table)? else { continue };
+        let page = decode_table(table, bytes)?;
+        edges.insert(table.name, page.leaves.iter().map(|(_, leaf)| leaf.edge()).collect());
+        for (_, leaf) in page.leaves {
+            let Some(page): Option<LeafPage> = delta_page(pages, leaf)? else { continue };
+            edges.insert(leaf.name, page.life_edges()?);
+        }
+    }
+    Ok(())
 }
 
 /// Fold metadata the top page carries beside the per-table catalog, and which `σ_cat` binds.
@@ -287,7 +317,7 @@ impl FoldImage {
     /// The image recording that its root covers the version `frontier` at the log position `through`: recorded only
     /// where the two differ, so the image of a database of one stream records nothing.
     pub fn with_frontier(&self, frontier: Version, through: Lsn) -> Self {
-        Self { frontier: (frontier != Version(through.0)).then_some(frontier), ..self.clone() }
+        Self { frontier: pages_step::distinct_frontier(frontier.0, through.0).map(Version), ..self.clone() }
     }
 
     /// The history floor: the earliest system time from which the database's files still hold every version, and so
@@ -308,8 +338,9 @@ impl FoldImage {
     /// pin's time. The writer counts the commit that stood as the window opened among the pins, through the root's reader
     /// lease, so the floor stays at that commit for as long as its state stood within the window.
     pub fn fold_publish(&mut self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) {
-        let window = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
-        self.floor.raise(floor_step::trailing(t_through.0.saturating_sub(window), pin.map(|pin| pin.0)));
+        let window = pages_step::window_micros_i64(window.as_micros());
+        let cut = pages_step::saturating_sub_nonneg_i64(t_through.0, window);
+        self.floor.raise(floor_step::trailing(cut, pin.map(|pin| pin.0)));
     }
 
     /// Folds a `HistoryFloorRaised` whose batch's system time is `time`: the floor rises to `time` and never falls, so
@@ -357,12 +388,14 @@ impl From<ObjectRef> for PageRef {
 impl PageRef {
     /// Each directory is written after its same-space children.
     fn require_directory<K: Ord>(self, rows: &[(K, Self)]) -> Result<()> {
-        if !rows.is_sorted_by(|(left, _), (right, _)| left < right) {
+        let sorted = rows.is_sorted_by(|(left, _), (right, _)| left < right);
+        if !sorted {
             return Err(corrupt("A catalog directory is not in canonical key order"));
         }
-        if rows.iter().any(|(_, child)| !crate::catalog::readback::nested(
+        let all_nested = rows.iter().all(|(_, child)| crate::catalog::readback::nested(
             self.name.seq, child.name.space == self.name.space, child.name.seq,
-        )) {
+        ));
+        if !pages_step::directory_is_valid(sorted, all_nested) {
             return Err(corrupt("A catalog directory names an invalid or unissued child"));
         }
         Ok(())
@@ -476,7 +509,7 @@ impl TableTries {
                     metadata_followed: false, patched_by: rtdb_catalog::PatchedBy::new(),
                     first: life.first, admitted, source_catalog: life.source_catalog, producer: life.producer,
                     capped_at: life.capped_at(own, file),
-                    tainted: last_erase.is_some_and(|erase| admitted < erase),
+                    tainted: pages_step::file_is_tainted(admitted.0, last_erase.map(|e| e.0)),
                 }
             })
         }).collect();
@@ -579,12 +612,15 @@ impl BoundedCatalog {
         let mut next = self.clone();
         for table in source.tables() {
             let Some(erase) = source.last_erase(table) else { continue };
-            if erase > self.at() {
+            if pages_step::erase_exceeds_catalog(erase.0, self.at().0) {
                 return Err(Anomaly::from_code(crate::errors::REBUILT_BEFORE_ERASE, format!(
                     "Table {table} was erased at {}, after the position {} its files are rebuilt at", erase.0, self.at().0)));
             }
             next.tables.ensure_table(table, &mut next.root)?;
-            next.tables.edit_scalars(table, |scalars| Scalars { last_erase: scalars.last_erase.max(Some(erase)), ..scalars });
+            next.tables.edit_scalars(table, |scalars| Scalars {
+                last_erase: Some(Version(pages_step::max_optional_erase(scalars.last_erase.map(|v| v.0), erase.0))),
+                ..scalars
+            });
         }
         Ok(next)
     }
@@ -595,6 +631,15 @@ impl BoundedCatalog {
     /// changed between the two rather than the size of the catalog.
     pub async fn changes_to(&self, next: &BoundedCatalog) -> Result<CatalogChanges> {
         let mut changes = CatalogChanges::default();
+        self.record_fixed_page_changes(next, &mut changes)?;
+        self.record_census_page_changes(next, &mut changes)?;
+        for table in self.tables.changed_pages(&next.tables) {
+            self.record_table_changes(next, table, &mut changes).await?;
+        }
+        Ok(changes)
+    }
+
+    fn record_fixed_page_changes(&self, next: &BoundedCatalog, changes: &mut CatalogChanges) -> Result<()> {
         let fixed = |catalog: &BoundedCatalog| -> BTreeSet<PageRef> {
             catalog.root.pages().chain(catalog.sketches.pages()).collect()
         };
@@ -605,6 +650,10 @@ impl BoundedCatalog {
         for page in after.difference(&before) {
             changes.added_pages.insert(next.store.key(*page)?);
         }
+        Ok(())
+    }
+
+    fn record_census_page_changes(&self, next: &BoundedCatalog, changes: &mut CatalogChanges) -> Result<()> {
         let mut removed = BTreeSet::new();
         let mut added = BTreeSet::new();
         self.root.census.changes(&next.root.census, &mut removed, &mut added);
@@ -614,34 +663,27 @@ impl BoundedCatalog {
         for page in added {
             changes.added_pages.insert(next.store.key(page)?);
         }
-        for table in self.tables.changed_pages(&next.tables) {
-            let (was, is) = (self.tables.get(table), next.tables.get(table));
-            let was_body = if was.is_some() { self.load_resident(table).await? } else { None };
-            let is_body = if is.is_some() { next.load_resident(table).await? } else { None };
-            let (was_pages, is_pages) = (table_pages(was, was_body.as_deref()), table_pages(is, is_body.as_deref()));
-            for page in was_pages.difference(&is_pages) {
-                changes.retired_pages.insert(self.store.key(*page)?);
-            }
-            for page in is_pages.difference(&was_pages) {
-                changes.added_pages.insert(next.store.key(*page)?);
-            }
-            let empty = OrdMap::new();
-            let before = was_body.as_ref().map_or(&empty, |body| &body.objects);
-            let after = is_body.as_ref().map_or(&empty, |body| &body.objects);
-            for change in before.diff(after) {
-                use imbl::ordmap::DiffItem;
-                match change {
-                    DiffItem::Add(name, _) => { changes.added_objects.insert(*name); }
-                    DiffItem::Remove(name, _) => { changes.retired_objects.insert(*name); }
-                    DiffItem::Update { .. } => {}
-                }
-            }
-            if let Some(was) = &was_body {
-                let seals = was.retired_seals(is_body.as_deref(), &changes.retired_objects);
-                changes.retired_seals.extend(seals);
-            }
+        Ok(())
+    }
+
+    async fn record_table_changes(
+        &self,
+        next: &BoundedCatalog,
+        table: &TableRef,
+        changes: &mut CatalogChanges,
+    ) -> Result<()> {
+        let (was, is) = (self.tables.get(table), next.tables.get(table));
+        let was_body = if was.is_some() { self.load_resident(table).await? } else { None };
+        let is_body = if is.is_some() { next.load_resident(table).await? } else { None };
+        let (was_pages, is_pages) = (table_pages(was, was_body.as_deref()), table_pages(is, is_body.as_deref()));
+        for page in was_pages.difference(&is_pages) {
+            changes.retired_pages.insert(self.store.key(*page)?);
         }
-        Ok(changes)
+        for page in is_pages.difference(&was_pages) {
+            changes.added_pages.insert(next.store.key(*page)?);
+        }
+        record_table_object_diffs(was_body.as_deref(), is_body.as_deref(), changes);
+        Ok(())
     }
 
     /// Releases the staged table bodies once a verified checkpoint names their stored pages.
@@ -686,7 +728,9 @@ impl BoundedCatalog {
             Some(adopted) => self.pruned(Arc::new(adopted)),
             None => self.pruned(Arc::clone(&self.schema)),
         };
-        if Arc::ptr_eq(&schema, &self.schema) || schema == self.schema { return Ok(self.clone()); }
+        if pages_step::schema_unchanged(Arc::ptr_eq(&schema, &self.schema), schema == self.schema) {
+            return Ok(self.clone());
+        }
         let mut next = Self { schema, ..self.clone() };
         next.rename_registry_pages(&self.schema)?;
         Ok(next)
@@ -723,10 +767,12 @@ impl BoundedCatalog {
             Err(refusal) => return refusal.0,
         };
         let decision = cat.decide(at, self.root.database_id, record);
-        if decision == Decision::Applied && publication.horizon.is_some() && let Some(name) = cat.life().filter(|(name, life)| {
-            covers_cut(life.admitted_in(self.root.database_id), life.removed, publication.base_version())
-                && !publication.inputs.contains(name)
-        }).map(|(name, _)| *name).min() {
+        if pages_step::horizon_check_needed(decision == Decision::Applied, publication.horizon.is_some())
+            && let Some(name) = cat.life().filter(|(name, life)| {
+                covers_cut(life.admitted_in(self.root.database_id), life.removed, publication.base_version())
+                    && !publication.inputs.contains(name)
+            }).map(|(name, _)| *name).min()
+        {
             return Decision::HorizonInputMissing(name).into();
         }
         decision.into()
@@ -755,47 +801,58 @@ impl BoundedCatalog {
         next.root.at = at;
         next.require_registered(e.named_tables())?;
         match e {
-            CatalogEvent::Publish(record) => {
-                let table = self.published_table(record)?;
-                let cat = self.tables.table_cat(table, &self.store, &self.cache)?
-                    .publish(at, self.root.database_id, self.root.version_line, record)?;
-                next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache)?;
-                if let Some(horizon) = record.pruning_horizon() {
-                    next.tables.edit_scalars(table, |scalars| Scalars {
-                        pruned_through: Some(scalars.pruned_through.map_or(horizon, |previous| previous.max(horizon))),
-                        ..scalars
-                    });
-                }
-                if let Some(floor) = record.retry_floor() { next.root.fold.fold_reclaimed(floor.0); }
-            }
-            CatalogEvent::Removed { table_oid, names } => {
-                let table = self.removed_table(*table_oid)?;
-                let cat = self.tables.table_cat(table, &self.store, &self.cache)?;
-                let kept = cat.remove(names)?;
-                if names.iter().any(|name| cat.life_of(name).is_some()) {
-                    next.tables.put_table(table, kept, &mut next.root, &next.store, &next.cache)?;
-                }
-            }
-            CatalogEvent::Erase(taint) => {
-                let erase = taint.at();
-                if !accepts_erase_position(self.root.at, at, erase) {
-                    return Err(Decision::InvalidErasurePosition {
-                        erase, applying: at, catalog: self.root.at,
-                    }.into());
-                }
-                next.tables.ensure_table(taint.table(), &mut next.root)?;
-                next.tables.edit_scalars(taint.table(), |scalars| Scalars { last_erase: Some(at), ..scalars });
-            }
+            CatalogEvent::Publish(record) => self.step_publish(at, record, &mut next)?,
+            CatalogEvent::Removed { table_oid, names } => self.step_removed(*table_oid, names, &mut next)?,
+            CatalogEvent::Erase(taint) => self.step_erase(at, taint, &mut next)?,
             CatalogEvent::Advance => {}
-            // The sketches are dropped from the registry as the head folds the event, beside an erase's.
-            CatalogEvent::DropSketches(tables) => {
-                if let Some(table) = tables.iter().find(|table| self.schema.table_of(table.oid).is_none()) {
-                    return Err(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(table.oid)));
-                }
-            }
+            CatalogEvent::DropSketches(tables) => self.step_drop_sketches(tables)?,
         }
         next.tables.clear_prepared();
         Ok(next)
+    }
+
+    fn step_publish(&self, at: Version, record: &PublishRecord, next: &mut Self) -> std::result::Result<(), CatalogRefusal> {
+        let table = self.published_table(record)?;
+        let cat = self.tables.table_cat(table, &self.store, &self.cache)?
+            .publish(at, self.root.database_id, self.root.version_line, record)?;
+        next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache)?;
+        if let Some(horizon) = record.pruning_horizon() {
+            next.tables.edit_scalars(table, |scalars| Scalars {
+                pruned_through: Some(Timestamp(pages_step::max_pruning_horizon(scalars.pruned_through.map(|t| t.0), horizon.0))),
+                ..scalars
+            });
+        }
+        if let Some(floor) = record.retry_floor() { next.root.fold.fold_reclaimed(floor.0); }
+        Ok(())
+    }
+
+    fn step_removed(&self, table_oid: u32, names: &[ObjectName], next: &mut Self) -> std::result::Result<(), CatalogRefusal> {
+        let table = self.removed_table(table_oid)?;
+        let cat = self.tables.table_cat(table, &self.store, &self.cache)?;
+        let kept = cat.remove(names)?;
+        if names.iter().any(|name| cat.life_of(name).is_some()) {
+            next.tables.put_table(table, kept, &mut next.root, &next.store, &next.cache)?;
+        }
+        Ok(())
+    }
+
+    fn step_erase(&self, at: Version, taint: &rtdb_catalog::Taint, next: &mut Self) -> std::result::Result<(), CatalogRefusal> {
+        let erase = taint.at();
+        if !accepts_erase_position(self.root.at, at, erase) {
+            return Err(Decision::InvalidErasurePosition {
+                erase, applying: at, catalog: self.root.at,
+            }.into());
+        }
+        next.tables.ensure_table(taint.table(), &mut next.root)?;
+        next.tables.edit_scalars(taint.table(), |scalars| Scalars { last_erase: Some(at), ..scalars });
+        Ok(())
+    }
+
+    fn step_drop_sketches(&self, tables: &[rtdb_format::catalog::entry::DroppedSketches]) -> std::result::Result<(), CatalogRefusal> {
+        if let Some(table) = tables.iter().find(|table| self.schema.table_of(table.oid).is_none()) {
+            return Err(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(table.oid)));
+        }
+        Ok(())
     }
 
     /// Resource failure cannot advance replay as an unchanged event.
@@ -838,26 +895,15 @@ impl BoundedCatalog {
     /// A meta file written without sketches adds none, so the table's estimate can only come out low.
     /// A publication the table already records is not read again, since its outputs may since have been collected.
     pub async fn with_absorbed_sketches(&self, event: &CatalogEvent, reader: &dyn OutputSketches) -> Result<Self> {
-        use absorb_read::{Ask, End, Stray, Told};
+        use absorb_read::{End, Stray};
 
         let CatalogEvent::Publish(record) = event else { return Ok(self.clone()); };
-        if !record.absorbs_erase_rewrite() || self.absorbed_sketches(record).is_some() { return Ok(self.clone()); }
+        if pages_step::should_skip_absorbed_read(record.absorbs_erase_rewrite(), self.absorbed_sketches(record).is_some()) {
+            return Ok(self.clone());
+        }
         let Ok(table) = self.published_table(record) else { return Ok(self.clone()); };
         let outputs = &record.wire().outputs;
-        let port = |ask: Ask<ColumnSketches>| async move {
-            Ok::<_, Anomaly>(match ask {
-                Ask::OnRecord => Told::OnRecord(self.load_resident(table).await?.is_some_and(|body| {
-                    record.publication().outputs.iter().any(|output| body.cat.life_of(&output.name).is_some())
-                })),
-                Ask::Join { output, so_far } => {
-                    let descriptor = outputs.get(output).ok_or_else(|| corrupt("A sketch read names no output of its publication"))?;
-                    let slug = &self.schema.entry(table)
-                        .ok_or_else(|| Anomaly::from_code(crate::errors::ABSORBED_SKETCHES, "A published table has no registry entry"))?.slug;
-                    let read = reader.read(self.store.objects.as_ref(), &self.cache.reads, slug, descriptor).await?;
-                    Told::Joined(joined(so_far, read)?)
-                }
-            })
-        };
+        let port = |ask| self.handle_absorbed_ask(table, record, outputs, reader, ask);
         match rtdb_effects::plan::drive(absorb_read::begin(outputs.len(), ColumnSketches::new()), port).await? {
             Ok(End::OnRecord) => Ok(self.clone()),
             Ok(End::Read(sketches)) => {
@@ -866,6 +912,29 @@ impl BoundedCatalog {
             }
             Err(Stray) => Err(corrupt("A sketch read answered another request")),
         }
+    }
+
+    async fn handle_absorbed_ask(
+        &self,
+        table: &TableRef,
+        record: &PublishRecord,
+        outputs: &[publication::File],
+        reader: &dyn OutputSketches,
+        ask: absorb_read::Ask<ColumnSketches>,
+    ) -> Result<absorb_read::Told<ColumnSketches>> {
+        use absorb_read::{Ask, Told};
+        Ok(match ask {
+            Ask::OnRecord => Told::OnRecord(self.load_resident(table).await?.is_some_and(|body| {
+                record.publication().outputs.iter().any(|output| body.cat.life_of(&output.name).is_some())
+            })),
+            Ask::Join { output, so_far } => {
+                let descriptor = outputs.get(output).ok_or_else(|| corrupt("A sketch read names no output of its publication"))?;
+                let slug = &self.schema.entry(table)
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::ABSORBED_SKETCHES, "A published table has no registry entry"))?.slug;
+                let read = reader.read(self.store.objects.as_ref(), &self.cache.reads, slug, descriptor).await?;
+                Told::Joined(joined(so_far, read)?)
+            }
+        })
     }
 
     /// The column sketches [`BoundedCatalog::with_absorbed_sketches`] read for `record`'s outputs, if it read them.
@@ -894,24 +963,30 @@ impl BoundedCatalog {
     pub fn published_table(&self, record: &PublishRecord) -> std::result::Result<&TableRef, CatalogRefusal> {
         let oid = record.publication().table_oid;
         let table = self.schema.table_of(oid).ok_or(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid)))?;
+        self.check_published_cold_targets(record, oid, table)?;
+        check_published_file_evidence(record, table)?;
+        Ok(table)
+    }
+
+    fn check_published_cold_targets(
+        &self,
+        record: &PublishRecord,
+        oid: u32,
+        table: &TableRef,
+    ) -> std::result::Result<(), CatalogRefusal> {
         if let Some(cold) = record.cold_replacement()
-            && (&cold.table != table || database_id(uuid::Uuid::from_bytes(cold.database)) != self.database_id())
+            && !pages_step::cold_target_matches(&cold.table == table, database_id(uuid::Uuid::from_bytes(cold.database)) == self.database_id())
         {
             let named = record.publication().inputs.first().ok_or(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid)))?;
             return Err(Decision::InvalidHeldEvidence(*named).into());
         }
         if let Some(cold) = record.cold_successor()
-            && (&cold.table != table || database_id(uuid::Uuid::from_bytes(cold.database)) != self.database_id())
+            && !pages_step::cold_target_matches(&cold.table == table, database_id(uuid::Uuid::from_bytes(cold.database)) == self.database_id())
         {
             let named = cold.successor_object().map_err(|_| CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid)))?;
             return Err(Decision::InvalidHeldEvidence(named).into());
         }
-        for file in record.files() {
-            if file.descriptor().require_held_unit_evidence(table).is_err() {
-                return Err(Decision::InvalidHeldEvidence(file.meta().object.name).into());
-            }
-        }
-        Ok(table)
+        Ok(())
     }
 
     /// Refuses an event naming a table the registry holds no oid for: every oid is given by the database's one
@@ -923,6 +998,32 @@ impl BoundedCatalog {
         self.root.ensure_schema(&self.schema)?;
         Ok(())
     }
+}
+
+fn record_table_object_diffs(was_body: Option<&TableBody>, is_body: Option<&TableBody>, changes: &mut CatalogChanges) {
+    let empty = OrdMap::new();
+    let before = was_body.map_or(&empty, |body| &body.objects);
+    let after = is_body.map_or(&empty, |body| &body.objects);
+    for change in before.diff(after) {
+        use imbl::ordmap::DiffItem;
+        match change {
+            DiffItem::Add(name, _) => { changes.added_objects.insert(*name); }
+            DiffItem::Remove(name, _) => { changes.retired_objects.insert(*name); }
+            DiffItem::Update { .. } => {}
+        }
+    }
+    if let Some(was) = was_body {
+        changes.retired_seals.extend(was.retired_seals(is_body, &changes.retired_objects));
+    }
+}
+
+fn check_published_file_evidence(record: &PublishRecord, table: &TableRef) -> std::result::Result<(), CatalogRefusal> {
+    for file in record.files() {
+        if file.descriptor().require_held_unit_evidence(table).is_err() {
+            return Err(Decision::InvalidHeldEvidence(file.meta().object.name).into());
+        }
+    }
+    Ok(())
 }
 
 mod codec;

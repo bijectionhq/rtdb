@@ -8,6 +8,8 @@ mod entry_step;
 mod left_step;
 pub(crate) mod held_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod residency_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod visit_step;
 
 use std::{collections::BTreeMap, ops::Bound::{Excluded, Unbounded}, time::Duration};
@@ -176,7 +178,11 @@ impl Drop for Tenancy {
         let mut holdings = self.holdings.lock();
         drop(self.turn.take());
         let entry = holdings.entry(&self.db);
-        if matches!(entry.state, TenancyState::Released) && entry.incident.is_none() && Arc::strong_count(&entry.turn) == 1 {
+        if residency_step::tenancy_drop_reclaims_entry(
+            matches!(entry.state, TenancyState::Released),
+            entry.incident.is_some(),
+            Arc::strong_count(&entry.turn),
+        ) {
             holdings.entries.remove(&self.db);
         }
     }
@@ -193,7 +199,7 @@ struct Entry {
 
 impl Entry {
     fn occupies_slot(&self) -> bool {
-        self.wakes != 0 || !matches!(self.state, TenancyState::Released)
+        residency_step::entry_occupies_slot(self.wakes, matches!(self.state, TenancyState::Released))
     }
 
     /// Whether a writer is held that nothing serves and no [`Tenancy`] beyond `handles` works on. The entry holds its turn
@@ -260,7 +266,10 @@ pub(crate) enum Usage {
 
 impl Usage {
     fn requests(self) -> usize {
-        match self { Self::Serving(requests) => requests, Self::Parking => 0 }
+        match self {
+            Self::Serving(requests) => residency_step::usage_request_count(true, requests),
+            Self::Parking => residency_step::usage_request_count(false, 0),
+        }
     }
 }
 
@@ -288,8 +297,8 @@ impl Holdings {
         let entry = self.entry_mut(&db);
         let occupied = entry.occupies_slot();
         let previous = std::mem::replace(&mut entry.state, next);
-        self.occupied += usize::from(entry.occupies_slot());
-        self.occupied -= usize::from(occupied);
+        let now_occupied = entry.occupies_slot();
+        self.occupied = residency_step::occupied_after_swap(occupied, now_occupied, self.occupied);
         previous
     }
 
@@ -393,16 +402,21 @@ impl Holdings {
     /// that the visit releases it. A park vacates its own seat and settles it itself.
     pub(crate) fn reads_standing(&self, id: DatabaseId, seat: &Arc<Seat>, now: Instant) -> bool {
         self.get(&id).is_some_and(|(seated, attachment)| {
-            Arc::ptr_eq(&seated.seat, seat)
-                && (attachment.standing_due <= now
-                    || (attachment.usage != Usage::Parking && occupancy(seat).releases(seated.writer_epoch())))
+            residency_step::reads_standing_now(
+                Arc::ptr_eq(&seated.seat, seat),
+                attachment.standing_due <= now,
+                attachment.usage == Usage::Parking,
+                occupancy(seat).releases(seated.writer_epoch()),
+            )
         })
     }
 
     /// The seats whose head no read has found here since `before`.
     pub(crate) fn unread_since(&self, before: Instant) -> Vec<(DatabaseId, Arc<Seat>)> {
         self.entries.iter().filter_map(|(&db, entry)| match (&entry.state, &entry.attachment) {
-            (TenancyState::Held(seated), Some(attachment)) if attachment.standing_read <= before => {
+            (TenancyState::Held(seated), Some(attachment))
+                if residency_step::unread_standing_stale(true, true, attachment.standing_read <= before) =>
+            {
                 Some((DatabaseId::from(db.0), Arc::clone(&seated.seat)))
             }
             _ => None,
@@ -413,7 +427,9 @@ impl Holdings {
     /// (`rtdb_writer::WriterStatus::key_in_doubt`).
     pub(crate) fn in_key_doubt(&self) -> Vec<(DatabaseId, u64, logkeeper_contract::SegmentId)> {
         self.entries.iter().filter_map(|(&db, entry)| match (&entry.state, &entry.attachment) {
-            (TenancyState::Held(seated), Some(attachment)) if attachment.erase_only.is_none() => {
+            (TenancyState::Held(seated), Some(attachment))
+                if residency_step::key_doubt_eligible(true, true, attachment.erase_only.is_some()) =>
+            {
                 let segment = seated.seat.writer().status().key_in_doubt()?;
                 Some((DatabaseId::from(db.0), seated.writer_epoch(), segment))
             }
@@ -429,10 +445,13 @@ impl Holdings {
             .filter_map(|(&db, entry)| {
                 let TenancyState::Held(seated) = &entry.state else { return None };
                 let attachment = entry.attachment.as_ref()?;
-                if attachment.usage != Usage::Serving(0)
-                    || needs_reseal(seated, attachment)
-                    || occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff
-                {
+                if !residency_step::idle_victim_eligible(
+                    true,
+                    true,
+                    attachment.usage == Usage::Serving(0),
+                    needs_reseal(seated, attachment),
+                    occupancy(&seated.seat) == rtdb_writer::SeatOccupancy::HandedOff,
+                ) {
                     return None;
                 }
                 Some((attachment.idle_since, DatabaseId::from(db.0)))
@@ -442,19 +461,28 @@ impl Holdings {
         victims.into_iter().map(|(_, id)| id).collect()
     }
 
+    fn idle_tighten_target(entry: &Entry, effective_idle_park: Duration, now: Instant) -> Option<Instant> {
+        let attachment = entry.attachment.as_ref()?;
+        let is_held = matches!(entry.state, TenancyState::Held(_));
+        if !residency_step::idle_deadline_eligible(
+            is_held, true, attachment.usage == Usage::Serving(0), attachment.erase_only.is_some(),
+        ) {
+            return None;
+        }
+        let target = (attachment.idle_since? + effective_idle_park).max(now);
+        let pulls = residency_step::deadline_pulls_forward(
+            attachment.due.is_some(),
+            attachment.due.is_some_and(|due| target < due),
+        );
+        pulls.then_some(target)
+    }
+
     /// Pulls forward the park deadline of idle serving databases when adaptive `idle_park` tightens under high utilization.
     pub(crate) fn tighten_idle_deadlines(&mut self, effective_idle_park: Duration, now: Instant) -> bool {
         let mut changed = false;
         let candidates: Vec<(DatabaseId, Instant)> = self.entries.iter()
             .filter_map(|(&db, entry)| {
-                let TenancyState::Held(_) = &entry.state else { return None };
-                let attachment = entry.attachment.as_ref()?;
-                if attachment.usage != Usage::Serving(0) || attachment.erase_only.is_some() {
-                    return None;
-                }
-                let since = attachment.idle_since?;
-                let target = (since + effective_idle_park).max(now);
-                attachment.due.is_none_or(|due| target < due).then_some((DatabaseId::from(db.0), target))
+                Self::idle_tighten_target(entry, effective_idle_park, now).map(|target| (DatabaseId::from(db.0), target))
             })
             .collect();
         for (id, target) in candidates {
@@ -476,8 +504,8 @@ impl Drop for WakePermit {
         let mut holdings = self.tenancy.holdings.lock();
         let entry = holdings.entry_mut(&self.tenancy.db);
         entry.wakes -= 1;
-        let released = !entry.occupies_slot();
-        holdings.occupied -= usize::from(released);
+        let still_occupied = entry.occupies_slot();
+        holdings.occupied = residency_step::occupied_after_wake_drop(still_occupied, holdings.occupied);
         holdings.wakes_in_flight -= 1;
     }
 }
@@ -498,8 +526,8 @@ impl Residency {
             rescheduled: Notify::new(),
             parking_finished: Notify::new(),
             attachments: None,
-            max_held: max_held.max(1),
-            max_wakes_in_flight: max_wakes_in_flight.max(1),
+            max_held: residency_step::clamp_capacity_limit(max_held),
+            max_wakes_in_flight: residency_step::clamp_capacity_limit(max_wakes_in_flight),
         }
     }
 
@@ -540,7 +568,7 @@ impl Residency {
             return Err(short.into_anomaly());
         }
         holdings.entry_mut(&db).wakes += 1;
-        holdings.occupied += usize::from(!occupied);
+        holdings.occupied = residency_step::occupied_after_wake_admit(occupied, holdings.occupied);
         holdings.wakes_in_flight += 1;
         Ok(WakePermit { tenancy })
     }
@@ -563,8 +591,9 @@ impl Residency {
 
     /// Whether `db` holds a seated writer with no attached serving region (transient wake or post-roll gap).
     pub fn has_unserved_seat(&self, db: Db) -> bool {
-        self.holdings.lock().entries.get(&db)
-            .is_some_and(|entry| matches!(entry.state, TenancyState::Held(_)) && entry.attachment.is_none())
+        self.holdings.lock().entries.get(&db).is_some_and(|entry| {
+            residency_step::entry_is_unserved_seat(matches!(entry.state, TenancyState::Held(_)), entry.attachment.is_some())
+        })
     }
 }
 

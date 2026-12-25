@@ -9,7 +9,7 @@ use arrow_data::transform::MutableArrayData;
 use arrow_schema::{DataType, Field, Fields, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType}, period_relation::Period, value::Value};
 
-use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, raw_cell::{self, Raw}, to_field, union_legs::LegPicks};
+use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, raw_cell::{self, Raw}, to_field, union_legs::LegPicks, values_step};
 
 /// Builds arrays with exact logical value types; numeric coercions belong to expressions.
 /// Undefined cells are accepted only for bottom-typed fields.
@@ -66,9 +66,8 @@ impl<'a> Admission<'a> {
         if matches!(value, Value::Undefined) { return matches!(plain, LogicalType::Nothing); }
         if self.join_normal { return covers(plain, value); }
         let actual = value.logical_type();
-        *plain == actual
-            || matches!(plain, LogicalType::Maybe(inner) if **inner == actual || actual == LogicalType::Null)
-            || plain.join(&actual) == *plain
+        let maybe_match = matches!(plain, LogicalType::Maybe(inner) if **inner == actual || actual == LogicalType::Null);
+        values_step::admission_fast_match(*plain == actual, maybe_match, plain.join(&actual) == *plain)
     }
 }
 
@@ -76,85 +75,117 @@ impl<'a> Admission<'a> {
 fn join_normal(ty: &LogicalType) -> bool {
     match ty {
         LogicalType::Nothing | LogicalType::Null | LogicalType::Scalar(_) => true,
-        LogicalType::Maybe(inner) => matches!(inner.as_ref(), LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_)) && join_normal(inner),
+        LogicalType::Maybe(inner) => join_normal_maybe(inner),
         LogicalType::List { element, .. } => join_normal(element),
         LogicalType::Struct(fields) => fields.values().all(join_normal),
-        LogicalType::Union(legs) => {
-            let mut structs = 0;
-            let mut kinds = std::collections::BTreeSet::new();
-            legs.iter().filter(|leg| **leg != LogicalType::Null).count() >= 2 && legs.iter().all(|leg| match leg {
-                LogicalType::Null | LogicalType::Scalar(_) => true,
-                LogicalType::List { kind, element } => kinds.insert(kind.clone()) && join_normal(element),
-                LogicalType::Struct(fields) => { structs += 1; structs == 1 && fields.values().all(join_normal) }
-                _ => false,
-            })
-        }
+        LogicalType::Union(legs) => join_normal_union(legs),
         LogicalType::RunEndEncoded { .. } => false,
+    }
+}
+
+fn join_normal_maybe(inner: &LogicalType) -> bool {
+    matches!(inner, LogicalType::Scalar(_) | LogicalType::List { .. } | LogicalType::Struct(_)) && join_normal(inner)
+}
+
+fn join_normal_union(legs: &rtdb_value::ordered::OrderedSet<LogicalType>) -> bool {
+    let non_null = legs.iter().filter(|leg| **leg != LogicalType::Null).count();
+    if !values_step::union_non_null_leg_count_valid(non_null) { return false; }
+    let mut structs = 0usize;
+    let mut kinds = std::collections::BTreeSet::new();
+    legs.iter().all(|leg| join_normal_union_leg(leg, &mut structs, &mut kinds))
+}
+
+fn join_normal_union_leg(
+    leg: &LogicalType,
+    structs: &mut usize,
+    kinds: &mut std::collections::BTreeSet<ListKind>,
+) -> bool {
+    match leg {
+        LogicalType::Null | LogicalType::Scalar(_) => true,
+        LogicalType::List { kind, element } => kinds.insert(kind.clone()) && join_normal(element),
+        LogicalType::Struct(fields) => {
+            *structs += 1;
+            values_step::union_struct_count_valid(*structs) && fields.values().all(join_normal)
+        }
+        _ => false,
     }
 }
 
 /// `plain.join(value.logical_type()) == plain` for a join-normal `plain`, without building the value's type.
 fn covers(plain: &LogicalType, value: &Value) -> bool {
-    match (plain, value) {
-        (_, Value::Undefined) => return true,
-        (LogicalType::Null | LogicalType::Maybe(_), Value::Null) => return true,
-        (LogicalType::Union(legs), Value::Null) => return legs.contains(&LogicalType::Null),
-        (_, Value::Null) => return false,
-        (LogicalType::Nothing, _) => return false,
-        (LogicalType::Maybe(inner), _) => return covers_leg(inner, value),
-        (LogicalType::Union(legs), _) => return legs.iter().any(|leg| covers_leg(leg, value)),
-        (leg, _) => covers_leg(leg, value),
+    if matches!(value, Value::Undefined) { return true; }
+    if matches!(value, Value::Null) { return is_nullable_type(plain); }
+    match plain {
+        LogicalType::Nothing => false,
+        LogicalType::Maybe(inner) => covers_leg(inner, value),
+        LogicalType::Union(legs) => legs.iter().any(|leg| covers_leg(leg, value)),
+        leg => covers_leg(leg, value),
+    }
+}
+
+fn is_nullable_type(ty: &LogicalType) -> bool {
+    match ty {
+        LogicalType::Null | LogicalType::Maybe(_) => true,
+        LogicalType::Union(legs) => legs.contains(&LogicalType::Null),
+        _ => false,
     }
 }
 
 fn covers_leg(leg: &LogicalType, value: &Value) -> bool {
-    let nullable = |ty: &LogicalType| match ty {
-        LogicalType::Null | LogicalType::Maybe(_) => true,
-        LogicalType::Union(legs) => legs.contains(&LogicalType::Null),
-        _ => false,
-    };
     match value {
-        Value::List(values) | Value::FixedSizeList(values) => {
-            let kind = if matches!(value, Value::FixedSizeList(_)) {
-                ListKind::FixedSizeList(i32::try_from(values.len()).unwrap_or(i32::MAX))
-            } else { ListKind::List };
-            match leg {
-                LogicalType::List { kind: expected, element } if *expected == kind => {
-                    match values.view() {
-                        rtdb_value::list_value::ListView::Values(values) => values.iter().all(|value| covers(element, value)),
-                        _ => match value.logical_type() {
-                            LogicalType::List { element: actual, .. } => element.join(&actual) == **element,
-                            _ => false,
-                        },
-                    }
-                }
-                _ => false,
-            }
+        Value::List(values) => covers_list_leg(leg, ListKind::List, values, value),
+        Value::FixedSizeList(values) => {
+            let kind = ListKind::FixedSizeList(values_step::fixed_size_list_len_i32(values.len()));
+            covers_list_leg(leg, kind, values, value)
         }
-        Value::Set(values) => {
-            matches!(leg, LogicalType::List { kind, element } if *kind == ListKind::Set && values.iter().all(|value| covers(element, value)))
-        }
-        Value::Map { entries, sorted } => match leg {
-            LogicalType::List { kind: ListKind::Map { sorted: expected }, element } => match element.as_ref() {
-                LogicalType::Struct(fields) => expected == sorted
-                    && fields.iter().all(|(name, ty)| name == "key" || name == "value" || nullable(ty))
-                    && match (fields.get("key"), fields.get("value")) {
-                        (Some(key), Some(item)) => entries.iter().all(|(k, v)| covers(key, k) && covers(item, v)),
-                        _ => false,
-                    },
-                _ => false,
-            },
-            _ => false,
-        },
-        Value::Struct(values) => match leg {
-            LogicalType::Struct(fields) => values.iter().all(|(name, value)| fields.get(name).is_some_and(|ty| covers(ty, value)))
-                && fields.iter().all(|(name, ty)| values.contains_key(name) || nullable(ty)),
-            _ => false,
-        },
-        value => match value.logical_type() {
-            LogicalType::Scalar(actual) => matches!(leg, LogicalType::Scalar(scalar) if *scalar == actual),
-            actual => leg.join(&actual) == *leg,
-        },
+        Value::Set(values) => covers_set_leg(leg, values),
+        Value::Map { entries, sorted } => covers_map_leg(leg, entries, *sorted),
+        Value::Struct(values) => covers_struct_leg(leg, values),
+        other => covers_scalar_or_fallback_leg(leg, other),
+    }
+}
+
+fn covers_list_leg(leg: &LogicalType, kind: ListKind, values: &ListValue, whole: &Value) -> bool {
+    let LogicalType::List { kind: expected, element } = leg else { return false; };
+    if *expected != kind { return false; }
+    match values.view() {
+        rtdb_value::list_value::ListView::Values(items) => items.iter().all(|item| covers(element, item)),
+        _ => matches!(whole.logical_type(), LogicalType::List { element: actual, .. } if element.join(&actual) == **element),
+    }
+}
+
+fn covers_set_leg(leg: &LogicalType, values: &[Value]) -> bool {
+    matches!(leg, LogicalType::List { kind, element } if *kind == ListKind::Set && values.iter().all(|v| covers(element, v)))
+}
+
+fn covers_map_leg(leg: &LogicalType, entries: &[(Value, Value)], sorted: bool) -> bool {
+    let LogicalType::List { kind: ListKind::Map { sorted: expected }, element } = leg else { return false; };
+    let LogicalType::Struct(fields) = element.as_ref() else { return false; };
+    if *expected != sorted { return false; }
+    covers_map_struct_fields(fields, entries)
+}
+
+fn covers_map_struct_fields(fields: &StructFields<LogicalType>, entries: &[(Value, Value)]) -> bool {
+    let ok_fields = fields.iter().all(|(name, ty)| {
+        values_step::map_field_allowed(name == "key", name == "value", is_nullable_type(ty))
+    });
+    if !ok_fields { return false; }
+    match (fields.get("key"), fields.get("value")) {
+        (Some(key), Some(item)) => entries.iter().all(|(k, v)| covers(key, k) && covers(item, v)),
+        _ => false,
+    }
+}
+
+fn covers_struct_leg(leg: &LogicalType, values: &StructFields<Value>) -> bool {
+    let LogicalType::Struct(fields) = leg else { return false; };
+    values.iter().all(|(name, value)| fields.get(name).is_some_and(|ty| covers(ty, value)))
+        && fields.iter().all(|(name, ty)| values.contains_key(name) || is_nullable_type(ty))
+}
+
+fn covers_scalar_or_fallback_leg(leg: &LogicalType, value: &Value) -> bool {
+    match value.logical_type() {
+        LogicalType::Scalar(actual) => matches!(leg, LogicalType::Scalar(scalar) if *scalar == actual),
+        actual => leg.join(&actual) == *leg,
     }
 }
 
@@ -176,7 +207,7 @@ pub fn build_struct_array(fields: Fields, arrays: &[ArrayRef], length: usize, nu
 
 /// Constructs a list whose child layout may express nulls through a dense union.
 pub fn build_list_array(item: Arc<Field>, offsets: ScalarBuffer<i32>, values: &ArrayRef, nulls: Option<NullBuffer>) -> Result<ArrayRef> {
-    let length = offsets.len().checked_sub(1).ok_or_else(layout_error)?;
+    let length = values_step::list_length_from_offsets(offsets.len()).ok_or_else(layout_error)?;
     let data = arrow_data::ArrayData::builder(DataType::List(item)).len(length).nulls(nulls)
         .add_buffer(offsets.into_inner()).add_child_data(values.to_data()).build().map_err(super::arrow_error)?;
     Ok(make_array(data))
@@ -264,7 +295,9 @@ fn read_selected<'a, T>(
     logical: &LogicalType, field: &Field, array: &'a dyn Array, row: usize,
     read_leaf: impl Fn(&LogicalType, &Field, &'a dyn Array, usize) -> Result<T> + Copy,
 ) -> Result<T> {
-    if row >= array.len() { return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Cell index exceeds array length")); }
+    if values_step::row_out_of_bounds(row, array.len()) {
+        return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Cell index exceeds array length"));
+    }
     if field.data_type() != array.data_type() { return Err(layout_error()); }
     if matches!(logical, LogicalType::Nothing) { return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")); }
     if let Some(held) = crate::parts::held(field, array, row)? {
@@ -302,59 +335,112 @@ fn read(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> 
     match logical {
         LogicalType::Null => Ok(Value::Null),
         LogicalType::Scalar(scalar) => read_scalar(scalar, array, row),
-        LogicalType::Struct(children) => {
-            let array = downcast::<StructArray>(array)?;
-            let DataType::Struct(fields) = field.data_type() else { return Err(layout_error()); };
-            let mut values = StructFields::new();
-            for (i, child) in fields.iter().enumerate() {
-                let child_type = children.get(child.name()).ok_or_else(layout_error)?;
-                let value = if matches!(child_type, LogicalType::Nothing) { Value::Undefined }
-                    else { read_typed(child_type, child, array.column(i).as_ref(), row)? };
-                values.insert(child.name().clone(), value);
-            }
-            Ok(Value::Struct(values))
-        }
+        LogicalType::Struct(children) => read_struct(children, field, array, row),
         LogicalType::List { kind, element } => read_list(kind, element, field, array, row),
         _ => Err(layout_error()),
     }
 }
 
+fn read_struct(children: &StructFields<LogicalType>, field: &Field, array: &dyn Array, row: usize) -> Result<Value> {
+    let array = downcast::<StructArray>(array)?;
+    let DataType::Struct(fields) = field.data_type() else { return Err(layout_error()); };
+    let mut values = StructFields::new();
+    for (i, child) in fields.iter().enumerate() {
+        let child_type = children.get(child.name()).ok_or_else(layout_error)?;
+        let value = if matches!(child_type, LogicalType::Nothing) { Value::Undefined }
+            else { read_typed(child_type, child, array.column(i).as_ref(), row)? };
+        values.insert(child.name().clone(), value);
+    }
+    Ok(Value::Struct(values))
+}
+
 fn read_scalar(scalar: &ScalarType, array: &dyn Array, row: usize) -> Result<Value> {
-    use ScalarType::*;
-    if let Decimal { bit_width, .. } = scalar && !matches!(bit_width, 32 | 64 | 128 | 256) { return Err(decimal_width()); }
+    if let ScalarType::Decimal { bit_width, .. } = scalar && !values_step::decimal_bit_width_valid(*bit_width) {
+        return Err(decimal_width());
+    }
     if !crate::schema::scalar_reader_accepts(scalar, array.data_type()) { return Err(layout_error()); }
     let (_, raw) = raw_cell::read(array, row)?.ok_or_else(layout_error)?;
+    if let Some(value) = decode_numeric_scalar(scalar, &raw) { return Ok(value); }
+    if let Some(value) = decode_temporal_scalar(scalar, &raw)? { return Ok(value); }
+    decode_bytes_or_text_scalar(scalar, raw)
+}
+
+fn decode_numeric_scalar(scalar: &ScalarType, raw: &Raw<'_>) -> Option<Value> {
+    if let Some(v) = decode_signed_int_scalar(scalar, raw) { return Some(v); }
+    if let Some(v) = decode_unsigned_int_scalar(scalar, raw) { return Some(v); }
+    decode_float_or_oid_scalar(scalar, raw)
+}
+
+fn decode_signed_int_scalar(scalar: &ScalarType, raw: &Raw<'_>) -> Option<Value> {
+    use ScalarType::*;
+    match (scalar, raw) {
+        (Bool, Raw::Bool(v)) => Some(Value::Bool(*v)),
+        (I8, Raw::I8(v)) => Some(Value::I8(*v)),
+        (I16, Raw::I16(v)) => Some(Value::I16(*v)),
+        (I32, Raw::I32(v)) => Some(Value::I32(*v)),
+        (I64, Raw::I64(v)) => Some(Value::I64(*v)),
+        _ => None,
+    }
+}
+
+fn decode_unsigned_int_scalar(scalar: &ScalarType, raw: &Raw<'_>) -> Option<Value> {
+    use ScalarType::*;
+    match (scalar, raw) {
+        (U8, Raw::U8(v)) => Some(Value::U8(*v)),
+        (U16, Raw::U16(v)) => Some(Value::U16(*v)),
+        (U32, Raw::U32(v)) => Some(Value::U32(*v)),
+        (U64, Raw::U64(v)) => Some(Value::U64(*v)),
+        _ => None,
+    }
+}
+
+fn decode_float_or_oid_scalar(scalar: &ScalarType, raw: &Raw<'_>) -> Option<Value> {
+    use ScalarType::*;
+    match (scalar, raw) {
+        (F16, Raw::F16(v)) => Some(Value::F16(v.to_bits())),
+        (F32, Raw::F32(v)) => Some(Value::F32(*v)),
+        (F64, Raw::F64(v)) => Some(Value::F64(*v)),
+        (Oid, Raw::I32(v)) => Some(Value::Oid(*v)),
+        (RegClass, Raw::I32(v)) => Some(Value::RegClass(*v)),
+        (RegProc, Raw::I32(v)) => Some(Value::RegProc(*v)),
+        _ => None,
+    }
+}
+
+fn decode_temporal_scalar(scalar: &ScalarType, raw: &Raw<'_>) -> Result<Option<Value>> {
+    use ScalarType::*;
+    if let Some(v) = decode_interval_scalar(scalar, raw) { return Ok(Some(v)); }
     Ok(match (scalar, raw) {
-        (Bool, Raw::Bool(value)) => Value::Bool(value),
-        (I8, Raw::I8(value)) => Value::I8(value),
-        (I16, Raw::I16(value)) => Value::I16(value),
-        (I32, Raw::I32(value)) => Value::I32(value),
-        (I64, Raw::I64(value)) => Value::I64(value),
-        (U8, Raw::U8(value)) => Value::U8(value),
-        (U16, Raw::U16(value)) => Value::U16(value),
-        (U32, Raw::U32(value)) => Value::U32(value),
-        (U64, Raw::U64(value)) => Value::U64(value),
-        (F16, Raw::F16(value)) => Value::F16(value.to_bits()),
-        (F32, Raw::F32(value)) => Value::F32(value),
-        (F64, Raw::F64(value)) => Value::F64(value),
-        (Oid, Raw::I32(value)) => Value::Oid(value),
-        (RegClass, Raw::I32(value)) => Value::RegClass(value),
-        (RegProc, Raw::I32(value)) => Value::RegProc(value),
-        (DateDay, Raw::Count32(value)) => Value::DateDay(value),
-        (DateMilli, Raw::Count64(value)) => Value::DateMilli(value),
-        (Time { unit, bit_width }, Raw::Count32(value)) => Value::Time { value: i64::from(value), unit: *unit, bit_width: *bit_width },
-        (Time { unit, bit_width }, Raw::Count64(value)) => Value::Time { value, unit: *unit, bit_width: *bit_width },
-        (Timestamp { unit, timezone }, Raw::Count64(value)) => Value::timestamp(value, *unit, timezone.clone())?,
-        (Duration(unit), Raw::Count64(value)) => Value::Duration { value, unit: *unit },
-        (Interval(IntervalUnit::YearMonth), Raw::Count32(value)) => Value::IntervalYearMonth(value),
-        (Interval(IntervalUnit::DayTime), Raw::DayTime(value)) =>
-            Value::IntervalDayTime { days: value.days, milliseconds: value.milliseconds },
-        (Interval(IntervalUnit::MonthDayNano), Raw::MonthDayNano(value)) =>
-            Value::IntervalMonthDayNano { months: value.months, days: value.days, nanoseconds: value.nanoseconds },
-        (IntervalMonthDayMicro, Raw::MonthDayNano(value)) =>
-            Value::IntervalMonthDayMicro { months: value.months, days: value.days, nanoseconds: value.nanoseconds },
+        (DateDay, Raw::Count32(v)) => Some(Value::DateDay(*v)),
+        (DateMilli, Raw::Count64(v)) => Some(Value::DateMilli(*v)),
+        (Time { unit, bit_width }, Raw::Count32(v)) => Some(Value::Time { value: i64::from(*v), unit: *unit, bit_width: *bit_width }),
+        (Time { unit, bit_width }, Raw::Count64(v)) => Some(Value::Time { value: *v, unit: *unit, bit_width: *bit_width }),
+        (Timestamp { unit, timezone }, &Raw::Count64(value)) => Some(Value::timestamp(value, *unit, timezone.clone())?),
+        (Duration(unit), Raw::Count64(v)) => Some(Value::Duration { value: *v, unit: *unit }),
+        _ => None,
+    })
+}
+
+fn decode_interval_scalar(scalar: &ScalarType, raw: &Raw<'_>) -> Option<Value> {
+    use ScalarType::*;
+    match (scalar, raw) {
+        (Interval(IntervalUnit::YearMonth), Raw::Count32(v)) => Some(Value::IntervalYearMonth(*v)),
+        (Interval(IntervalUnit::DayTime), Raw::DayTime(v)) =>
+            Some(Value::IntervalDayTime { days: v.days, milliseconds: v.milliseconds }),
+        (Interval(IntervalUnit::MonthDayNano), Raw::MonthDayNano(v)) =>
+            Some(Value::IntervalMonthDayNano { months: v.months, days: v.days, nanoseconds: v.nanoseconds }),
+        (IntervalMonthDayMicro, Raw::MonthDayNano(v)) =>
+            Some(Value::IntervalMonthDayMicro { months: v.months, days: v.days, nanoseconds: v.nanoseconds }),
+        _ => None,
+    }
+}
+
+fn decode_bytes_or_text_scalar(scalar: &ScalarType, raw: Raw<'_>) -> Result<Value> {
+    use ScalarType::*;
+    Ok(match (scalar, raw) {
         (Decimal { precision, scale, bit_width }, Raw::Coefficient { bytes, width }) => {
-            let unscaled = bytes.get(bytes.len() - width..).ok_or_else(decimal_width)?.to_vec();
+            let start = values_step::decimal_unscaled_start(bytes.len(), width).ok_or_else(decimal_width)?;
+            let unscaled = bytes.get(start..).ok_or_else(decimal_width)?.to_vec();
             Value::Decimal(DecimalValue { unscaled, precision: *precision, scale: *scale, bit_width: *bit_width })
         }
         (Utf8, Raw::Text(text)) => Value::Utf8(text.to_owned()),
@@ -371,68 +457,113 @@ fn read_scalar(scalar: &ScalarType, array: &dyn Array, row: usize) -> Result<Val
 }
 
 fn read_list(kind: &ListKind, element: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<Value> {
-    let (child_field, values) = match field.data_type() {
-        DataType::List(child) => (child, downcast::<ListArray>(array)?.value(row)),
-        DataType::FixedSizeList(child, _) => (child, downcast::<FixedSizeListArray>(array)?.value(row)),
-        DataType::Map(child, _) => (child, Arc::new(downcast::<MapArray>(array)?.value(row)) as ArrayRef),
-        _ => return Err(layout_error()),
-    };
-    if matches!(kind, ListKind::List | ListKind::FixedSizeList(_)) && child_field.metadata().is_empty() {
-        let ty = match element { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
-        let admit = |list| match kind { ListKind::List => Value::List(list), _ => Value::FixedSizeList(list) };
-        if matches!(ty, LogicalType::Scalar(ScalarType::F32)) && let Some(array) = values.as_any().downcast_ref::<Float32Array>() {
-            return Ok(admit(ListValue::from_f32(copy_float_components(array)?)));
-        }
-        if matches!(ty, LogicalType::Scalar(ScalarType::F64)) && let Some(array) = values.as_any().downcast_ref::<Float64Array>() {
-            return Ok(admit(ListValue::from_f64(copy_float_components(array)?)));
-        }
-    }
+    let (child_field, values) = list_child_array(field, array, row)?;
     if matches!(kind, ListKind::List | ListKind::FixedSizeList(_))
-        && ListValue::supports_numeric_arrow(child_field)
-        && crate::schema::numeric_field_matches(child_field, element)?
+        && let Some(packed) = try_read_packed_list(kind, element, child_field, values.as_ref())?
     {
-        let copied = copy_numeric_components(values.as_ref())?;
+        return Ok(packed);
+    }
+    let decoded = (0..values.len()).map(|index| read_typed(element, child_field, values.as_ref(), index)).collect::<Result<Vec<_>>>()?;
+    finish_list_value(kind, decoded)
+}
+
+fn list_child_array<'a>(field: &'a Field, array: &dyn Array, row: usize) -> Result<(&'a Arc<Field>, ArrayRef)> {
+    match field.data_type() {
+        DataType::List(child) => Ok((child, downcast::<ListArray>(array)?.value(row))),
+        DataType::FixedSizeList(child, _) => Ok((child, downcast::<FixedSizeListArray>(array)?.value(row))),
+        DataType::Map(child, _) => Ok((child, Arc::new(downcast::<MapArray>(array)?.value(row)) as ArrayRef)),
+        _ => Err(layout_error()),
+    }
+}
+
+fn wrap_list_value(kind: &ListKind, list: ListValue) -> Value {
+    match kind {
+        ListKind::List => Value::List(list),
+        _ => Value::FixedSizeList(list),
+    }
+}
+
+fn try_read_packed_list(
+    kind: &ListKind,
+    element: &LogicalType,
+    child_field: &Arc<Field>,
+    values: &dyn Array,
+) -> Result<Option<Value>> {
+    if let Some(list) = try_read_float_list(element, child_field, values)? {
+        return Ok(Some(wrap_list_value(kind, list)));
+    }
+    if ListValue::supports_numeric_arrow(child_field) && crate::schema::numeric_field_matches(child_field, element)? {
+        let copied = copy_numeric_components(values)?;
         let packed = ListValue::from_numeric_arrow(Arc::clone(child_field), copied).ok_or_else(layout_error)?;
-        return Ok(if matches!(kind, ListKind::List) { Value::List(packed) } else { Value::FixedSizeList(packed) });
+        return Ok(Some(wrap_list_value(kind, packed)));
     }
-    if matches!(kind, ListKind::List | ListKind::FixedSizeList(_))
-        && packable_list_children(child_field, values.as_ref())
+    if packable_list_children(child_field, values) {
+        return try_repack_list_children(kind, element, child_field, values);
+    }
+    Ok(None)
+}
+
+fn try_read_float_list(element: &LogicalType, child_field: &Field, values: &dyn Array) -> Result<Option<ListValue>> {
+    if !child_field.metadata().is_empty() { return Ok(None); }
+    let ty = match element { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
+    if matches!(ty, LogicalType::Scalar(ScalarType::F32)) && let Some(array) = values.as_any().downcast_ref::<Float32Array>() {
+        return Ok(Some(ListValue::from_f32(copy_float_components(array)?)));
+    }
+    if matches!(ty, LogicalType::Scalar(ScalarType::F64)) && let Some(array) = values.as_any().downcast_ref::<Float64Array>() {
+        return Ok(Some(ListValue::from_f64(copy_float_components(array)?)));
+    }
+    Ok(None)
+}
+
+fn try_repack_list_children(
+    kind: &ListKind,
+    element: &LogicalType,
+    child_field: &Field,
+    values: &dyn Array,
+) -> Result<Option<Value>> {
+    if let Some(span) = numeric_list_span(child_field, values, 0..values.len(), element)
+        && let Some(list) = repack_numeric_list(&span, false)
     {
-        if let Some(span) = numeric_list_span(child_field, values.as_ref(), 0..values.len(), element)
-            && let Some(list) = repack_numeric_list(&span, false)
-        {
-            return Ok(if matches!(kind, ListKind::List) { Value::List(list) } else { Value::FixedSizeList(list) });
-        }
-        if from_field(child_field).ok().as_ref() == Some(element)
-            && numeric_aliases_agree(child_field, values.as_ref(), 0..values.len(), element) == Some(true)
-            && let Some(list) = repack_scalar_list(child_field, values.as_ref(), 0..values.len(), false, || Ok(()))?
-        {
-            return Ok(if matches!(kind, ListKind::List) { Value::List(list) } else { Value::FixedSizeList(list) });
-        }
+        return Ok(Some(wrap_list_value(kind, list)));
     }
-    let values = (0..values.len()).map(|index| read_typed(element, child_field, values.as_ref(), index)).collect::<Result<Vec<_>>>()?;
+    if from_field(child_field).ok().as_ref() == Some(element)
+        && numeric_aliases_agree(child_field, values, 0..values.len(), element) == Some(true)
+        && let Some(list) = repack_scalar_list(child_field, values, 0..values.len(), false, || Ok(()))?
+    {
+        return Ok(Some(wrap_list_value(kind, list)));
+    }
+    Ok(None)
+}
+
+fn finish_list_value(kind: &ListKind, values: Vec<Value>) -> Result<Value> {
     match kind {
         ListKind::List => Ok(Value::list(values)),
         ListKind::Set => Ok(Value::Set(values)),
         ListKind::FixedSizeList(_) => Ok(Value::FixedSizeList(values.into())),
-        ListKind::TimestampTzRange => {
-            if let [Value::Timestamp { value: lower, .. }, Value::Timestamp { value: upper, .. }] = values.as_slice() {
-                Period::new(Some(*lower), Some(*upper)).map(Value::TimestampTzRange)
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range must start before it ends"))
-            } else { Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps")) }
-        }
-        ListKind::Map { sorted } => {
-            let entries = values.into_iter().map(|entry| match entry {
-                Value::Struct(mut fields) => {
-                    let key = fields.remove("key").ok_or_else(layout_error)?;
-                    let value = fields.remove("value").ok_or_else(layout_error)?;
-                    Ok((key, value))
-                }
-                _ => Err(layout_error()),
-            }).collect::<Result<Vec<_>>>()?;
-            Ok(Value::Map { entries, sorted: *sorted })
-        }
+        ListKind::TimestampTzRange => finish_timestamp_range(values),
+        ListKind::Map { sorted } => finish_map_value(values, *sorted),
     }
+}
+
+fn finish_timestamp_range(values: Vec<Value>) -> Result<Value> {
+    if let [Value::Timestamp { value: lower, .. }, Value::Timestamp { value: upper, .. }] = values.as_slice() {
+        Period::new(Some(*lower), Some(*upper)).map(Value::TimestampTzRange)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range must start before it ends"))
+    } else {
+        Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps"))
+    }
+}
+
+fn finish_map_value(values: Vec<Value>, sorted: bool) -> Result<Value> {
+    let entries = values.into_iter().map(|entry| match entry {
+        Value::Struct(mut fields) => {
+            let key = fields.remove("key").ok_or_else(layout_error)?;
+            let value = fields.remove("value").ok_or_else(layout_error)?;
+            Ok((key, value))
+        }
+        _ => Err(layout_error()),
+    }).collect::<Result<Vec<_>>>()?;
+    Ok(Value::Map { entries, sorted })
 }
 
 // Packing can preserve scalar children and nulls, but never a present nested value.
@@ -467,33 +598,82 @@ fn numeric_aliases_agree(
     field: &Field, array: &dyn Array, range: std::ops::Range<usize>, element: &LogicalType,
 ) -> Option<bool> {
     match field.data_type() {
-        DataType::Union(fields, UnionMode::Dense) => {
-            let union = array.as_any().downcast_ref::<UnionArray>()?;
-            for (tag, child) in fields.iter() {
-                let actual = from_field(child).ok()?;
-                let reinterpreted = matches!(element, LogicalType::Union(legs) if legs.iter().any(|leg|
-                    leg_name(leg).is_ok_and(|name| &name == child.name()) && !actual.legs().contains(leg)));
-                let nested = matches!(child.data_type(), DataType::Union(..));
-                if !reinterpreted && !nested { continue; }
-                let values = union.child(tag).as_ref();
-                for row in range.clone() {
-                    let (id, offset) = crate::parts::union_row(union, row).ok()?;
-                    if id != tag { continue; }
-                    if nested {
-                        if reinterpreted || !numeric_aliases_agree(child, values, offset..offset + 1, &actual)? { return Some(false); }
-                    } else if !values.is_null(offset) {
-                        return Some(false);
-                    }
-                }
-            }
-            Some(true)
-        }
+        DataType::Union(fields, UnionMode::Dense) => union_aliases_agree(fields, array, range, element),
         DataType::RunEndEncoded(_, child) if matches!(child.data_type(), DataType::Union(..)) => {
             let LogicalType::RunEndEncoded { value, .. } = element else { return None; };
             let (values, runs) = crate::parts::runs(array, range).ok()?;
             numeric_aliases_agree(child, values, runs, value)
         }
         _ => Some(true),
+    }
+}
+
+fn union_aliases_agree(
+    fields: &arrow_schema::UnionFields,
+    array: &dyn Array,
+    range: std::ops::Range<usize>,
+    element: &LogicalType,
+) -> Option<bool> {
+    let union = array.as_any().downcast_ref::<UnionArray>()?;
+    for (tag, child) in fields.iter() {
+        if !union_child_aliases_agree(union, tag, child, range.clone(), element)? {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
+fn is_reinterpreted_leg(element: &LogicalType, child: &Field, actual: &LogicalType) -> bool {
+    matches!(element, LogicalType::Union(legs) if legs.iter().any(|leg|
+        leg_name(leg).is_ok_and(|name| &name == child.name()) && !actual.legs().contains(leg)))
+}
+
+fn union_child_aliases_agree(
+    union: &UnionArray,
+    tag: i8,
+    child: &Field,
+    range: std::ops::Range<usize>,
+    element: &LogicalType,
+) -> Option<bool> {
+    let actual = from_field(child).ok()?;
+    let reinterpreted = is_reinterpreted_leg(element, child, &actual);
+    let nested = matches!(child.data_type(), DataType::Union(..));
+    if !reinterpreted && !nested { return Some(true); }
+    check_union_child_rows(union, tag, child, range, &actual, reinterpreted, nested)
+}
+
+fn check_union_child_rows(
+    union: &UnionArray,
+    tag: i8,
+    child: &Field,
+    range: std::ops::Range<usize>,
+    actual: &LogicalType,
+    reinterpreted: bool,
+    nested: bool,
+) -> Option<bool> {
+    let values = union.child(tag).as_ref();
+    for row in range {
+        let (id, offset) = crate::parts::union_row(union, row).ok()?;
+        if id == tag && !check_union_child_offset(child, values, offset, actual, reinterpreted, nested)? {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
+fn check_union_child_offset(
+    child: &Field,
+    values: &dyn Array,
+    offset: usize,
+    actual: &LogicalType,
+    reinterpreted: bool,
+    nested: bool,
+) -> Option<bool> {
+    if nested {
+        if reinterpreted { return Some(false); }
+        numeric_aliases_agree(child, values, offset..offset + 1, actual)
+    } else {
+        Some(values.is_null(offset))
     }
 }
 
@@ -505,37 +685,49 @@ pub fn repack_numeric_list(span: &rtdb_value::numeric_list::NumericSpan<'_>, sig
     Some(builder.finish())
 }
 
-pub fn repack_scalar_list(
-    field: &Field, array: &dyn Array, range: std::ops::Range<usize>, signed: bool, reserve: impl FnOnce() -> Result<()>,
-) -> Result<Option<ListValue>> {
+enum ScalarRepresentative<'a> {
+    Uniform(&'a Field),
+    Mixed,
+    AllNullOrUnsupported,
+}
+
+fn find_scalar_representative<'a>(
+    field: &'a Field,
+    array: &'a dyn Array,
+    range: std::ops::Range<usize>,
+) -> Result<ScalarRepresentative<'a>> {
     use rtdb_value::scalar_list::ScalarList;
-    if field.data_type() != array.data_type() || range.start > range.end || range.end > array.len()
-        || (ScalarList::supported_type(field).is_none()
-            && !matches!(field.data_type(), DataType::Union(_, UnionMode::Dense) | DataType::RunEndEncoded(..)))
-    {
-        return Ok(None);
-    }
-    let mut representative: Option<&Field> = None;
-    for row in range.clone() {
+    let mut representative: Option<&'a Field> = None;
+    for row in range {
         let cell = (crate::ArrowCell { field, array, row }).physical()?;
-        if cell.is_undefined()? { return Ok(None); }
+        if cell.is_undefined()? { return Ok(ScalarRepresentative::AllNullOrUnsupported); }
         if cell.is_null()? { continue; }
         if let Some(first) = representative {
-            if first.data_type() != cell.field.data_type()
-                || first.metadata() != cell.field.metadata() && ScalarList::supported_type(first) != ScalarList::supported_type(cell.field)
-            {
-                return repack_mixed_scalar_list(field, array, range, signed, reserve);
-            }
+            if !scalar_fields_compatible(first, cell.field) { return Ok(ScalarRepresentative::Mixed); }
+        } else if ScalarList::supported_type(cell.field).is_none() {
+            return Ok(ScalarRepresentative::Mixed);
         } else {
-            if ScalarList::supported_type(cell.field).is_none() {
-                return repack_mixed_scalar_list(field, array, range, signed, reserve);
-            }
             representative = Some(cell.field);
         }
     }
-    let Some(representative) = representative else { return Ok(None); };
-    reserve()?;
-    let mut inputs = Vec::<&dyn Array>::new();
+    Ok(match representative {
+        Some(rep) => ScalarRepresentative::Uniform(rep),
+        None => ScalarRepresentative::AllNullOrUnsupported,
+    })
+}
+
+fn scalar_fields_compatible(first: &Field, second: &Field) -> bool {
+    use rtdb_value::scalar_list::ScalarList;
+    first.data_type() == second.data_type()
+        && (first.metadata() == second.metadata() || ScalarList::supported_type(first) == ScalarList::supported_type(second))
+}
+
+fn collect_scalar_list_cells<'a>(
+    field: &'a Field,
+    array: &'a dyn Array,
+    range: std::ops::Range<usize>,
+) -> Result<(Vec<&'a dyn Array>, Vec<Option<(usize, usize)>>)> {
+    let mut inputs = Vec::<&'a dyn Array>::new();
     let mut cells = Vec::with_capacity(range.len());
     for row in range {
         let cell = (crate::ArrowCell { field, array, row }).physical()?;
@@ -548,9 +740,29 @@ pub fn repack_scalar_list(
         };
         cells.push(slot);
     }
+    Ok((inputs, cells))
+}
+
+pub fn repack_scalar_list(
+    field: &Field, array: &dyn Array, range: std::ops::Range<usize>, signed: bool, reserve: impl FnOnce() -> Result<()>,
+) -> Result<Option<ListValue>> {
+    use rtdb_value::scalar_list::ScalarList;
+    let supported_root = ScalarList::supported_type(field).is_some()
+        || matches!(field.data_type(), DataType::Union(_, UnionMode::Dense) | DataType::RunEndEncoded(..));
+    if !values_step::repack_range_valid(field.data_type() == array.data_type(), range.start, range.end, array.len(), supported_root) {
+        return Ok(None);
+    }
+    let representative = match find_scalar_representative(field, array, range.clone())? {
+        ScalarRepresentative::Uniform(rep) => rep,
+        ScalarRepresentative::Mixed => return repack_mixed_scalar_list(field, array, range, signed, reserve),
+        ScalarRepresentative::AllNullOrUnsupported => return Ok(None),
+    };
+    reserve()?;
+    let (inputs, cells) = collect_scalar_list_cells(field, array, range)?;
     let copied = crate::copy_nullable_cells(&inputs, &cells)?;
     let output = to_field("value", &LogicalType::Scalar(ScalarList::supported_type(representative).ok_or_else(layout_error)?))?;
-    ListValue::from_scalar_arrow(Arc::new(output.with_nullable(copied.null_count() != 0)), copied)
+    let nullable = values_step::scalar_arrow_is_nullable(copied.null_count());
+    ListValue::from_scalar_arrow(Arc::new(output.with_nullable(nullable)), copied)
 }
 
 struct ScalarListLeg<'a> {
@@ -558,62 +770,101 @@ struct ScalarListLeg<'a> {
     inputs: Vec<(&'a dyn Array, Option<ArrayRef>)>,
 }
 
+fn validate_mixed_scalar_rows(field: &Field, array: &dyn Array, range: std::ops::Range<usize>) -> Result<bool> {
+    use rtdb_value::scalar_list::ScalarList;
+    for row in range {
+        let cell = (crate::ArrowCell { field, array, row }).physical()?;
+        if cell.is_undefined()? || !cell.is_null()? && ScalarList::leaf_type(cell.field).is_none() { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn mixed_leg_source<'a>(
+    leg: &mut ScalarListLeg<'a>,
+    array: &'a dyn Array,
+    raw_type: &LogicalType,
+    ty: &LogicalType,
+) -> Result<usize> {
+    if let Some(source) = leg.inputs.iter().position(|(input, _)| std::ptr::eq(*input, array)) {
+        return Ok(source);
+    }
+    let converted = if ty != raw_type {
+        let source = Arc::new(to_field("value", raw_type)?);
+        let mut list = ListValue::from_numeric_arrow(source, make_array(array.to_data())).ok_or_else(layout_error)?;
+        list.admit_signed();
+        Some(list.packed_column().ok_or_else(layout_error)?.1)
+    } else { None };
+    leg.inputs.push((array, converted));
+    Ok(leg.inputs.len() - 1)
+}
+
+fn mixed_row_types(cell: crate::ArrowCell<'_>, signed: bool) -> Result<(LogicalType, LogicalType)> {
+    use rtdb_value::scalar_list::ScalarList;
+    let raw_type = if cell.is_null()? { LogicalType::Null }
+        else { ScalarList::leaf_type(cell.field).ok_or_else(layout_error)? };
+    let ty = if signed { crate::execution_type(&raw_type) } else { raw_type.clone() };
+    Ok((raw_type, ty))
+}
+
 #[allow(clippy::indexing_slicing, reason = "Each row records the leg and the pick that it was pushed as.")]
+fn push_mixed_scalar_row<'a>(
+    cell: crate::ArrowCell<'a>,
+    signed: bool,
+    legs: &mut Vec<ScalarListLeg<'a>>,
+    picks: &mut LegPicks<(usize, usize)>,
+) -> Result<()> {
+    let (raw_type, ty) = mixed_row_types(cell, signed)?;
+    let tag = legs.iter().position(|leg| leg.ty == ty).unwrap_or_else(|| {
+        legs.push(ScalarListLeg { ty: ty.clone(), inputs: Vec::new() });
+        legs.len() - 1
+    });
+    let id = values_step::mixed_leg_tag_i8(tag).ok_or_else(layout_error)?;
+    let leg = &mut legs[tag];
+    let pick = if ty == LogicalType::Null {
+        (0, 0)
+    } else {
+        (mixed_leg_source(leg, cell.array, &raw_type, &ty)?, cell.row)
+    };
+    if !picks.push(id, pick) { return Err(layout_error()); }
+    Ok(())
+}
+
+#[allow(clippy::indexing_slicing, reason = "Each row records the leg and the pick that it was pushed as.")]
+fn finish_mixed_scalar_single(
+    output: Arc<Field>,
+    legs: &[ScalarListLeg<'_>],
+    picks: &[Vec<(usize, usize)>],
+    tags: &[i8],
+    offsets: &[i32],
+) -> Result<Option<ListValue>> {
+    let Some(leg) = legs.iter().find(|leg| leg.ty != LogicalType::Null) else { return Ok(None); };
+    let inputs = leg.inputs.iter().map(|(input, converted)| converted.as_deref().unwrap_or(*input)).collect::<Vec<_>>();
+    let cells = tags.iter().zip(offsets).map(|(&tag, &offset)| {
+        (legs[tag as usize].ty != LogicalType::Null).then(|| picks[tag as usize][offset as usize])
+    }).collect::<Vec<_>>();
+    let array = crate::copy_nullable_cells(&inputs, &cells)?;
+    Ok(if ListValue::supports_numeric_arrow(&output) {
+        ListValue::from_numeric_arrow(output, array)
+    } else {
+        ListValue::from_scalar_arrow(output, array)?
+    })
+}
+
 fn repack_mixed_scalar_list(
     field: &Field, array: &dyn Array, range: std::ops::Range<usize>, signed: bool, reserve: impl FnOnce() -> Result<()>,
 ) -> Result<Option<ListValue>> {
-    use rtdb_value::scalar_list::ScalarList;
-    for row in range.clone() {
-        let cell = (crate::ArrowCell { field, array, row }).physical()?;
-        if cell.is_undefined()? || !cell.is_null()? && ScalarList::leaf_type(cell.field).is_none() { return Ok(None); }
-    }
+    if !validate_mixed_scalar_rows(field, array, range.clone())? { return Ok(None); }
     reserve()?;
     let mut legs = Vec::<ScalarListLeg<'_>>::new();
     let mut picks = LegPicks::new(128, range.len());
     for row in range {
         let cell = (crate::ArrowCell { field, array, row }).physical()?;
-        let raw_type = if cell.is_null()? { LogicalType::Null }
-            else { ScalarList::leaf_type(cell.field).ok_or_else(layout_error)? };
-        let ty = if signed { crate::execution_type(&raw_type) } else { raw_type.clone() };
-        let tag = legs.iter().position(|leg| leg.ty == ty).unwrap_or_else(|| {
-            legs.push(ScalarListLeg { ty: ty.clone(), inputs: Vec::new() });
-            legs.len() - 1
-        });
-        let id = i8::try_from(tag).map_err(|_| layout_error())?;
-        let leg = &mut legs[tag];
-        if ty == LogicalType::Null {
-            if !picks.push(id, (0, 0)) { return Err(layout_error()); }
-            continue;
-        }
-        let source = if let Some(source) = leg.inputs.iter().position(|(input, _)| std::ptr::eq(*input, cell.array)) {
-            source
-        } else {
-            let converted = if ty != raw_type {
-                let source = Arc::new(to_field("value", &raw_type)?);
-                let mut list = ListValue::from_numeric_arrow(source, make_array(cell.array.to_data())).ok_or_else(layout_error)?;
-                list.admit_signed();
-                Some(list.packed_column().ok_or_else(layout_error)?.1)
-            } else { None };
-            leg.inputs.push((cell.array, converted));
-            leg.inputs.len() - 1
-        };
-        if !picks.push(id, (source, cell.row)) { return Err(layout_error()); }
+        push_mixed_scalar_row(cell, signed, &mut legs, &mut picks)?;
     }
     let (picks, tags, offsets) = picks.finish();
-    let logical = LogicalType::join_all(legs.iter().map(|leg| &leg.ty));
-    let output = Arc::new(to_field("value", &logical)?);
+    let output = Arc::new(to_field("value", &LogicalType::join_all(legs.iter().map(|leg| &leg.ty)))?);
     let DataType::Union(fields, _) = output.data_type() else {
-        let Some(leg) = legs.iter().find(|leg| leg.ty != LogicalType::Null) else { return Ok(None); };
-        let inputs = leg.inputs.iter().map(|(input, converted)| converted.as_deref().unwrap_or(*input)).collect::<Vec<_>>();
-        let picks = tags.iter().zip(&offsets).map(|(&tag, &offset)| {
-            (legs[tag as usize].ty != LogicalType::Null).then(|| picks[tag as usize][offset as usize])
-        }).collect::<Vec<_>>();
-        let array = crate::copy_nullable_cells(&inputs, &picks)?;
-        return Ok(if ListValue::supports_numeric_arrow(&output) {
-            ListValue::from_numeric_arrow(output, array)
-        } else {
-            ListValue::from_scalar_arrow(output, array)?
-        });
+        return finish_mixed_scalar_single(output, &legs, &picks, &tags, &offsets);
     };
     let children = legs.iter().zip(&picks).map(|(leg, picks)| {
         if leg.ty == LogicalType::Null { return Ok(Arc::new(NullArray::new(picks.len())) as ArrayRef); }
@@ -634,22 +885,29 @@ fn copy_float_components<T: arrow_array::types::ArrowPrimitiveType>(
     let mut valid = MutableBuffer::new(crate::builders::bit_run::bytes_for(page.len()));
     valid.resize(crate::builders::bit_run::bytes_for(page.len()), 0);
     let nulls = page.put(&mut values, valid.as_slice_mut(), 0, |value| value);
-    let nulls = (nulls != 0).then(|| NullBuffer::new(BooleanBuffer::new(valid.into(), 0, page.len())));
+    let nulls = values_step::float_nulls_present(nulls).then(|| NullBuffer::new(BooleanBuffer::new(valid.into(), 0, page.len())));
     Ok(arrow_array::PrimitiveArray::new(values.into(), nulls))
 }
 
-#[allow(clippy::indexing_slicing, reason = "Arrow admits only type ids from 0 to 127 that name a field, and each table has a slot for each id.")]
 fn copy_numeric_components(values: &dyn Array) -> Result<ArrayRef> {
     let length = values.len();
-    i32::try_from(length).map_err(|_| layout_error())?;
+    if !values_step::numeric_components_len_fits_i32(length) { return Err(layout_error()); }
     let data = values.to_data();
     let DataType::Union(fields, UnionMode::Dense) = values.data_type() else {
         let mut copy = MutableArrayData::new(vec![&data], false, length);
         copy.extend(0, 0, length);
         return Ok(make_array(copy.freeze()));
     };
+    copy_dense_numeric_union(downcast::<UnionArray>(values)?, fields, &data, length)
+}
 
-    let union = downcast::<UnionArray>(values)?;
+#[allow(clippy::indexing_slicing, reason = "Arrow admits only type ids from 0 to 127 that name a field, and each table has a slot for each id.")]
+fn copy_dense_numeric_union(
+    union: &UnionArray,
+    fields: &arrow_schema::UnionFields,
+    data: &arrow_data::ArrayData,
+    length: usize,
+) -> Result<ArrayRef> {
     let ids = crate::parts::id_count(fields);
     let mut places = crate::UnionPlaces::new(ids);
     let mut taken = (0..ids).map(|_| CellRanges::new()).collect::<Vec<_>>();
@@ -662,15 +920,18 @@ fn copy_numeric_components(values: &dyn Array) -> Result<ArrayRef> {
         tags.push(tag);
     }
     let children = fields.iter().zip(data.child_data()).map(|((tag, _), child)| {
-        let cells = &taken[tag as usize];
-        let mut copy = MutableArrayData::new(vec![child], false, cells.len());
-        for &span in cells.spans() {
-            if let CellRange::Source { start, end, .. } = span { copy.extend(0, start, end); }
-        }
-        make_array(copy.freeze())
+        copy_union_child_ranges(child, &taken[tag as usize])
     }).collect();
     let copied = UnionArray::try_new(fields.clone(), tags.into(), Some(offsets.into()), children).map_err(super::arrow_error)?;
     Ok(Arc::new(copied))
+}
+
+fn copy_union_child_ranges(child: &arrow_data::ArrayData, cells: &CellRanges) -> ArrayRef {
+    let mut copy = MutableArrayData::new(vec![child], false, cells.len());
+    for &span in cells.spans() {
+        if let CellRange::Source { start, end, .. } = span { copy.extend(0, start, end); }
+    }
+    make_array(copy.freeze())
 }
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout_error) }

@@ -25,7 +25,7 @@ use rtdb_value::decimal_arrow::{
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY};
 
-use super::{buffer_of, child_of, column_shape::ColumnShape, invalid, patch_room::stores_bitmap, slice_rules::{cleaned_last_byte, moved_offset}, zeros};
+use super::{buffer_of, canonical_step, child_of, column_shape::ColumnShape, invalid, patch_room::stores_bitmap, slice_rules::{cleaned_last_byte, moved_offset}, zeros};
 
 const VERSION: i16 = arrow_ipc::MetadataVersion::V5.0;
 pub(super) const FILE_MAGIC: &[u8; 6] = b"ARROW1";
@@ -34,51 +34,44 @@ use rtdb_columnar::ipc::{framing::MessagePrefix, message_frame::placed_buffer, m
 
 /// Whether every field of `schema` is encoded directly by the canonical RTDB IPC encoder.
 pub(super) fn supports(schema: &Schema) -> bool {
-    fn data_type(value: &DataType) -> bool {
-        match value {
-            DataType::Null
+    schema.fields().iter().all(|field| supports_data_type(field.data_type()))
+}
+
+fn supports_primitive_type(value: &DataType) -> bool {
+    matches!(
+        value,
+        DataType::Null
             | DataType::Boolean
-            | DataType::Int8
-            | DataType::Int16
-            | DataType::Int32
-            | DataType::Int64
-            | DataType::UInt8
-            | DataType::UInt16
-            | DataType::UInt32
-            | DataType::UInt64
-            | DataType::Float16
-            | DataType::Float32
-            | DataType::Float64
-            | DataType::Utf8
-            | DataType::LargeUtf8
-            | DataType::Binary
-            | DataType::LargeBinary
+            | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
+            | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64
+            | DataType::Float16 | DataType::Float32 | DataType::Float64
+            | DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary
             | DataType::FixedSizeBinary(_)
-            | DataType::Date32
-            | DataType::Date64
-            | DataType::Time32(_)
-            | DataType::Time64(_)
-            | DataType::Timestamp(..)
-            | DataType::Duration(_)
-            | DataType::Interval(_)
-            | DataType::Decimal32(..)
-            | DataType::Decimal64(..)
-            | DataType::Decimal128(..)
-            | DataType::Decimal256(..) => true,
-            DataType::List(child)
-            | DataType::LargeList(child)
-            | DataType::FixedSizeList(child, _)
-            | DataType::Map(child, _) => data_type(child.data_type()),
-            DataType::Struct(fields) => fields.iter().all(|child| data_type(child.data_type())),
-            DataType::Union(fields, _) => fields.iter().all(|(_, child)| data_type(child.data_type())),
-            DataType::RunEndEncoded(ends, values) => {
-                matches!(ends.data_type(), DataType::Int16 | DataType::Int32 | DataType::Int64)
-                    && data_type(values.data_type())
-            }
-            _ => false,
-        }
+            | DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_)
+            | DataType::Timestamp(..) | DataType::Duration(_) | DataType::Interval(_)
+            | DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..)
+    )
+}
+
+fn supports_data_type(value: &DataType) -> bool {
+    if supports_primitive_type(value) { return true; }
+    supports_nested_type(value)
+}
+
+fn supports_nested_type(value: &DataType) -> bool {
+    match value {
+        DataType::List(child) | DataType::LargeList(child)
+        | DataType::FixedSizeList(child, _) | DataType::Map(child, _) => supports_data_type(child.data_type()),
+        DataType::Struct(fields) => fields.iter().all(|child| supports_data_type(child.data_type())),
+        DataType::Union(fields, _) => fields.iter().all(|(_, child)| supports_data_type(child.data_type())),
+        DataType::RunEndEncoded(ends, values) => supports_run_end_type(ends, values),
+        _ => false,
     }
-    schema.fields().iter().all(|field| data_type(field.data_type()))
+}
+
+fn supports_run_end_type(ends: &Field, values: &Field) -> bool {
+    matches!(ends.data_type(), DataType::Int16 | DataType::Int32 | DataType::Int64)
+        && supports_data_type(values.data_type())
 }
 
 /// Writes the schema, each page, and the Arrow V5 end-of-stream marker to `sink`.
@@ -134,8 +127,7 @@ impl<W: Write> FileWriter<W> {
         sink.write_all(FILE_MAGIC).map_err(invalid)?;
         sink.write_all(&[0; 2]).map_err(invalid)?;
         let framed = frame(&mut sink, &metadata, true).map_err(io_error)?;
-        let position = 8u64
-            .checked_add(u64::try_from(framed).map_err(invalid)?)
+        let position = canonical_step::initial_file_position(u64::try_from(framed).map_err(invalid)?)
             .ok_or_else(|| invalid("Arrow file length exceeds the format"))?;
         Ok(Self {
             sink,
@@ -176,13 +168,9 @@ impl<W: Write> FileWriter<W> {
 
     fn record_block(&mut self, metadata_length: i32, body_length: i64) -> Result<()> {
         let offset = i64::try_from(self.position).map_err(invalid)?;
-        let block_bytes = u64::try_from(metadata_length)
-            .map_err(invalid)?
-            .checked_add(u64::try_from(body_length).map_err(invalid)?)
-            .ok_or_else(|| invalid("Arrow file length exceeds the format"))?;
-        self.position = self
-            .position
-            .checked_add(block_bytes)
+        let meta_u64 = u64::try_from(metadata_length).map_err(invalid)?;
+        let body_u64 = u64::try_from(body_length).map_err(invalid)?;
+        self.position = canonical_step::next_file_position(self.position, meta_u64, body_u64)
             .ok_or_else(|| invalid("Arrow file length exceeds the format"))?;
         self.blocks.push(arrow_ipc::Block::new(offset, metadata_length, body_length));
         Ok(())
@@ -233,8 +221,9 @@ pub(super) fn encode_padded_record_batch(
     );
     let outgrown = || Anomaly::from_code(crate::errors::PATCHED_PAGE_OUTGROWN, "A patched page does not fit the block it replaces");
     let stated = refilled_metadata(metadata.len(), metadata_length).ok_or_else(outgrown)?;
-    if body.length > body_length { return Err(outgrown()); }
-    let mut block = Vec::with_capacity(metadata_end + body_end);
+    if !canonical_step::padded_body_fits(body.length, body_length) { return Err(outgrown()); }
+    let capacity = canonical_step::padded_block_capacity(metadata_end, body_end).ok_or_else(outgrown)?;
+    let mut block = Vec::with_capacity(capacity);
     block.extend_from_slice(MessagePrefix::new(true, stated).bytes());
     block.extend_from_slice(&metadata);
     block.resize(metadata_end, 0);
@@ -269,7 +258,8 @@ pub(super) fn frame(out: &mut impl Write, metadata: &[u8], continuation: bool) -
     out.write_all(prefix.bytes())?;
     out.write_all(metadata)?;
     out.write_all(zeros(padding))?;
-    Ok(prefix.bytes().len() + metadata.len() + padding)
+    canonical_step::framed_total_bytes(prefix.bytes().len(), metadata.len(), padding)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Arrow frame length overflow"))
 }
 
 pub(super) fn message(
@@ -376,18 +366,13 @@ fn key_values<'b>(
     metadata: &std::collections::HashMap<String, String>,
     field: bool,
 ) -> WIPOffset<Vector<'b, ForwardsUOffset<arrow_ipc::KeyValue<'b>>>> {
-    fn rank(key: &str) -> (u8, &str) {
-        let group = if key == EXTENSION_NAME_KEY {
-            0
-        } else if key == EXTENSION_METADATA_KEY {
-            1
-        } else {
-            2
-        };
+    let rank = |key: &str| {
+        let group = canonical_step::metadata_key_group(key == EXTENSION_NAME_KEY, key == EXTENSION_METADATA_KEY);
         (group, key)
-    }
-    let mut values: Vec<(&String, &String)> =
-        metadata.iter().filter(|(key, _)| !(field && reserved(key.as_str()))).collect();
+    };
+    let mut values: Vec<(&String, &String)> = metadata.iter()
+        .filter(|(key, _)| canonical_step::include_metadata_entry(field, reserved(key.as_str())))
+        .collect();
     values.sort_by(|left, right| rank(left.0.as_str()).cmp(&rank(right.0.as_str())));
     let entries: Vec<_> = values
         .into_iter()
@@ -425,113 +410,193 @@ fn encode_field<'b>(
     Ok(table.finish())
 }
 
-fn encode_type<'b>(
-    builder: &mut FlatBufferBuilder<'b>,
-    field: &Field,
-) -> Result<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
-    use arrow_ipc::Type;
-    macro_rules! empty {
-        ($type:ident, $builder:ident) => {
-            (Type::$type, arrow_ipc::$builder::new(builder).finish().as_union_value())
-        };
-    }
-    let int = |builder: &mut FlatBufferBuilder<'b>, width: i32, signed: bool| {
-        let mut t = arrow_ipc::IntBuilder::new(builder);
-        t.add_bitWidth(width);
-        t.add_is_signed(signed);
-        (Type::Int, t.finish().as_union_value())
-    };
-    let float = |builder: &mut FlatBufferBuilder<'b>, precision: arrow_ipc::Precision| {
-        let mut t = arrow_ipc::FloatingPointBuilder::new(builder);
-        t.add_precision(precision);
-        (Type::FloatingPoint, t.finish().as_union_value())
-    };
-    let unit = |unit: &TimeUnit| match unit {
+fn ipc_time_unit(unit: &TimeUnit) -> arrow_ipc::TimeUnit {
+    match unit {
         TimeUnit::Second => arrow_ipc::TimeUnit::SECOND,
         TimeUnit::Millisecond => arrow_ipc::TimeUnit::MILLISECOND,
         TimeUnit::Microsecond => arrow_ipc::TimeUnit::MICROSECOND,
         TimeUnit::Nanosecond => arrow_ipc::TimeUnit::NANOSECOND,
-    };
-    Ok(match field.data_type() {
-        DataType::Null => empty!(Null, NullBuilder),
-        DataType::Boolean => empty!(Bool, BoolBuilder),
-        DataType::Int8 => int(builder, 8, true),
-        DataType::Int16 => int(builder, 16, true),
-        DataType::Int32 => int(builder, 32, true),
-        DataType::Int64 => int(builder, 64, true),
-        DataType::UInt8 => int(builder, 8, false),
-        DataType::UInt16 => int(builder, 16, false),
-        DataType::UInt32 => int(builder, 32, false),
-        DataType::UInt64 => int(builder, 64, false),
-        DataType::Float16 => float(builder, arrow_ipc::Precision::HALF),
-        DataType::Float32 => float(builder, arrow_ipc::Precision::SINGLE),
-        DataType::Float64 => float(builder, arrow_ipc::Precision::DOUBLE),
-        DataType::Utf8 => empty!(Utf8, Utf8Builder),
-        DataType::LargeUtf8 => empty!(LargeUtf8, LargeUtf8Builder),
-        DataType::Binary => empty!(Binary, BinaryBuilder),
-        DataType::LargeBinary => empty!(LargeBinary, LargeBinaryBuilder),
+    }
+}
+
+fn encode_int_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    width: i32,
+    signed: bool,
+) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+    let mut t = arrow_ipc::IntBuilder::new(builder);
+    t.add_bitWidth(width);
+    t.add_is_signed(signed);
+    (arrow_ipc::Type::Int, t.finish().as_union_value())
+}
+
+fn encode_float_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    precision: arrow_ipc::Precision,
+) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+    let mut t = arrow_ipc::FloatingPointBuilder::new(builder);
+    t.add_precision(precision);
+    (arrow_ipc::Type::FloatingPoint, t.finish().as_union_value())
+}
+
+fn int_type_spec(data_type: &DataType) -> Option<(i32, bool)> {
+    match data_type {
+        DataType::Int8 => Some((8, true)),
+        DataType::Int16 => Some((16, true)),
+        DataType::Int32 => Some((32, true)),
+        DataType::Int64 => Some((64, true)),
+        _ => unsigned_int_type_spec(data_type),
+    }
+}
+
+fn unsigned_int_type_spec(data_type: &DataType) -> Option<(i32, bool)> {
+    match data_type {
+        DataType::UInt8 => Some((8, false)),
+        DataType::UInt16 => Some((16, false)),
+        DataType::UInt32 => Some((32, false)),
+        DataType::UInt64 => Some((64, false)),
+        _ => None,
+    }
+}
+
+fn encode_numeric_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    data_type: &DataType,
+) -> Option<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+    if let Some((w, s)) = int_type_spec(data_type) { return Some(encode_int_type(builder, w, s)); }
+    match data_type {
+        DataType::Float16 => Some(encode_float_type(builder, arrow_ipc::Precision::HALF)),
+        DataType::Float32 => Some(encode_float_type(builder, arrow_ipc::Precision::SINGLE)),
+        DataType::Float64 => Some(encode_float_type(builder, arrow_ipc::Precision::DOUBLE)),
+        _ => None,
+    }
+}
+
+fn encode_simple_or_binary_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    data_type: &DataType,
+) -> Option<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+    use arrow_ipc::Type;
+    Some(match data_type {
+        DataType::Null => (Type::Null, arrow_ipc::NullBuilder::new(builder).finish().as_union_value()),
+        DataType::Boolean => (Type::Bool, arrow_ipc::BoolBuilder::new(builder).finish().as_union_value()),
+        DataType::Utf8 => (Type::Utf8, arrow_ipc::Utf8Builder::new(builder).finish().as_union_value()),
+        DataType::LargeUtf8 => (Type::LargeUtf8, arrow_ipc::LargeUtf8Builder::new(builder).finish().as_union_value()),
+        DataType::Binary => (Type::Binary, arrow_ipc::BinaryBuilder::new(builder).finish().as_union_value()),
+        DataType::LargeBinary => (Type::LargeBinary, arrow_ipc::LargeBinaryBuilder::new(builder).finish().as_union_value()),
         DataType::FixedSizeBinary(width) => {
             let mut t = arrow_ipc::FixedSizeBinaryBuilder::new(builder);
             t.add_byteWidth(*width);
             (Type::FixedSizeBinary, t.finish().as_union_value())
         }
-        DataType::Date32 | DataType::Date64 => {
-            let unit = if matches!(field.data_type(), DataType::Date32) {
-                arrow_ipc::DateUnit::DAY
-            } else {
-                arrow_ipc::DateUnit::MILLISECOND
-            };
-            let mut t = arrow_ipc::DateBuilder::new(builder);
-            t.add_unit(unit);
-            (Type::Date, t.finish().as_union_value())
-        }
-        DataType::Time32(time) | DataType::Time64(time) => {
-            let width = if matches!(time, TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 };
-            let mut t = arrow_ipc::TimeBuilder::new(builder);
-            t.add_unit(unit(time));
-            t.add_bitWidth(width);
-            (Type::Time, t.finish().as_union_value())
-        }
-        DataType::Timestamp(time, zone) => {
-            let zone =
-                zone.as_deref().filter(|zone| !zone.is_empty()).map(|zone| builder.create_string(zone));
-            let mut t = arrow_ipc::TimestampBuilder::new(builder);
-            t.add_unit(unit(time));
-            if let Some(zone) = zone {
-                t.add_timezone(zone);
-            }
-            (Type::Timestamp, t.finish().as_union_value())
-        }
+        _ => return None,
+    })
+}
+
+fn encode_date_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    is_day: bool,
+) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+    let unit = if is_day { arrow_ipc::DateUnit::DAY } else { arrow_ipc::DateUnit::MILLISECOND };
+    let mut t = arrow_ipc::DateBuilder::new(builder);
+    t.add_unit(unit);
+    (arrow_ipc::Type::Date, t.finish().as_union_value())
+}
+
+fn encode_time_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    time: &TimeUnit,
+) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+    let width = canonical_step::time_bit_width(matches!(time, TimeUnit::Second | TimeUnit::Millisecond));
+    let mut t = arrow_ipc::TimeBuilder::new(builder);
+    t.add_unit(ipc_time_unit(time));
+    t.add_bitWidth(width);
+    (arrow_ipc::Type::Time, t.finish().as_union_value())
+}
+
+fn encode_temporal_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    data_type: &DataType,
+) -> Option<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+    Some(match data_type {
+        DataType::Date32 => encode_date_type(builder, true),
+        DataType::Date64 => encode_date_type(builder, false),
+        DataType::Time32(time) | DataType::Time64(time) => encode_time_type(builder, time),
+        DataType::Timestamp(time, zone) => encode_timestamp_type(builder, time, zone.as_deref()),
         DataType::Duration(time) => {
             let mut t = arrow_ipc::DurationBuilder::new(builder);
-            t.add_unit(unit(time));
-            (Type::Duration, t.finish().as_union_value())
+            t.add_unit(ipc_time_unit(time));
+            (arrow_ipc::Type::Duration, t.finish().as_union_value())
         }
-        DataType::Interval(interval) => {
-            let interval = match interval {
-                IntervalUnit::YearMonth => arrow_ipc::IntervalUnit::YEAR_MONTH,
-                IntervalUnit::DayTime => arrow_ipc::IntervalUnit::DAY_TIME,
-                IntervalUnit::MonthDayNano => arrow_ipc::IntervalUnit::MONTH_DAY_NANO,
-            };
-            let mut t = arrow_ipc::IntervalBuilder::new(builder);
-            t.add_unit(interval);
-            (Type::Interval, t.finish().as_union_value())
-        }
-        DataType::Decimal32(..)
-        | DataType::Decimal64(..)
-        | DataType::Decimal128(..)
-        | DataType::Decimal256(..) => {
-            let parameters = decimal_field_parameters(field)?
-                .ok_or_else(|| invalid("Arrow decimal field has no parameters"))?;
-            let mut t = arrow_ipc::DecimalBuilder::new(builder);
-            t.add_precision(parameters.precision);
-            t.add_scale(parameters.scale);
-            t.add_bitWidth(i32::from(parameters.bit_width));
-            (Type::Decimal, t.finish().as_union_value())
-        }
-        DataType::List(_) => empty!(List, ListBuilder),
-        DataType::LargeList(_) => empty!(LargeList, LargeListBuilder),
-        DataType::Struct(_) => empty!(Struct_, Struct_Builder),
+        DataType::Interval(interval) => encode_interval_type(builder, interval),
+        _ => return None,
+    })
+}
+
+fn encode_timestamp_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    time: &TimeUnit,
+    zone: Option<&str>,
+) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+    let zone = zone.filter(|z| !z.is_empty()).map(|z| builder.create_string(z));
+    let mut t = arrow_ipc::TimestampBuilder::new(builder);
+    t.add_unit(ipc_time_unit(time));
+    if let Some(zone) = zone { t.add_timezone(zone); }
+    (arrow_ipc::Type::Timestamp, t.finish().as_union_value())
+}
+
+fn encode_interval_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    interval: &IntervalUnit,
+) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+    let unit = match interval {
+        IntervalUnit::YearMonth => arrow_ipc::IntervalUnit::YEAR_MONTH,
+        IntervalUnit::DayTime => arrow_ipc::IntervalUnit::DAY_TIME,
+        IntervalUnit::MonthDayNano => arrow_ipc::IntervalUnit::MONTH_DAY_NANO,
+    };
+    let mut t = arrow_ipc::IntervalBuilder::new(builder);
+    t.add_unit(unit);
+    (arrow_ipc::Type::Interval, t.finish().as_union_value())
+}
+
+fn encode_decimal_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    field: &Field,
+) -> Result<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+    let parameters = decimal_field_parameters(field)?
+        .ok_or_else(|| invalid("Arrow decimal field has no parameters"))?;
+    let mut t = arrow_ipc::DecimalBuilder::new(builder);
+    t.add_precision(parameters.precision);
+    t.add_scale(parameters.scale);
+    t.add_bitWidth(i32::from(parameters.bit_width));
+    Ok((arrow_ipc::Type::Decimal, t.finish().as_union_value()))
+}
+
+fn encode_union_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    fields: &arrow_schema::UnionFields,
+    mode: &UnionMode,
+) -> (arrow_ipc::Type, WIPOffset<UnionWIPOffset>) {
+    let ids: Vec<i32> = fields.iter().map(|(id, _)| i32::from(id)).collect();
+    let identity = ids.iter().enumerate().all(|(index, id)| usize::try_from(*id) == Ok(index));
+    let ids = (!identity).then(|| builder.create_vector(&ids));
+    let mut t = arrow_ipc::UnionBuilder::new(builder);
+    t.add_mode(match mode {
+        UnionMode::Sparse => arrow_ipc::UnionMode::Sparse,
+        UnionMode::Dense => arrow_ipc::UnionMode::Dense,
+    });
+    if let Some(ids) = ids { t.add_typeIds(ids); }
+    (arrow_ipc::Type::Union, t.finish().as_union_value())
+}
+
+fn encode_list_or_map_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    data_type: &DataType,
+) -> Option<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+    use arrow_ipc::Type;
+    Some(match data_type {
+        DataType::List(_) => (Type::List, arrow_ipc::ListBuilder::new(builder).finish().as_union_value()),
+        DataType::LargeList(_) => (Type::LargeList, arrow_ipc::LargeListBuilder::new(builder).finish().as_union_value()),
         DataType::FixedSizeList(_, size) => {
             let mut t = arrow_ipc::FixedSizeListBuilder::new(builder);
             t.add_listSize(*size);
@@ -542,27 +607,41 @@ fn encode_type<'b>(
             t.add_keysSorted(*sorted);
             (Type::Map, t.finish().as_union_value())
         }
-        DataType::Union(fields, mode) => {
-            let ids: Vec<i32> = fields.iter().map(|(id, _)| i32::from(id)).collect();
-            let identity = ids.iter().enumerate().all(|(index, id)| usize::try_from(*id) == Ok(index));
-            let ids = (!identity).then(|| builder.create_vector(&ids));
-            let mut t = arrow_ipc::UnionBuilder::new(builder);
-            t.add_mode(match mode {
-                UnionMode::Sparse => arrow_ipc::UnionMode::Sparse,
-                UnionMode::Dense => arrow_ipc::UnionMode::Dense,
-            });
-            if let Some(ids) = ids {
-                t.add_typeIds(ids);
-            }
-            (Type::Union, t.finish().as_union_value())
-        }
+        _ => return None,
+    })
+}
+
+fn encode_nested_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    data_type: &DataType,
+) -> Option<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+    if let Some(res) = encode_list_or_map_type(builder, data_type) { return Some(res); }
+    use arrow_ipc::Type;
+    Some(match data_type {
+        DataType::Struct(_) => (Type::Struct_, arrow_ipc::Struct_Builder::new(builder).finish().as_union_value()),
+        DataType::Union(fields, mode) => encode_union_type(builder, fields, mode),
         DataType::RunEndEncoded(ends, _)
             if matches!(ends.data_type(), DataType::Int16 | DataType::Int32 | DataType::Int64) =>
         {
-            empty!(RunEndEncoded, RunEndEncodedBuilder)
+            (Type::RunEndEncoded, arrow_ipc::RunEndEncodedBuilder::new(builder).finish().as_union_value())
         }
-        other => return Err(invalid(format!("Arrow type {other} has no canonical IPC encoding"))),
+        _ => return None,
     })
+}
+
+fn encode_type<'b>(
+    builder: &mut FlatBufferBuilder<'b>,
+    field: &Field,
+) -> Result<(arrow_ipc::Type, WIPOffset<UnionWIPOffset>)> {
+    let dt = field.data_type();
+    if let Some(res) = encode_numeric_type(builder, dt) { return Ok(res); }
+    if let Some(res) = encode_simple_or_binary_type(builder, dt) { return Ok(res); }
+    if let Some(res) = encode_temporal_type(builder, dt) { return Ok(res); }
+    if matches!(dt, DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..)) {
+        return encode_decimal_type(builder, field);
+    }
+    encode_nested_type(builder, dt)
+        .ok_or_else(|| invalid(format!("Arrow type {dt} has no canonical IPC encoding")))
 }
 
 /// One body buffer before its padding to eight bytes.
@@ -646,75 +725,92 @@ impl Body {
             self.push(part)?;
         }
         let fields = children(field.data_type());
+        self.column_body(&fields, data, rows)
+    }
+
+    fn column_body(&mut self, fields: &[&Field], data: &ArrayData, rows: usize) -> Result<()> {
         match data.data_type() {
             DataType::Utf8 | DataType::Binary => self.bytes::<i32>(data),
             DataType::LargeUtf8 | DataType::LargeBinary => self.bytes::<i64>(data),
-            DataType::Boolean => {
-                self.push(Part::bitmap(buffer_of(data, 0)?.bit_slice(data.offset(), rows), rows))
-            }
-            DataType::List(_) | DataType::Map(..) => self.list::<i32>(&fields, data),
-            DataType::LargeList(_) => self.list::<i64>(&fields, data),
-            DataType::FixedSizeList(_, size) => {
-                let size = usize::try_from(*size).map_err(invalid)?;
-                let child = child_of(data, 0)?.slice(data.offset() * size, rows * size);
-                let field = fields.first().ok_or_else(|| invalid("Arrow list field has no child"))?;
-                self.column(field, &child, child.null_count())
-            }
-            DataType::RunEndEncoded(..) => {
-                let [ends_field, values_field] = fields.as_slice() else {
-                    return Err(invalid("Arrow run-end column differs from its field's children"));
-                };
-                let (run_ends, values) = unslice_run_end(data)?;
-                self.column(ends_field, &run_ends, run_ends.null_count())?;
-                self.column(values_field, &values, values.null_count())
-            }
-            DataType::Union(_, mode) => {
-                let offset = data.offset();
-                self.push(Part::Bytes(buffer_of(data, 0)?.slice_with_length(offset, rows)))?;
-                if *mode == UnionMode::Dense {
-                    let width = size_of::<i32>();
-                    self.push(Part::Bytes(
-                        buffer_of(data, 1)?.slice_with_length(offset * width, rows * width),
-                    ))?;
-                }
-                if fields.len() != data.child_data().len() {
-                    return Err(invalid("Arrow column differs from its field's children"));
-                }
-                for (field, child) in fields.into_iter().zip(data.child_data()) {
-                    if *mode == UnionMode::Sparse {
-                        let child = child.slice(offset, rows);
-                        self.column(field, &child, child.null_count())?;
-                    } else {
-                        self.column(field, child, child.null_count())?;
-                    }
-                }
-                Ok(())
-            }
-            DataType::Struct(_) | DataType::Null => {
-                if fields.len() != data.child_data().len() {
-                    return Err(invalid("Arrow column differs from its field's children"));
-                }
-                for (field, child) in fields.into_iter().zip(data.child_data()) {
-                    self.column(field, child, child.null_count())?;
-                }
-                Ok(())
-            }
-            data_type => {
-                let Some(BufferSpec::FixedWidth { byte_width, .. }) = arrow_data::layout(data_type).buffers.into_iter().next()
-                else {
-                    return Err(invalid(format!("Arrow type {data_type} has no canonical IPC encoding")));
-                };
-                let buffer = buffer_of(data, 0)?;
-                let wanted = rows * byte_width;
-                let values = if data.offset() != 0 || wanted < buffer.len() {
-                    let start = data.offset() * byte_width;
-                    buffer.slice_with_length(start, wanted.min(buffer.len() - start))
-                } else {
-                    buffer.clone()
-                };
-                self.push(Part::Bytes(values))
+            DataType::Boolean => self.push(Part::bitmap(buffer_of(data, 0)?.bit_slice(data.offset(), rows), rows)),
+            DataType::List(_) | DataType::Map(..) => self.list::<i32>(fields, data),
+            DataType::LargeList(_) => self.list::<i64>(fields, data),
+            _ => self.column_compound_or_fixed(fields, data, rows),
+        }
+    }
+
+    fn column_compound_or_fixed(&mut self, fields: &[&Field], data: &ArrayData, rows: usize) -> Result<()> {
+        match data.data_type() {
+            DataType::FixedSizeList(_, size) => self.column_fixed_size_list(fields, data, rows, *size),
+            DataType::RunEndEncoded(..) => self.column_run_end(fields, data),
+            DataType::Union(_, mode) => self.column_union(fields, data, rows, *mode),
+            DataType::Struct(_) | DataType::Null => self.column_struct_children(fields, data),
+            data_type => self.column_fixed_width(data_type, data, rows),
+        }
+    }
+
+    fn column_fixed_size_list(&mut self, fields: &[&Field], data: &ArrayData, rows: usize, size: i32) -> Result<()> {
+        let size = usize::try_from(size).map_err(invalid)?;
+        let child = child_of(data, 0)?.slice(data.offset() * size, rows * size);
+        let field = fields.first().ok_or_else(|| invalid("Arrow list field has no child"))?;
+        self.column(field, &child, child.null_count())
+    }
+
+    fn column_run_end(&mut self, fields: &[&Field], data: &ArrayData) -> Result<()> {
+        let [ends_field, values_field] = fields else {
+            return Err(invalid("Arrow run-end column differs from its field's children"));
+        };
+        let (run_ends, values) = unslice_run_end(data)?;
+        self.column(ends_field, &run_ends, run_ends.null_count())?;
+        self.column(values_field, &values, values.null_count())
+    }
+
+    fn column_union(&mut self, fields: &[&Field], data: &ArrayData, rows: usize, mode: UnionMode) -> Result<()> {
+        let offset = data.offset();
+        self.push(Part::Bytes(buffer_of(data, 0)?.slice_with_length(offset, rows)))?;
+        if mode == UnionMode::Dense {
+            let width = size_of::<i32>();
+            self.push(Part::Bytes(buffer_of(data, 1)?.slice_with_length(offset * width, rows * width)))?;
+        }
+        if !canonical_step::child_count_matches(fields.len(), data.child_data().len()) {
+            return Err(invalid("Arrow column differs from its field's children"));
+        }
+        for (field, child) in fields.iter().zip(data.child_data()) {
+            if mode == UnionMode::Sparse {
+                let child = child.slice(offset, rows);
+                self.column(field, &child, child.null_count())?;
+            } else {
+                self.column(field, child, child.null_count())?;
             }
         }
+        Ok(())
+    }
+
+    fn column_struct_children(&mut self, fields: &[&Field], data: &ArrayData) -> Result<()> {
+        if !canonical_step::child_count_matches(fields.len(), data.child_data().len()) {
+            return Err(invalid("Arrow column differs from its field's children"));
+        }
+        for (field, child) in fields.iter().zip(data.child_data()) {
+            self.column(field, child, child.null_count())?;
+        }
+        Ok(())
+    }
+
+    fn column_fixed_width(&mut self, data_type: &DataType, data: &ArrayData, rows: usize) -> Result<()> {
+        let Some(BufferSpec::FixedWidth { byte_width, .. }) = arrow_data::layout(data_type).buffers.into_iter().next()
+        else {
+            return Err(invalid(format!("Arrow type {data_type} has no canonical IPC encoding")));
+        };
+        let buffer = buffer_of(data, 0)?;
+        let wanted = rows * byte_width;
+        let values = if canonical_step::fixed_width_needs_slice(data.offset(), wanted, buffer.len()) {
+            let (start, len) = canonical_step::fixed_width_slice_bounds(data.offset(), wanted, byte_width, buffer.len())
+                .ok_or_else(|| invalid("Arrow fixed-width buffer offset exceeds its length"))?;
+            buffer.slice_with_length(start, len)
+        } else {
+            buffer.clone()
+        };
+        self.push(Part::Bytes(values))
     }
 
     fn bytes<O: OffsetSizeTrait>(&mut self, data: &ArrayData) -> Result<()> {
@@ -765,8 +861,7 @@ impl Body {
                 Part::ZeroOffset(width) => sink.write_all(zeros(*width))?,
                 Part::Empty => {}
             }
-            let written = part.len();
-            sink.write_all(zeros(written.next_multiple_of(8) - written))?;
+            sink.write_all(zeros(canonical_step::align8_padding(part.len())))?;
         }
         Ok(())
     }
@@ -781,8 +876,9 @@ fn rebase<O: OffsetSizeTrait>(data: &ArrayData) -> Result<(Buffer, usize, usize)
     let (first, last) = (first.as_usize(), last.as_usize());
     let falls = || invalid("Arrow offsets fall or exceed their width");
     let rebased = if first == 0 {
-        let width = size_of::<O>();
-        offsets.slice_with_length(data.offset() * width, (data.len() + 1) * width)
+        let (byte_offset, byte_len) = canonical_step::rebase_zero_slice_bounds(data.offset(), data.len(), size_of::<O>())
+            .ok_or_else(falls)?;
+        offsets.slice_with_length(byte_offset, byte_len)
     } else {
         let moved = slice.iter().map(|offset| moved_offset(offset.as_usize(), first, 0).and_then(O::from_usize));
         Buffer::from_vec(moved.collect::<Option<Vec<O>>>().ok_or_else(falls)?)
@@ -818,7 +914,7 @@ fn unslice_runs<R: RunEndIndexType>(
         .ok_or_else(|| invalid("Arrow run-ends buffer is shorter than its child"))?;
     let max_value =
         all.last().copied().ok_or_else(|| invalid("Non-empty run-end column has no runs"))?.to_usize();
-    if data.offset() == 0 && max_value == Some(data.len()) {
+    if canonical_step::run_end_is_unsliced(data.offset(), max_value, data.len()) {
         return Ok((run_ends.clone(), values.clone()));
     }
     let start = data.offset();

@@ -34,6 +34,8 @@ mod registry;
 mod successors;
 mod taint;
 mod trie_catalog;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod trie_catalog_step;
 mod unit_filter;
 mod unit_segments;
 mod unit_set;

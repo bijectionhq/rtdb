@@ -12,13 +12,14 @@ use rtdb_log_release::trim_cut::{self, TrimCut};
 use crate::trim_cut::{self, TrimCut};
 
 use super::register::RootRegister;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::{boundary::{answers, reaches}, register::{RegisteredEntry, allows}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// How the root register protects the checkpoint a trim rests on.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TrimEvidence {
     /// A root this log published. The register names its catalog, and its object too once one was sealed.
     Published { catalog: [u8; 32], checkpoint: Checkpoint },
@@ -29,7 +30,7 @@ pub enum TrimEvidence {
 /// A checkpoint that the register selects. Its object has not been opened yet.
 pub(super) struct Selected { checkpoint: Checkpoint }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 impl TrimEvidence {
     pub open spec fn named(self) -> Checkpoint {
@@ -139,10 +140,10 @@ impl TrimEvidence {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RootRegister {
     /// Whether this register covers the checkpoint `evidence` names. A pending root protects files and covers nothing.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == evidence.selected_by(*self),
         out matches Some(selected) ==> selected.named() == evidence.named()
             && answers(self.covered@, Some(evidence.named().through.0)),
@@ -156,7 +157,7 @@ impl RootRegister {
                 if self.published_image(root, &checkpoint.root, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_none() {
                     return None;
                 }
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     self.occurrence(root);
                     let i = choose|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root;
@@ -166,7 +167,7 @@ impl RootRegister {
             }
             TrimEvidence::Parked(checkpoint) => {
                 if !self.selects_seal(&checkpoint) { return None; }
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     self.seal_covers(checkpoint.through.0, checkpoint.root);
                     let i = choose|i: int| 0 <= i < self.covered@.len()
@@ -179,10 +180,10 @@ impl RootRegister {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Selected {
     /// The one call of [`trim_cut::held`]. `opened` is the cut that the checkpoint's stored object holds.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == (opened.0 == self.named().through.0),
         out matches Some(cut) ==> cut.named() == self.named(),
     ))]

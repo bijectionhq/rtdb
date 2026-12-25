@@ -114,6 +114,7 @@ pub mod iid_bounds;
 pub mod iid_native;
 mod iid_prefix;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod page_walk;
 
 pub mod generated {

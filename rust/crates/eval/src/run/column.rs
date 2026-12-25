@@ -8,11 +8,14 @@ use rtdb_lang::{CastPlan, CastTarget, Operand, kernel::EvaluationPolicy};
 use super::*;
 
 mod calls;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod column_step;
 mod drawn;
 mod nested;
 mod scalars;
 mod selection;
 mod text;
+use column_step::{MaterializeScalarPlan, WidenSourceTag, WidenTargetTag};
 pub(super) use drawn::Kept;
 use scalars::evaluate_rows;
 use selection::{SelectedPiece, filtered_mask, merge_vectors};
@@ -42,7 +45,7 @@ impl Vector {
         let field = Field::new(
             "value",
             array.data_type().clone(),
-            array.logical_null_count() != 0,
+            column_step::field_is_nullable(array.logical_null_count()),
         );
         let logical = rtdb_columnar::from_field(&field)?;
         Self::new(ChargedColumn::built(array, ctx.budget)?, logical)
@@ -82,10 +85,9 @@ impl Vector {
                 self.column.slice(first, positions.len())?
             }
             Some(_) => {
-                let _indices = ctx.budget.reserve(rtdb_budget::allocation::checked_mul(
-                    positions.len(),
-                    size_of::<u32>(),
-                )?)?;
+                let bytes = column_step::pick_indices_bytes(positions.len(), size_of::<u32>())
+                    .ok_or_else(column_index_error)?;
+                let _indices = ctx.budget.reserve(bytes)?;
                 let indices = positions
                     .iter()
                     .copied()
@@ -150,6 +152,30 @@ impl BatchValue {
         }
     }
 
+    fn materialize_scalar(
+        value: Value,
+        declared: &LogicalType,
+        len: usize,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Vector> {
+        let plan = column_step::materialize_scalar_plan(len);
+        if matches!(plan, MaterializeScalarPlan::Empty) {
+            return build_values(&empty_type(declared), &[], ctx);
+        }
+        let ty = declared.join(&value.logical_type());
+        let scalar_type = if is_null(&value) { ty.clone() } else { value.logical_type() };
+        let single = rtdb_columnar::build_funded_column(&scalar_type, &[value], ctx.budget)?;
+        let single = Vector::new(ChargedColumn::from_funded(single, ctx.budget)?, scalar_type)?;
+        if matches!(plan, MaterializeScalarPlan::Single) {
+            return single.conform(&ty, ctx);
+        }
+        let bytes = column_step::pick_indices_bytes(len, size_of::<u32>())
+            .ok_or_else(column_index_error)?;
+        let _indices = ctx.budget.reserve(bytes)?;
+        let array = kernel::take_from_array(single.column.array().as_ref(), &UInt32Array::from(vec![0; len]), ctx.budget)?;
+        Vector::new(ChargedColumn::from_funded(array, ctx.budget)?, single.logical)?.conform(&ty, ctx)
+    }
+
     fn materialize(
         self,
         declared: &LogicalType,
@@ -161,50 +187,14 @@ impl BatchValue {
                 let target = declared.join(&vector.logical);
                 vector.conform(&target, ctx)
             }
-            Self::Scalar(value) => {
-                let ty = if len == 0 {
-                    empty_type(declared)
-                } else {
-                    declared.join(&value.logical_type())
-                };
-                if len == 0 {
-                    return build_values(&ty, &[], ctx);
-                }
-                let scalar_type = if is_null(&value) {
-                    ty.clone()
-                } else {
-                    value.logical_type()
-                };
-                let single =
-                    rtdb_columnar::build_funded_column(&scalar_type, &[value], ctx.budget)?;
-                let single = Vector::new(
-                    ChargedColumn::from_funded(single, ctx.budget)?,
-                    scalar_type,
-                )?;
-                if len == 1 {
-                    return single.conform(&ty, ctx);
-                }
-                let _indices = ctx
-                    .budget
-                    .reserve(rtdb_budget::allocation::checked_mul(len, size_of::<u32>())?)?;
-                let array = kernel::take_from_array(
-                    single.column.array().as_ref(),
-                    &UInt32Array::from(vec![0; len]),
-                    ctx.budget,
-                )?;
-                Vector::new(
-                    ChargedColumn::from_funded(array, ctx.budget)?,
-                    single.logical,
-                )?
-                .conform(&ty, ctx)
-            }
+            Self::Scalar(value) => Self::materialize_scalar(value, declared, len, ctx),
         }
     }
 }
 
 fn ty_for_field(array: &ArrayRef, target: &LogicalType) -> Result<LogicalType> {
     let field = rtdb_columnar::to_field("value", target)?;
-    let nullable = array.logical_null_count() != 0;
+    let nullable = column_step::field_is_nullable(array.logical_null_count());
     if field.data_type() == array.data_type() {
         return Ok(if nullable {
             target.clone().maybe()
@@ -259,7 +249,7 @@ impl ProgramRun<'_> {
         let value = self.eval_vector(node, batch, mask, ctx)?;
         (0..mask.len())
             .map(|row| {
-                if row & 0x3ff == 0 {
+                if column_step::read_vector_cancel_due(row) {
                     ctx.check_cancelled()?;
                 }
                 value.read(row)
@@ -291,7 +281,118 @@ impl ProgramRun<'_> {
         crate::nested(|| self.eval_vector_node(node, batch, mask, ctx))
     }
 
-    fn eval_vector_node(
+    fn eval_vector_run_const(
+        &mut self,
+        slot: RunConstSlot,
+        inner: &ProgramNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
+        if let Some(value) = self.ready(slot) {
+            return Ok(BatchValue::Scalar(value.clone()));
+        }
+        let first = mask.iter().next().ok_or_else(row_missing)?;
+        let value = self.eval_vector(inner, batch, &RowMask::One(first), ctx)?.read(0)?;
+        self.settle(slot, value.clone());
+        Ok(BatchValue::Scalar(value))
+    }
+
+    fn eval_vector_cast(
+        &mut self,
+        node: &ProgramNode,
+        input: &ProgramNode,
+        plan: &CastPlan,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
+        let input = self.eval_vector(input, batch, mask, ctx)?;
+        if let BatchValue::Scalar(value) = input {
+            return plan.apply_value(&value, ctx).map(BatchValue::Scalar);
+        }
+        let ty = output_type(node, ctx);
+        if let BatchValue::Array(vector) = &input && preserves_decimal(&vector.logical, &plan.target) {
+            return Ok(input);
+        }
+        if let Some(array) = cast_widening(&input, plan, &ty, ctx)? {
+            return Ok(BatchValue::Array(array));
+        }
+        if let Some(array) = plan.try_apply_arrow(input.operand(), mask.len(), ctx)? {
+            let logical = ty_for_field(array.array(), &ty)?;
+            return Vector::new(array, logical).map(BatchValue::Array);
+        }
+        evaluate_rows(&ty, mask.len(), ctx, |row| plan.apply_value(&input.read(row)?, ctx))
+    }
+
+    fn eval_vector_lowered_leaf(
+        &mut self,
+        node: &LoweredNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Option<Result<BatchValue>> {
+        match node {
+            LoweredNode::Literal { value, .. } => Some(Ok(BatchValue::Scalar(value.clone()))),
+            LoweredNode::Column { index, data_type } => {
+                Some(self.read_vector(batch, *index, data_type, mask, ctx).map(BatchValue::Array))
+            }
+            LoweredNode::Parameter { index, .. } => {
+                Some(self.parameters.parameter_value(*index).map(BatchValue::Scalar))
+            }
+            LoweredNode::Correlated { depth, id, .. } => Some(
+                self.parameters.correlated_value(*depth, *id).and_then(|v| {
+                    v.map(BatchValue::Scalar).ok_or_else(|| {
+                        Anomaly::from_code(crate::errors::MISSING_CORRELATED_COLUMN, "Correlated row is unavailable")
+                    })
+                }),
+            ),
+            LoweredNode::Selection(sel) => Some(self.eval_vector_selection(sel, batch, mask, ctx)),
+            LoweredNode::Drawn { slot, inner } => Some(self.drawn(*slot, inner, EvalInput::Batch(batch), mask, ctx)),
+            _ => None,
+        }
+    }
+
+    fn eval_vector_lowered_compound(
+        &mut self,
+        node: &LoweredNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Option<Result<BatchValue>> {
+        match node {
+            LoweredNode::Struct { fields, .. } => Some(self.eval_vector_struct(fields, batch, mask, ctx)),
+            LoweredNode::RowCopy { columns, .. } => Some(self.eval_vector_row_copy(columns, batch, mask, ctx)),
+            LoweredNode::List { items, .. } => Some(self.eval_vector_list(items, batch, mask, ctx)),
+            LoweredNode::Field { input, name, data_type } => {
+                Some(self.eval_vector_field(input, name, data_type, batch, mask, ctx))
+            }
+            LoweredNode::Subscript { input, index, base, data_type } => {
+                Some(self.eval_vector_subscript(input, index, *base, data_type, batch, mask, ctx))
+            }
+            LoweredNode::Like { input, pattern, escape, case_insensitive, negated, .. } => Some(
+                self.eval_vector_like(input, pattern, *escape, *case_insensitive, *negated, batch, mask, ctx),
+            ),
+            _ => None,
+        }
+    }
+
+    fn eval_vector_text_score_node(
+        &mut self,
+        column: rtdb_plan::ColumnId,
+        analyzer: &str,
+        args: &[ProgramNode],
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
+        let [document, probe] = args else { return Err(text_score_arity()); };
+        let documents = self.eval_vector(document, batch, mask, ctx)?;
+        let probes = self.eval_vector(probe, batch, mask, ctx)?;
+        self.eval_vector_text_score(column, analyzer, documents, probes, mask.len(), ctx)
+    }
+
+    fn eval_vector_op_node(
         &mut self,
         node: &ProgramNode,
         batch: &ColumnBatch,
@@ -299,139 +400,67 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
         match node {
-            ProgramNode::Lowered(LoweredNode::Literal { value, .. }) => {
-                Ok(BatchValue::Scalar(value.clone()))
+            ProgramNode::Lowered(LoweredNode::Binary { op, kernel, left, right, data_type }) => {
+                self.eval_vector_binary(*op, kernel, left, right, data_type, batch, mask, ctx)
             }
-            ProgramNode::Lowered(LoweredNode::Column { index, data_type }) => self
-                .read_vector(batch, *index, data_type, mask, ctx)
-                .map(BatchValue::Array),
-            ProgramNode::Lowered(LoweredNode::Parameter { index, .. }) => self
-                .parameters
-                .parameter_value(*index)
-                .map(BatchValue::Scalar),
-            ProgramNode::Lowered(LoweredNode::Correlated { depth, id, .. }) => self
-                .parameters
-                .correlated_value(*depth, *id)?
-                .map(BatchValue::Scalar)
-                .ok_or_else(|| {
-                    Anomaly::from_code(
-                        crate::errors::MISSING_CORRELATED_COLUMN,
-                        "Correlated row is unavailable",
-                    )
-                }),
+            ProgramNode::Lowered(LoweredNode::Unary { op, kernel, input, data_type }) => {
+                self.eval_vector_unary(*op, kernel.as_ref(), input, data_type, batch, mask, ctx)
+            }
+            ProgramNode::Lowered(LoweredNode::Cast { input, plan }) => {
+                self.eval_vector_cast(node, input, plan, batch, mask, ctx)
+            }
+            ProgramNode::Lowered(LoweredNode::TextScore { column, analyzer, args, .. }) => {
+                self.eval_vector_text_score_node(*column, analyzer, args, batch, mask, ctx)
+            }
+            _ => Err(outside_type("Unhandled lowered vector node")),
+        }
+    }
+
+    fn eval_vector_node(
+        &mut self,
+        node: &ProgramNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
+        if let ProgramNode::Lowered(lowered) = node {
+            if let Some(res) = self.eval_vector_lowered_leaf(lowered, batch, mask, ctx) { return res; }
+            if let Some(res) = self.eval_vector_lowered_compound(lowered, batch, mask, ctx) { return res; }
+        }
+        match node {
             ProgramNode::Lowered(LoweredNode::RunConst { slot, inner, .. })
             | ProgramNode::RowOnly(RowOnlyNode::RunConst { slot, inner, .. }) => {
-                if let Some(value) = self.ready(*slot) {
-                    return Ok(BatchValue::Scalar(value.clone()));
-                }
-                let first = mask.iter().next().ok_or_else(row_missing)?;
-                let value = self
-                    .eval_vector(inner, batch, &RowMask::One(first), ctx)?
-                    .read(0)?;
-                self.settle(*slot, value.clone());
-                Ok(BatchValue::Scalar(value))
+                self.eval_vector_run_const(*slot, inner, batch, mask, ctx)
             }
-            ProgramNode::Lowered(LoweredNode::Binary {
-                op,
-                kernel,
-                left,
-                right,
-                data_type,
-            }) => self.eval_vector_binary(*op, kernel, left, right, data_type, batch, mask, ctx),
-            ProgramNode::Lowered(LoweredNode::Unary {
-                op,
-                kernel,
-                input,
-                data_type,
-            }) => self.eval_vector_unary(*op, kernel.as_ref(), input, data_type, batch, mask, ctx),
-            ProgramNode::Lowered(LoweredNode::Cast { input, plan }) => {
-                let input = self.eval_vector(input, batch, mask, ctx)?;
-                if let BatchValue::Scalar(value) = input {
-                    return plan.apply_value(&value, ctx).map(BatchValue::Scalar);
-                }
-                let ty = output_type(node, ctx);
-                if let BatchValue::Array(vector) = &input
-                    && preserves_decimal(&vector.logical, &plan.target)
-                {
-                    // An identity decimal cast can feed a comparison or a text cast without
-                    // rebuilding an aggregate coefficient that exceeds its declared precision.
-                    return Ok(input);
-                }
-                if let Some(array) = cast_widening(&input, plan, &ty, ctx)? {
-                    return Ok(BatchValue::Array(array));
-                }
-                if let Some(array) = plan.try_apply_arrow(input.operand(), mask.len(), ctx)? {
-                    let logical = ty_for_field(array.array(), &ty)?;
-                    return Vector::new(array, logical).map(BatchValue::Array);
-                }
-                evaluate_rows(&ty, mask.len(), ctx, |row| {
-                    plan.apply_value(&input.read(row)?, ctx)
-                })
+            ProgramNode::Lowered(LoweredNode::Call { dispatch, args, result_type })
+            | ProgramNode::RowOnly(RowOnlyNode::Call { dispatch, args, result_type }) => {
+                self.eval_vector_call(dispatch, args, result_type, batch, mask, ctx)
             }
-            ProgramNode::Lowered(LoweredNode::Selection(node)) => {
-                self.eval_vector_selection(node, batch, mask, ctx)
-            }
-            ProgramNode::Lowered(LoweredNode::Call {
-                dispatch,
-                args,
-                result_type,
-            })
-            | ProgramNode::RowOnly(RowOnlyNode::Call {
-                dispatch,
-                args,
-                result_type,
-            }) => self.eval_vector_call(dispatch, args, result_type, batch, mask, ctx),
-            ProgramNode::Lowered(LoweredNode::Struct { fields, .. }) => {
-                self.eval_vector_struct(fields, batch, mask, ctx)
-            }
-            ProgramNode::Lowered(LoweredNode::Drawn { slot, inner }) => self.drawn(*slot, inner, EvalInput::Batch(batch), mask, ctx),
-            ProgramNode::Lowered(LoweredNode::RowCopy { columns, .. }) => {
-                self.eval_vector_row_copy(columns, batch, mask, ctx)
-            }
-            ProgramNode::Lowered(LoweredNode::List { items, .. }) => {
-                self.eval_vector_list(items, batch, mask, ctx)
-            }
-            ProgramNode::Lowered(LoweredNode::Field {
-                input,
-                name,
-                data_type,
-            }) => self.eval_vector_field(input, name, data_type, batch, mask, ctx),
-            ProgramNode::Lowered(LoweredNode::TextScore {
-                column,
-                analyzer,
-                args,
-                ..
-            }) => {
-                let [document, probe] = args.as_slice() else {
-                    return Err(text_score_arity());
-                };
-                let documents = self.eval_vector(document, batch, mask, ctx)?;
-                let probes = self.eval_vector(probe, batch, mask, ctx)?;
-                self.eval_vector_text_score(*column, analyzer, documents, probes, mask.len(), ctx)
-            }
-            ProgramNode::Lowered(LoweredNode::Like {
-                input,
-                pattern,
-                escape,
-                case_insensitive,
-                negated,
-                ..
-            }) => self.eval_vector_like(
-                input,
-                pattern,
-                *escape,
-                *case_insensitive,
-                *negated,
-                batch,
-                mask,
-                ctx,
-            ),
-            ProgramNode::Lowered(LoweredNode::Subscript {
-                input,
-                index,
-                base,
-                data_type,
-            }) => self.eval_vector_subscript(input, index, *base, data_type, batch, mask, ctx),
+            _ => self.eval_vector_op_node(node, batch, mask, ctx),
+        }
+    }
+
+    fn try_read_direct_arrow_vector(
+        batch: &ColumnBatch,
+        index: usize,
+        column: &Column,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Option<Vector>> {
+        let Column::Arrow { array, field, logical } = column else { return Ok(None); };
+        let source = logical.clone().map_or_else(|| rtdb_columnar::from_field(field), Ok)?;
+        if rtdb_columnar::execution_type(&source) != source { return Ok(None); }
+        let logical = if column_step::read_vector_direct_nullable(source == LogicalType::Nothing, array.logical_null_count()) {
+            source.maybe()
+        } else {
+            source
+        };
+        let funded = FundedColumn::admit_transport(Arc::clone(array), Arc::clone(batch.column_reservation(index)), None)?;
+        let vector = Vector { column: ChargedColumn::from_funded(funded, ctx.budget)?, field: Arc::clone(field), logical };
+        match mask {
+            RowMask::All(_) => Ok(Some(vector)),
+            RowMask::One(row) => vector.pick(&[*row], ctx).map(Some),
+            RowMask::Indices(rows) => vector.pick(rows, ctx).map(Some),
         }
     }
 
@@ -444,37 +473,8 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<Vector> {
         let column = batch.columns.get(index).ok_or_else(column_index_error)?;
-        if let Column::Arrow {
-            array,
-            field,
-            logical,
-        } = column
-        {
-            let source = logical
-                .clone()
-                .map_or_else(|| rtdb_columnar::from_field(field), Ok)?;
-            if rtdb_columnar::execution_type(&source) == source {
-                let logical = if source != LogicalType::Nothing && array.logical_null_count() > 0 {
-                    source.maybe()
-                } else {
-                    source
-                };
-                let funded = FundedColumn::admit_transport(
-                    Arc::clone(array),
-                    Arc::clone(batch.column_reservation(index)),
-                    None,
-                )?;
-                let vector = Vector {
-                    column: ChargedColumn::from_funded(funded, ctx.budget)?,
-                    field: Arc::clone(field),
-                    logical,
-                };
-                return match mask {
-                    RowMask::All(_) => Ok(vector),
-                    RowMask::One(row) => vector.pick(&[*row], ctx),
-                    RowMask::Indices(rows) => vector.pick(rows, ctx),
-                };
-            }
+        if let Some(direct) = Self::try_read_direct_arrow_vector(batch, index, column, mask, ctx)? {
+            return Ok(direct);
         }
         let target = ty.unencoded();
         let field = rtdb_columnar::to_field("value", &target)?;
@@ -483,31 +483,19 @@ impl ProgramRun<'_> {
             RowMask::All(_) => column,
             _ => {
                 selected = rtdb_columnar::take_arrow_rows(
-                    mask.iter()
-                        .map(|row| Some((column, batch.column_reservation(index), row))),
-                    mask.len(),
-                    true,
-                    ctx.budget,
-                    None,
+                    mask.iter().map(|row| Some((column, batch.column_reservation(index), row))),
+                    mask.len(), true, ctx.budget, None,
                 )?;
                 &selected.0
             }
         };
-        if let Some((array, scratch)) =
-            rtdb_columnar::relayout_output(column, &target, &field, ctx.budget)?
-        {
+        if let Some((array, scratch)) = rtdb_columnar::relayout_output(column, &target, &field, ctx.budget)? {
             let column = FundedColumn::admit_transport(array, scratch, None)?;
             return Vector::new(ChargedColumn::from_funded(column, ctx.budget)?, target);
         }
         let mut rows = 0;
-        let answer = evaluate_rows(&target, mask.len(), ctx, |_| {
-            let value = column.value(rows)?;
-            rows += 1;
-            Ok(value)
-        })?;
-        let BatchValue::Array(vector) = answer else {
-            return Err(outside_type("Evaluated rows are not an Arrow vector"));
-        };
+        let answer = evaluate_rows(&target, mask.len(), ctx, |_| { let v = column.value(rows)?; rows += 1; Ok(v) })?;
+        let BatchValue::Array(vector) = answer else { return Err(outside_type("Evaluated rows are not an Arrow vector")); };
         Ok(vector)
     }
 
@@ -564,6 +552,41 @@ impl ProgramRun<'_> {
         })
     }
 
+    fn eval_vector_unary_array(
+        &self,
+        op: UnaryOp,
+        bound: Option<&BoundOperator<1>>,
+        input: BatchValue,
+        ty: &LogicalType,
+        len: usize,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BatchValue> {
+        let handle = bound.and_then(|b| b.column);
+        match op {
+            UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsUnknown => {
+                let _scratch = bitmap_scratch(len, ctx)?;
+                let present = input.present(len);
+                let bits = if column_step::unary_is_null_inverts(op == UnaryOp::IsNotNull) { !&present } else { present };
+                boolean_result(BooleanArray::new(bits, None), ctx)
+            }
+            UnaryOp::Not => {
+                let _scratch = bitmap_scratch(len, ctx)?;
+                let input = input.boolean(len, ctx, "NOT requires a boolean operand")?;
+                boolean_result(selection::negation(&input), ctx)
+            }
+            UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::Negate
+                if column_step::unary_column_kernel_eligible(handle.is_some(), input.is_polymorphic()) =>
+            {
+                if let Some(handle) = handle {
+                    self.invoke_kernel(&ComputeDispatch::Single(handle), &[input], ty, len, ctx)
+                } else {
+                    evaluate_rows(ty, len, ctx, |row| self.eval_unary(op, bound, &input.read(row)?, ctx))
+                }
+            }
+            _ => evaluate_rows(ty, len, ctx, |row| self.eval_unary(op, bound, &input.read(row)?, ctx)),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn eval_vector_unary(
         &mut self,
@@ -586,34 +609,56 @@ impl ProgramRun<'_> {
         if let BatchValue::Scalar(value) = input {
             return self.eval_unary(op, bound, &value, ctx).map(BatchValue::Scalar);
         }
+        self.eval_vector_unary_array(op, bound, input, ty, mask.len(), ctx)
+    }
+
+    fn eval_binary_operands(
+        &mut self,
+        op: BinaryOp,
+        predicate: bool,
+        left: &ProgramNode,
+        right: &ProgramNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<(BatchValue, BatchValue)> {
         let len = mask.len();
-        match (op, bound.and_then(|bound| bound.column)) {
-            (UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsUnknown, _) => {
-                let _scratch = bitmap_scratch(len, ctx)?;
-                let present = input.present(len);
-                let bits = if op == UnaryOp::IsNotNull {
-                    present
-                } else {
-                    !&present
-                };
-                boolean_result(BooleanArray::new(bits, None), ctx)
+        if predicate && asks_right_first(left, right) {
+            let right = self.eval_vector(right, batch, mask, ctx)?;
+            let left = self.eval_demanded(left, batch, mask, &right.present(len), ctx)?;
+            return Ok((left, right));
+        }
+        let left = self.eval_vector(left, batch, mask, ctx)?;
+        let right = if op == BinaryOp::Concat {
+            self.eval_demanded(right, batch, mask, &left.present(len), ctx)?
+        } else {
+            self.eval_vector(right, batch, mask, ctx)?
+        };
+        Ok((left, right))
+    }
+
+    fn eval_binary_arrow_fast_path(
+        &self,
+        op: BinaryOp,
+        predicate: bool,
+        bound: &BoundOperator<2>,
+        left: &BatchValue,
+        right: &BatchValue,
+        len: usize,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Option<BatchValue>> {
+        if let (BatchValue::Scalar(l), BatchValue::Scalar(r)) = (left, right) {
+            return self.eval_binary(bound, l, r, ctx).map(|v| Some(BatchValue::Scalar(v)));
+        }
+        if predicate {
+            if left.physical_type()? == DataType::Null || right.physical_type()? == DataType::Null {
+                return Ok(Some(BatchValue::Scalar(Value::Null)));
             }
-            (UnaryOp::Not, _) => {
-                let _scratch = bitmap_scratch(len, ctx)?;
-                let input = input.boolean(len, ctx, "NOT requires a boolean operand")?;
-                boolean_result(selection::negation(&input), ctx)
-            }
-            (UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::Negate, Some(handle))
-                if !input.is_polymorphic() =>
-            {
-                self.invoke_kernel(&ComputeDispatch::Single(handle), &[input], ty, len, ctx)
-            }
-            (UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::Negate | UnaryOp::BitNot, _) => {
-                evaluate_rows(ty, len, ctx, |row| {
-                    self.eval_unary(op, bound, &input.read(row)?, ctx)
-                })
+            if let Some(result) = compare_arrow(op, left, right, len, ctx)? {
+                return Ok(Some(result));
             }
         }
+        numeric_binary(op, left, right, len, ctx)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -629,52 +674,23 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
         let predicate = op.relation().is_some();
-        if self.binary_is_literal_null(op, left, right) {
-            return Ok(BatchValue::Scalar(Value::Null));
-        }
-        if op == BinaryOp::Concat
-            && let Some(result) = text::concat_text_inputs(left, right, batch, mask, ctx)?
-        {
+        if self.binary_is_literal_null(op, left, right) { return Ok(BatchValue::Scalar(Value::Null)); }
+        if op == BinaryOp::Concat && let Some(result) = text::concat_text_inputs(left, right, batch, mask, ctx)? {
             return Ok(result);
         }
         let len = mask.len();
         let _scratch = bitmap_scratch(len, ctx)?;
-        let (left, right) = if predicate && asks_right_first(left, right) {
-            let right = self.eval_vector(right, batch, mask, ctx)?;
-            let left = self.eval_demanded(left, batch, mask, &right.present(len), ctx)?;
-            (left, right)
-        } else {
-            let left = self.eval_vector(left, batch, mask, ctx)?;
-            let right = if op == BinaryOp::Concat {
-                self.eval_demanded(right, batch, mask, &left.present(len), ctx)?
-            } else {
-                self.eval_vector(right, batch, mask, ctx)?
-            };
-            (left, right)
-        };
-        if let (BatchValue::Scalar(left), BatchValue::Scalar(right)) = (&left, &right) {
-            return self.eval_binary(bound, left, right, ctx).map(BatchValue::Scalar);
+        let (left, right) = self.eval_binary_operands(op, predicate, left, right, batch, mask, ctx)?;
+        if let Some(fast) = self.eval_binary_arrow_fast_path(op, predicate, bound, &left, &right, len, ctx)? {
+            return Ok(fast);
         }
-        if predicate {
-            if left.physical_type()? == DataType::Null || right.physical_type()? == DataType::Null {
-                return Ok(BatchValue::Scalar(Value::Null));
-            }
-            if let Some(result) = compare_arrow(op, &left, &right, len, ctx)? {
-                return Ok(result);
-            }
-        }
-        if let Some(result) = numeric_binary(op, &left, &right, len, ctx)? {
-            return Ok(result);
-        }
-        if !predicate
-            && let Some(handle) = bound.column
-            && !left.is_polymorphic() && !right.is_polymorphic()
-        {
+        let col_ok = column_step::binary_column_kernel_eligible(
+            predicate, bound.column.is_some(), left.is_polymorphic(), right.is_polymorphic(),
+        );
+        if col_ok && let Some(handle) = bound.column {
             return self.invoke_kernel(&ComputeDispatch::Single(handle), &[left, right], ty, len, ctx);
         }
-        evaluate_rows(ty, len, ctx, |row| {
-            self.eval_binary(bound, &left.read(row)?, &right.read(row)?, ctx)
-        })
+        evaluate_rows(ty, len, ctx, |row| self.eval_binary(bound, &left.read(row)?, &right.read(row)?, ctx))
     }
 
     fn eval_demanded(
@@ -685,7 +701,7 @@ impl ProgramRun<'_> {
         demand: &arrow_buffer::BooleanBuffer,
         ctx: &EvalContext<'_>,
     ) -> Result<BatchValue> {
-        if demand.count_set_bits() == mask.len() {
+        if column_step::demand_covers_all_rows(demand.count_set_bits(), mask.len()) {
             return self.eval_vector(node, batch, mask, ctx);
         }
         let selected = filtered_mask(mask, demand, ctx)?;
@@ -729,7 +745,7 @@ fn evaluate_boolean_rows(
     let credit = rtdb_budget::credit::Credit::new(ctx.budget);
     let mut output = FundedBooleanBuilder::with_capacity(&credit, len)?;
     for row in 0..len {
-        if row & 0x3ff == 0 {
+        if column_step::read_vector_cancel_due(row) {
             ctx.check_cancelled()?;
         }
         output.append_option(evaluate(row)?)?;
@@ -737,12 +753,32 @@ fn evaluate_boolean_rows(
     let output = output.finish()?;
     credit.flush_unused();
     let ty = LogicalType::Scalar(ScalarType::Bool);
-    let ty = if output.array().null_count() > 0 {
+    let ty = if column_step::field_is_nullable(output.array().null_count()) {
         ty.maybe()
     } else {
         ty
     };
     Vector::new(ChargedColumn::from_funded(output, ctx.budget)?, ty).map(BatchValue::Array)
+}
+
+fn finish_chunked_vectors(
+    ty: &LogicalType,
+    chunks: Vec<Vector>,
+    logical: LogicalType,
+    ctx: &EvalContext<'_>,
+) -> Result<BatchValue> {
+    let chunks = chunks.into_iter().map(|chunk| chunk.conform(&logical, ctx)).collect::<Result<Vec<_>>>()?;
+    let mut chunks = chunks.into_iter();
+    let Some(first) = chunks.next() else {
+        return build_values(ty, &[], ctx).map(BatchValue::Array);
+    };
+    if chunks.len() == 0 {
+        return Ok(BatchValue::Array(first));
+    }
+    let rest = chunks.collect::<Vec<_>>();
+    let arrays = std::iter::once(&first).chain(&rest).map(|v| v.column.array().as_ref()).collect::<Vec<_>>();
+    let funded = kernel::concat_from_arrays(&arrays, ctx.budget)?;
+    Vector::new(ChargedColumn::from_funded(funded, ctx.budget)?, logical).map(BatchValue::Array)
 }
 
 /// Temporary cells are needed only where the scalar ABI returns nested or varying types.
@@ -757,46 +793,44 @@ fn evaluate_chunked(
 ) -> Result<BatchValue> {
     const CHUNK: usize = 128;
     let remaining = len - start;
-    let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_add(
-        CHUNK.min(remaining) * size_of::<Value>(),
-        remaining.div_ceil(CHUNK) * size_of::<Vector>(),
-    )?)?;
+    let scratch = column_step::chunked_scratch_bytes(remaining, size_of::<Value>(), size_of::<Vector>())
+        .ok_or_else(column_index_error)?;
+    let _scratch = ctx.budget.reserve(scratch)?;
     chunks.reserve(remaining.div_ceil(CHUNK));
     let mut cells = Vec::with_capacity(CHUNK.min(remaining));
-    let mut logical = chunks
-        .iter()
-        .fold(ty.clone(), |ty, chunk| ty.join(&chunk.logical));
-    for start in (start..len).step_by(CHUNK) {
+    let mut logical = chunks.iter().fold(ty.clone(), |ty, chunk| ty.join(&chunk.logical));
+    for chunk_start in (start..len).step_by(CHUNK) {
         ctx.check_cancelled()?;
-        for row in start..(start + CHUNK).min(len) {
-            cells.push(match first.take() {
-                Some(value) => value,
-                None => evaluate(row)?,
-            });
+        for row in chunk_start..column_step::chunk_end_offset(chunk_start, len) {
+            cells.push(match first.take() { Some(v) => v, None => evaluate(row)? });
         }
         let chunk = build_values(ty, &cells, ctx)?;
         logical = logical.join(&chunk.logical);
         cells.clear();
         chunks.push(chunk);
     }
-    let chunks = chunks
-        .into_iter()
-        .map(|chunk| chunk.conform(&logical, ctx))
-        .collect::<Result<Vec<_>>>()?;
-    let mut chunks = chunks.into_iter();
-    let Some(first) = chunks.next() else {
-        return build_values(ty, &[], ctx).map(BatchValue::Array);
-    };
-    if chunks.len() == 0 {
-        return Ok(BatchValue::Array(first));
+    finish_chunked_vectors(ty, chunks, logical, ctx)
+}
+
+fn read_boolean_vector(
+    vector: &Vector,
+    len: usize,
+    ctx: &EvalContext<'_>,
+    message: &'static str,
+) -> Result<BooleanArray> {
+    let array = vector.column.array();
+    if let Some(array) = array.as_any().downcast_ref::<BooleanArray>() { return Ok(array.clone()); }
+    if array.data_type() == &DataType::Null { return Ok(BooleanArray::new_null(len)); }
+    let mut out = arrow_array::builder::BooleanBuilder::with_capacity(len);
+    for i in 0..len {
+        if column_step::read_vector_cancel_due(i) { ctx.check_cancelled()?; }
+        match vector.read(i)? {
+            Value::Bool(value) => out.append_value(value),
+            value if is_null(&value) => out.append_null(),
+            _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, message)),
+        }
     }
-    let rest = chunks.collect::<Vec<_>>();
-    let arrays = std::iter::once(&first)
-        .chain(&rest)
-        .map(|vector| vector.column.array().as_ref())
-        .collect::<Vec<_>>();
-    let funded = kernel::concat_from_arrays(&arrays, ctx.budget)?;
-    Vector::new(ChargedColumn::from_funded(funded, ctx.budget)?, logical).map(BatchValue::Array)
+    Ok(out.finish())
 }
 
 impl BatchValue {
@@ -809,36 +843,12 @@ impl BatchValue {
         let mismatch = || Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, message);
         match self {
             Self::Scalar(Value::Bool(value)) => Ok(BooleanArray::new(
-                if *value {
-                    arrow_buffer::BooleanBuffer::new_set(len)
-                } else {
-                    arrow_buffer::BooleanBuffer::new_unset(len)
-                },
+                if *value { arrow_buffer::BooleanBuffer::new_set(len) } else { arrow_buffer::BooleanBuffer::new_unset(len) },
                 None,
             )),
             Self::Scalar(value) if is_null(value) => Ok(BooleanArray::new_null(len)),
             Self::Scalar(_) => Err(mismatch()),
-            Self::Array(vector) => {
-                let array = vector.column.array();
-                if let Some(array) = array.as_any().downcast_ref::<BooleanArray>() {
-                    return Ok(array.clone());
-                }
-                if array.data_type() == &DataType::Null {
-                    return Ok(BooleanArray::new_null(len));
-                }
-                let mut out = arrow_array::builder::BooleanBuilder::with_capacity(len);
-                for i in 0..len {
-                    if i & 0x3ff == 0 {
-                        ctx.check_cancelled()?;
-                    }
-                    match vector.read(i)? {
-                        Value::Bool(value) => out.append_value(value),
-                        value if is_null(&value) => out.append_null(),
-                        _ => return Err(mismatch()),
-                    }
-                }
-                Ok(out.finish())
-            }
+            Self::Array(vector) => read_boolean_vector(vector, len, ctx, message),
         }
     }
 
@@ -890,10 +900,8 @@ fn boolean_result(array: BooleanArray, ctx: &EvalContext<'_>) -> Result<BatchVal
 }
 
 fn bitmap_scratch(len: usize, ctx: &EvalContext<'_>) -> Result<Arc<MemoryReservation>> {
-    ctx.budget.reserve(rtdb_budget::allocation::checked_add(
-        len.div_ceil(8) * 8,
-        512,
-    )?)
+    let bytes = column_step::bitmap_scratch_bytes(len).ok_or_else(column_index_error)?;
+    ctx.budget.reserve(bytes)
 }
 
 fn arrow_comparable(left: &BatchValue, right: &BatchValue) -> Result<bool> {
@@ -917,6 +925,19 @@ fn arrow_comparable(left: &BatchValue, right: &BatchValue) -> Result<bool> {
         && left.physical_type()? == right.physical_type()?)
 }
 
+fn compare_arrow_relation(relation: Relation, left: &dyn Datum, right: &dyn Datum) -> Result<BooleanArray> {
+    use arrow_ord::cmp;
+    let out = match relation {
+        Relation::Eq => cmp::eq(left, right),
+        Relation::NotEq => cmp::neq(left, right),
+        Relation::Lt => cmp::lt(left, right),
+        Relation::LtEq => cmp::lt_eq(left, right),
+        Relation::Gt => cmp::gt(left, right),
+        Relation::GtEq => cmp::gt_eq(left, right),
+    };
+    out.map_err(rtdb_columnar::arrow_error)
+}
+
 fn compare_arrow(
     op: BinaryOp,
     left: &BatchValue,
@@ -924,39 +945,37 @@ fn compare_arrow(
     len: usize,
     ctx: &EvalContext<'_>,
 ) -> Result<Option<BatchValue>> {
-    if matches!((left, right), (BatchValue::Scalar(_), BatchValue::Scalar(_)))
-        || !arrow_comparable(left, right)?
-    {
+    if matches!((left, right), (BatchValue::Scalar(_), BatchValue::Scalar(_))) || !arrow_comparable(left, right)? {
         return Ok(None);
     }
     let Some(relation) = op.relation() else { return Ok(None) };
     if matches!(left.physical_type()?, DataType::Float64 | DataType::Date32 | DataType::Date64 | DataType::Timestamp(..)) {
-        let result = rtdb_lang::functions::comparison::try_compare_arrow(
-            relation,
-            left.operand(),
-            right.operand(),
-            len,
-            ctx,
-        )?;
+        let result = rtdb_lang::functions::comparison::try_compare_arrow(relation, left.operand(), right.operand(), len, ctx)?;
         let logical = LogicalType::Scalar(ScalarType::Bool).maybe();
         return result.map(|result| Vector::new(result, logical).map(BatchValue::Array)).transpose();
     }
-    let left = left.datum(ctx)?;
-    let right = right.datum(ctx)?;
-    use arrow_ord::cmp;
-    let compare = match relation {
-        Relation::Eq => cmp::eq,
-        Relation::NotEq => cmp::neq,
-        Relation::Lt => cmp::lt,
-        Relation::LtEq => cmp::lt_eq,
-        Relation::Gt => cmp::gt,
-        Relation::GtEq => cmp::gt_eq,
-    };
+    let (left, right) = (left.datum(ctx)?, right.datum(ctx)?);
     let _scratch = bitmap_scratch(len, ctx)?;
-    boolean_result(
-        compare(left.as_ref(), right.as_ref()).map_err(rtdb_columnar::arrow_error)?,
-        ctx,
-    ).map(Some)
+    boolean_result(compare_arrow_relation(relation, left.as_ref(), right.as_ref())?, ctx).map(Some)
+}
+
+fn numeric_binary_op(op: BinaryOp) -> Option<fn(&dyn Datum, &dyn Datum) -> std::result::Result<ArrayRef, arrow_schema::ArrowError>> {
+    match op {
+        BinaryOp::Add => Some(arrow_arith::numeric::add),
+        BinaryOp::Subtract => Some(arrow_arith::numeric::sub),
+        BinaryOp::Multiply => Some(arrow_arith::numeric::mul),
+        _ => None,
+    }
+}
+
+fn map_numeric_arrow_error(error: arrow_schema::ArrowError) -> Anomaly {
+    match error {
+        arrow_schema::ArrowError::ArithmeticOverflow(_) => Anomaly::from_code(
+            rtdb_value::errors::OVERFLOW_ERROR,
+            "data exception - overflow error",
+        ),
+        _ => rtdb_columnar::arrow_error(error),
+    }
 }
 
 fn numeric_binary(
@@ -966,18 +985,8 @@ fn numeric_binary(
     len: usize,
     ctx: &EvalContext<'_>,
 ) -> Result<Option<BatchValue>> {
-    let operation = match op {
-        BinaryOp::Add => arrow_arith::numeric::add,
-        BinaryOp::Subtract => arrow_arith::numeric::sub,
-        BinaryOp::Multiply => arrow_arith::numeric::mul,
-        _ => return Ok(None),
-    };
-    if matches!(
-        (left, right),
-        (BatchValue::Scalar(_), BatchValue::Scalar(_))
-    ) {
-        return Ok(None);
-    }
+    let Some(operation) = numeric_binary_op(op) else { return Ok(None); };
+    if matches!((left, right), (BatchValue::Scalar(_), BatchValue::Scalar(_))) { return Ok(None); }
     let scalar = left.monomorphic_scalar();
     if scalar != right.monomorphic_scalar()
         || !matches!(scalar, Some(ScalarType::I64 | ScalarType::F64))
@@ -986,20 +995,11 @@ fn numeric_binary(
         return Ok(None);
     }
     // Arrow computes a float for each row, also under a null, and that value is cleared in a second column.
-    let floats = scalar == Some(ScalarType::F64);
-    let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_add(
-        rtdb_budget::allocation::checked_mul(len, if floats { 18 } else { 9 })?,
-        512,
-    )?)?;
-    let left = left.datum(ctx)?;
-    let right = right.datum(ctx)?;
-    let result = operation(left.as_ref(), right.as_ref()).map_err(|error| match error {
-        arrow_schema::ArrowError::ArithmeticOverflow(_) => Anomaly::from_code(
-            rtdb_value::errors::OVERFLOW_ERROR,
-            "data exception - overflow error",
-        ),
-        _ => rtdb_columnar::arrow_error(error),
-    })?;
+    let bytes = column_step::numeric_binary_scratch_bytes(len, scalar == Some(ScalarType::F64))
+        .ok_or_else(column_index_error)?;
+    let _scratch = ctx.budget.reserve(bytes)?;
+    let (left, right) = (left.datum(ctx)?, right.datum(ctx)?);
+    let result = operation(left.as_ref(), right.as_ref()).map_err(map_numeric_arrow_error)?;
     ctx.check_cancelled()?;
     let result = rtdb_columnar::column_rows_only(result)?;
     Ok(Some(BatchValue::Array(Vector::from_arrow(result, ctx)?)))
@@ -1007,21 +1007,59 @@ fn numeric_binary(
 
 fn preserves_decimal(logical: &LogicalType, target: &CastTarget) -> bool {
     let source = logical.unencoded();
-    let source = match &source {
-        LogicalType::Maybe(value) => value.as_ref(),
-        source => source,
-    };
-    let LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }) = source else {
-        return false;
-    };
+    let source = match &source { LogicalType::Maybe(value) => value.as_ref(), source => source };
+    let LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }) = source else { return false; };
     match target {
-        CastTarget::DecimalDefault => true,
-        CastTarget::Decimal { precision: p, scale: s, bit_width: w, .. } =>
-            (precision, scale, bit_width) == (p, s, w),
-        CastTarget::Logical(LogicalType::Scalar(target)) =>
-            target == &ScalarType::Decimal { precision: *precision, scale: *scale, bit_width: *bit_width },
+        CastTarget::DecimalDefault => column_step::decimal_cast_preserved(true, *precision, *scale, *bit_width, 0, 0, 0),
+        CastTarget::Decimal { precision: p, scale: s, bit_width: w, .. } => {
+            column_step::decimal_cast_preserved(false, *precision, *scale, *bit_width, *p, *s, *w)
+        }
+        CastTarget::Logical(LogicalType::Scalar(ScalarType::Decimal { precision: p, scale: s, bit_width: w })) => {
+            column_step::decimal_cast_preserved(false, *precision, *scale, *bit_width, *p, *s, *w)
+        }
         _ => false,
     }
+}
+
+fn widen_target_tag(target: &CastTarget) -> Option<WidenTargetTag> {
+    let logical = match target {
+        CastTarget::Logical(target) => target.clone(),
+        CastTarget::SqlInteger(integer) => LogicalType::Scalar(integer.scalar_type()),
+        CastTarget::SqlText => LogicalType::Scalar(ScalarType::Utf8),
+        _ => return None,
+    };
+    Some(match logical {
+        LogicalType::Scalar(ScalarType::I32) => WidenTargetTag::I32,
+        LogicalType::Scalar(ScalarType::I64) => WidenTargetTag::I64,
+        LogicalType::Scalar(ScalarType::F64) => WidenTargetTag::F64,
+        LogicalType::Scalar(ScalarType::Utf8) => WidenTargetTag::Utf8,
+        _ => WidenTargetTag::Other,
+    })
+}
+
+fn widen_source_tag(dt: &DataType) -> WidenSourceTag {
+    match dt {
+        DataType::Int8 => WidenSourceTag::Int8,
+        DataType::Int16 => WidenSourceTag::Int16,
+        DataType::Int32 => WidenSourceTag::Int32,
+        DataType::Int64 => WidenSourceTag::Int64,
+        DataType::Float32 => WidenSourceTag::Float32,
+        DataType::Float64 => WidenSourceTag::Float64,
+        DataType::Utf8 => WidenSourceTag::Utf8,
+        _ => WidenSourceTag::Other,
+    }
+}
+
+fn cast_widening_eligible(input: &Vector, plan: &CastPlan) -> Result<bool> {
+    let source_ty = input.logical.unencoded();
+    if !matches!(source_ty, LogicalType::Scalar(_) | LogicalType::Maybe(_))
+        || rtdb_columnar::to_field("value", &source_ty)?.metadata() != input.field.metadata()
+        || !input.field.metadata().is_empty()
+    {
+        return Ok(false);
+    }
+    let Some(target) = widen_target_tag(&plan.target) else { return Ok(false); };
+    Ok(column_step::cast_widening_safe(target, widen_source_tag(input.column.array().data_type())))
 }
 
 fn cast_widening(
@@ -1030,53 +1068,16 @@ fn cast_widening(
     ty: &LogicalType,
     ctx: &EvalContext<'_>,
 ) -> Result<Option<Vector>> {
-    let BatchValue::Array(input) = input else {
-        return Ok(None);
-    };
+    let BatchValue::Array(input) = input else { return Ok(None); };
+    if !cast_widening_eligible(input, plan)? { return Ok(None); }
     let source = input.column.array();
-    let source_ty = input.logical.unencoded();
-    if !matches!(source_ty, LogicalType::Scalar(_) | LogicalType::Maybe(_))
-        || rtdb_columnar::to_field("value", &source_ty)?.metadata() != input.field.metadata()
-        || !input.field.metadata().is_empty()
-    {
-        return Ok(None);
-    }
-    let target = match &plan.target {
-        CastTarget::Logical(target) => target.clone(),
-        CastTarget::SqlInteger(integer) => LogicalType::Scalar(integer.scalar_type()),
-        CastTarget::SqlText => LogicalType::Scalar(ScalarType::Utf8),
-        _ => return Ok(None),
-    };
-    let safe = matches!(
-        (&target, source.data_type()),
-        (
-            LogicalType::Scalar(ScalarType::I32),
-            DataType::Int8 | DataType::Int16 | DataType::Int32
-        ) | (
-            LogicalType::Scalar(ScalarType::I64),
-            DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
-        ) | (
-            LogicalType::Scalar(ScalarType::F64),
-            DataType::Float32 | DataType::Float64
-        ) | (LogicalType::Scalar(ScalarType::Utf8), DataType::Utf8)
-    );
-    if !safe {
-        return Ok(None);
-    }
-    let ty = if source.logical_null_count() > 0 {
-        ty.clone().maybe()
-    } else {
-        ty.clone()
-    };
+    let ty = if column_step::field_is_nullable(source.logical_null_count()) { ty.clone().maybe() } else { ty.clone() };
     let field = rtdb_columnar::to_field("value", &ty)?;
     if source.data_type() == field.data_type() {
         return Ok(Some(Vector::new(input.column.clone(), ty)?));
     }
-    let _scratch = ctx.budget.reserve(rtdb_budget::allocation::checked_add(
-        rtdb_budget::allocation::checked_mul(source.len(), 9)?,
-        512,
-    )?)?;
-    let result =
-        arrow_cast::cast(source.as_ref(), field.data_type()).map_err(rtdb_columnar::arrow_error)?;
+    let bytes = column_step::cast_widening_scratch_bytes(source.len()).ok_or_else(column_index_error)?;
+    let _scratch = ctx.budget.reserve(bytes)?;
+    let result = arrow_cast::cast(source.as_ref(), field.data_type()).map_err(rtdb_columnar::arrow_error)?;
     Vector::new(ChargedColumn::built(result, ctx.budget)?, ty).map(Some)
 }

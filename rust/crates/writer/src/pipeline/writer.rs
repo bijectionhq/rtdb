@@ -27,6 +27,8 @@ mod maintenance_authority;
 mod ports;
 mod publication;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod publication_flow_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod publication_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication_told;

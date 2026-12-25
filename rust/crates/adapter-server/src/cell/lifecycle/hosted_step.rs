@@ -1,0 +1,217 @@
+//! Pure Verus-verified authorization, replay, fork-source, and standing-read decisions
+//! for `adapter-server/src/cell/lifecycle/hosted.rs`.
+//!
+//! `verification/verus/w11_awmhc_steps` mounts this file and `rust/crates/adapter-server` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Route check verdict for `authorize_copy_parent`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum CopyParentRoute {
+    Forbidden,
+    MissingRoute,
+    Admitted,
+}
+
+/// Replay statement/audience check verdict in `Request::Fork` `ReplayOnly`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ForkTermsCheck {
+    MissingSalt,
+    Conflict,
+    Ok,
+}
+
+/// Whether a created outcome carries non-empty sealed birth bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(has_birth =>
+    ensures
+        has_birth == (birth_len > 0usize),
+))]
+pub fn created_has_birth_bytes(birth_len: usize) -> bool {
+    birth_len > 0
+}
+
+/// Whether a Control placement refusal must be masked as `Unavailable` when prior use is unknown.
+#[cfg_attr(verus_keep_ghost, verus_spec(masked =>
+    ensures
+        masked == (is_auth_or_no_pool && prior_use_unknown),
+))]
+pub fn placement_refusal_masked(is_auth_or_no_pool: bool, prior_use_unknown: bool) -> bool {
+    is_auth_or_no_pool && prior_use_unknown
+}
+
+/// Whether a desk seal refusal carries an inherited-cut `CutUnsealable` detail.
+#[cfg_attr(verus_keep_ghost, verus_spec(inherited =>
+    ensures
+        inherited == (has_inherited_through && is_cut_unsealable),
+))]
+pub fn seal_refusal_is_inherited(has_inherited_through: bool, is_cut_unsealable: bool) -> bool {
+    has_inherited_through && is_cut_unsealable
+}
+
+/// Whether a replay query error is settled (`NotApplied`) rather than open.
+#[cfg_attr(verus_keep_ghost, verus_spec(settled =>
+    ensures
+        settled == is_not_applied,
+))]
+pub fn replay_refusal_is_settled(is_not_applied: bool) -> bool {
+    is_not_applied
+}
+
+/// Clamps a wall-clock millisecond reading to be non-negative.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= 0i64,
+        raw_millis < 0i64 ==> out == 0i64,
+        raw_millis >= 0i64 ==> out == raw_millis,
+))]
+pub fn clamp_wall_millis(raw_millis: i64) -> i64 {
+    if raw_millis < 0 { 0 } else { raw_millis }
+}
+
+/// Evaluates whether a copy-export parent binding and route admit export on this pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(verdict =>
+    ensures
+        verdict is Forbidden <==> (!reaches_parent || (has_route && !same_pool)),
+        verdict is MissingRoute <==> (reaches_parent && !has_route),
+        verdict is Admitted <==> (reaches_parent && has_route && same_pool),
+))]
+pub fn copy_parent_route_admitted(
+    reaches_parent: bool,
+    has_route: bool,
+    same_pool: bool,
+) -> CopyParentRoute {
+    if !reaches_parent {
+        CopyParentRoute::Forbidden
+    } else if !has_route {
+        CopyParentRoute::MissingRoute
+    } else if !same_pool {
+        CopyParentRoute::Forbidden
+    } else {
+        CopyParentRoute::Admitted
+    }
+}
+
+/// Whether a split-source reachability check is bypassed because the caller carries no capability.
+#[cfg_attr(verus_keep_ghost, verus_spec(bypass =>
+    ensures
+        bypass == !has_capability,
+))]
+pub fn split_source_unrestricted(has_capability: bool) -> bool {
+    !has_capability
+}
+
+/// Whether a terminal sealed receipt renders a split cause rather than a single successor.
+#[cfg_attr(verus_keep_ghost, verus_spec(split =>
+    ensures
+        split == is_split,
+))]
+pub fn terminal_cause_is_split(is_split: bool) -> bool {
+    is_split
+}
+
+/// Whether a birth refusal requires checking caller reachability to decide whether to reveal `IdTaken`.
+#[cfg_attr(verus_keep_ghost, verus_spec(check =>
+    ensures
+        check == is_id_taken,
+))]
+pub fn refused_birth_needs_reach(is_id_taken: bool) -> bool {
+    is_id_taken
+}
+
+/// Whether a created outcome fetches an audience receipt salt (only when carrying birth evidence).
+#[cfg_attr(verus_keep_ghost, verus_spec(fetch =>
+    ensures
+        fetch == has_birth,
+))]
+pub fn created_reads_receipt_salt(has_birth: bool) -> bool {
+    has_birth
+}
+
+/// Checks whether a `ReplayOnly` fork request's statement and audience match the signed birth.
+#[cfg_attr(verus_keep_ghost, verus_spec(verdict =>
+    ensures
+        verdict is MissingSalt <==> (has_audience && !has_salt),
+        verdict is Conflict <==> (!(has_audience && !has_salt) && (statement_mismatch || audience_mismatch)),
+        verdict is Ok <==> (!(has_audience && !has_salt) && !statement_mismatch && !audience_mismatch),
+))]
+pub fn fork_replay_terms_conflict(
+    has_audience: bool,
+    has_salt: bool,
+    statement_mismatch: bool,
+    audience_mismatch: bool,
+) -> ForkTermsCheck {
+    if has_audience && !has_salt {
+        ForkTermsCheck::MissingSalt
+    } else if statement_mismatch || audience_mismatch {
+        ForkTermsCheck::Conflict
+    } else {
+        ForkTermsCheck::Ok
+    }
+}
+
+/// Whether a recorded fork source may be revealed to the caller.
+#[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
+    ensures
+        admitted == (!has_capability || matches_expected),
+))]
+pub fn recorded_source_admitted(has_capability: bool, matches_expected: bool) -> bool {
+    !has_capability || matches_expected
+}
+
+/// Whether a conflicting fork discard target returns `Forbidden` (for hosted callers) vs `FORK_DISPOSITION`.
+#[cfg_attr(verus_keep_ghost, verus_spec(forbid =>
+    ensures
+        forbid == has_capability,
+))]
+pub fn discard_another_is_forbidden(has_capability: bool) -> bool {
+    has_capability
+}
+
+/// Whether a signed fork birth matches the discard target's feed key and branch point.
+#[cfg_attr(verus_keep_ghost, verus_spec(same =>
+    ensures
+        same == (feed_key_matches && point_matches),
+))]
+pub fn shown_fork_from_birth(feed_key_matches: bool, point_matches: bool) -> bool {
+    feed_key_matches && point_matches
+}
+
+/// Whether an imported declared-loss birth belongs to the current restore receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
+    ensures
+        valid == (same_child && same_cell && cap_matches && predecessor_empty && import_open),
+))]
+pub fn restore_import_valid(
+    same_child: bool,
+    same_cell: bool,
+    cap_matches: bool,
+    predecessor_empty: bool,
+    import_open: bool,
+) -> bool {
+    same_child && same_cell && cap_matches && predecessor_empty && import_open
+}
+
+/// Whether a suspension receipt cut anchor is `Genesis` (head position 0) rather than a `Record`.
+#[cfg_attr(verus_keep_ghost, verus_spec(genesis =>
+    ensures
+        genesis == (head_position == 0u64),
+))]
+pub fn suspension_anchor_is_genesis(head_position: u64) -> bool {
+    head_position == 0
+}
+
+/// Whether a `NoWriter` standing-read verdict upgrades to `WriterQuarantined`.
+#[cfg_attr(verus_keep_ghost, verus_spec(refuse =>
+    ensures
+        refuse == (is_no_writer && quarantined),
+))]
+pub fn standing_quarantine_refused(is_no_writer: bool, quarantined: bool) -> bool {
+    is_no_writer && quarantined
+}

@@ -32,6 +32,8 @@ mod class;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effect;
 mod order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod status_step;
 mod write;
 use class::Class;
 pub(crate) use effect::FeedPin;
@@ -55,7 +57,7 @@ pub trait RefusalVerbExt: Sized {
 impl RefusalVerbExt for Refusal {
     fn for_verb(verb: Verb, reason: Reason, after_handoff: bool) -> Self {
         let effect = effect_for(verb, &reason, after_handoff);
-        Self { appended_nothing: !after_handoff && verb.is_repeatable(), ..Self::new(reason, effect) }
+        Self { appended_nothing: status_step::verb_appended_nothing(after_handoff, verb.is_repeatable()), ..Self::new(reason, effect) }
     }
 
     fn for_write(verb: Verb, refused: WriteRefused) -> Self { refused.told(verb) }
@@ -131,17 +133,21 @@ pub(crate) fn feed_effect(pin: FeedPin, reason: &Reason) -> RefusalEffect {
 /// The status that ends a change feed after its open reached the writer. It does not say what became of a pin that the
 /// open asked for, so it never claims that the pin is not held.
 pub(crate) fn feed_status(pin: FeedPin, error: Status) -> Status {
-    match told_of(effect::feed_write(pin, true)) {
-        RefusalEffect::MayHaveApplied => unsettled_write_status(error),
-        RefusalEffect::NotApplied => error,
+    let effect = told_of(effect::feed_write(pin, true));
+    if status_step::feed_status_rewrites_unsettled(effect == RefusalEffect::MayHaveApplied) {
+        unsettled_write_status(error)
+    } else {
+        error
     }
 }
 
 /// The status of an open that the next hop refused. That hop knows what it did, so its typed refusal stands.
 pub(crate) fn feed_open_status(pin: FeedPin, error: Status) -> Status {
-    match told_of(effect::feed_write(pin, true)) {
-        effect @ RefusalEffect::MayHaveApplied => status_from_external(error, effect),
-        RefusalEffect::NotApplied => error,
+    let effect = told_of(effect::feed_write(pin, true));
+    if status_step::feed_status_rewrites_unsettled(effect == RefusalEffect::MayHaveApplied) {
+        status_from_external(error, effect)
+    } else {
+        error
     }
 }
 
@@ -217,6 +223,7 @@ fn outcome_unknown(reason: &Reason) -> bool { class::outcome_unknown(class(reaso
 /// Whether a submit session ends after `refusal`: its writer binding serves no later request, or the refused request can
 /// still apply on a retry, which a later request of the session must not overtake.
 pub(crate) fn ends_submit_session(refusal: &Refusal) -> bool {
+    if status_step::ends_submit_missing_reason(refusal.reason.is_some()) { return true; }
     let Some(reason) = &refusal.reason else { return true };
     let class = class(reason);
     effect::ends_session(class::unbinds(class), refusal.effect() != Effect::NotApplied, class::retry_is_final(class))
@@ -251,15 +258,15 @@ pub(crate) fn relayed_read_evidence(
 ) -> rtdb_value::error::Result<ReadEvidence> {
     if let Some((opening, dependency)) = edep::admit_refused(refusal.edep_evidence.as_ref(), None)? {
         local.cover = local.cover.max(Some(dependency));
-        local.placed |= opening == edep::Opening::CriticalPlaced;
+        local.placed = status_step::relayed_placed_next(local.placed, opening == edep::Opening::CriticalPlaced);
     }
     for owner in &refusal.registry_owners {
         let relayed = edep::admit_refused(owner.edep_evidence.as_ref(), Some(edep::Opening::CriticalPlaced))?
             .map(|(_, dependency)| dependency);
         let observed = local.registry_covers.entry(owner.told_owner()?).or_default();
         *observed = (*observed).max(relayed);
-        local.cover = local.cover.max(relayed);
-        local.placed |= relayed.is_some();
+        local.cover = status_step::relayed_cover_max(local.cover, relayed);
+        local.placed = status_step::relayed_owner_placed_next(local.placed, relayed.is_some());
     }
     Ok(local)
 }
@@ -299,7 +306,7 @@ pub fn decode_status_refusal(status: &Status) -> Option<Refusal> {
         return None;
     }
     let refusal = rtdb_adapter_api::evidence::retired_wire::decode_refusal(status.details()).ok()?;
-    (refusal.reason.is_some() && refusal.effect() != Effect::Unspecified).then_some(refusal)
+    status_step::decode_refusal_valid(false, refusal.reason.is_some(), refusal.effect() == Effect::Unspecified).then_some(refusal)
 }
 
 pub fn indeterminate_submit(reason: Reason) -> super::SubmitResult { unsettled_submit(reason, false) }
@@ -394,7 +401,7 @@ pub fn unappended_write_status(error: Status) -> Status {
 /// The status of `verb` refused before its backend ran. A keyed write or an order keeps its reason, is left unsettled and
 /// states that this exchange appended nothing.
 pub fn status_before_handoff(verb: Verb, error: Status) -> Status {
-    if verb.is_repeatable() {
+    if status_step::status_before_handoff_is_unappended(verb.is_repeatable()) {
         unappended_write_status(error)
     } else {
         status_from_external(error, RefusalEffect::NotApplied)
@@ -403,7 +410,7 @@ pub fn status_before_handoff(verb: Verb, error: Status) -> Status {
 
 /// `status` of a call that its handler ended. An order is left unsettled, whatever refused it.
 pub(crate) fn order_status(verb: Verb, status: Status) -> Status {
-    if verb.is_order() { unsettled_write_status(status) } else { status }
+    if status_step::order_status_marks_unsettled(verb.is_order()) { unsettled_write_status(status) } else { status }
 }
 
 /// What a client is told of a call of `verb` that was handed on and has no answer.
@@ -417,48 +424,49 @@ pub(crate) fn write_of(path: &str) -> WriteState {
     super::ingress_step::handed_on(Verb::from_path(path).map(Verb::is_mutating))
 }
 
+fn after_handoff_reason(refusal: Option<Refusal>, anomaly: Option<&Anomaly>, code: Code) -> Reason {
+    match status_step::after_handoff_reason_source(refusal.is_some(), anomaly.is_some()) {
+        status_step::ReasonSource::FromRefusal => refusal.and_then(|r| r.reason).unwrap_or(Reason::Internal(Empty {})),
+        status_step::ReasonSource::FromAnomaly => anomaly.map_or(Reason::Internal(Empty {}), reason_for_anomaly),
+        status_step::ReasonSource::FromCode => reason_for_code(code),
+    }
+}
+
 /// Re-evaluate a status's `Effect` for errors raised after handing off to a verb's backend. Only the error of the backend can
 /// say that a write was not applied, and it cannot take back a refusal that leaves the write open.
 pub fn status_after_handoff(verb: Verb, error: Status) -> Status {
-    if !verb.is_mutating() {
+    if !status_step::status_after_handoff_rechecks(verb.is_mutating()) {
         return status_from_external(error, RefusalEffect::NotApplied);
     }
     let refusal = decode_status_refusal(&error);
     let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error);
     let left_open = refusal.as_ref().is_some_and(|refusal| refusal.effect() == Effect::MayHaveApplied);
-    let reason = match (refusal, &anomaly) {
-        (Some(refusal), _) => refusal.reason.unwrap_or(Reason::Internal(Empty {})),
-        (None, Some(anomaly)) => reason_for_anomaly(anomaly),
-        (None, None) => reason_for_code(error.code()),
+    let reason = after_handoff_reason(refusal, anomaly.as_ref(), error.code());
+    let effect = if status_step::after_handoff_uses_anomaly(anomaly.is_some(), left_open) && let Some(anomaly) = anomaly {
+        effect_behind(verb, &reason, true, anomaly.prior_use_unknown())
+    } else {
+        effect_for(verb, &reason, true)
     };
-    let effect = match anomaly {
-        Some(anomaly) if !left_open => effect_behind(verb, &reason, true, anomaly.prior_use_unknown()),
-        _ => effect_for(verb, &reason, true),
-    };
-    let updated = Refusal::new(reason, effect);
-    status_with_metadata(
-        error.code(),
-        error.message().to_owned(),
-        updated,
-        error.metadata().clone(),
-    )
+    status_with_metadata(error.code(), error.message().to_owned(), Refusal::new(reason, effect), error.metadata().clone())
+}
+
+fn reason_for_group(group: status_step::GrpcReasonGroup) -> Reason {
+    match group {
+        status_step::GrpcReasonGroup::Unauthorized => Reason::Unauthorized(Default::default()),
+        status_step::GrpcReasonGroup::Forbidden => Reason::Forbidden(Empty {}),
+        status_step::GrpcReasonGroup::InvalidRequest => Reason::InvalidRequest(Default::default()),
+        status_step::GrpcReasonGroup::Unsupported => Reason::Unsupported(Unsupported { feature: "adapter.command".into() }),
+        status_step::GrpcReasonGroup::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted).name()),
+        status_step::GrpcReasonGroup::Unavailable => Reason::Unavailable(Empty {}),
+        status_step::GrpcReasonGroup::Cancelled => Reason::Cancelled(Empty {}),
+        status_step::GrpcReasonGroup::Internal => Reason::Internal(Empty {}),
+    }
 }
 
 fn reason_for_code(code: Code) -> Reason {
     match code {
-        Code::Unauthenticated => Reason::Unauthorized(Default::default()),
-        Code::PermissionDenied => Reason::Forbidden(Empty {}),
-        // A bare NOT_FOUND names nothing, so it does not say that the database is gone.
-        Code::InvalidArgument | Code::FailedPrecondition | Code::OutOfRange | Code::AlreadyExists | Code::NotFound => {
-            Reason::InvalidRequest(Default::default())
-        }
-        Code::Unimplemented => Reason::Unsupported(Unsupported {
-            feature: "adapter.command".into(),
-        }),
         Code::ResourceExhausted => busy_refusal(BusyKind::ResourceExhausted, Kind::Busy(BusyKind::ResourceExhausted).name()),
-        Code::Unavailable | Code::DeadlineExceeded | Code::Aborted => Reason::Unavailable(Empty {}),
-        Code::Cancelled => Reason::Cancelled(Empty {}),
-        Code::Ok | Code::Internal | Code::DataLoss | Code::Unknown => Reason::Internal(Empty {}),
+        other => reason_for_group(status_step::grpc_code_reason_group(other as i32)),
     }
 }
 
@@ -555,9 +563,14 @@ pub fn observe_read_edep(
     report: &ReadReport, page: &crate::protocol::proto::ReadPage,
 ) -> Result<(), Status> {
     let normalize = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
-    let opening = match page.evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref()) {
-        Some(certificate) => Some(edep::Opening::of(certificate).map_err(normalize)?),
-        None => page.cut.as_ref().map(|_| edep::Opening::SingleLog),
+    let cert = page.evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref());
+    let opening = match status_step::observe_page_opening_kind(cert.is_some(), page.cut.is_some()) {
+        status_step::PageOpeningKind::FromCertificate => match cert {
+            Some(certificate) => Some(edep::Opening::of(certificate).map_err(normalize)?),
+            None => None,
+        },
+        status_step::PageOpeningKind::SingleLog => Some(edep::Opening::SingleLog),
+        status_step::PageOpeningKind::None => None,
     };
     observe_wire_edep(report, edep::admit_page(page, opening))
 }

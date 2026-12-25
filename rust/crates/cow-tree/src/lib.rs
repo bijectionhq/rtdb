@@ -6,6 +6,8 @@
 
 pub mod errors;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cow_tree_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod split_step;
 
 use std::{
@@ -66,13 +68,7 @@ async fn load(
     memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<(DecodedPage, Option<Arc<MemoryReservation>>)> {
     let charge = memory
-        .map(|memory| {
-            memory.reserve(
-                (root.length as usize)
-                    .saturating_mul(4)
-                    .saturating_add(4096),
-            )
-        })
+        .map(|memory| memory.reserve(cow_tree_step::load_reserve_bytes(root.length as usize)))
         .transpose()?;
     if rtdb_effects::buggify!("cow_tree::delay_reserved_page_read") {
         rtdb_effects::yield_now().await;
@@ -110,7 +106,10 @@ impl Run {
             Items::Rows(rows) => split_step::Shape { len: rows.len(), level: 0 },
             Items::Edges(edges) => split_step::Shape {
                 len: edges.len(),
-                level: edges.first().map_or(1, |edge| usize::from(edge.root.height) + 1),
+                level: cow_tree_step::edge_run_level(
+                    edges.first().is_some(),
+                    edges.first().map_or(0, |edge| edge.root.height),
+                ),
             },
         }
     }
@@ -129,24 +128,26 @@ struct Writer<'a> {
     store: &'a dyn AllocatedPageStore,
 }
 
+fn estimate_page_bytes(page: &Page) -> usize {
+    match page {
+        Page::Leaf(rows) => rows
+            .iter()
+            .map(|r| cow_tree_step::leaf_row_estimate(r.key.len(), r.value.len()))
+            .sum::<usize>(),
+        Page::Branch(children) => children
+            .iter()
+            .map(|e| cow_tree_step::branch_edge_estimate(e.first.len(), e.last.len(), e.root.summary.len()))
+            .sum::<usize>(),
+    }
+}
+
 impl Writer<'_> {
     async fn write(&mut self, page: Page, height: u8) -> Result<Edge> {
-        let estimated = match &page {
-            Page::Leaf(rows) => rows
-                .iter()
-                .map(|r| r.key.len() + r.value.len() + 32)
-                .sum::<usize>(),
-            Page::Branch(children) => children
-                .iter()
-                .map(|e| e.first.len() + e.last.len() + e.root.summary.len() + 80)
-                .sum::<usize>(),
-        };
-        if estimated as u64 > MAX_PAGE_BYTES {
+        let estimated = estimate_page_bytes(&page);
+        if !cow_tree_step::page_within_limit(estimated, MAX_PAGE_BYTES) {
             return Err(invalid("Page exceeds maximum encoded size"));
         }
-        let _charge = self
-            .memory
-            .reserve(estimated.saturating_mul(3).saturating_add(4096))?;
+        let _charge = self.memory.reserve(cow_tree_step::write_reserve_bytes(estimated))?;
         let (descriptor, bytes) = encode(&page, height)?;
         if rtdb_effects::buggify!("cow_tree::delay_page_publish") {
             rtdb_effects::yield_now().await;
@@ -204,6 +205,49 @@ impl Writer<'_> {
         Ok(Run::new(items, charge))
     }
 
+    fn join_concat(left: Run, right: Run) -> Result<Run> {
+        let mut held = left.held;
+        held.extend(right.held);
+        let items = match (left.items, right.items) {
+            (Items::Rows(left), Items::Rows(right)) => {
+                Items::Rows(split_step::join_runs(left, right, MAX_LEAF_ROWS))
+            }
+            (Items::Edges(left), Items::Edges(right)) => {
+                Items::Edges(split_step::join_runs(left, right, MAX_FANOUT))
+            }
+            _ => return Err(invalid("Runs of one level hold rows and edges")),
+        };
+        Ok(Run { items, held })
+    }
+
+    async fn join_graft_left(&mut self, left: Run, right: Run) -> Result<Run> {
+        let Run { items: Items::Edges(edges), held } = right else {
+            return Err(invalid("A run above another holds no edges"));
+        };
+        let mut rest = edges.into_iter();
+        let Some(first) = rest.next() else {
+            return Err(invalid("A run above another holds no edges"));
+        };
+        let lower = self.items_of(&first).await?;
+        let inner = self.join(left, lower).await?;
+        let mut pages = self.cut(inner, first.root.height).await?;
+        pages.extend(rest);
+        Ok(Run { items: Items::Edges(pages), held })
+    }
+
+    async fn join_graft_right(&mut self, left: Run, right: Run) -> Result<Run> {
+        let Run { items: Items::Edges(mut edges), held } = left else {
+            return Err(invalid("A run above another holds no edges"));
+        };
+        let Some(last) = edges.pop() else {
+            return Err(invalid("A run above another holds no edges"));
+        };
+        let lower = self.items_of(&last).await?;
+        let inner = self.join(lower, right).await?;
+        edges.extend(self.cut(inner, last.root.height).await?);
+        Ok(Run { items: Items::Edges(edges), held })
+    }
+
     /// Two neighbouring runs joined in key order (`split_step::join_step`). Runs of one level are concatenated
     /// (`split_step::join_runs`). A run below the other's level is grafted down the other's adjacent spine: it joins
     /// the items of the other's first page (for a run on the left) or last page (on the right), one level down,
@@ -217,46 +261,9 @@ impl Writer<'_> {
             match split_step::join_step(&left.shape(), &right.shape()) {
                 split_step::JoinStep::Left => Ok(left),
                 split_step::JoinStep::Right => Ok(right),
-                split_step::JoinStep::Concat => {
-                    let mut held = left.held;
-                    held.extend(right.held);
-                    let items = match (left.items, right.items) {
-                        (Items::Rows(left), Items::Rows(right)) => {
-                            Items::Rows(split_step::join_runs(left, right, MAX_LEAF_ROWS))
-                        }
-                        (Items::Edges(left), Items::Edges(right)) => {
-                            Items::Edges(split_step::join_runs(left, right, MAX_FANOUT))
-                        }
-                        _ => return Err(invalid("Runs of one level hold rows and edges")),
-                    };
-                    Ok(Run { items, held })
-                }
-                split_step::JoinStep::GraftLeft => {
-                    let Run { items: Items::Edges(edges), held } = right else {
-                        return Err(invalid("A run above another holds no edges"));
-                    };
-                    let mut rest = edges.into_iter();
-                    let Some(first) = rest.next() else {
-                        return Err(invalid("A run above another holds no edges"));
-                    };
-                    let lower = self.items_of(&first).await?;
-                    let inner = self.join(left, lower).await?;
-                    let mut pages = self.cut(inner, first.root.height).await?;
-                    pages.extend(rest);
-                    Ok(Run { items: Items::Edges(pages), held })
-                }
-                split_step::JoinStep::GraftRight => {
-                    let Run { items: Items::Edges(mut edges), held } = left else {
-                        return Err(invalid("A run above another holds no edges"));
-                    };
-                    let Some(last) = edges.pop() else {
-                        return Err(invalid("A run above another holds no edges"));
-                    };
-                    let lower = self.items_of(&last).await?;
-                    let inner = self.join(lower, right).await?;
-                    edges.extend(self.cut(inner, last.root.height).await?);
-                    Ok(Run { items: Items::Edges(edges), held })
-                }
+                split_step::JoinStep::Concat => Self::join_concat(left, right),
+                split_step::JoinStep::GraftLeft => self.join_graft_left(left, right).await,
+                split_step::JoinStep::GraftRight => self.join_graft_right(left, right).await,
             }
         })
     }
@@ -280,6 +287,44 @@ impl Writer<'_> {
         }
     }
 
+    async fn place_rewritten_child(
+        &mut self,
+        run: Run,
+        height: u8,
+        has_next: bool,
+        out: &mut Vec<Edge>,
+        carry: &mut Option<Run>,
+    ) -> Result<Option<Run>> {
+        let (shape, max) = (run.shape(), run.max());
+        match split_step::placement(&shape, usize::from(height), max, has_next, !out.is_empty()) {
+            split_step::Placement::Skip => {}
+            split_step::Placement::Cut => out.extend(self.cut(run, height).await?),
+            split_step::Placement::Carry => *carry = Some(run),
+            split_step::Placement::JoinLeft => {
+                let Some(left) = out.pop() else {
+                    return Err(invalid("A short run has no page before it"));
+                };
+                let left = self.items_of(&left).await?;
+                let run = self.join(left, run).await?;
+                out.extend(self.cut(run, height).await?);
+            }
+            split_step::Placement::Return => return Ok(Some(run)),
+        }
+        Ok(None)
+    }
+
+    async fn rewrite_child_run(&mut self, child: &Edge, touching: &[Edit], carry: Option<Run>) -> Result<Run> {
+        let run = if touching.is_empty() {
+            self.items_of(child).await?
+        } else {
+            self.rewrite(&child.root, Some(child), touching).await?
+        };
+        match carry {
+            Some(short) => self.join(short, run).await,
+            None => Ok(run),
+        }
+    }
+
     /// What `root`'s page holds after `edits`, uncut: its run at its own level, or, when everything under it is less
     /// than half a page, that short run at a lower level, for the parent to graft. In a branch every touched child is
     /// rewritten and placed by `split_step::placement`: a full run is cut, and a short one is carried into the next
@@ -295,8 +340,7 @@ impl Writer<'_> {
             let children = match page {
                 DecodedPage::Branch(children) => children.into_edges(None),
                 DecodedPage::Leaf(rows) => {
-                    let rows = merge(rows.into_rows(None), edits);
-                    return Ok(Run::new(Items::Rows(rows), charge));
+                    return Ok(Run::new(Items::Rows(merge(rows.into_rows(None), edits)), charge));
                 }
             };
             let mut out = Vec::new();
@@ -304,45 +348,28 @@ impl Writer<'_> {
             let mut remaining = edits;
             let mut children = children.into_iter().peekable();
             while let Some(child) = children.next() {
-                let end = children.peek().map_or(remaining.len(), |next| {
-                    remaining.partition_point(|edit| edit.key() < next.first.as_slice())
-                });
-                let (touching, rest) = remaining.split_at(end);
+                let (touching, rest) = split_edits_for_child(remaining, children.peek());
                 remaining = rest;
-                if touching.is_empty() && carry.is_none() {
+                if cow_tree_step::should_skip_child(touching.is_empty(), carry.is_some()) {
                     out.push(child);
                     continue;
                 }
-                let run = if touching.is_empty() {
-                    self.items_of(&child).await?
-                } else {
-                    self.rewrite(&child.root, Some(&child), touching).await?
-                };
-                let run = match carry.take() {
-                    Some(short) => self.join(short, run).await?,
-                    None => run,
-                };
                 let height = child.root.height;
-                let (shape, max) = (run.shape(), run.max());
-                let (next, left) = (children.peek().is_some(), !out.is_empty());
-                match split_step::placement(&shape, usize::from(height), max, next, left) {
-                    split_step::Placement::Skip => {}
-                    split_step::Placement::Cut => out.extend(self.cut(run, height).await?),
-                    split_step::Placement::Carry => carry = Some(run),
-                    split_step::Placement::JoinLeft => {
-                        let Some(left) = out.pop() else {
-                            return Err(invalid("A short run has no page before it"));
-                        };
-                        let left = self.items_of(&left).await?;
-                        let run = self.join(left, run).await?;
-                        out.extend(self.cut(run, height).await?);
-                    }
-                    split_step::Placement::Return => return Ok(run),
+                let run = self.rewrite_child_run(&child, touching, carry.take()).await?;
+                if let Some(short) = self.place_rewritten_child(run, height, children.peek().is_some(), &mut out, &mut carry).await? {
+                    return Ok(short);
                 }
             }
             Ok(Run::new(Items::Edges(out), charge))
         })
     }
+}
+
+fn split_edits_for_child<'a>(remaining: &'a [Edit], next_child: Option<&Edge>) -> (&'a [Edit], &'a [Edit]) {
+    let end = next_child.map_or(remaining.len(), |next| {
+        remaining.partition_point(|edit| edit.key() < next.first.as_slice())
+    });
+    remaining.split_at(end)
 }
 
 fn merge(rows: Vec<Row>, edits: &[Edit]) -> Vec<Row> {
@@ -361,6 +388,28 @@ fn merge(rows: Vec<Row>, edits: &[Edit]) -> Vec<Row> {
     merged
 }
 
+fn edit_workspace_bytes(edits: &[Edit]) -> usize {
+    let acc = edits.iter().fold(4096usize, |bytes, edit| {
+        let value_len = match edit {
+            Edit::Put(row) => row.value.len(),
+            Edit::Delete(_) => 0,
+        };
+        cow_tree_step::edit_workspace_step(bytes, edit.key().len(), value_len)
+    });
+    cow_tree_step::edit_workspace_total(acc)
+}
+
+fn fresh_edit_run(edits: Vec<Edit>) -> Run {
+    let rows = edits
+        .into_iter()
+        .filter_map(|edit| match edit {
+            Edit::Put(row) => Some(row),
+            Edit::Delete(_) => None,
+        })
+        .collect();
+    Run::new(Items::Rows(rows), None)
+}
+
 pub async fn apply(
     store: &dyn AllocatedPageStore,
     base: Option<&RootRef>,
@@ -373,33 +422,14 @@ pub async fn apply(
     if !edits.is_sorted_by(|left, right| left.key() < right.key()) {
         return Err(invalid("Edits must be strictly ordered by key"));
     }
-    let workspace = edits
-        .iter()
-        .fold(4096usize, |bytes, edit| {
-            bytes
-                .saturating_add(128)
-                .saturating_add(edit.key().len())
-                .saturating_add(match edit {
-                    Edit::Put(row) => row.value.len(),
-                    Edit::Delete(_) => 0,
-                })
-        })
-        .saturating_mul(2);
-    let _workspace = memory.reserve(workspace)?;
+    let _workspace = memory.reserve(edit_workspace_bytes(&edits))?;
     let mut writer = Writer { memory, store };
     let run = if let Some(base) = base {
         let run = writer.rewrite(base, None, &edits).await?;
         drop(edits);
         run
     } else {
-        let rows = edits
-            .into_iter()
-            .filter_map(|edit| match edit {
-                Edit::Put(row) => Some(row),
-                Edit::Delete(_) => None,
-            })
-            .collect();
-        Run::new(Items::Rows(rows), None)
+        fresh_edit_run(edits)
     };
     Ok(writer.root(run).await?.map(|edge| edge.root))
 }
@@ -418,7 +448,7 @@ impl Rows {
     }
 
     fn push(&mut self, row: Row) -> Result<bool> {
-        self.bytes.extend(row.key.capacity().saturating_add(row.value.capacity()))?;
+        self.bytes.extend(cow_tree_step::row_capacity_charge(row.key.capacity(), row.value.capacity()))?;
         self.rows.push(row)?;
         Ok(true)
     }
@@ -496,8 +526,11 @@ enum Keys<'a> {
 impl<'a> Keys<'a> {
     /// The keys of `range`, or none where it holds no key. An empty end is no end, so a prefix of 0xff alone selects its keys.
     fn of(range: &'a Range<Vec<u8>>) -> Option<Self> {
-        if range.end.is_empty() { return Some(Self::From(&range.start)); }
-        (range.start < range.end).then_some(Self::In(range))
+        match cow_tree_step::keys_range_mode(range.end.is_empty(), range.start < range.end) {
+            cow_tree_step::KeysRangeMode::Empty => None,
+            cow_tree_step::KeysRangeMode::FromStart => Some(Self::From(&range.start)),
+            cow_tree_step::KeysRangeMode::Bounded => Some(Self::In(range)),
+        }
     }
 
     fn rows(self, leaf: LeafRows) -> Vec<Row> {
@@ -593,6 +626,59 @@ impl Difference {
     }
 }
 
+async fn diff_step(
+    store: &dyn PageReader,
+    keys: Keys<'_>,
+    memory: &Arc<MemoryBudget>,
+    base: &mut DiffCursor,
+    head: &mut DiffCursor,
+) -> Result<Option<Option<Difference>>> {
+    let action = diff_classify_fronts(base.front(), head.front());
+    match action {
+        cow_tree_step::DiffAction::Done => Ok(None),
+        cow_tree_step::DiffAction::EmitRemoved => Ok(Some(Some(Difference::Removed(base.pop_row()?)))),
+        cow_tree_step::DiffAction::EmitInserted => Ok(Some(Some(Difference::Inserted(head.pop_row()?)))),
+        cow_tree_step::DiffAction::CompareRows => Ok(Some(diff_compare_rows(base, head)?)),
+        cow_tree_step::DiffAction::SkipShared => {
+            base.pending.pop();
+            head.pending.pop();
+            Ok(Some(None))
+        }
+        cow_tree_step::DiffAction::Expand => {
+            if DiffItem::expands_before(base.front(), head.front()) {
+                base.expand(store, keys, memory).await?;
+            } else {
+                head.expand(store, keys, memory).await?;
+            }
+            Ok(Some(None))
+        }
+    }
+}
+
+fn diff_classify_fronts(base: Option<&DiffItem>, head: Option<&DiffItem>) -> cow_tree_step::DiffAction {
+    let head_after_base = matches!((base, head), (Some(DiffItem::Row(row)), Some(other)) if other.starts_after(&row.key));
+    let base_after_head = matches!((base, head), (Some(other), Some(DiffItem::Row(row))) if other.starts_after(&row.key));
+    let same_page = matches!((base, head), (Some(left), Some(right)) if left.shares_page(right));
+    cow_tree_step::diff_step_action(
+        DiffItem::front_kind(base),
+        DiffItem::front_kind(head),
+        head_after_base,
+        base_after_head,
+        same_page,
+    )
+}
+
+fn diff_compare_rows(base: &mut DiffCursor, head: &mut DiffCursor) -> Result<Option<Difference>> {
+    let before = base.pop_row()?;
+    let after = head.pop_row()?;
+    debug_assert_eq!(before.key, after.key);
+    if cow_tree_step::diff_row_replaced(before.value == after.value) {
+        Ok(Some(Difference::Replaced { key: before.key, before: before.value, after: after.value }))
+    } else {
+        Ok(None)
+    }
+}
+
 /// Visits, in key order, every key in `range` whose row differs between `base` and `head` (an absent root is the empty tree).
 ///
 /// Two references to pages with the same descriptor authenticate the same rows, so a subtree both trees share is skipped
@@ -609,42 +695,14 @@ pub async fn diff(
     let Some(keys) = Keys::of(&range) else { return Ok(()) };
     let mut base = DiffCursor::new(base);
     let mut head = DiffCursor::new(head);
-    loop {
-        let next = match (base.front(), head.front()) {
-            (None, None) => return Ok(()),
-            (Some(DiffItem::Row(row)), other) if other.is_none_or(|other| other.starts_after(&row.key)) => {
-                Some(Difference::Removed(base.pop_row()?))
-            }
-            (other, Some(DiffItem::Row(row))) if other.is_none_or(|other| other.starts_after(&row.key)) => {
-                Some(Difference::Inserted(head.pop_row()?))
-            }
-            (Some(DiffItem::Row(before)), Some(DiffItem::Row(after))) => {
-                debug_assert_eq!(before.key, after.key);
-                let before = base.pop_row()?;
-                let after = head.pop_row()?;
-                (before.value != after.value)
-                    .then_some(Difference::Replaced { key: before.key, before: before.value, after: after.value })
-            }
-            (Some(left), Some(right)) if left.shares_page(right) => {
-                base.pending.pop();
-                head.pending.pop();
-                None
-            }
-            (left, right) => {
-                if DiffItem::expands_before(left, right) {
-                    base.expand(store, keys, memory).await?;
-                } else {
-                    head.expand(store, keys, memory).await?;
-                }
-                None
-            }
-        };
+    while let Some(next) = diff_step(store, keys, memory, &mut base, &mut head).await? {
         if let Some(next) = next
             && !difference(next)?
         {
             return Ok(());
         }
     }
+    Ok(())
 }
 
 enum DiffItem {
@@ -679,17 +737,26 @@ impl DiffItem {
         self.page().zip(other.page()).is_some_and(|(left, right)| left.descriptor() == right.descriptor())
     }
 
+    fn front_kind(item: Option<&Self>) -> cow_tree_step::DiffFrontKind {
+        match item {
+            None => cow_tree_step::DiffFrontKind::Empty,
+            Some(Self::Row(_)) => cow_tree_step::DiffFrontKind::Row,
+            Some(Self::Root(_) | Self::Subtree(_)) => cow_tree_step::DiffFrontKind::Page,
+        }
+    }
+
     /// Whether the base front expands before the head front: the higher page first, so a lower page the other tree shares
     /// can meet it at its own height, then the page whose keys start first.
     fn expands_before(base: Option<&Self>, head: Option<&Self>) -> bool {
-        let (Some(base_page), Some(head_page)) = (base.and_then(Self::page), head.and_then(Self::page)) else {
-            return base.and_then(Self::page).is_some();
-        };
-        match base_page.height.cmp(&head_page.height) {
-            std::cmp::Ordering::Greater => true,
-            std::cmp::Ordering::Less => false,
-            std::cmp::Ordering::Equal => base.and_then(Self::first) <= head.and_then(Self::first),
-        }
+        let base_page = base.and_then(Self::page);
+        let head_page = head.and_then(Self::page);
+        cow_tree_step::diff_expand_base_first(
+            base_page.is_some(),
+            head_page.is_some(),
+            base_page.map_or(0, |p| p.height),
+            head_page.map_or(0, |p| p.height),
+            base.and_then(Self::first) <= head.and_then(Self::first),
+        )
     }
 }
 
@@ -780,7 +847,9 @@ pub async fn unclosed_pages(
     let mut found = BTreeSet::new();
     let mut pending: Vec<_> = roots.into_iter().map(|root| (root, None)).collect();
     while let Some((reference, edge)) = pending.pop() {
-        if closed.contains(&reference.address) || !found.insert(reference.address) || reference.height == 0 { continue; }
+        let is_closed = closed.contains(&reference.address);
+        let is_new = !is_closed && found.insert(reference.address);
+        if !cow_tree_step::unclosed_page_descend(is_closed, is_new, reference.height) { continue; }
         if let (DecodedPage::Branch(children), _) = load(store, &reference, edge.as_ref(), None).await? {
             pending.extend(children.into_edges(None).into_iter().map(|edge| (edge.root.clone(), Some(edge))));
         }

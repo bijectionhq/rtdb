@@ -2,6 +2,8 @@ use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, BTreeSet}, cmp::Ordering, hash::{BuildHasher, Hash, Hasher}};
 
+use crate::ordered_step;
+
 /// Named fields in the order they were first written, compared as a map.
 /// The reference keeps struct children in insertion order, and that order is what it writes; equality, hashing and ordering ignore it.
 #[derive(Clone, Serialize, Deserialize)]
@@ -25,25 +27,48 @@ impl<V> StructFields<V> {
     /// An upper bound on the map's own allocations - its boxed header, entry vector and hash index - excluding keys' and values' heap data.
     pub fn table_bytes_bound(&self) -> Option<usize> {
         let capacity = self.0.capacity();
-        let entries = capacity.checked_mul(std::mem::size_of::<(String, V)>() + std::mem::size_of::<u64>())?;
-        let buckets = capacity.checked_mul(8)?.checked_div(7)?.checked_add(1)?.checked_next_power_of_two()?;
-        let index = buckets.checked_mul(std::mem::size_of::<usize>() + 1)?.checked_add(16)?;
-        entries.checked_add(index)?.checked_add(std::mem::size_of::<IndexMap<String, V, Fixed>>())
+        let entries = ordered_step::entry_bytes(
+            capacity,
+            std::mem::size_of::<(String, V)>(),
+            std::mem::size_of::<u64>(),
+        )?;
+        let buckets = ordered_step::load_factor_buckets(capacity)?.checked_next_power_of_two()?;
+        let index = ordered_step::index_table_bytes(buckets, std::mem::size_of::<usize>())?;
+        ordered_step::total_table_bytes(entries, index, std::mem::size_of::<IndexMap<String, V, Fixed>>())
     }
     pub fn new() -> Self { Self(Box::default()) }
-    pub fn with_capacity(capacity: usize) -> Self { Self(Box::new(IndexMap::with_capacity_and_hasher(capacity, Fixed::default()))) }
+    pub fn with_capacity(capacity: usize) -> Self {
+        if ordered_step::capacity_nonzero(capacity) {
+            Self(Box::new(IndexMap::with_capacity_and_hasher(capacity, Fixed::default())))
+        } else {
+            Self::new()
+        }
+    }
     pub fn insert(&mut self, key: String, value: V) -> Option<V> { self.0.insert(key, value) }
     /// Removes a field, keeping the order of the rest.
     pub fn remove<Q: ?Sized + Hash + indexmap::Equivalent<String>>(&mut self, key: &Q) -> Option<V> { self.0.shift_remove(key) }
     pub fn remove_entry<Q: ?Sized + Hash + indexmap::Equivalent<String>>(&mut self, key: &Q) -> Option<(String, V)> { self.0.shift_remove_entry(key) }
-    pub fn pop_first(&mut self) -> Option<(String, V)> { self.0.shift_remove_index(0) }
+    pub fn pop_first(&mut self) -> Option<(String, V)> {
+        if !ordered_step::has_first_slot(self.0.len()) { return None; }
+        self.0.shift_remove_index(0)
+    }
     pub fn first_key_value(&self) -> Option<(&String, &V)> { self.0.first() }
     pub fn last_key_value(&self) -> Option<(&String, &V)> { self.0.last() }
-    pub fn append(&mut self, other: &mut Self) { self.0.extend(other.0.drain(..)); }
+    pub fn append(&mut self, other: &mut Self) {
+        if ordered_step::append_transfers_entries(other.0.len()) {
+            self.0.extend(other.0.drain(..));
+        }
+    }
     pub fn into_keys(self) -> indexmap::map::IntoKeys<String, V> { (*self.0).into_keys() }
     pub fn into_values(self) -> indexmap::map::IntoValues<String, V> { (*self.0).into_values() }
     /// StructFields sorted by name, for callers whose output is defined by name rather than by first appearance.
-    pub fn sorted(&self) -> Vec<(&String, &V)> { let mut entries: Vec<_> = self.0.iter().collect(); entries.sort_by(|a, b| a.0.cmp(b.0)); entries }
+    pub fn sorted(&self) -> Vec<(&String, &V)> {
+        let mut entries: Vec<_> = self.0.iter().collect();
+        if ordered_step::sorted_needs_sort(entries.len()) {
+            entries.sort_by(|a, b| a.0.cmp(b.0));
+        }
+        entries
+    }
 }
 
 impl<V> Default for StructFields<V> { fn default() -> Self { Self::new() } }
@@ -53,19 +78,30 @@ impl<V: std::fmt::Debug> std::fmt::Debug for StructFields<V> { fn fmt(&self, f: 
 impl<V: PartialEq> PartialEq for StructFields<V> { fn eq(&self, other: &Self) -> bool { self.0 == other.0 } }
 impl<V: Eq> Eq for StructFields<V> {}
 impl<V: PartialEq> PartialEq<BTreeMap<String, V>> for StructFields<V> {
-    fn eq(&self, other: &BTreeMap<String, V>) -> bool { self.len() == other.len() && other.iter().all(|(name, value)| self.get(name) == Some(value)) }
+    fn eq(&self, other: &BTreeMap<String, V>) -> bool {
+        ordered_step::maps_same_len(self.len(), other.len())
+            && other.iter().all(|(name, value)| {
+                let held = self.get(name);
+                ordered_step::entry_value_matches(held.is_some(), held == Some(value))
+            })
+    }
 }
 impl<V: PartialEq> PartialEq<StructFields<V>> for BTreeMap<String, V> { fn eq(&self, other: &StructFields<V>) -> bool { other == self } }
 impl<V: Hash> Hash for StructFields<V> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         let mut entries: Vec<_> = self.0.iter().map(|entry| stable_hash(&entry)).collect();
-        entries.sort_unstable();
+        if ordered_step::hash_needs_sort(entries.len()) {
+            entries.sort_unstable();
+        }
         entries.hash(state);
     }
 }
 impl<V: Ord> PartialOrd for StructFields<V> { fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) } }
 impl<V: Ord> Ord for StructFields<V> {
-    fn cmp(&self, other: &Self) -> Ordering { self.sorted().cmp(&other.sorted()) }
+    fn cmp(&self, other: &Self) -> Ordering {
+        if !ordered_step::cmp_requires_ordering(self.len(), other.len()) { return Ordering::Equal; }
+        self.sorted().cmp(&other.sorted())
+    }
 }
 impl<V> FromIterator<(String, V)> for StructFields<V> { fn from_iter<I: IntoIterator<Item = (String, V)>>(iter: I) -> Self { Self(Box::new(iter.into_iter().collect())) } }
 impl<V> Extend<(String, V)> for StructFields<V> { fn extend<I: IntoIterator<Item = (String, V)>>(&mut self, iter: I) { self.0.extend(iter) } }
@@ -78,15 +114,30 @@ impl<V> From<StructFields<V>> for BTreeMap<String, V> { fn from(fields: StructFi
 
 impl<T: Hash + Eq> OrderedSet<T> {
     pub fn new() -> Self { Self(Box::default()) }
-    pub fn with_capacity(capacity: usize) -> Self { Self(Box::new(IndexSet::with_capacity_and_hasher(capacity, Fixed::default()))) }
+    pub fn with_capacity(capacity: usize) -> Self {
+        if ordered_step::capacity_nonzero(capacity) {
+            Self(Box::new(IndexSet::with_capacity_and_hasher(capacity, Fixed::default())))
+        } else {
+            Self::new()
+        }
+    }
     /// Removes a member, keeping the order of the rest.
     pub fn remove<Q: ?Sized + Hash + indexmap::Equivalent<T>>(&mut self, value: &Q) -> bool { self.0.shift_remove(value) }
     pub fn take<Q: ?Sized + Hash + indexmap::Equivalent<T>>(&mut self, value: &Q) -> Option<T> { self.0.shift_take(value) }
-    pub fn pop_first(&mut self) -> Option<T> { self.0.shift_remove_index(0) }
+    pub fn pop_first(&mut self) -> Option<T> {
+        if !ordered_step::has_first_slot(self.0.len()) { return None; }
+        self.0.shift_remove_index(0)
+    }
 }
 impl<T: Hash + Eq + Ord> OrderedSet<T> {
     /// Members in their total order, for callers whose output is defined by the set rather than by first appearance.
-    pub fn sorted(&self) -> Vec<&T> { let mut members: Vec<_> = self.0.iter().collect(); members.sort(); members }
+    pub fn sorted(&self) -> Vec<&T> {
+        let mut members: Vec<_> = self.0.iter().collect();
+        if ordered_step::sorted_needs_sort(members.len()) {
+            members.sort();
+        }
+        members
+    }
 }
 
 impl<T: Hash + Eq> Default for OrderedSet<T> { fn default() -> Self { Self::new() } }
@@ -98,12 +149,19 @@ impl<T: Hash + Eq> Eq for OrderedSet<T> {}
 impl<T: Hash + Eq> Hash for OrderedSet<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         let mut members: Vec<_> = self.0.iter().map(stable_hash).collect();
-        members.sort_unstable();
+        if ordered_step::hash_needs_sort(members.len()) {
+            members.sort_unstable();
+        }
         members.hash(state);
     }
 }
 impl<T: Hash + Eq + Ord> PartialOrd for OrderedSet<T> { fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) } }
-impl<T: Hash + Eq + Ord> Ord for OrderedSet<T> { fn cmp(&self, other: &Self) -> Ordering { self.sorted().cmp(&other.sorted()) } }
+impl<T: Hash + Eq + Ord> Ord for OrderedSet<T> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        if !ordered_step::cmp_requires_ordering(self.len(), other.len()) { return Ordering::Equal; }
+        self.sorted().cmp(&other.sorted())
+    }
+}
 impl<T: Hash + Eq> FromIterator<T> for OrderedSet<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { Self(Box::new(iter.into_iter().collect())) } }
 impl<T: Hash + Eq> Extend<T> for OrderedSet<T> { fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) { self.0.extend(iter) } }
 impl<T: Hash + Eq> IntoIterator for OrderedSet<T> { type Item = T; type IntoIter = indexmap::set::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { (*self.0).into_iter() } }

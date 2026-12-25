@@ -6,10 +6,10 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
     pub open spec fn checks<F: Fn(u32) -> bool>(is_marked: F, holds: spec_fn(u32) -> bool) -> bool {
         &&& forall|place: u32| #[trigger] is_marked.requires((place,))
@@ -21,36 +21,36 @@ verus! {
 pub const PLACES: u32 = 4_194_304;
 
 /// The place that probe `probe` of a value asks for.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out < PLACES))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out < PLACES))]
 fn place(hash1: i32, hash2: i32, probe: i32) -> u32 { hash1.wrapping_add(hash2.wrapping_mul(probe)) as u32 % PLACES }
 
 /// The places of a value with these two hashes. Each one is a place of the filter: a join filter indexes its dense words by
 /// them, and a bulk insert sorts them by the digits below [`PLACES`] only.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures forall|i: int| 0 <= i < 5 ==> #[trigger] out@[i] < PLACES))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures forall|i: int| 0 <= i < 5 ==> #[trigger] out@[i] < PLACES))]
 pub fn hashes(hash1: i32, hash2: i32) -> [u32; 5] {
     [place(hash1, hash2, 0), place(hash1, hash2, 1), place(hash1, hash2, 2), place(hash1, hash2, 3), place(hash1, hash2, 4)]
 }
 
 /// Steps through the `K` probe places to mark in a filter.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct MarkStep<const K: usize> {
     index: usize,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
     impl<const K: usize> MarkStep<K> {
         pub closed spec fn done(self) -> int { self.index as int }
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<const K: usize> MarkStep<K> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.done() == 0))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.done() == 0))]
     pub fn new() -> Self { Self { index: 0 } }
 
     /// The next probe place to mark, or `None` once every place of `places` has been yielded.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(self).done() <= K,
         ensures
             out matches Some(place) ==> old(self).done() < K && final(self).done() == old(self).done() + 1
@@ -69,14 +69,14 @@ impl<const K: usize> MarkStep<K> {
 }
 
 /// Whether every place of `places` is marked.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|place: u32| #[trigger] is_marked.requires((place,)),
     ensures forall|holds: spec_fn(u32) -> bool| #[trigger] checks(is_marked, holds) ==>
         (out <==> forall|i: int| 0 <= i < K ==> holds(#[trigger] places[i])),
 ))]
 pub fn all_marked<F: Fn(u32) -> bool, const K: usize>(is_marked: F, places: &[u32; K]) -> bool {
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= K,
             forall|place: u32| #[trigger] is_marked.requires((place,)),

@@ -105,6 +105,8 @@ pub mod effect;
 pub mod materialized;
 pub mod mark;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mark_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod group_admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod group_order;

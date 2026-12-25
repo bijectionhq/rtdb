@@ -30,6 +30,9 @@ use rtdb_writer::{WriterHandle, runtime::{ForkImageRequest, ForkRequest, Runtime
 
 use super::fork_admission::{ForkShape, ParentAnswer, ParentHead, fork_shape, parent_answer};
 use super::*;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_step;
 use crate::lifecycle::OwnWrite;
 use crate::decide::{self, Place};
 use rtdb_cell_due::due_queue::{DueKind, DueMarker};
@@ -79,6 +82,21 @@ pub(super) async fn behind_its_timer(
 }
 
 impl Seats {
+    async fn check_moving_fork_parent(
+        &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, version: Version,
+        fence: crate::lifecycle::move_fence::MoveFence,
+    ) -> Result<bool> {
+        let runtime = self.open_fork_runtime(log, observed).await?;
+        let applied = runtime.read.applied_frontier().await?;
+        let frontier = fork_step::move_fence_cut_frontier(applied.version.0, applied.inherited_birth_version.map(|v| v.0));
+        if !fork_step::move_fence_cut_admitted(version.0, frontier) {
+            return Err(rtdb_log::moving(fence.id()?));
+        }
+        fence.standing.require_unquarantined(fence.database)?;
+        fence.standing.writer_admission().require_unsuspended(&log.db)?;
+        Ok(true)
+    }
+
     /// Whether the parent moves. A suspended parent is refused, except to the restore that this suspension admitted: it
     /// keeps the head it is about to undo. A cut that a restore took back is refused.
     ///
@@ -93,13 +111,7 @@ impl Seats {
         }
         if matches!(&observed.head.value, Head::End { .. }) { return Ok(false); }
         if let Some((fence, _)) = crate::lifecycle::move_fence::MoveFence::open(log, observed).await? {
-            let runtime = self.open_fork_runtime(log, observed).await?;
-            let applied = runtime.read.applied_frontier().await?;
-            let frontier = applied.version.max(applied.inherited_birth_version.unwrap_or(Version(0)));
-            if version > frontier { return Err(rtdb_log::moving(fence.id()?)); }
-            fence.standing.require_unquarantined(fence.database)?;
-            fence.standing.writer_admission().require_unsuspended(&log.db)?;
-            return Ok(true);
+            return self.check_moving_fork_parent(log, observed, version, fence).await;
         }
         let standing = Standing::read_live(log, &observed.head).await?;
         standing.require_unquarantined(Db(log.database()))?;
@@ -188,7 +200,7 @@ impl Seats {
 
         let parent_log = self.log(parent);
         let (observed, moving) = self.forkable_parent(parent, &parent_log, version).await?;
-        let fixed_parent = (moving || matches!(&observed.head.value, Head::End { .. })).then_some(&observed);
+        let fixed_parent = fork_step::fork_parent_uses_fixed_head(moving, matches!(&observed.head.value, Head::End { .. })).then_some(&observed);
         self.verify_fork_log_cut_at(parent, &observed, fork.cut, seal).await?;
 
         let preparing = &Preparing {
@@ -303,10 +315,10 @@ impl Seats {
         let witness = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
         let (lo, hi) = (witness.lo_micros(), witness.hi_micros());
         let bound_micros = i64::try_from(FORK_EDGE_BOUND.as_micros()).unwrap_or(i64::MAX);
-        let expires_at = hi.saturating_add(bound_micros);
+        let expires_at = fork_step::fork_edge_expires_at(hi, bound_micros);
         let entropy = self.databases.opener().store().keys().entropy().as_ref();
         let attempt = crate::fresh_uuid(entropy)?;
-        let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
+        let wall = fork_step::non_negative_wall_ms(self.databases.opener().settings().wall.now().as_millis());
         let mut marker = DueMarker::of_db(
             self.pool.clone(),
             cleanup_at(wall, hi, FORK_EDGE_BOUND),
@@ -400,6 +412,18 @@ impl Seats {
         }
     }
 
+    async fn require_fork_disposition_open(&self, child: Db) -> Result<()> {
+        use rtdb_cell_records::records::ForkDisposition;
+        let closed = self.records.fork_disposition(&self.pool, child).await?.is_some_and(|row| matches!(
+            row.value, ForkDisposition::Ended { .. } | ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. }
+        ));
+        let tag = if closed { fork_step::ForkDispositionTag::Closed } else { fork_step::ForkDispositionTag::Open };
+        if fork_step::adopt_disposition_closed(tag) {
+            return Err(Anomaly::gone("The fork reservation is closed"));
+        }
+        Ok(())
+    }
+
     async fn adopt_fork_head(
         &self, child: Db, fork: &PreparedFork, selection: Option<&(ForkFilter, u64, i64)>,
         root: Bytes, basis: RootBasis, feed_key: FeedKey,
@@ -407,12 +431,7 @@ impl Seats {
         // A replay may discover immutable bytes left by a different staging attempt.
         // Admission belongs to this reservation. A concurrent retirement still competes
         // in the same create-only Logkeeper head slot.
-        use rtdb_cell_records::records::ForkDisposition;
-        if self.records.fork_disposition(&self.pool, child).await?.is_some_and(|row| matches!(
-            row.value, ForkDisposition::Ended { .. } | ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. }
-        )) {
-            return Err(Anomaly::gone("The fork reservation is closed"));
-        }
+        self.require_fork_disposition_open(child).await?;
         let registered = self.registered_fork_image(child, &root, &basis).await?;
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;
@@ -425,7 +444,7 @@ impl Seats {
             Err(error) => return Err(write_error(error)),
         };
         let observed = self.observe(child).await?.ok_or_else(|| log_error(Refusal::Corrupted))?;
-        if matches!(observed.head.value, Head::End { .. }) {
+        if fork_step::adopted_head_is_ended(matches!(observed.head.value, Head::End { .. })) {
             return Err(decide::claim_refused(&child.to_string(), child, &observed.head.value));
         }
         if occupied && !(self.matches_existing_fork(fork.parent, child, fork.cut, selection, fork.terms(), &observed.head.value).await?
@@ -435,6 +454,28 @@ impl Seats {
         }
         if occupied { crate::lifecycle::may_stand(); }
         Ok(observed)
+    }
+
+    fn prepared_fork_matches_cold(fork: &PreparedFork, cold: &RootImage) -> Result<bool> {
+        use rtdb_fold_persisted::durable_roots::ForkCut;
+        let ColdRoot::Fork(image) = cold.decode()? else { return Ok(false) };
+        let (cut_kind, exact_pos, exact_time) = match image.cut {
+            ForkCut::Head => (fork_step::ForkCutTag::Head, 0, 0),
+            ForkCut::Exact { position, time, .. } => (fork_step::ForkCutTag::Exact, position, time.0),
+            ForkCut::DeclaredLoss { .. } => (fork_step::ForkCutTag::DeclaredLoss, 0, 0),
+        };
+        let cut_matches = fork_step::prepared_fork_cut_matches(
+            cut_kind, image.at, exact_pos, exact_time, fork.cut.position, fork.cut.time_micros,
+        );
+        Ok(fork_step::prepared_fork_image_matches(
+            image.parent == fork.parent.0,
+            fork.window.is_none_or(|asked| image.window == asked),
+            image.custody_edep == fork.custody_edep,
+            image.terms == fork.terms(),
+            image.filtered.is_none(),
+            cut_matches,
+            matches!(&cold.basis, RootBasis::Fork { .. }),
+        ))
     }
 
     /// The staged birth records the exact admitted parent cut and the immutable child image.
@@ -449,20 +490,7 @@ impl Seats {
         let Some(cold) = rtdb_fold_persisted::durable_roots::born_object(buffers.object_store().as_ref(), child.0).await? else {
             return Ok(None);
         };
-        use rtdb_fold_persisted::durable_roots::ForkCut;
-        if let ColdRoot::Fork(image) = cold.decode()?
-            && image.parent == fork.parent.0
-            && fork.window.is_none_or(|asked| image.window == asked)
-            && image.custody_edep == fork.custody_edep
-            && image.terms == fork.terms()
-            && image.filtered.is_none()
-            && match image.cut {
-                ForkCut::Head => image.at == fork.cut.position && fork.cut.time_micros.is_none(),
-                ForkCut::Exact { position, time, .. } => position == fork.cut.position && Some(time.0) == fork.cut.time_micros,
-                ForkCut::DeclaredLoss { .. } => false,
-            }
-            && matches!(&cold.basis, RootBasis::Fork { .. })
-        {
+        if Self::prepared_fork_matches_cold(fork, &cold)? {
             return Ok(Some((cold.root, cold.basis)));
         }
         Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
@@ -550,6 +578,47 @@ impl Seats {
         Ok(index.birth(*roots).await?.is_some_and(|birth| birth.purpose == purpose))
     }
 
+    async fn matches_published_fork(
+        &self,
+        log: &DatabaseLog,
+        published: rtdb_log::sealed_frame::SealedBirth,
+        parent: Db,
+        child: Db,
+        cut: TerminalCut,
+        selection: Option<&(ForkFilter, u64, i64)>,
+        terms: rtdb_history::lineage::BirthTerms,
+    ) -> Result<bool> {
+        let forked = published.forked(log.facts())?;
+        let same_terms = forked.is_some_and(|birth| birth.terms() == terms);
+        let branch = forked.and_then(rtdb_history::lineage::ForkedBirth::branch);
+        let same_birth = branch.is_some_and(|point| fork_step::published_fork_branch_matches(
+            same_terms,
+            point.cut.basis.database.0 == parent.0.into_bytes(),
+            point.cut.basis.version.0 == cut.position,
+            point.time_micros() == cut.time_micros,
+            point.filter.is_some() == selection.is_some(),
+        ));
+        if same_birth && let Some((filter, position, time_micros)) = selection {
+            return Ok(self.prepared_filtered_fork(parent, child, filter, *position, *time_micros, terms).await?.is_some());
+        }
+        Ok(same_birth)
+    }
+
+    fn matches_cold_fork(
+        parent: Db, cut: TerminalCut, terms: rtdb_history::lineage::BirthTerms, head: &Head,
+    ) -> Result<Option<bool>> {
+        let Some(cold) = RootImage::of_cold_head(head) else { return Ok(None) };
+        let ColdRoot::Fork(fork) = cold.decode()? else { return Ok(None) };
+        let rtdb_fold_persisted::durable_roots::ForkCut::Exact { position, time, .. } = fork.cut else { return Ok(None) };
+        Ok(Some(fork_step::cold_fork_exact_matches(
+            fork.parent == parent.0,
+            fork.terms == terms,
+            position == cut.position,
+            Some(time.0) == cut.time_micros,
+            fork.filtered.is_none(),
+        )))
+    }
+
     async fn matches_existing_fork(
         &self,
         parent: Db,
@@ -565,42 +634,63 @@ impl Seats {
             None => None,
         };
         if let Some(published) = published {
-            let forked = published.forked(log.facts())?;
-            let same_birth = forked.is_some_and(|birth| birth.terms() == terms)
-                && forked.and_then(rtdb_history::lineage::ForkedBirth::branch).is_some_and(|point| {
-                point.cut.basis.database.0 == parent.0.into_bytes()
-                    && point.cut.basis.version.0 == cut.position
-                    && point.time_micros() == cut.time_micros
-                    && point.filter.is_some() == selection.is_some()
-            });
-            if same_birth
-                && let Some((filter, position, time_micros)) = selection
-            {
-                return Ok(self.prepared_filtered_fork(parent, child, filter, *position, *time_micros, terms).await?.is_some());
-            }
-            return Ok(same_birth);
+            return self.matches_published_fork(&log, published, parent, child, cut, selection, terms).await;
         }
         if let Some((filter, position, time_micros)) = selection {
             return Ok(self.prepared_filtered_fork(parent, child, filter, *position, *time_micros, terms).await?.is_some());
         }
-        if let Some(cold) = RootImage::of_cold_head(head)
-            && let ColdRoot::Fork(fork) = cold.decode()?
-            && let rtdb_fold_persisted::durable_roots::ForkCut::Exact { position, time, .. } = fork.cut
-        {
-            return Ok(
-                fork.parent == parent.0
-                    && fork.terms == terms
-                    && position == cut.position
-                    && Some(time.0) == cut.time_micros
-                    && fork.filtered.is_none(),
-            );
+        if let Some(matched) = Self::matches_cold_fork(parent, cut, terms, head)? {
+            return Ok(matched);
         }
         let buffers = self.databases.opener().buffers();
-        Ok(matches!(
-            rtdb_lineage::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await?,
-            rtdb_lineage::lineage::ChildBirth::Forked { at, as_of }
-                if at == cut.position && as_of.is_none_or(|time| Some(time) == cut.time_micros)
+        let entry = rtdb_lineage::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await?;
+        let (is_forked, at, as_of) = match entry {
+            rtdb_lineage::lineage::ChildBirth::Forked { at, as_of } => (true, at, as_of),
+            _ => (false, 0, None),
+        };
+        Ok(fork_step::lineage_child_birth_matches(
+            is_forked, at, cut.position, as_of.is_some(), as_of.is_some_and(|time| Some(time) == cut.time_micros),
         ))
+    }
+
+    async fn staged_filter_matches(
+        storage: &rtdb_writer::DatabaseOpener,
+        child: Db,
+        fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
+        filter: &ForkFilter,
+        position: u64,
+        time_micros: i64,
+    ) -> Result<(bool, bool)> {
+        let meta_ok = fork.filtered.as_ref().is_some_and(|image| {
+            image.owner == child.0 && image.position == position && image.time.0 == time_micros
+        });
+        let filter_ok = if meta_ok {
+            storage.record_keys().open_staged_fork_filter(child.0, fork).await?.as_ref().map(|opening| &opening.filter) == Some(filter)
+        } else {
+            false
+        };
+        Ok((meta_ok, filter_ok))
+    }
+
+    async fn prepared_filtered_matches_cold(
+        storage: &rtdb_writer::DatabaseOpener,
+        parent: Db,
+        child: Db,
+        filter: &ForkFilter,
+        position: u64,
+        time_micros: i64,
+        terms: rtdb_history::lineage::BirthTerms,
+        cold: &RootImage,
+    ) -> Result<bool> {
+        let ColdRoot::Fork(fork) = cold.decode()? else { return Ok(false) };
+        let (meta_ok, filter_ok) = Self::staged_filter_matches(storage, child, &fork, filter, position, time_micros).await?;
+        if !fork_step::prepared_filtered_image_matches(fork.parent == parent.0, fork.terms == terms, meta_ok, filter_ok) {
+            return Ok(false);
+        }
+        let RootBasis::Fork { parent: basis_parent, .. } = &cold.basis else { return Ok(false) };
+        let Some(image) = fork.checkpoint_image(basis_parent)? else { return Ok(false) };
+        storage.parent_roots().remember_object(basis_parent.db.clone(), &image);
+        Ok(true)
     }
 
     async fn prepared_filtered_fork(
@@ -617,17 +707,7 @@ impl Seats {
         let Some(cold) = rtdb_fold_persisted::durable_roots::born_object(buffers.object_store().as_ref(), child.0).await? else {
             return Ok(None);
         };
-        if let ColdRoot::Fork(fork) = cold.decode()?
-            && fork.parent == parent.0
-            && fork.terms == terms
-            && fork.filtered.as_ref().is_some_and(|image| {
-                image.owner == child.0 && image.position == position && image.time.0 == time_micros
-            })
-            && storage.record_keys().open_staged_fork_filter(child.0, &fork).await?.as_ref().map(|opening| &opening.filter) == Some(filter)
-            && let RootBasis::Fork { parent: basis_parent, .. } = &cold.basis
-            && let Some(image) = fork.checkpoint_image(basis_parent)?
-        {
-            storage.parent_roots().remember_object(basis_parent.db.clone(), &image);
+        if Self::prepared_filtered_matches_cold(storage, parent, child, filter, position, time_micros, terms, &cold).await? {
             return Ok(Some((cold.root, cold.basis)));
         }
         Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
@@ -864,10 +944,14 @@ impl Seats {
         &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
     ) -> Result<WriterHandle> {
         let storage = self.databases.opener();
-        match &observed.head.value {
-            Head::End { root: Some(_), .. } => storage.sealed_reader_at_head(log.clone(), observed.head.clone()).await,
-            Head::End { root: None, .. } => storage.ended_member_reader(log.clone(), observed.head.clone()).await,
-            Head::Hot { .. } | Head::Cold(_) => storage.reader_at_head(
+        let (is_end, end_has_root) = match &observed.head.value {
+            Head::End { root, .. } => (true, root.is_some()),
+            Head::Hot { .. } | Head::Cold(_) => (false, false),
+        };
+        match fork_step::fork_reader_mode(is_end, end_has_root) {
+            fork_step::ForkReaderMode::SealedEnd => storage.sealed_reader_at_head(log.clone(), observed.head.clone()).await,
+            fork_step::ForkReaderMode::EndedMember => storage.ended_member_reader(log.clone(), observed.head.clone()).await,
+            fork_step::ForkReaderMode::ActiveOrCold => storage.reader_at_head(
                 log.clone(), observed.head.clone(), storage.buffers().object_store().as_ref(),
             ).await,
         }
@@ -941,6 +1025,20 @@ impl Seats {
         Ok(VerifiedDiscardBirth::Unsealed { root_lsn: rtdb_value::coord::Lsn(image.through.0) })
     }
 
+    #[allow(clippy::too_many_arguments)]
+    async fn stage_fork_root_image(
+        &self, parent: Db, child: Db, cut_position: u64, window: Option<Duration>,
+        selection: Option<(ForkFilter, TimedCut)>, fixed_parent: Option<&rtdb_log::scoped_head::HeadObservation>,
+        custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms,
+    ) -> Result<(Bytes, RootBasis)> {
+        let from = ForkFrom::Position(cut_position);
+        self.write_fork_staging(child, |staging| async move {
+            let cold = self.ordinary_fork_image(parent, child, from, window, selection, staging.clone(), fixed_parent, terms).await
+                .inspect_err(|refused| self.report_refused_fork(parent, refused))?;
+            self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?, staging).await
+        }).await
+    }
+
     /// The root `child` is born on as a fork of `parent` at `cut_position`, optionally filtered: from the parent's
     /// writer when it is seated here (it rolls in place inside the fork when it must), else from its newest
     /// root. Every staged upload runs under a fork-staging attempt whose collection is armed before any write.
@@ -958,7 +1056,7 @@ impl Seats {
         if ended && !self.retained_terminal_cut(&log, parent, &observed.head, Version(cut_position)).await? {
             return Err(Anomaly::gone(format!("{parent} has ended")));
         }
-        let fixed_parent = (moving || ended).then_some(&observed);
+        let fixed_parent = fork_step::fork_parent_uses_fixed_head(moving, ended).then_some(&observed);
         let selection = match filter {
             Some(filter) => {
                 rtdb_history::fork_filter::admit_fork_filter(filter)?;
@@ -966,20 +1064,28 @@ impl Seats {
                     Some(observed) => self.cut_time_at(parent, observed, Version(cut_position)).await?,
                     None => self.cut_time(parent, Version(cut_position)).await?,
                 }.ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))?;
-                let cut = rtdb_value::coord::TimedCut {
-                    basis: rtdb_value::coord::Cut::new(*parent.0.as_bytes(), cut_position),
-                    system_time: Timestamp(time_micros),
-                };
+                let cut = TimedCut { basis: Cut::new(*parent.0.as_bytes(), cut_position), system_time: Timestamp(time_micros) };
                 Some((filter.clone(), cut))
             }
             None => None,
         };
-        let from = ForkFrom::Position(cut_position);
-        self.write_fork_staging(child, |staging| async move {
-            let cold = self.ordinary_fork_image(parent, child, from, window, selection, staging.clone(), fixed_parent, terms).await
-                .inspect_err(|refused| self.report_refused_fork(parent, refused))?;
-            self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?, staging).await
-        }).await
+        self.stage_fork_root_image(parent, child, cut_position, window, selection, fixed_parent, custody_edep, terms).await
+    }
+
+    async fn prepare_staging_attempt(
+        &self, child: Db,
+    ) -> Result<(ForkStaging, PendingForkStaging, DueMarker, String)> {
+        let entropy = self.databases.opener().store().keys().entropy().as_ref();
+        let attempt = crate::fresh_uuid(entropy)?;
+        let token = attempt.simple().to_string();
+        let stages = self.databases.collection().fork_staging(child)?;
+        let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
+        let keeper_deadline = hi.div_euclid(1_000).saturating_add(rtdb_cell_records::timing::millis(STAGING_BOUND));
+        let wall = fork_step::non_negative_wall_ms(self.databases.opener().settings().wall.now().as_millis());
+        let mut due = DueMarker::of_db(self.pool.clone(), cleanup_at(wall, hi, STAGING_BOUND), DueKind::ForkStaging, child);
+        due.id = format!("{child}.{token}");
+        let preparing = behind_its_timer(&self.registers.timers(), &due, &self.node, &stages, attempt, keeper_deadline).await?;
+        Ok((stages, preparing, due, token))
     }
 
     /// Runs `write` under a fresh fork-staging attempt of `child`. The preparer publishes its own cleanup (the
@@ -990,16 +1096,7 @@ impl Seats {
     pub(super) async fn write_fork_staging<T, F: Future<Output = Result<T>>>(
         &self, child: Db, write: impl FnOnce(WritingForkStaging) -> F,
     ) -> Result<T> {
-        let entropy = self.databases.opener().store().keys().entropy().as_ref();
-        let attempt = crate::fresh_uuid(entropy)?;
-        let token = attempt.simple().to_string();
-        let stages = self.databases.collection().fork_staging(child)?;
-        let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
-        let keeper_deadline = hi.div_euclid(1_000).saturating_add(rtdb_cell_records::timing::millis(STAGING_BOUND));
-        let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
-        let mut due = DueMarker::of_db(self.pool.clone(), cleanup_at(wall, hi, STAGING_BOUND), DueKind::ForkStaging, child);
-        due.id = format!("{child}.{token}");
-        let preparing = behind_its_timer(&self.registers.timers(), &due, &self.node, &stages, attempt, keeper_deadline).await?;
+        let (stages, preparing, due, token) = self.prepare_staging_attempt(child).await?;
         // A timer that fired between the two found no row and can be gone. An arm that meets its claim outlives it.
         self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;
         let writing = stages.start(preparing).await?;
@@ -1048,7 +1145,7 @@ impl Seats {
 /// is held to the keepers' upper end, so it cannot put the timer off for as long as it is wrong. The timer that fires early
 /// finds that its deadline has not passed for the keepers' lower end, and waits again.
 pub(super) fn cleanup_at(wall_ms: i64, hi_micros: i64, bound: Duration) -> rtdb_store::register::Millis {
-    wall_ms.min(hi_micros.div_euclid(1_000)).saturating_add(rtdb_cell_records::timing::millis(bound))
+    fork_step::cleanup_deadline_ms(wall_ms, hi_micros.div_euclid(1_000), rtdb_cell_records::timing::millis(bound))
 }
 
 /// The time of `pool`'s keepers, which every pool-level timer of a birth is armed and fired by.

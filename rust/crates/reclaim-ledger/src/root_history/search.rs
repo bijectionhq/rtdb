@@ -2,10 +2,10 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 pub(super) type Position<T> = spec_fn(T) -> u64;
 
@@ -40,7 +40,7 @@ proof fn rank<T>(a: Seq<T>, b: Seq<T>, at: Position<T>, i: int, j: int, left: bo
     }
 }
 
-pub(super) proof fn inclusion<T>(a: Seq<T>, b: Seq<T>, at: Position<T>)
+pub(crate) proof fn inclusion<T>(a: Seq<T>, b: Seq<T>, at: Position<T>)
     requires
         ordered(a, at), ordered(b, at),
         forall|k: int| 0 <= k < a.len() ==> b.contains(#[trigger] a[k]),
@@ -85,7 +85,7 @@ proof fn monotone(m: nat, n: nat)
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         ordered(entries@, at@),
         forall|x: &T| #[trigger] get.requires((x,)),
@@ -97,14 +97,14 @@ proof fn monotone(m: nat, n: nat)
 ))]
 pub(super) fn past<T, F: Fn(&T) -> u64>(
     entries: &[T], cut: u64, get: F,
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))] at: Ghost<Position<T>>,
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))] inspected: &mut Ghost<nat>,
+    #[cfg(verus_keep_ghost)] at: Ghost<Position<T>>,
+    #[cfg(verus_keep_ghost)] inspected: &mut Ghost<nat>,
 ) -> usize {
     let mut lo = 0;
     let mut hi = entries.len();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { *inspected = Ghost(0nat); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             ordered(entries@, at@),
             forall|x: &T| #[trigger] get.requires((x,)),
@@ -120,7 +120,7 @@ pub(super) fn past<T, F: Fn(&T) -> u64>(
         let mid = lo + (hi - lo) / 2;
         let entry = &entries[mid];
         let position = get(entry);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(get.ensures((entry,), position));
             *inspected = Ghost(inspected@ + 1);

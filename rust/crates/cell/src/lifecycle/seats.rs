@@ -72,6 +72,8 @@ mod restore;
 mod retire_run;
 mod roll_run;
 mod seat_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seats_step;
 #[cfg(test)]
 mod look_tests;
 #[cfg(test)]
@@ -147,16 +149,14 @@ enum ParkPurpose {
 
 /// The kind of seat a seal under `standing` opens: a suspended database admits only a transient erase-only seat.
 pub fn seat_kind(standing: &Standing) -> SeatKind {
-    if standing.is_suspended() { SeatKind::Erasure } else { SeatKind::Serving }
+    match seats_step::seat_kind_for_standing(standing.is_suspended()) {
+        seats_step::SeatKindTag::Erasure => SeatKind::Erasure,
+        seats_step::SeatKindTag::Serving => SeatKind::Serving,
+    }
 }
 
-/// The grant a seat of `kind` opens its writer under, from the `Standing` the seat commits (Pass C §3.4).
-///
-/// An ended or quarantined database has no writer. A suspended one holds no idle seat: it admits only a
-/// transient erase-only seat. A database suspending or resuming retires every epoch through its
-/// `retired_through`.
-pub fn seat_grant(standing: &Standing, kind: SeatKind, pool: &Pool, cell: &Cell) -> Result<SeatGrant> {
-    let (stood, suspension) = match standing {
+fn standing_grant_inputs(standing: &Standing) -> (Stood, Option<(&SuspensionId, &SuspensionCut)>) {
+    match standing {
         Standing::Ended(_) => (Stood::Ended, None),
         Standing::Live { quarantine: Some(_), .. } => (Stood::Quarantined, None),
         Standing::Live { service, quarantine: None, .. } => match service {
@@ -165,7 +165,16 @@ pub fn seat_grant(standing: &Standing, kind: SeatKind, pool: &Pool, cell: &Cell)
             Service::Suspending { identity, cut, retired_through } => (Stood::Suspending(*retired_through), Some((identity, cut))),
             Service::Suspended { identity, fence, retired_through, .. } => (Stood::Suspended(*retired_through), Some((identity, fence))),
         },
-    };
+    }
+}
+
+/// The grant a seat of `kind` opens its writer under, from the `Standing` the seat commits (Pass C §3.4).
+///
+/// An ended or quarantined database has no writer. A suspended one holds no idle seat: it admits only a
+/// transient erase-only seat. A database suspending or resuming retires every epoch through its
+/// `retired_through`.
+pub fn seat_grant(standing: &Standing, kind: SeatKind, pool: &Pool, cell: &Cell) -> Result<SeatGrant> {
+    let (stood, suspension) = standing_grant_inputs(standing);
     match judge_grant(stood, kind == SeatKind::Erasure) {
         Granted::Ended => Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_REFUSED, "An ended database has no writer")),
         Granted::Quarantined => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "A quarantined database has no writer until its quarantine is cleared")),
@@ -195,6 +204,11 @@ fn suspension_fence(cut: &SuspensionCut) -> SuspensionFence { cut.fence() }
 /// fence, never `NotHere`, so a caller retries for erasure. `None` for a serving seat, or an erase-only seat that names
 /// no suspension.
 pub fn erase_only_refusal(grant: SeatGrant, db: &logkeeper_contract::DbRef) -> Option<Anomaly> {
+    let is_erasure = matches!(grant, SeatGrant::ErasureOnly { .. });
+    let has_scope = matches!(grant, SeatGrant::ErasureOnly { scope: Some(_), .. });
+    if !seats_step::erase_only_grant_has_scope(is_erasure, has_scope) {
+        return None;
+    }
     let SeatGrant::ErasureOnly { retired_through, scope: Some(scope), fence } = grant else { return None };
     rtdb_cell_records::records::WriterAdmission::Suspended { scope, fence, retired_through }.require_unsuspended(db).err()
 }
@@ -218,7 +232,8 @@ fn head_moved(db: Db, detail: impl std::fmt::Display) -> Anomaly {
 
 /// What the writer answered to an edit, which it says itself. A refusal behind an append is open by its type.
 fn writer_wrote_nothing<T>(answer: &Result<T>) -> bool {
-    answer.as_ref().is_err_and(|refused| refused.effect() == rtdb_value::error::OutcomeEffect::NotApplied)
+    let not_applied = answer.as_ref().is_err_and(|refused| refused.effect() == rtdb_value::error::OutcomeEffect::NotApplied);
+    seats_step::writer_wrote_nothing_status(answer.is_err(), not_applied)
 }
 
 fn not_held(db: Db) -> Anomaly {
@@ -237,21 +252,41 @@ pub fn seat_refused(db: Db, refusal: Refusal) -> Anomaly {
     seat_refused_with_rate(db, refusal, logkeeper_contract::DEFAULT_MAX_RATE_PPM)
 }
 
+fn log_refusal_tag(refusal: &Refusal) -> seats_step::LogRefusalTag {
+    match refusal {
+        Refusal::HeadMoved { .. } => seats_step::LogRefusalTag::HeadMoved,
+        Refusal::Ended { .. } => seats_step::LogRefusalTag::Ended,
+        Refusal::NotSilent { .. } => seats_step::LogRefusalTag::NotSilent,
+        Refusal::NotWriter | Refusal::Fenced => seats_step::LogRefusalTag::NotWriterOrFenced,
+        _ => seats_step::LogRefusalTag::Other,
+    }
+}
+
+fn not_silent_retry_after(remaining_ms: u64, max_rate_ppm: u32) -> Duration {
+    let base = logkeeper_contract::fence_retry_after(remaining_ms);
+    let rated = logkeeper_contract::fence_retry_after_with_rate(remaining_ms, max_rate_ppm);
+    let base_ms = match u64::try_from(base.as_millis()) { Ok(v) => v, Err(_) => u64::MAX };
+    let rated_ms = match u64::try_from(rated.as_millis()) { Ok(v) => v, Err(_) => u64::MAX };
+    let wait_ms = seats_step::effective_retry_after_ms(base_ms, rated_ms);
+    Duration::from_millis(wait_ms).max(base).max(rated)
+}
+
 /// Rate-parameterized counterpart of [`seat_refused`], sizing the `NotSilent`
 /// `retry_after` wait with the pool's actual `ClockBounds::max_rate_ppm` (never
 /// shorter than Logkeeper's baseline [`logkeeper_contract::fence_retry_after`]).
 pub fn seat_refused_with_rate(db: Db, refusal: Refusal, max_rate_ppm: u32) -> Anomaly {
-    match refusal {
-        Refusal::HeadMoved { current } => head_moved(db, format!("found version {}", current.version.0)),
-        Refusal::Ended { .. } => head_moved(db, "it ended"),
-        Refusal::NotSilent { remaining_ms } => Anomaly::from_code(rtdb_cell_records::errors::WRITER_NOT_SILENT,
-            format!("{db}: the keepers heard its segment's writer within q; a fence lands in {remaining_ms} ms at the earliest"))
-            .with_retry_after(
-                logkeeper_contract::fence_retry_after(remaining_ms)
-                    .max(logkeeper_contract::fence_retry_after_with_rate(remaining_ms, max_rate_ppm)),
-            ),
-        Refusal::NotWriter | Refusal::Fenced => not_held(db),
-        refusal => log_error(refusal),
+    match (seats_step::seat_refusal_class(log_refusal_tag(&refusal)), refusal) {
+        (seats_step::SeatRefusalClass::HeadMoved, Refusal::HeadMoved { current }) => {
+            head_moved(db, format!("found version {}", current.version.0))
+        }
+        (seats_step::SeatRefusalClass::EndedHeadMoved, Refusal::Ended { .. }) => head_moved(db, "it ended"),
+        (seats_step::SeatRefusalClass::NotSilent, Refusal::NotSilent { remaining_ms }) => {
+            Anomaly::from_code(rtdb_cell_records::errors::WRITER_NOT_SILENT,
+                format!("{db}: the keepers heard its segment's writer within q; a fence lands in {remaining_ms} ms at the earliest"))
+                .with_retry_after(not_silent_retry_after(remaining_ms, max_rate_ppm))
+        }
+        (seats_step::SeatRefusalClass::NotHeld, _) => not_held(db),
+        (_, refusal) => log_error(refusal),
     }
 }
 
@@ -352,7 +387,7 @@ impl Seats {
         let Some(observed) = self.observe(db).await? else { return Ok(None); };
         let log = self.log(db);
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
-        let place = if observed.head.pool == log.db.pool {
+        let place = if seats_step::locate_head_in_pool(observed.head.pool == log.db.pool) {
             decide::place(&observed.head, self.me, &self.pool)
         } else {
             let departure = self.records.departure(&self.cell, &self.pool, db, &observed.head).await?;
@@ -445,7 +480,7 @@ impl Seats {
 
     /// The keeper-witnessed system time of `db`'s cut at `version`, from its writer here or its newest root.
     pub async fn cut_time(&self, db: Db, version: Version) -> Result<Option<i64>> {
-        if version == Version(0) { return Ok(None) }
+        if !seats_step::cut_time_version_nonzero(version.0) { return Ok(None) }
         if let Some(serving) = self.held(db) {
             return Ok(serving.writer().restore_cap_time(version).await?.map(|time| time.0));
         }
@@ -465,14 +500,19 @@ impl Seats {
     /// Every database is born with a root, so one without any root is damaged and is refused: an empty answer would drop
     /// its due work.
     pub async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet> {
-        match disposition {
-            Disposition::Ended(EndDisposition::Moved) => return Ok(DueSet::empty()),
+        let tag = match disposition {
+            Disposition::Ended(EndDisposition::Moved) => seats_step::DeriveDispositionTag::Moved,
+            Disposition::Ended(EndDisposition::Dropped) => seats_step::DeriveDispositionTag::Dropped,
+            Disposition::Serving | Disposition::Parked => seats_step::DeriveDispositionTag::ServingOrParked,
+        };
+        match seats_step::derive_disposition_action(tag) {
+            seats_step::DeriveAction::Empty => return Ok(DueSet::empty()),
             // Lifecycle announces disposal in the cover report before End is selected. The
             // disposal executor checks the selected End and any retention hold before collecting.
-            Disposition::Ended(EndDisposition::Dropped) => {
+            seats_step::DeriveAction::DisposeAtZero => {
                 return Ok(DueSet::from_iter([DuePurpose::Dispose { at_micros: 0 }]));
             }
-            Disposition::Serving | Disposition::Parked => {}
+            seats_step::DeriveAction::ReadState => {}
         }
         if let Some(serving) = self.held(db) {
             return Ok(serving.writer().due_report(disposition).await?.1);
@@ -516,7 +556,12 @@ impl Seats {
         &self, db: Db, observed: &HeadObservation, serving: &Seat, writer_epoch: u64,
     ) -> Result<Option<Serving>> {
         let found = Serving::read(occupancy(serving).epoch(), self.names_tenure(observed, serving, writer_epoch));
-        if found.is_none() || Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined() {
+        let quarantined = if found.is_some() {
+            Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined()
+        } else {
+            false
+        };
+        if !seats_step::serves_admitted(found.is_some(), quarantined) {
             return Ok(None);
         }
         Ok(found)
@@ -530,8 +575,13 @@ impl Seats {
     /// Whether `db`'s head is `Hot` and quarantined. A head that already left its segment is the roll's to find lost.
     async fn quarantined_hot(&self, db: Db) -> Result<bool> {
         let Some(observed) = self.observe(db).await? else { return Ok(false) };
-        Ok(matches!(&observed.head.value, Head::Hot { .. })
-            && Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined())
+        let is_hot = matches!(&observed.head.value, Head::Hot { .. });
+        let is_quarantined = if is_hot {
+            Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined()
+        } else {
+            false
+        };
+        Ok(seats_step::quarantined_hot_head(is_hot, is_quarantined))
     }
 
     /// Evidence that `observed` names `serving`'s exact active segment and tenure at `writer_epoch`.
@@ -589,17 +639,24 @@ impl Seats {
     /// Read errors propagate (I05-07, I05-08).
     pub async fn hygiene(&self, db: Db) -> Result<()> {
         let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) else { return Ok(()) };
-        if occupancy(&held.seat).releases(held.writer_epoch()) {
+        if seats_step::hygiene_releases_seat(occupancy(&held.seat).releases(held.writer_epoch()), true, true, false) {
             self.release(db).await;
             return Ok(());
         }
-        let serves = match self.observe(db).await? {
-            Some(observed) if self.names_tenure(&observed, &held.seat, held.writer_epoch()).is_some() => {
-                !Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined()
+        let observed = self.observe(db).await?;
+        let (head_observed, names_tenure, is_quarantined) = match observed {
+            Some(observed) => {
+                let named = self.names_tenure(&observed, &held.seat, held.writer_epoch()).is_some();
+                let quarantined = if named {
+                    Standing::read_live(&self.log(db), &observed.head).await?.is_quarantined()
+                } else {
+                    false
+                };
+                (true, named, quarantined)
             }
-            _ => false,
+            None => (false, false, false),
         };
-        if !serves {
+        if seats_step::hygiene_releases_seat(false, head_observed, names_tenure, is_quarantined) {
             self.release(db).await;
         }
         Ok(())
@@ -614,8 +671,8 @@ fn standing_decision(epoch: u64, standing: &Standing) -> Result<Decision> {
 /// The lowest writer epoch a seat over `standing` may land at: one past every retired epoch.
 pub fn standing_floor(standing: &Standing) -> u64 {
     match standing {
-        Standing::Live { service, .. } => tenure::floor(service.retired_through()),
-        Standing::Ended(_) => u64::MAX,
+        Standing::Live { service, .. } => seats_step::standing_floor_epoch(false, service.retired_through()),
+        Standing::Ended(_) => seats_step::standing_floor_epoch(true, 0),
     }
 }
 
@@ -641,7 +698,9 @@ fn loss_predecessor(image: &logkeeper_contract::ColdImage) -> Result<Option<Data
 /// certificate, or the segment held no batch: an earlier park's seal of the same end stays kept.
 pub(crate) fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<WriterSeal> {
     match &parked.checkpoint()?.evidence {
-        CheckpointEvidence::Committed { genesis, batch_seal } if genesis.id() == segment.id && batch_seal.previous_last < batch_seal.last => {
+        CheckpointEvidence::Committed { genesis, batch_seal }
+            if seats_step::sealed_at_park_admitted(true, genesis.id() == segment.id, batch_seal.previous_last.0, batch_seal.last.0) =>
+        {
             Some(WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
         }
         CheckpointEvidence::Committed { .. } | CheckpointEvidence::Sealed { .. } => None,
@@ -654,7 +713,11 @@ pub(crate) async fn keep_parked_fence(
 ) -> Result<()> {
     let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = &head.value else { return Ok(()) };
     let Some(checkpoint) = head.value.checkpoint() else { return Ok(()) };
-    if *through == Lsn(0) || !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { genesis, .. } if *through < genesis.base) {
+    let (is_sealed, genesis_base) = match &checkpoint.evidence {
+        CheckpointEvidence::Sealed { genesis, .. } => (true, genesis.base.0),
+        CheckpointEvidence::Committed { .. } => (false, 0),
+    };
+    if !seats_step::keep_parked_fence_applicable(true, true, through.0, is_sealed, genesis_base) {
         return Ok(());
     }
     log.check_head(&head.value).map_err(rtdb_log::basis_refused)?;

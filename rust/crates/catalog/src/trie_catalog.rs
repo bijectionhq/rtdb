@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, btree_map::Entry}, sync::Arc};
 
 use rtdb_format::{IidPrefixRange, run_index::RunIndexRef, trie::proto as trie_pb};
-use crate::{fork_cap::ForkCap, proto as catalog_pb};
+use crate::{fork_cap::ForkCap, proto as catalog_pb, trie_catalog_step};
 use rtdb_format::{derived::OwnerView, table_keys::TrieKey};
 use rtdb_value::object::published_object_key;
 use rtdb_store::ExpectedObject;
@@ -110,42 +110,60 @@ impl TrieSections {
     }
 
     fn of(descriptor: &catalog_pb::publication::File) -> Result<Self> {
-        let mut sections = descriptor.sections.iter().map(|section| {
-            let identity = section.identity.as_deref().and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
-                .ok_or_else(|| invalid("A published index section has no projection identity"))?;
-            let generation = section.generation.ok_or_else(|| invalid("A published index section has no generation"))?;
-            Ok(((identity, generation), PublishedObject::of(&section.object, "index section")?))
-        }).collect::<Result<Vec<_>>>()?;
+        let mut sections = descriptor.sections.iter().map(Self::parse_section).collect::<Result<Vec<_>>>()?;
         let mut failures = Vec::new();
         for backfill in &descriptor.index_backfills {
-            use catalog_pb::publication::index_backfill::Outcome;
-            let key = backfill.key()?;
-            match &backfill.outcome {
-                Some(Outcome::Runs(runs)) => {
-                    for run in &runs.objects {
-                        sections.push((key, PublishedObject::from_wire(run, "index backfill run")?));
-                    }
-                }
-                Some(Outcome::Failure(failure)) if !failure.error_code().is_empty() => {
-                    let row = failure.row.as_deref().map(|row| row.try_into().map(Iid)).transpose()
-                        .map_err(|_| invalid("A failed index section names no row"))?;
-                    failures.push((key, SectionFailure { code: Arc::from(failure.error_code()), row }));
-                }
-                _ => return Err(invalid("A published index backfill has no outcome")),
-            }
+            Self::append_backfill(backfill, &mut sections, &mut failures)?;
         }
         let last_written = descriptor.summary.as_ref().and_then(|summary| summary.positions.as_ref()).and_then(|positions| positions.last);
         Ok(Self { last_written, sections, failures })
+    }
+
+    fn parse_section(section: &catalog_pb::publication::IndexSection) -> Result<(([u8; 32], u64), PublishedObject)> {
+        let identity = section.identity.as_deref()
+            .filter(|bytes| trie_catalog_step::section_identity_len_valid(bytes.len()))
+            .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+            .ok_or_else(|| invalid("A published index section has no projection identity"))?;
+        let generation = section.generation.ok_or_else(|| invalid("A published index section has no generation"))?;
+        Ok(((identity, generation), PublishedObject::of(&section.object, "index section")?))
+    }
+
+    fn append_backfill(
+        backfill: &catalog_pb::publication::IndexBackfill,
+        sections: &mut Vec<(([u8; 32], u64), PublishedObject)>,
+        failures: &mut Vec<(([u8; 32], u64), SectionFailure)>,
+    ) -> Result<()> {
+        use catalog_pb::publication::index_backfill::Outcome;
+        let key = backfill.key()?;
+        match &backfill.outcome {
+            Some(Outcome::Runs(runs)) => {
+                for run in &runs.objects {
+                    sections.push((key, PublishedObject::from_wire(run, "index backfill run")?));
+                }
+                Ok(())
+            }
+            Some(Outcome::Failure(failure)) if !failure.error_code().is_empty() => {
+                let row = failure.row.as_deref().map(|row| row.try_into().map(Iid)).transpose()
+                    .map_err(|_| invalid("A failed index section names no row"))?;
+                failures.push((key, SectionFailure { code: Arc::from(failure.error_code()), row }));
+                Ok(())
+            }
+            _ => Err(invalid("A published index backfill has no outcome")),
+        }
     }
 }
 
 impl crate::PublishedUnitSet {
     /// The exact unit set `descriptor` names, `None` where it names none.
     pub(crate) fn of(descriptor: &catalog_pb::publication::File) -> Result<Option<Self>> {
-        match (&descriptor.unit_set, descriptor.unit_count) {
-            (Some(object), Some(count)) if count > 0 => Ok(Some(Self { object: PublishedObject::from_wire(object, "unit set")?, count })),
-            (None, None) => Ok(None),
-            _ => Err(invalid("A unit set requires an object and a positive unit count")),
+        match trie_catalog_step::unit_set_fields_valid(descriptor.unit_set.is_some(), descriptor.unit_count) {
+            trie_catalog_step::UnitSetVerdict::Present => {
+                let Some(object) = &descriptor.unit_set else { return Err(invalid("A unit set requires an object and a positive unit count")); };
+                let Some(count) = descriptor.unit_count else { return Err(invalid("A unit set requires an object and a positive unit count")); };
+                Ok(Some(Self { object: PublishedObject::from_wire(object, "unit set")?, count }))
+            }
+            trie_catalog_step::UnitSetVerdict::Absent => Ok(None),
+            trie_catalog_step::UnitSetVerdict::Invalid => Err(invalid("A unit set requires an object and a positive unit count")),
         }
     }
 }
@@ -179,8 +197,14 @@ impl PublishedObject {
 
     fn from_wire(object: &catalog_pb::publication::PhysicalObject, what: &str) -> Result<Self> {
         let name: ObjectName = object.name.clone().ok_or_else(|| invalid(format!("A published file has no {what} object")))?.try_into()?;
-        let sha256 = object.sha256.as_deref().map(<[u8; 32]>::try_from).transpose()
-            .map_err(|_| invalid(format!("A published file's {what} digest is not 32 bytes")))?;
+        let sha256 = object.sha256.as_deref()
+            .map(|bytes| {
+                if !trie_catalog_step::sha256_len_valid(bytes.len()) {
+                    return Err(invalid(format!("A published file's {what} digest is not 32 bytes")));
+                }
+                <[u8; 32]>::try_from(bytes).map_err(|_| invalid(format!("A published file's {what} digest is not 32 bytes")))
+            })
+            .transpose()?;
         let key = object_key(published_object_key(name)?)?;
         match object.sealed.as_ref().and_then(|sealed| sealed.overlay.as_ref()) {
             Some(overlay) => {
@@ -200,43 +224,49 @@ impl CatalogTrie {
     /// read under the descriptor's object names, and its derived files are its artefacts.
     pub fn published(descriptor: &catalog_pb::publication::File) -> Result<Self> {
         let key: TrieKey = descriptor.trie_key.as_deref().ok_or_else(|| invalid("A published file has no trie key"))?.parse()?;
-        let length = |object: &Option<catalog_pb::publication::PhysicalObject>| object.as_ref().and_then(|object| object.length);
-        let data_file_size = length(&descriptor.data).ok_or_else(|| invalid("A published file has no data length"))?;
-        let data_file_size = i64::try_from(data_file_size).map_err(|_| invalid("A published file's data length exceeds the trie size range"))?;
-        let metadata_file_size = length(&descriptor.metadata).filter(|size| *size > 0);
-        let run_index = descriptor.run_index.as_ref().map(RunIndexRef::from);
-        if let Some(index) = &run_index {
-            let size = metadata_file_size.ok_or_else(|| invalid("A published file with a run index has no metadata length"))?;
-            index.validate_length(size)?;
-        }
+        let data_file_size = descriptor.data.as_ref().and_then(|object| object.length)
+            .ok_or_else(|| invalid("A published file has no data length"))?;
+        let data_file_size = trie_catalog_step::data_size_i64(data_file_size)
+            .ok_or_else(|| invalid("A published file's data length exceeds the trie size range"))?;
+        let metadata_file_size = descriptor.metadata.as_ref().and_then(|object| object.length)
+            .and_then(trie_catalog_step::positive_metadata_size);
+        let run_index = Self::published_run_index(descriptor, metadata_file_size)?;
         let unit_set = crate::PublishedUnitSet::of(descriptor)?;
-        let derived = descriptor.artefacts.iter().map(|file| {
-            let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;
-            Ok((record, PublishedObject::of(&file.object, "derived")?))
-        }).collect::<Result<Vec<_>>>()?;
+        let derived = Self::published_derived(descriptor)?;
         let data = PublishedObject::of(&descriptor.data, "data")?;
         let metadata_file = PublishedObject::of(&descriptor.metadata, "metadata")?;
-        let owner_view = match &metadata_file.view {
-            Some(_) => OwnerView::Patched { metadata_key: metadata_file.key.to_string() },
-            None => OwnerView::Stored,
-        };
+        let owner_view = owner_view_of(&metadata_file);
         let sections = TrieSections::of(descriptor)?;
         let unit_filter = descriptor.unit_filter.as_deref().map(Arc::from);
         let iids = descriptor.summary.as_ref().map(catalog_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
         let metadata = descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone());
-        let data_format = metadata.as_ref().and_then(|meta| meta.data_format).map(|tag| {
-            use trie_pb::trie_metadata::Encoding;
-            match Encoding::try_from(tag) {
-                Ok(Encoding::ArrowIpc) => Ok(rtdb_format::DataFormat::ArrowIpc),
-                Ok(Encoding::Parquet) => Ok(rtdb_format::DataFormat::Parquet),
-                Err(_) => Err(invalid("Unknown published data format")),
-            }
-        }).transpose()?;
+        let data_format = published_data_format(metadata.as_ref())?;
         Ok(Self {
             key, data_file_size, data_format, metadata,
             metadata_file_size, run_index, data, metadata_file, owner_view, derived, sections, unit_filter, unit_set,
             first: None, fork_cap: None, iids, patched_by: crate::PatchedBy::new(),
         })
+    }
+
+    fn published_run_index(
+        descriptor: &catalog_pb::publication::File,
+        metadata_file_size: Option<u64>,
+    ) -> Result<Option<RunIndexRef>> {
+        let run_index = descriptor.run_index.as_ref().map(RunIndexRef::from);
+        if let Some(index) = &run_index {
+            let size = metadata_file_size.ok_or_else(|| invalid("A published file with a run index has no metadata length"))?;
+            index.validate_length(size)?;
+        }
+        Ok(run_index)
+    }
+
+    fn published_derived(
+        descriptor: &catalog_pb::publication::File,
+    ) -> Result<Vec<(trie_pb::ArtefactRecord, PublishedObject)>> {
+        descriptor.artefacts.iter().map(|file| {
+            let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;
+            Ok((record, PublishedObject::of(&file.object, "derived")?))
+        }).collect()
     }
 
     /// Materializes a [`crate::ColdRunEntry`] from a loaded [`crate::ColdManifest`] into a scan-ready [`CatalogTrie`],
@@ -247,57 +277,17 @@ impl CatalogTrie {
         fork_cap: Option<ForkCap>,
     ) -> Result<Self> {
         entry.validate()?;
-        let data_file_size = i64::try_from(entry.byte_len)
-            .map_err(|_| invalid("A cold run's data length exceeds the trie size range"))?;
-        let data_name = crate::cold_manifest::ColdRunEntry::synthetic_object_name(
-            &entry.data_key,
-            entry.trie_key.through().0,
-        );
-        let (view, data_format) = match &entry.source {
-            Some(source) => {
-                let trie = Self::published(&source.file()?)?;
-                (trie.data.view, trie.data_format)
-            }
-            None => (None, None),
-        };
-        let (data_key, data_view, data_expected) = match view {
-            Some(view) => {
-                let view_key = view
-                    .key()
-                    .map_err(|error| invalid(format!("A cold run's page view is malformed: {error}")))?;
-                (view_key, Some(view), None)
-            }
-            None => (
-                entry.data_key.clone(),
-                None,
-                entry.data_sha256.map(|sha256| ExpectedObject { sha256, length: Some(entry.byte_len) }),
-            ),
-        };
-        let data = PublishedObject {
-            name: data_name,
-            key: data_key,
-            view: data_view,
-            expected: data_expected,
-        };
-        let meta_name = crate::cold_manifest::ColdRunEntry::synthetic_object_name(
-            &entry.meta_key,
-            entry.trie_key.through().0,
-        );
-        let metadata_file = PublishedObject {
-            name: meta_name,
-            key: entry.meta_key.clone(),
-            view: None,
-            expected: entry.meta_sha256.map(|sha256| ExpectedObject {
-                sha256,
-                length: entry.meta_byte_len,
-            }),
-        };
+        let data_file_size = trie_catalog_step::data_size_i64(entry.byte_len)
+            .ok_or_else(|| invalid("A cold run's data length exceeds the trie size range"))?;
+        let (view, data_format) = Self::cold_entry_source(entry)?;
+        let data = Self::cold_entry_data_object(entry, view)?;
+        let metadata_file = Self::cold_entry_meta_object(entry);
         Ok(Self {
             key: entry.trie_key.clone(),
             data_file_size,
             data_format,
             metadata: None,
-            metadata_file_size: entry.meta_byte_len.filter(|size| *size > 0),
+            metadata_file_size: entry.meta_byte_len.and_then(trie_catalog_step::positive_metadata_size),
             run_index: None,
             data,
             metadata_file,
@@ -311,6 +301,57 @@ impl CatalogTrie {
             iids: entry.iids,
             patched_by: crate::PatchedBy::new(),
         })
+    }
+
+    fn cold_entry_source(
+        entry: &crate::cold_manifest::ColdRunEntry,
+    ) -> Result<(Option<rtdb_unit_store::page_view::PageView>, Option<rtdb_format::DataFormat>)> {
+        match &entry.source {
+            Some(source) => {
+                let trie = Self::published(&source.file()?)?;
+                Ok((trie.data.view, trie.data_format))
+            }
+            None => Ok((None, None)),
+        }
+    }
+
+    fn cold_entry_data_object(
+        entry: &crate::cold_manifest::ColdRunEntry,
+        view: Option<rtdb_unit_store::page_view::PageView>,
+    ) -> Result<PublishedObject> {
+        let name = crate::cold_manifest::ColdRunEntry::synthetic_object_name(
+            &entry.data_key,
+            entry.trie_key.through().0,
+        );
+        let (key, view, expected) = match view {
+            Some(view) => {
+                let view_key = view.key()
+                    .map_err(|error| invalid(format!("A cold run's page view is malformed: {error}")))?;
+                (view_key, Some(view), None)
+            }
+            None => (
+                entry.data_key.clone(),
+                None,
+                entry.data_sha256.map(|sha256| ExpectedObject { sha256, length: Some(entry.byte_len) }),
+            ),
+        };
+        Ok(PublishedObject { name, key, view, expected })
+    }
+
+    fn cold_entry_meta_object(entry: &crate::cold_manifest::ColdRunEntry) -> PublishedObject {
+        let name = crate::cold_manifest::ColdRunEntry::synthetic_object_name(
+            &entry.meta_key,
+            entry.trie_key.through().0,
+        );
+        PublishedObject {
+            name,
+            key: entry.meta_key.clone(),
+            view: None,
+            expected: entry.meta_sha256.map(|sha256| ExpectedObject {
+                sha256,
+                length: entry.meta_byte_len,
+            }),
+        }
     }
 
     /// This trie with the lowest position whose rows it holds.
@@ -351,15 +392,19 @@ impl CatalogTrie {
 
     /// [`TrieKey::may_hold_at`] for this file as it is read. A cap hides versions that closed rows of the file, and the date
     /// counts them, so a file under a cap may hold a current version whatever its date.
-    pub fn may_hold_at(&self, floor: Timestamp) -> bool { self.fork_cap.is_some() || self.key.may_hold_at(floor) }
+    pub fn may_hold_at(&self, floor: Timestamp) -> bool {
+        trie_catalog_step::may_hold_under_cap(self.fork_cap.is_some(), self.key.may_hold_at(floor))
+    }
 
     /// [`TrieKey::current_until`] for this file as it is read: unknown under a cap.
-    pub fn bounding_recency(&self) -> Option<Timestamp> { self.fork_cap.is_none().then(|| self.key.current_until()) }
+    pub fn bounding_recency(&self) -> Option<Timestamp> {
+        trie_catalog_step::cap_allows_key_bounds(self.fork_cap.is_some()).then(|| self.key.current_until())
+    }
 
     /// The last position whose rows this file holds in the history that reads it. Unknown for a file that a fork or a
     /// restore reads under a cap: its key counts the positions of another history.
     pub fn written_through(&self) -> Option<Version> {
-        self.fork_cap.is_none().then(|| self.key.through())
+        trie_catalog_step::cap_allows_key_bounds(self.fork_cap.is_some()).then(|| self.key.through())
     }
 
     /// This trie read under a fork's cap.
@@ -389,7 +434,7 @@ impl CatalogTrie {
 
     /// Whether the file may hold rows of a position in the nonempty interval `(after, upper]`.
     pub fn covers(&self, after: Version, upper: Version) -> bool {
-        after < upper && self.key.through() > after && self.first.is_none_or(|first| first <= upper)
+        trie_catalog_step::trie_covers_interval(after.0, upper.0, self.key.through().0, self.first.map(|v| v.0))
     }
 
     /// The store key of this trie's data file.
@@ -415,8 +460,10 @@ impl CatalogTrie {
     /// The intrinsic derived file matching the descriptor by kind and format generation.
     pub fn intrinsic_artefact(&self, descriptor: crate::derived::KindDescriptor) -> Option<&(trie_pb::ArtefactRecord, PublishedObject)> {
         self.derived.iter().find(|(record, _)| {
-            record.kind() == descriptor.id.as_str()
-                && record.typed_format_generation() == Some(descriptor.format)
+            trie_catalog_step::artefact_matches_intrinsic(
+                record.kind() == descriptor.id.as_str(),
+                record.typed_format_generation() == Some(descriptor.format),
+            )
         })
     }
 
@@ -431,17 +478,20 @@ impl CatalogTrie {
         format: rtdb_format::derived::FormatGeneration,
     ) -> bool {
         self.derived.iter().any(|(record, _)| {
-            record.kind() == kind.as_str()
-                && record.typed_format_generation() == Some(format)
-                && record.typed_owner_view() == self.owner_view
-                && match origin {
-                    rtdb_format::derived::DerivedOrigin::Intrinsic => {
-                        record.definition_ordinal() == rtdb_format::table_keys::BUILT_IN_ARTEFACT_ORDINAL
-                    }
-                    rtdb_format::derived::DerivedOrigin::Declared { generation } => {
-                        record.definition_version() == generation as i64
-                    }
+            let origin_eq = match origin {
+                rtdb_format::derived::DerivedOrigin::Intrinsic => {
+                    record.definition_ordinal() == rtdb_format::table_keys::BUILT_IN_ARTEFACT_ORDINAL
                 }
+                rtdb_format::derived::DerivedOrigin::Declared { generation } => {
+                    record.definition_version() == generation as i64
+                }
+            };
+            trie_catalog_step::derived_covers_record(
+                record.kind() == kind.as_str(),
+                record.typed_format_generation() == Some(format),
+                record.typed_owner_view() == self.owner_view,
+                origin_eq,
+            )
         })
     }
 }
@@ -503,7 +553,7 @@ impl TrieCatalog {
             let position = trie.key.position();
             match state.tries.entry(position) {
                 Entry::Vacant(slot) => {
-                    state.capped += usize::from(trie.fork_cap.is_some());
+                    state.capped = trie_catalog_step::capped_increment(state.capped, trie.fork_cap.is_some());
                     slot.insert(trie);
                 }
                 Entry::Occupied(_) => return Err(invalid(format!("Two live files share the trie position of {}", trie.key))),
@@ -534,7 +584,7 @@ impl TrieCatalog {
         let mut next = self.clone();
         let mut state = next.tables.get(&table).map(|existing| (**existing).clone()).unwrap_or_default();
         state.cold = cold;
-        if state.tries.is_empty() && state.cold.is_empty() {
+        if trie_catalog_step::table_entry_empty(state.tries.is_empty(), state.cold.is_empty()) {
             next.tables.remove(&table);
         } else {
             next.tables.insert(table, Arc::new(state));
@@ -551,32 +601,46 @@ impl TrieCatalog {
             cold.validate()?;
         }
         let mut next = self.clone();
-        let existing_tables: Vec<TableRef> = next.tables.keys().cloned().collect();
-        for table in existing_tables {
-            if !archives.contains_key(&table)
-                && let Some(held) = next.tables.get(&table).filter(|state| !state.cold.is_empty())
-            {
-                let mut state = (**held).clone();
-                state.cold = crate::cold_manifest::ColdArchiveRoot::default();
-                if state.tries.is_empty() {
-                    next.tables.remove(&table);
-                } else {
-                    next.tables.insert(table, Arc::new(state));
-                }
-            }
-        }
-        for (table, cold) in archives {
-            if cold.is_empty() {
-                continue;
-            }
-            if next.tables.get(table).is_some_and(|state| state.cold == *cold) {
-                continue;
-            }
-            let mut state = next.tables.get(table).map(|existing| (**existing).clone()).unwrap_or_default();
-            state.cold = cold.clone();
-            next.tables.insert(table.clone(), Arc::new(state));
-        }
+        next.clear_absent_cold_archives(archives);
+        next.upsert_cold_archives(archives);
         Ok(next)
+    }
+
+    fn clear_absent_cold_archives(
+        &mut self,
+        archives: &BTreeMap<TableRef, crate::cold_manifest::ColdArchiveRoot>,
+    ) {
+        let existing_tables: Vec<TableRef> = self.tables.keys().cloned().collect();
+        for table in existing_tables {
+            if !archives.contains_key(&table) {
+                self.clear_table_cold_archive(&table);
+            }
+        }
+    }
+
+    fn clear_table_cold_archive(&mut self, table: &TableRef) {
+        let Some(held) = self.tables.get(table).filter(|state| !state.cold.is_empty()) else { return; };
+        let mut state = (**held).clone();
+        state.cold = crate::cold_manifest::ColdArchiveRoot::default();
+        if trie_catalog_step::table_entry_empty(state.tries.is_empty(), true) {
+            self.tables.remove(table);
+        } else {
+            self.tables.insert(table.clone(), Arc::new(state));
+        }
+    }
+
+    fn upsert_cold_archives(
+        &mut self,
+        archives: &BTreeMap<TableRef, crate::cold_manifest::ColdArchiveRoot>,
+    ) {
+        for (table, cold) in archives {
+            if cold.is_empty() || self.tables.get(table).is_some_and(|state| state.cold == *cold) {
+                continue;
+            }
+            let mut state = self.tables.get(table).map(|existing| (**existing).clone()).unwrap_or_default();
+            state.cold = cold.clone();
+            self.tables.insert(table.clone(), Arc::new(state));
+        }
     }
 
     /// Atomically offloads aged historical (`r<date>`, level > 0) runs out of `table`'s hot `CatalogTrie`
@@ -596,31 +660,7 @@ impl TrieCatalog {
         };
         let mut state = (**existing).clone();
         for entry in &manifest.entries {
-            if entry.trie_key.level() <= 0 || entry.trie_key.recency().is_none() {
-                return Err(Anomaly::from_code(
-                    crate::errors::COLD_MANIFEST,
-                    format!("Only aged historical r<date> runs may offload to cold manifests: {}", entry.trie_key),
-                ));
-            }
-            let position = entry.trie_key.position();
-            let Some(removed) = state.tries.remove(&position) else {
-                return Err(Anomaly::from_code(
-                    crate::errors::COLD_MANIFEST,
-                    format!("Hot trie {} is not live in table {table}", entry.trie_key),
-                ));
-            };
-            if removed.key != entry.trie_key {
-                return Err(Anomaly::from_code(
-                    crate::errors::COLD_MANIFEST,
-                    format!(
-                        "Hot trie epoch mismatch for {}: expected {}, found {}",
-                        table, entry.trie_key, removed.key,
-                    ),
-                ));
-            }
-            if removed.fork_cap.is_some() {
-                state.capped = state.capped.saturating_sub(1);
-            }
+            remove_offloaded_hot_trie(table, entry, &mut state)?;
         }
         let summary = manifest.summary(manifest_key)?;
         state.cold.push_summary(summary.clone())?;
@@ -676,6 +716,52 @@ impl TrieCatalog {
     pub fn has_current_tries(&self, table: &TableRef) -> bool {
         self.tables.get(table).is_some_and(|table| !table.tries.is_empty())
     }
+}
+
+fn owner_view_of(metadata_file: &PublishedObject) -> OwnerView {
+    match &metadata_file.view {
+        Some(_) => OwnerView::Patched { metadata_key: metadata_file.key.to_string() },
+        None => OwnerView::Stored,
+    }
+}
+
+fn published_data_format(metadata: Option<&trie_pb::TrieMetadata>) -> Result<Option<rtdb_format::DataFormat>> {
+    metadata.and_then(|meta| meta.data_format).map(|tag| {
+        use trie_pb::trie_metadata::Encoding;
+        match Encoding::try_from(tag) {
+            Ok(Encoding::ArrowIpc) => Ok(rtdb_format::DataFormat::ArrowIpc),
+            Ok(Encoding::Parquet) => Ok(rtdb_format::DataFormat::Parquet),
+            Err(_) => Err(invalid("Unknown published data format")),
+        }
+    }).transpose()
+}
+
+fn remove_offloaded_hot_trie(
+    table: &TableRef,
+    entry: &crate::cold_manifest::ColdRunEntry,
+    state: &mut TableTries,
+) -> Result<()> {
+    if !trie_catalog_step::offload_key_eligible(entry.trie_key.level(), entry.trie_key.recency().is_some()) {
+        return Err(Anomaly::from_code(
+            crate::errors::COLD_MANIFEST,
+            format!("Only aged historical r<date> runs may offload to cold manifests: {}", entry.trie_key),
+        ));
+    }
+    let position = entry.trie_key.position();
+    let Some(removed) = state.tries.remove(&position) else {
+        return Err(Anomaly::from_code(
+            crate::errors::COLD_MANIFEST,
+            format!("Hot trie {} is not live in table {table}", entry.trie_key),
+        ));
+    };
+    if removed.key != entry.trie_key {
+        return Err(Anomaly::from_code(
+            crate::errors::COLD_MANIFEST,
+            format!("Hot trie epoch mismatch for {}: expected {}, found {}", table, entry.trie_key, removed.key),
+        ));
+    }
+    state.capped = trie_catalog_step::capped_decrement(state.capped, removed.fork_cap.is_some());
+    Ok(())
 }
 
 fn object_key(key: String) -> Result<ObjectKey> {

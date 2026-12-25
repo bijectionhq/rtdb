@@ -1572,6 +1572,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "fold_row_delta_negative_reports_overflow": {
+      "defect": "Return Overflow instead of NegativeDelta when delta < 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "find": "        RowDeltaOutcome::NegativeDelta\n",
+          "replace": "        RowDeltaOutcome::Overflow\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/registry/registry_step.rs",
+          "function": "fold_row_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "gossip_parent_drops_non_root_parent": {
+      "defect": "Return None after the proof block when slot >= refreshers.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "find": "        Some(diff / fanout)\n",
+          "replace": "        let _ = diff / fanout;\n        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
+          "function": "gossip_parent_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

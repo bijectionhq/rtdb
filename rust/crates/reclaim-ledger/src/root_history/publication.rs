@@ -8,14 +8,14 @@ use logkeeper_contract::digest_eq;
 use crate::collection::RegisteredRoot;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::register::RegisteredRoot;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::search::probes;
 
 pub(super) type Publication = (u64, RegisteredRoot);
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn ordered(s: Seq<Publication>) -> bool {
     &&& forall|i: int| 0 <= i < s.len() ==> #[trigger] s[i].0 > s[i].1.0
@@ -174,10 +174,10 @@ proof fn read(s: Seq<Publication>, cut: u64, n: int)
 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == entry.0))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == entry.0))]
 fn position(entry: &Publication) -> u64 { entry.0 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ordered(entries@),
     ensures
         partition(entries@, cut, out as int),
@@ -186,14 +186,14 @@ fn position(entry: &Publication) -> u64 { entry.0 }
 ))]
 fn past(
     entries: &[Publication], cut: u64,
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))] inspected: &mut Ghost<nat>,
+    #[cfg(verus_keep_ghost)] inspected: &mut Ghost<nat>,
 ) -> usize {
     let end = super::search::past(
         entries, cut, position,
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] verus_exec_expr! { Ghost(|p: Publication| p.0) },
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] inspected,
+        #[cfg(verus_keep_ghost)] verus_exec_expr! { Ghost(|p: Publication| p.0) },
+        #[cfg(verus_keep_ghost)] inspected,
     );
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert(partition(entries@, cut, end as int));
         if cut == 0 && end > 0 { assert(entries@[0].0 > 0); }
@@ -201,22 +201,22 @@ fn past(
     end
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ordered(entries@),
     ensures
         stored(out, cut),
         forall|p: Publication| #[trigger] observes(entries@, cut, p) == (out == Some(p)),
 ))]
 pub(super) fn latest(entries: &[Publication], cut: u64) -> Option<Publication> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     let mut inspected = verus_exec_expr! { Ghost(0nat) };
-    let end = past(entries, cut, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    let end = past(entries, cut, #[cfg(verus_keep_ghost)] &mut inspected);
+    #[cfg(verus_keep_ghost)]
     proof! { read(entries@, cut, end as int); }
     if end == 0 { None } else { Some(entries[end - 1]) }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires ordered(old(entries)@),
     ensures
         ordered(final(entries)@),
@@ -225,16 +225,16 @@ pub(super) fn latest(entries: &[Publication], cut: u64) -> Option<Publication> {
         final(entries)@.len() <= old(entries)@.len(),
 ))]
 pub(super) fn trim(entries: &mut Vec<Publication>, floor: u64) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     let mut inspected = verus_exec_expr! { Ghost(0nat) };
     let first = floor.saturating_sub(1);
-    let end = past(entries, first, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected);
+    let end = past(entries, first, #[cfg(verus_keep_ghost)] &mut inspected);
     // Keep the publication seen at the opening even if more arrived later.
     if end > 1 {
         entries.copy_within(end - 1.., 0);
         entries.truncate(entries.len() - (end - 1));
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         let k = if end > 0 { end - 1 } else { 0int };
         assert(entries@ =~= old(entries)@.skip(k));
@@ -242,7 +242,7 @@ pub(super) fn trim(entries: &mut Vec<Publication>, floor: u64) {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (tip(entries@) == Some(wanted)),
 ))]
 pub(super) fn refers_to(entries: &[Publication], wanted: Publication) -> bool {
@@ -251,7 +251,7 @@ pub(super) fn refers_to(entries: &[Publication], wanted: Publication) -> bool {
     previous.0 == wanted.0 && previous.1.0 == wanted.1.0 && digest_eq(&previous.1.1, &wanted.1.1)
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ordered(old(entries)@),
     ensures
         out == admit(old(entries)@, entry),
@@ -263,13 +263,13 @@ pub(super) fn record(entries: &mut Vec<Publication>, entry: Publication) -> bool
     if entry.0 <= entry.1.0 || (!entries.is_empty() && entry.0 <= entries[entries.len() - 1].0) {
         return false;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { remains_ordered(entries@, entry); }
     entries.push(entry);
     true
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out.is_some() == stored(entry, through),
         out matches Some(history) ==> ordered(history@) && tip(history@) == entry && history@.len() <= 1,

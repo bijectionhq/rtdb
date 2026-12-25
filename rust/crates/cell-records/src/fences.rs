@@ -7,6 +7,8 @@ pub mod set_aside;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fences_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mark_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
@@ -80,12 +82,15 @@ const ENROLLMENT_PAGE_SIZE: usize = 128;
 const ENSURE_ATTEMPTS: usize = 3;
 
 fn parse_namespace(text: &str) -> Option<FenceNamespace> {
+    if !fences_step::namespace_hex_len_valid(text.len()) {
+        return None;
+    }
     let mut bytes = [0; 32];
     for (index, byte) in bytes.iter_mut().enumerate() {
         let start = 2 * index;
         *byte = u8::from_str_radix(text.get(start..start + 2)?, 16).ok()?;
     }
-    (hex_bytes(&bytes) == text).then_some(FenceNamespace(bytes))
+    fences_step::namespace_hex_roundtrip_matches(hex_bytes(&bytes) == text).then_some(FenceNamespace(bytes))
 }
 
 /// A passive directory over the cell's conditional register store.
@@ -197,10 +202,11 @@ impl FenceEnrollments {
             let (page, next) = self.store.scan_page(&prefix, after, 128).await?;
             walk.advance(next, None).map_err(|_| registers_unavailable())?;
             for key in page {
-                if let Some(held) = self.store.read(&key).await?
-                    && !matches!(held.value, HeldEnrollment::Entry { rebuild: Some(active), .. } if active == rebuild)
-                {
-                    preceding.push(held.tag);
+                if let Some(held) = self.store.read(&key).await? {
+                    let is_active = matches!(held.value, HeldEnrollment::Entry { rebuild: Some(active), .. } if active == rebuild);
+                    if fences_step::preceding_entry_removable(is_active) {
+                        preceding.push(held.tag);
+                    }
                 }
             }
         }
@@ -239,6 +245,40 @@ impl FenceEnrollments {
         ensure(&self.disposal_index, &key, &()).await
     }
 
+    async fn backfill_disposal_page(&self, prefix: &rtdb_store::register::RegisterPrefix, page: Vec<RegisterKey>) -> Result<()> {
+        for key in page {
+            let (namespace, enrollment) = key.as_str().strip_prefix(prefix.as_str())
+                .and_then(|suffix| suffix.split_once('/')).ok_or_else(invalid_record)?;
+            if fences_step::disposal_entry_skipped(namespace == ENROLLMENTS_BY_DATABASE) { continue; }
+            let namespace = parse_namespace(namespace).ok_or_else(invalid_record)?;
+            let enrollment = FenceEnrollment::parse(enrollment).ok_or_else(invalid_record)?;
+            self.index(namespace, enrollment).await?;
+        }
+        Ok(())
+    }
+
+    fn cutover_continuation<'a>(
+        progress: &'a rtdb_store::register::Observed<EnrollmentCutover>, scanned: &mut BTreeSet<String>,
+    ) -> Result<Option<Option<&'a ListContinuation>>> {
+        let kind = match progress.value() {
+            Some(EnrollmentCutover::Complete) => fences_step::CutoverKind::Complete,
+            Some(EnrollmentCutover::Scanning(_)) => fences_step::CutoverKind::Scanning,
+            Some(EnrollmentCutover::RestartBackfill(_)) | None => fences_step::CutoverKind::RestartOrNone,
+        };
+        let continuation = match (fences_step::disposal_cutover_action(kind), progress.value()) {
+            (fences_step::CutoverAction::Done, _) => return Ok(None),
+            (fences_step::CutoverAction::ResumeFromCursor, Some(EnrollmentCutover::Scanning(next))) => Some(next),
+            _ => None,
+        };
+        // Another worker can win the checkpoint CAS. Track the inputs actually scanned here.
+        if let Some(cursor) = continuation {
+            if fences_step::disposal_cursor_cycle_detected(scanned.insert(cursor.as_str().to_owned())) {
+                return Err(registers_unavailable());
+            }
+        }
+        Ok(Some(continuation))
+    }
+
     /// The first disposal after upgrade backfills the durable directory before collecting any enrollment.
     /// New enrollments publish the disposal key first, including entries inserted behind the cutover scan's cursor.
     async fn complete_disposal_index(&self) -> Result<()> {
@@ -247,33 +287,22 @@ impl FenceEnrollments {
         let mut scanned = BTreeSet::new();
         loop {
             let progress = self.cutover.observe(&cursor).await.map_err(read_error)?;
-            let continuation = match progress.value() {
-                Some(EnrollmentCutover::Complete) => return Ok(()),
-                Some(EnrollmentCutover::Scanning(next)) => Some(next),
-                Some(EnrollmentCutover::RestartBackfill(_)) | None => None,
-            };
-            // Another worker can win the checkpoint CAS. Track the inputs actually scanned here.
-            if let Some(cursor) = continuation
-                && !scanned.insert(cursor.as_str().to_owned())
-            {
-                return Err(registers_unavailable());
-            }
+            let Some(continuation) = Self::cutover_continuation(&progress, &mut scanned)? else { return Ok(()); };
             let (page, next) = self.store.scan_page(&prefix, continuation, ENROLLMENT_PAGE_SIZE).await.map_err(read_error)?;
-            if next.as_ref().is_some_and(|cursor| scanned.contains(cursor.as_str())) {
+            let seen = next.as_ref().is_some_and(|c| scanned.contains(c.as_str()));
+            if fences_step::disposal_next_cursor_seen(next.is_some(), seen) {
                 return Err(registers_unavailable());
             }
-            for key in page {
-                let (namespace, enrollment) = key.as_str().strip_prefix(prefix.as_str())
-                    .and_then(|suffix| suffix.split_once('/')).ok_or_else(invalid_record)?;
-                if namespace == ENROLLMENTS_BY_DATABASE { continue; }
-                let namespace = parse_namespace(namespace).ok_or_else(invalid_record)?;
-                let enrollment = FenceEnrollment::parse(enrollment).ok_or_else(invalid_record)?;
-                self.index(namespace, enrollment).await?;
+            self.backfill_disposal_page(&prefix, page).await?;
+            let has_next = next.is_some();
+            let next_state = match next {
+                Some(next) => EnrollmentCutover::Scanning(next),
+                None => EnrollmentCutover::Complete,
+            };
+            let advanced = self.cutover.replace_observed(&progress, &next_state).await.map_err(write_error)?;
+            if fences_step::disposal_cutover_finished(has_next, matches!(advanced, CasOutcome::Applied(_))) {
+                return Ok(());
             }
-            let next = next.map_or(EnrollmentCutover::Complete, EnrollmentCutover::Scanning);
-            let done = matches!(next, EnrollmentCutover::Complete);
-            let advanced = self.cutover.replace_observed(&progress, &next).await.map_err(write_error)?;
-            if done && matches!(advanced, CasOutcome::Applied(_)) { return Ok(()); }
         }
     }
 
@@ -308,7 +337,7 @@ pub fn require_move_cell(from: &str, to: &str, floors: &FenceRegister) -> Result
 
 fn parse_database(text: &str) -> Option<DatabaseId> {
     let id = DatabaseId::from_uuid(Uuid::parse_str(text).ok()?);
-    (id.hex() == text).then_some(id)
+    fences_step::database_hex_roundtrip_matches(id.hex() == text).then_some(id)
 }
 
 #[derive(Clone, Debug)]
@@ -415,9 +444,9 @@ impl FenceLineages {
         let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         let lineage = self.store.read(&key).await.map_err(read_error)?
             .ok_or_else(registers_unavailable)?;
-        if self.require_available(namespace).await? != held
-            || self.require_installed_or_unseen(namespace).await? != installed
-        {
+        let avail_eq = self.require_available(namespace).await? == held;
+        let install_eq = self.require_installed_or_unseen(namespace).await? == installed;
+        if !fences_step::current_read_consistent(avail_eq, install_eq) {
             return Err(registers_unavailable());
         }
         lineage.value.stamp()
@@ -429,11 +458,16 @@ impl FenceLineages {
 
     async fn require_installed_or_unseen(&self, namespace: FenceNamespace) -> Result<Option<Tag>> {
         let key = self.installation_key(namespace)?;
-        match self.installs.read(&key).await.map_err(read_error)? {
-            Some(Tagged { value: InstallationState::Installed, tag }) => Ok(Some(tag)),
-            None => Ok(None),
-            Some(_) => Err(registers_unavailable()),
+        let observed = self.installs.read(&key).await.map_err(read_error)?;
+        let kind = match &observed {
+            Some(Tagged { value: InstallationState::Installed, .. }) => fences_step::InstallRecordKind::Installed,
+            None => fences_step::InstallRecordKind::Missing,
+            Some(Tagged { value: InstallationState::Installing { .. }, .. }) => fences_step::InstallRecordKind::Installing,
+        };
+        if !fences_step::install_record_admitted(kind) {
+            return Err(registers_unavailable());
         }
+        Ok(observed.map(|tagged| tagged.tag))
     }
 
     /// Records the installation of a rebuilt lineage, over an installation left pending or none. An installer that read
@@ -470,18 +504,9 @@ impl FenceLineages {
                 && self.store.read(&key).await.map_err(read_error)?.is_some();
             match install_step(held, registered) {
                 InstallStep::Answer => return self.current(namespace).await,
-                InstallStep::Settle => {
-                    self.settle_installation(namespace).await?;
-                    *wrote = true;
-                }
-                InstallStep::Propose => {
-                    self.installs.replace_observed(&read, &InstallationState::Installing { first }).await.map_err(write_error)?;
-                    *wrote = true;
-                }
-                InstallStep::Create => {
-                    self.create_first(&key, first).await?;
-                    *wrote = true;
-                }
+                InstallStep::Settle => { self.settle_installation(namespace).await?; *wrote = true; }
+                InstallStep::Propose => { self.installs.replace_observed(&read, &InstallationState::Installing { first }).await.map_err(write_error)?; *wrote = true; }
+                InstallStep::Create => { self.create_first(&key, first).await?; *wrote = true; }
             }
         }
     }
@@ -512,15 +537,24 @@ impl FenceLineages {
         swapped.map_err(|error| if wrote { after_write(error) } else { error })
     }
 
+    async fn maybe_install_first(
+        &self, namespace: FenceNamespace, proposal: &FenceLineageProposal, authority: FenceSwapAuthority<'_>, wrote: &mut bool,
+    ) -> Result<()> {
+        if fences_step::swap_needs_initial_install(
+            matches!(authority, FenceSwapAuthority::Installation(_)),
+            proposal.next == FenceLineage::first(proposal.next.ledger),
+            proposal.sealed_ids.is_empty(),
+            proposal.sealed_below == proposal.next,
+        ) {
+            self.install(namespace, proposal.next, wrote).await?;
+        }
+        Ok(())
+    }
+
     async fn swap_once(
         &self, namespace: FenceNamespace, proposal: &FenceLineageProposal, authority: FenceSwapAuthority<'_>, wrote: &mut bool,
     ) -> Result<FenceLineageSwap> {
-        if matches!(authority, FenceSwapAuthority::Installation(_))
-            && proposal.next == FenceLineage::first(proposal.next.ledger)
-            && proposal.sealed_ids.is_empty() && proposal.sealed_below == proposal.next
-        {
-            self.install(namespace, proposal.next, wrote).await?;
-        }
+        self.maybe_install_first(namespace, proposal, authority, wrote).await?;
         let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         loop {
             let current = self.current(namespace).await?;
@@ -565,14 +599,16 @@ fn successor(current: &LineageStamp, proposal: &FenceLineageProposal) -> Result<
     let previous = current.issuer().lineage;
     let mut sealed_ids = current.sealed_ids().clone();
     sealed_ids.extend(&proposal.sealed_ids);
-    let sealed_below = if previous.ledger == proposal.next.ledger {
-        if proposal.sealed_below.ledger != previous.ledger {
-            return Err(invalid_proposal());
+    let sealed_below = match fences_step::successor_sealed_below_action(
+        previous.ledger == proposal.next.ledger,
+        proposal.sealed_below.ledger == previous.ledger,
+    ) {
+        fences_step::SealedBelowAction::Invalid => return Err(invalid_proposal()),
+        fences_step::SealedBelowAction::MaxCurrentAndProposal => current.sealed_below().max(proposal.sealed_below),
+        fences_step::SealedBelowAction::InsertPrevAndUseProposal => {
+            sealed_ids.insert(previous.ledger);
+            proposal.sealed_below
         }
-        current.sealed_below().max(proposal.sealed_below)
-    } else {
-        sealed_ids.insert(previous.ledger);
-        proposal.sealed_below
     };
     let generation = current.issuer().generation.get().checked_add(1)
         .and_then(NonZeroU64::new).ok_or_else(|| {
@@ -632,7 +668,11 @@ fn tell(error: Anomaly, asked: Asked, wrote: bool) -> Anomaly {
 /// The error of an enrollment to a caller that enrolls before it writes anything of its own. That write did not happen, and
 /// will not. An enrollment that stands without it only lists a database for the next census and for its disposal.
 fn before_own_write(error: Anomaly) -> Anomaly {
-    if error.effect() == OutcomeEffect::MayHaveApplied { registers_unavailable() } else { error }
+    if fences_step::before_own_write_maps_unavailable(error.effect() == OutcomeEffect::MayHaveApplied) {
+        registers_unavailable()
+    } else {
+        error
+    }
 }
 
 fn unanswered(key: &RegisterKey) -> Anomaly {
@@ -653,21 +693,39 @@ async fn change<T: Serialize + DeserializeOwned>(
     }
 }
 
+fn ensure_outcome_kind<T>(exchanged: &Exchanged<T, ()>) -> fences_step::ExchangeKind {
+    match exchanged {
+        Exchanged::Written(_) | Exchanged::Kept(_) => fences_step::ExchangeKind::WrittenOrKept,
+        Exchanged::Unsettled => fences_step::ExchangeKind::Unsettled,
+        Exchanged::Refused(()) | Exchanged::Contended => fences_step::ExchangeKind::RefusedOrContended,
+    }
+}
+
+fn ensure_error(key: &RegisterKey, wrote: bool) -> Anomaly {
+    if wrote { unanswered(key) } else { registers_unavailable() }
+}
+
 /// Creates the register unless it stands. Whoever made it, it says the same, so a creation without an answer goes out again.
 async fn ensure<T: Clone + Serialize + DeserializeOwned>(register: &Register<T>, key: &RegisterKey, value: &T) -> Result<()> {
     let mut wrote = false;
     for _ in 0..ENSURE_ATTEMPTS {
-        let ended = register.exchange(key, Attempts::Unbounded, |held| match held {
-            Some(_) => Ruling::<T, ()>::Keep,
-            None => Ruling::Write(value.clone()),
-        }).await;
-        match ended.map_err(|error| if wrote { after_write(error) } else { read_error(error) })? {
-            Exchanged::Written(_) | Exchanged::Kept(_) => return Ok(()),
-            Exchanged::Unsettled => wrote = true,
-            Exchanged::Refused(()) | Exchanged::Contended => break,
+        match ensure_once(register, key, value, wrote).await? {
+            fences_step::EnsureStep::Done => return Ok(()),
+            fences_step::EnsureStep::RetryMarkedWrote => wrote = true,
+            fences_step::EnsureStep::StopFail { wrote: w } => return Err(ensure_error(key, w)),
         }
     }
-    Err(if wrote { unanswered(key) } else { registers_unavailable() })
+    Err(ensure_error(key, wrote))
+}
+
+async fn ensure_once<T: Clone + Serialize + DeserializeOwned>(
+    register: &Register<T>, key: &RegisterKey, value: &T, wrote: bool,
+) -> Result<fences_step::EnsureStep> {
+    let ended = register.exchange(key, Attempts::Unbounded, |held| match held {
+        Some(_) => Ruling::<T, ()>::Keep,
+        None => Ruling::Write(value.clone()),
+    }).await.map_err(|error| if wrote { after_write(error) } else { read_error(error) })?;
+    Ok(fences_step::ensure_exchange_step(ensure_outcome_kind(&ended), wrote))
 }
 
 #[cfg(test)]

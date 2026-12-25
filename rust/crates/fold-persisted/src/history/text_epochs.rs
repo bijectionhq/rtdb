@@ -16,6 +16,8 @@ use crate::{proto, schemas::{TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME}
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_path;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod text_epochs_step;
 
 use erase_path::{ErasePath, InheritedPath, erase_path, inherited_erase_path, kept_in_shares, same_place};
 
@@ -102,8 +104,8 @@ impl InheritedEraseMarks {
     }
 
     pub(crate) fn within_prefix(&self, through: u64) -> bool {
-        self.through.is_none_or(|mark| mark.version <= through)
-            && self.exact.iter().all(|mark| mark.version <= through)
+        self.through.is_none_or(|mark| text_epochs_step::mark_within_prefix(mark.version, through))
+            && self.exact.iter().all(|mark| text_epochs_step::mark_within_prefix(mark.version, through))
     }
 }
 
@@ -137,7 +139,9 @@ pub(crate) struct TextEpochs {
 fn noted(place: &[u8], image: Option<&PlaceEpochs>) -> Noted<Timestamp> {
     Noted {
         at: image.filter(|_| !place.is_empty()).and_then(PlaceEpochs::resting_since),
-        marked: image.is_some_and(|image| !image.has_live_source_history() && !image.is_history()),
+        marked: image.is_some_and(|image| {
+            text_epochs_step::noted_is_unbacked(image.has_live_source_history(), image.is_history())
+        }),
     }
 }
 
@@ -219,8 +223,12 @@ impl TextEpochs {
         let partials = self.partials.iter()
             .map(|(key, partial)| Ok((key.clone(), Arc::new(partial.at_restore_cap(cap)?)))).collect::<Result<_>>()?;
         // A correction authored above the cap, and the sample that settled one, are rewound with the history they corrected.
-        let owed = self.owed.iter().filter(|((_, _, decision, _), _)| *decision <= cap.0).map(|(key, owed)| (key.clone(), Arc::clone(owed))).collect();
-        let settled = self.settled.iter().filter(|(_, sample)| **sample <= cap).map(|(key, sample)| (key.clone(), *sample)).collect();
+        let owed = self.owed.iter()
+            .filter(|((_, _, decision, _), _)| text_epochs_step::keep_rewound_version(*decision, cap.0))
+            .map(|(key, owed)| (key.clone(), Arc::clone(owed))).collect();
+        let settled = self.settled.iter()
+            .filter(|(_, sample)| text_epochs_step::keep_rewound_version(sample.0, cap.0))
+            .map(|(key, sample)| (key.clone(), *sample)).collect();
         *self = Self::from_images(self.images.iter().filter_map(|(key, epochs)| {
             epochs.at_restore_cap(cap).filter(|epochs| key.1.is_empty() || !epochs.sources_count_nothing())
                 .map(|epochs| (key.clone(), Arc::new(epochs)))
@@ -234,7 +242,9 @@ impl TextEpochs {
     pub(crate) fn validate(&self, through: Version) -> Result<()> {
         self.images.values().try_for_each(|epochs| epochs.validate(through))?;
         self.partials.values().try_for_each(|partial| partial.validate(through))?;
-        if self.owed.keys().any(|(_, _, decision, _)| *decision > through.0) || self.settled.values().any(|sample| *sample > through) {
+        if self.owed.keys().any(|(_, _, decision, _)| text_epochs_step::correction_exceeds_through(*decision, through.0))
+            || self.settled.values().any(|sample| text_epochs_step::correction_exceeds_through(sample.0, through.0))
+        {
             return Err(invalid());
         }
         Ok(())
@@ -266,8 +276,8 @@ impl TextEpochs {
     /// Drops the corrections of erases at or below the history floor `floor`: the anchor refuses to apply one there
     /// ([`super::TextSamplePublished`]), so neither side's record of it is consulted again.
     fn compact_corrections(&mut self, floor: Version) {
-        if floor.0 == 0 { return; }
-        let below = |key: &CorrectionKey| key.2 <= floor.0;
+        if !text_epochs_step::compact_floor_active(floor.0) { return; }
+        let below = |key: &CorrectionKey| text_epochs_step::correction_below_floor(key.2, floor.0);
         for key in self.owed.keys().filter(|key| below(key)).cloned().collect::<Vec<_>>() { self.owed.remove(&key); }
         for key in self.settled.keys().filter(|key| below(key)).cloned().collect::<Vec<_>>() { self.settled.remove(&key); }
     }
@@ -279,32 +289,44 @@ impl TextEpochs {
     /// A place born split holds neither a set nor a history: its first sample starts from the empty history
     /// ([`super::TextSamplePublished::born`]), under `visibility`, the table's.
     pub(crate) fn publish_sample(&mut self, sample: &super::TextSamplePublished, visibility: Option<&str>) -> Result<()> {
-        let address = (sample.key.clone(), sample.place.clone());
-        let history = match self.images.get(&address).map(Arc::clone) {
-            None => sample.born(visibility)?,
-            Some(held) if held.is_history() => held.as_ref().clone(),
-            Some(held) => {
-                let own = (sample.key.clone(), sample.place.clone(), None);
-                if !self.partials.contains_key(&own) {
-                    self.partials.insert(own, Arc::new(OwnerPartial::of_whole(&held)?));
-                }
-                held.history()
-            }
-        };
-        // The corrections the anchor applies lie above its history floor and at or below the sample's cut, and each is applied once
-        // per (decision, owner): a record naming one the ledger holds is refused, as a replay folds each record once.
-        let settles: Vec<CorrectionKey> = sample.corrections.iter()
-            .map(|correction| (sample.key.clone(), sample.place.clone(), correction.decision, correction.owner)).collect();
-        if sample.corrections.iter().any(|correction| correction.decision <= sample.floor.0 || correction.decision > sample.sample.basis.position())
-            || settles.iter().any(|key| self.settled.contains_key(key))
-        {
-            return Err(invalid());
-        }
+        let history = self.resolve_sample_history(sample, visibility)?;
+        let settles = self.validate_sample_corrections(sample)?;
         let next = sample.publish(&history)?;
         self.replace(sample.key.clone(), sample.place.clone(), Arc::new(next));
         for key in settles { self.settled.insert(key, sample.sample.basis.version()); }
         self.compact_corrections(sample.floor);
         Ok(())
+    }
+
+    fn resolve_sample_history(&mut self, sample: &super::TextSamplePublished, visibility: Option<&str>) -> Result<PlaceEpochs> {
+        let address = (sample.key.clone(), sample.place.clone());
+        match self.images.get(&address).map(Arc::clone) {
+            None => sample.born(visibility),
+            Some(held) if held.is_history() => Ok(held.as_ref().clone()),
+            Some(held) => {
+                let own = (sample.key.clone(), sample.place.clone(), None);
+                if !self.partials.contains_key(&own) {
+                    self.partials.insert(own, Arc::new(OwnerPartial::of_whole(&held)?));
+                }
+                Ok(held.history())
+            }
+        }
+    }
+
+    fn validate_sample_corrections(&self, sample: &super::TextSamplePublished) -> Result<Vec<CorrectionKey>> {
+        let mut settles = Vec::with_capacity(sample.corrections.len());
+        for correction in &sample.corrections {
+            let key = (sample.key.clone(), sample.place.clone(), correction.decision, correction.owner);
+            let valid = text_epochs_step::sample_correction_valid(
+                correction.decision,
+                sample.floor.0,
+                sample.sample.basis.position(),
+                self.settled.contains_key(&key),
+            );
+            if !valid { return Err(invalid()); }
+            settles.push(key);
+        }
+        Ok(settles)
     }
 
     /// The projections and places whose own partial holds a source record of the row `iid` of `table` (SHARD-v2 R57 §3.1): where
@@ -354,13 +376,17 @@ impl DbHead {
         &self, key: &SectionKey, place: &[u8], visibility: Option<&str>,
     ) -> Option<&PlaceEpochs> {
         let marker = self.incarnation_at(self.head().basis.position());
-        self.text_epochs(key, place).filter(|epochs| epochs.through().0 >= marker && epochs.matches_visibility(visibility))
+        self.text_epochs(key, place).filter(|epochs| {
+            text_epochs_step::checkpoint_is_current(epochs.through().0, marker, epochs.matches_visibility(visibility))
+        })
     }
 
     /// A newly loaded ancestor mask may hide text before the owner can fold its lineage record.
     pub fn admits_text_statistics(&self, table: &TableRef, masks: &rtdb_fold_core::erasure::LineageErasures) -> bool {
-        !masks.inherits_erase_of(table)
-            || masks.inherited_through(|ancestor| self.erasure().applied_erase_mask(ancestor))
+        text_epochs_step::admits_text_stats(
+            masks.inherits_erase_of(table),
+            masks.inherited_through(|ancestor| self.erasure().applied_erase_mask(ancestor)),
+        )
     }
 
     /// Whether some place is counted under both `left` and `right`.
@@ -445,27 +471,38 @@ impl DbHead {
             if !marks.within_prefix(through) { return Err(invalid()); }
             let iid = *iid;
             affected_tables.insert(table.clone());
-            // Where the row's source records are held: a set's, and, at a split place, the owner's own partial, which retires
-            // what it holds of the row by the same marks and nothing of another owner's (SHARD-v2 R57 §3.1).
-            let mut held: Vec<(SectionKey, Vec<u8>, Vec<VersionId>)> = Vec::new();
-            for (key, place) in self.index.text_epochs.partial_locations_of(table, iid) {
-                let Some(own) = self.own_text_partial(&key, &place)? else { continue };
-                held.push((key, place, own.source_versions(iid.0).collect()));
-            }
-            for (key, place) in self.text_locations_of(table, iid) {
-                let epochs = self.text_epochs(key, place).ok_or_else(invalid)?;
-                if !epochs.has_live_source_history() { continue; }
-                held.push((key.clone(), place.to_vec(), epochs.source_versions(iid.0).collect()));
-            }
+            let mut held = self.held_partial_versions(table, iid)?;
+            self.append_live_source_versions(self.text_locations_of(table, iid), iid, &mut held)?;
             for (key, place, versions) in held {
                 let retired = marks.retired(&applying, issuer, &versions);
-                if !retired.is_empty() {
-                    sources.entry((key, place)).or_default().retired.extend(retired);
-                }
+                if !retired.is_empty() { sources.entry((key, place)).or_default().retired.extend(retired); }
             }
         }
         let corrections = self.prepare_text_erase(cut, sources)?;
         Ok(InheritedTextErase { corrections, affected_tables })
+    }
+
+    fn held_partial_versions(&self, table: &TableRef, iid: Iid) -> Result<Vec<(SectionKey, Vec<u8>, Vec<VersionId>)>> {
+        let mut held = Vec::new();
+        for (key, place) in self.index.text_epochs.partial_locations_of(table, iid) {
+            let Some(own) = self.own_text_partial(&key, &place)? else { continue };
+            held.push((key, place, own.source_versions(iid.0).collect()));
+        }
+        Ok(held)
+    }
+
+    fn append_live_source_versions<'a>(
+        &self,
+        locations: impl Iterator<Item = (&'a SectionKey, &'a [u8])>,
+        iid: Iid,
+        held: &mut Vec<(SectionKey, Vec<u8>, Vec<VersionId>)>,
+    ) -> Result<()> {
+        for (key, place) in locations {
+            let epochs = self.text_epochs(key, place).ok_or_else(invalid)?;
+            if !epochs.has_live_source_history() { continue; }
+            held.push((key.clone(), place.to_vec(), epochs.source_versions(iid.0).collect()));
+        }
+        Ok(())
     }
 
     /// Applies evidence authenticated by the ordered erase at this cut.
@@ -837,7 +874,7 @@ impl Schema for TextEpochs {
             codec().serialize(&partials).map_err(|_| invalid())?
         };
         // Likewise empty where no erase corrected a split place.
-        let history_corrections = if self.owed.is_empty() && self.settled.is_empty() { Vec::new() } else {
+        let history_corrections = if text_epochs_step::corrections_payload_empty(self.owed.is_empty(), self.settled.is_empty()) { Vec::new() } else {
             let owed: BTreeMap<_, _> = self.owed.iter().collect();
             let settled: BTreeMap<_, _> = self.settled.iter().collect();
             codec().serialize(&(owed, settled)).map_err(|_| invalid())?
@@ -852,7 +889,7 @@ impl Schema for TextEpochs {
         if !bytes.is_empty() {
             let (owed, settled): (BTreeMap<CorrectionKey, Arc<PublishedCorrection>>, BTreeMap<CorrectionKey, Version>) =
                 codec().with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| invalid())?;
-            if owed.is_empty() && settled.is_empty() { return Err(invalid()); }
+            if text_epochs_step::corrections_payload_empty(owed.is_empty(), settled.is_empty()) { return Err(invalid()); }
             epochs.owed = owed.into_iter().collect();
             epochs.settled = settled.into_iter().collect();
         }
@@ -862,7 +899,11 @@ impl Schema for TextEpochs {
 
 impl TextEpochs {
     fn decode_positioned_snapshot(snapshot: &proto::TextEpochsSnapshot) -> Result<Self> {
-        if snapshot.source_identity_revision != Some(VersionId::ENCODING_REVISION) || !snapshot.absorbed_partials.is_empty() {
+        if !text_epochs_step::snapshot_revision_valid(
+            snapshot.source_identity_revision,
+            VersionId::ENCODING_REVISION,
+            snapshot.absorbed_partials.is_empty(),
+        ) {
             return Err(invalid());
         }
         let mut epochs = Self::decode_own(snapshot)?;
@@ -877,10 +918,13 @@ impl TextEpochs {
     }
 
     fn decode_own(snapshot: &proto::TextEpochsSnapshot) -> Result<Self> {
-        if !snapshot.places.is_empty() || !snapshot.partitions.is_empty()
-            || !snapshot.partitions_with_expiry.is_empty() || !snapshot.partitions_with_axes.is_empty()
-            || !snapshot.partitions_with_sample_clocks.is_empty()
-        {
+        if !text_epochs_step::legacy_snapshot_fields_empty(
+            snapshot.places.is_empty(),
+            snapshot.partitions.is_empty(),
+            snapshot.partitions_with_expiry.is_empty(),
+            snapshot.partitions_with_axes.is_empty(),
+            snapshot.partitions_with_sample_clocks.is_empty(),
+        ) {
             return Err(invalid());
         }
         let bytes = &snapshot.partitions_with_source_histories;
